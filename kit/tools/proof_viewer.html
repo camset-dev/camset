@@ -11,7 +11,7 @@
    above the rows under 1100 px, and under 760 px one pane shows at a time (Back returns). */
 :root {
   --bg: #1b1b1b; --side: #202020; --ink: #d2d2d2; --strong: #f0f0f0; --muted: #8c8c8c; --rule: #3a3a3a;
-  --sel: #005c80; --sel-ink: #ffffff; --hover: #2c2c2c; --field: #2a2a2a; --link: #6cb6ff;
+  --sel: #aa3c14; --sel-ink: #ffffff; --sel-muted: #323438; --sel-muted-ink: #ffffff; --focus: #f2762e; --hover: #2c2c2c; --field: #2a2a2a; --link: #6cb6ff;
   /* the hex's chosen bytes and the item lit in a list (apart from --sel, which the lists and chips keep): ink on
      the highlight 4.5:1 or more; --hexrec, faint, the record or block around them */
   --hexsel: #19e0ff; --hexsel-ink: #04151c; --hexrec: rgba(25, 224, 255, .15);
@@ -24,18 +24,18 @@
 /* Theme override support (`auto`, `dark`, `light`), text scale (`--pv-scale`), and row density (`body.density-compact`). */
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) {
   --bg: #f4f4f4; --side: #ebebeb; --ink: #2a2a2a; --strong: #000; --muted: #6b6b6b; --rule: #d0d0d0;
-  --sel: #90d1ff; --sel-ink: #000; --hover: #e2e2e2; --field: #fff; --ok: #2f7d43; --warn: #9a5f00; --accent: #c84d0a; --link: #0b5cad;
+  --sel: #ffceb0; --sel-ink: #7a2408; --sel-muted: #e0e3e8; --sel-muted-ink: #000000; --focus: #b03812; --hover: #e2e2e2; --field: #fff; --ok: #2f7d43; --warn: #9a5f00; --accent: #c84d0a; --link: #0b5cad;
   --hexsel: #0b63c7; --hexsel-ink: #ffffff; --hexrec: rgba(11, 99, 199, .14);
   color-scheme: light } }
 :root[data-theme="light"] {
   --bg: #f4f4f4; --side: #ebebeb; --ink: #2a2a2a; --strong: #000; --muted: #6b6b6b; --rule: #d0d0d0;
-  --sel: #90d1ff; --sel-ink: #000; --hover: #e2e2e2; --field: #fff; --ok: #2f7d43; --warn: #9a5f00; --accent: #c84d0a; --link: #0b5cad;
+  --sel: #ffceb0; --sel-ink: #7a2408; --sel-muted: #e0e3e8; --sel-muted-ink: #000000; --focus: #b03812; --hover: #e2e2e2; --field: #fff; --ok: #2f7d43; --warn: #9a5f00; --accent: #c84d0a; --link: #0b5cad;
   --hexsel: #0b63c7; --hexsel-ink: #ffffff; --hexrec: rgba(11, 99, 199, .14);
   color-scheme: light;
 }
 :root[data-theme="dark"] {
   --bg: #1b1b1b; --side: #202020; --ink: #d2d2d2; --strong: #f0f0f0; --muted: #8c8c8c; --rule: #3a3a3a;
-  --sel: #005c80; --sel-ink: #ffffff; --hover: #2c2c2c; --field: #2a2a2a; --link: #6cb6ff;
+  --sel: #aa3c14; --sel-ink: #ffffff; --sel-muted: #323438; --sel-muted-ink: #ffffff; --focus: #f2762e; --hover: #2c2c2c; --field: #2a2a2a; --link: #6cb6ff;
   --hexsel: #19e0ff; --hexsel-ink: #04151c; --hexrec: rgba(25, 224, 255, .15);
   --ok: #5abe6e; --warn: #eba03c; --accent: #ff8a3d; --shade: rgba(8, 8, 10, .95);
   color-scheme: dark;
@@ -45,11 +45,13 @@ html, body { margin: 0; }
 body { background: var(--bg); color: var(--ink); font: calc(15px * var(--pv-scale, 1))/1.4 var(--body); }
 body.density-compact .item, body.density-compact .sel { padding-top: 2px; padding-bottom: 2px; min-height: 24px; }
 .pv-prefs { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; }
-.pv-prefs select { font: inherit; background: var(--field); color: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding: 1px 4px; }
+.pv-prefs select { font: inherit; background: var(--field); color: var(--ink); border: 1px solid var(--rule); border-radius: 2px; padding: 1px 2px; }
 .pv-scope { display: inline-flex; gap: 2px; }
-.pv-scope button[aria-pressed="true"] { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); }
+.pv-scope button[aria-pressed="true"] { background: var(--sel-muted); color: var(--strong); border-color: var(--rule); box-shadow: inset 0 -2px 0 var(--focus); }
 button { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--sel); outline-offset: 1px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+header.top button:focus, header.top select:focus, header.top .button:focus { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); outline: 2px solid var(--focus); outline-offset: 1px; }
+header.top input:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 /* the editor's top bar */
 header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 5px 10px; border-bottom: 1px solid var(--rule); }
@@ -57,7 +59,7 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 .file { font-size: .86rem; color: var(--muted); }
 .file b { color: var(--ink); font-weight: 500; }
 .file .warn { color: var(--warn); }
-#file { transition: background-color 1.2s ease-out; border-radius: 4px; }
+#file { transition: background-color 1.2s ease-out; border-radius: 2px; }
 #file.flash { background: rgba(255, 200, 0, .45); transition: none; }
 @media (prefers-reduced-motion: reduce) { #file { transition: none; } }
 /* the definition viewer (proof_viewer.py --public): its one action stands out, and a standing notice says when a file
@@ -67,7 +69,7 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 .rtabs button:active, .pv-help-tabs button:active { transform: none; }
 @media (prefers-reduced-motion: reduce) { button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="true"]) { transform: none; } }
 .button:disabled, button:disabled, .button[aria-disabled="true"] { opacity: .5; cursor: default; }
-.notice { flex: 1 0 100%; font-size: .86rem; background: var(--side); border-left: 3px solid var(--warn); border-radius: 0 3px 3px 0; padding: 5px 9px; overflow-wrap: anywhere; }
+.notice { flex: 1 0 100%; font-size: .86rem; background: var(--side); border-left: 2px solid var(--warn); border-radius: 0 2px 2px 0; padding: 2px 9px; overflow-wrap: anywhere; }
 .notice a, .nodef a { color: var(--link); }
 .notice.intro { border-left-color: var(--sel); }
 /* what a refused file starts with, under the message that refuses it, for a report of the problem (its lines scroll
@@ -79,26 +81,26 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 .nodef p { max-width: 75ch; }
 .find { flex: 1 1 300px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .find input { flex: 1 1 240px; min-width: 0; font: .92rem var(--body); color: var(--ink); background: var(--field); border: 1px solid var(--rule);
-  border-radius: 3px; padding: 5px 8px; min-height: 32px; }
+  border-radius: 2px; padding: 2px 8px; min-height: 32px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.chips button { font-size: .82rem; cursor: pointer; background: var(--field); border: 1px solid var(--rule); border-radius: 3px; padding: 3px 9px; min-height: 30px; color: var(--ink); }
-.chips button[aria-pressed="true"] { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); }
+.chips button { font-size: .82rem; cursor: pointer; background: var(--field); border: 1px solid var(--rule); border-radius: 2px; padding: 2px 9px; min-height: 30px; color: var(--ink); }
+.chips button[aria-pressed="true"] { background: var(--sel-muted); color: var(--strong); border-color: var(--rule); box-shadow: inset 0 -2px 0 var(--focus); }
 .tabstrip { display: none; gap: 6px; align-items: center; overflow-x: auto; padding: 4px 8px; border-bottom: 1px solid var(--rule); }
 .striptabs { display: flex; gap: 2px; min-width: 0; }
 
 .cols { display: grid; grid-template-columns: var(--mw1, 200px) 7px var(--mw2, 270px) 7px var(--mw3, minmax(300px, 1fr)) 7px minmax(220px, 1.15fr); height: calc(100vh - var(--top)); }
 .col { overflow: auto; min-width: 0; padding: 10px 10px 40px; border-right: 1px solid var(--rule); }
 .cols .col { border-right: 0; border-top: 2px solid transparent; }
-.cols .col.pane-focused { border-top-color: var(--link); }
+.cols .col.pane-focused { border-top-color: var(--focus); }
 .cols .col:not(.pane-focused) .sel[aria-current="true"],
 .cols .col:not(.pane-focused) .item[aria-current="true"] > *,
 .cols .col:not(.pane-focused) .item.main-tile[aria-current="true"],
-.cols .col:not(.pane-focused) .opts li.on { background: var(--hover); color: var(--strong); border-color: var(--rule); }
+.cols .col:not(.pane-focused) .opts li.on { background: var(--sel-muted); color: var(--sel-muted-ink); border-color: var(--rule); }
 .cols .col:focus { outline: none; }
 .col:last-child { border-right: 0; }
 .col h2 { font-size: 1.05rem; font-weight: 500; margin: 0 0 8px; padding: 0 4px 6px; border-bottom: 1px solid var(--rule); color: var(--strong); display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .back { display: none; }
-.sel { background: none; border: 0; text-align: left; cursor: pointer; border-radius: 3px; padding: 3px 6px; width: 100%; display: flex; gap: 8px; align-items: baseline; min-height: 28px; }
+.sel { background: none; border: 0; text-align: left; cursor: pointer; border-radius: 2px; padding: 2px 2px; width: 100%; display: flex; gap: 8px; align-items: baseline; min-height: 28px; }
 .sel:hover { background: var(--hover); }
 .sel[aria-current="true"] { background: var(--sel); color: var(--sel-ink); }
 .sel .n { color: var(--muted); font-size: .85rem; }
@@ -155,7 +157,7 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
   --sony-lbg: #fef3c7; --sony-lfg: #786202; --sony-lhov: #fae6a0;
 }
 #menu .sel .ricon, .tabstrip .sel .ricon {
-  display: inline-flex; width: 28px; height: 28px; border-radius: 4px; align-items: center; justify-content: center; flex: 0 0 auto; pointer-events: none;
+  display: inline-flex; width: 28px; height: 28px; border-radius: 2px; align-items: center; justify-content: center; flex: 0 0 auto; pointer-events: none;
   background: var(--tile-bg);
   color: var(--tile-fg);
   border: 1px solid transparent;
@@ -179,7 +181,7 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 #groups .sel { align-items: center; gap: 8px; }
 #groups .num {
   font: 600 .76rem var(--body); display: inline-flex; align-items: center; justify-content: center;
-  min-width: 22px; height: 19px; padding: 0 4px; border-radius: 3.5px; flex: 0 0 auto;
+  min-width: 22px; height: 19px; padding: 0 2px; border-radius: 2px; flex: 0 0 auto;
   background: color-mix(in srgb, var(--tab-c, #626c7c) 24%, var(--side));
   color: #e8ecf2;
   border: 1px solid color-mix(in srgb, var(--tab-c, #626c7c) 36%, var(--bg));
@@ -211,7 +213,7 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 .items-head, #ilist.items:not(.main-tiles) { display: grid; grid-template-columns: var(--ic1, minmax(0, 1.25fr)) minmax(0, 1fr) minmax(var(--mkw, 22px), auto); }
 .item { display: contents; cursor: pointer; }
 .item > * { padding: 3px 6px; min-height: 27px; display: flex; align-items: center; gap: 6px; }
-.item > :first-child { border-radius: 3px 0 0 3px; } .item > :last-child { border-radius: 0 3px 3px 0; }
+.item > :first-child { border-radius: 2px 0 0 2px; } .item > :last-child { border-radius: 0 2px 2px 0; }
 .item:hover > * { background: var(--hover); }
 .item[aria-current="true"] > * { background: var(--sel); color: var(--sel-ink); }
 .item .nm, .item .vl { overflow-wrap: anywhere; }
@@ -223,13 +225,22 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 .item.dif .cv, .item.dif .vl { color: #f07ae6; }
 .item[aria-current="true"] .cv, .item.dif[aria-current="true"] .vl { color: inherit; }
 .cmpbar { display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.cmpbar select { font: inherit; font-size: .84rem; background: var(--field); color: var(--ink); border: 1px solid var(--rule); border-radius: 3px; min-height: 30px; max-width: 220px; }
+.cmpbar select { font: inherit; font-size: .84rem; background: var(--field); color: var(--ink); border: 1px solid var(--rule); border-radius: 2px; min-height: 30px; max-width: 220px; }
 .opts li.cmpv { box-shadow: inset 3px 0 0 #f07ae6; }
 .meta .dif { color: #f07ae6; }
 .opts .cmptag { font-size: .74rem; color: #f07ae6; }
 .item[aria-current="true"] .mk { color: inherit; }
 .item.off .nm, .item.off .vl { color: var(--muted); }
+.item.off[aria-current="true"] .nm, .item.off[aria-current="true"] .vl { color: var(--sel-ink); }
+.cols .col:not(.pane-focused) .item.off[aria-current="true"] .nm,
+.cols .col:not(.pane-focused) .item.off[aria-current="true"] .vl { color: var(--sel-muted-ink); }
 .item.d1 .nm { padding-left: 22px; } .item.d2 .nm { padding-left: 38px; } .item.d3 .nm { padding-left: 54px; } .item.d4 .nm { padding-left: 70px; }
+.item.all-tab-head > .nm { font-weight: 600; font-size: .96rem; }
+.item.all-grp-head > .nm { font-weight: 600; padding-left: 14px; }
+.item.all-grp-head .gnum { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 18px; padding: 0 3px; border-radius: 2px; font-size: .74rem; font-weight: 600; background: color-mix(in srgb, var(--tab-c, #626c7c) 24%, var(--side)); color: var(--strong); border: 1px solid color-mix(in srgb, var(--tab-c, #626c7c) 36%, var(--bg)); flex: 0 0 auto; }
+.item.all-tab-head .vl, .item.all-grp-head .vl { color: var(--muted); font-size: .82rem; }
+.item.all-tab-head[aria-current="true"] .vl, .item.all-grp-head[aria-current="true"] .vl,
+.item.all-tab-head[aria-current="true"] .nm, .item.all-grp-head[aria-current="true"] .nm { color: inherit !important; }
 .item.parent:not(.foldable) .nm::after { content: " ›"; color: var(--muted); }
 #items h2 { gap: 8px; }
 #items h2 > #ititle { margin-right: auto; }
@@ -238,7 +249,7 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rule); display: inline-block; }
 .dot.yes { background: var(--ok); } .dot.part { background: var(--warn); } .dot.na { background: #7d8db3; }
 .meta .na { color: #9fb0d6; }
-.tag-filter { margin-left: 10px; font-size: .78rem; background: var(--warn); color: #000; border: 0; border-radius: 3px; padding: 1px 8px; cursor: pointer; }
+.tag-filter { margin-left: 10px; font-size: .78rem; background: var(--warn); color: #000; border: 0; border-radius: 2px; padding: 1px 8px; cursor: pointer; }
 .ihead { grid-column: 1 / -1; font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 12px 6px 3px; border-bottom: 1px solid var(--rule); margin-bottom: 2px; }
 
 /* a two-pane screen of the camera as the camera shows it (docs/decisions/0028): the rail of its panes' labels on the
@@ -255,7 +266,7 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 
 /* column 4: the chosen row — compact header, 3-tab inspector (Proof / Guide / Technical), side-by-side options + hero shot */
 .crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: .82rem; margin-bottom: 4px; }
-.crumb .mode-pill { font: .72rem var(--mono); padding: 1px 6px; border-radius: 3px; border: 1px solid var(--rule); background: var(--side); color: var(--ink); margin-right: 4px; }
+.crumb .mode-pill { font: .72rem var(--mono); padding: 1px 2px; border-radius: 2px; border: 1px solid var(--rule); background: var(--side); color: var(--ink); margin-right: 2px; }
 .crumb .crumb-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: none; }
 .crumb .crumb-btn:hover { text-decoration: underline; }
 .crumb .sep { color: var(--muted); user-select: none; }
@@ -265,8 +276,8 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 .status-pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--rule)); }
 .status-pill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--rule)); }
 .status-pill.na { color: #9fb0d6; }
-.cur-pill { display: inline-flex; align-items: center; gap: 5px; font-size: .8rem; padding: 2px 8px; border-radius: 4px; background: var(--field); border: 1px solid var(--rule); color: var(--strong); }
-.cur-pill .cdot { color: var(--sel); font-size: .72rem; }
+.cur-pill { display: inline-flex; align-items: center; gap: 2px; font-size: .8rem; padding: 2px 8px; border-radius: 2px; background: var(--field); border: 1px solid var(--rule); color: var(--strong); }
+.cur-pill .cdot { color: var(--focus); font-size: .72rem; }
 .brief-line { font-size: .88rem; color: var(--muted); margin: 2px 0 8px; max-width: 78ch; line-height: 1.35; }
 .rtabs { display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--rule); margin: 8px 0 10px; }
 .rtabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; font-size: .86rem; font-weight: 500; color: var(--muted); cursor: pointer; margin-bottom: -1px; }
@@ -279,30 +290,30 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 .proof-opts { min-width: 0; }
 .proof-stage { min-width: 0; position: sticky; top: 8px; align-self: start; }
 .proof-stage.flash { animation: stageFlash .35s ease; }
-@keyframes stageFlash { 0% { box-shadow: 0 0 0 2px var(--accent); border-radius: 6px; } 100% { box-shadow: 0 0 0 0 transparent; border-radius: 6px; } }
+@keyframes stageFlash { 0% { box-shadow: 0 0 0 2px var(--accent); border-radius: 2px; } 100% { box-shadow: 0 0 0 0 transparent; border-radius: 2px; } }
 .stage-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 2px 0 6px; }
 .stage-title { font-size: .84rem; color: var(--strong); font-weight: 600; }
-.step-seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 5px; overflow: hidden; margin-left: auto; }
-.step-seg button { border: 0; border-right: 1px solid var(--rule); border-radius: 0; padding: 3px 9px; font-size: .78rem; background: var(--field); color: var(--muted); cursor: pointer; }
+.step-seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 2px; overflow: hidden; margin-left: auto; }
+.step-seg button { border: 0; border-right: 1px solid var(--rule); border-radius: 0; padding: 2px 9px; font-size: .78rem; background: var(--field); color: var(--muted); cursor: pointer; }
 .step-seg button:last-child { border-right: 0; }
 .step-seg button:hover { color: var(--ink); }
 .step-seg button.on { background: var(--sel); color: var(--sel-ink); font-weight: 600; }
 .help-dot { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--rule); color: var(--muted); font-size: .72rem; cursor: help; flex: 0 0 auto; }
 .storyboard { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: start; margin-top: 6px; }
 .storyboard.single { grid-template-columns: minmax(0, 560px); }
-.sb-step { display: flex; flex-direction: column; gap: 4px; min-width: 0; background: var(--side); border: 1px solid var(--rule); border-radius: 6px; padding: 6px; }
+.sb-step { display: flex; flex-direction: column; gap: 2px; min-width: 0; background: var(--side); border: 1px solid var(--rule); border-radius: 2px; padding: 2px; }
 .sb-badge { display: inline-flex; align-items: center; gap: 5px; font-size: .76rem; font-weight: 600; color: var(--strong); }
 .sb-badge .sb-num { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%; background: var(--sel); color: var(--sel-ink); font-size: .7rem; flex: 0 0 auto; }
 .sb-badge .sb-sub { font-weight: 400; color: var(--muted); font-size: .74rem; }
 .sb-step figure { margin: 0; }
-.sb-step img { width: 100%; height: auto; display: block; border-radius: 4px; cursor: zoom-in; border: 1px solid var(--rule); }
+.sb-step img { width: 100%; height: auto; display: block; border-radius: 2px; cursor: zoom-in; border: 1px solid var(--rule); }
 .sb-step figcaption { font-size: .75rem; color: var(--muted); margin-top: 4px; line-height: 1.3; }
 .sb-arrow { align-self: center; font-size: 1.15rem; color: var(--muted); user-select: none; padding: 0 2px; }
 @media (max-width: 980px) { .storyboard { grid-template-columns: minmax(0, 1fr); } .sb-arrow { transform: rotate(90deg); justify-self: center; padding: 2px 0; } }
-.path-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 8px; padding: 5px 8px; background: var(--side); border: 1px solid var(--rule); border-radius: 5px; font-size: .78rem; color: var(--muted); }
+.path-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin-top: 8px; padding: 2px 8px; background: var(--side); border: 1px solid var(--rule); border-radius: 2px; font-size: .78rem; color: var(--muted); }
 .path-bar .pb-lbl { font-weight: 600; color: var(--ink); margin-right: 2px; }
 .path-bar .pb-sep { opacity: .55; }
-.path-bar button.pb-shot { border: 1px solid var(--rule); background: var(--field); color: var(--ink); border-radius: 4px; padding: 2px 7px; font-size: .75rem; cursor: pointer; }
+.path-bar button.pb-shot { border: 1px solid var(--rule); background: var(--field); color: var(--ink); border-radius: 2px; padding: 2px 7px; font-size: .75rem; cursor: pointer; }
 .path-bar button.pb-shot:hover { border-color: var(--accent); color: var(--strong); }
 .audit-drawer { margin-top: 10px; }
 .audit-sec { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--rule); }
@@ -315,9 +326,9 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 .tech-kv dt { color: var(--muted); white-space: nowrap; }
 .tech-kv dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .opt-help-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.opt-help-list li { padding: 6px 8px; border: 1px solid var(--rule); border-radius: 4px; background: var(--side); font-size: .84rem; }
+.opt-help-list li { padding: 2px 8px; border: 1px solid var(--rule); border-radius: 2px; background: var(--side); font-size: .84rem; }
 .opt-help-list li b { color: var(--strong); }
-.opts li .curdot { color: var(--sel); font-size: .7rem; width: .9em; text-align: center; flex: 0 0 auto; }
+.opts li .curdot { color: var(--focus); font-size: .7rem; width: .9em; text-align: center; flex: 0 0 auto; }
 .opts li.cur .curdot { color: inherit; }
 details.walk-list { margin: 4px 0; font-size: .82rem; color: var(--muted); }
 details.walk-list > summary { cursor: pointer; width: fit-content; }
@@ -328,9 +339,9 @@ details.walk-list > summary:hover { color: var(--ink); }
 .pv-help-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 2px 6px; cursor: pointer; color: var(--muted); font: inherit; }
 .pv-help-tabs button:hover { color: var(--ink); border-bottom-color: var(--rule); }
 .pv-help-tabs button[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--accent, #0a84ff); }
-.ai-guide { margin: 4px 0 6px; padding: 6px 9px; border: 1px solid var(--rule); border-radius: 4px; background: var(--field); max-width: 75ch; }
+.ai-guide { margin: 2px 0 2px; padding: 2px 9px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); max-width: 75ch; }
 .ai-guide-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: .78rem; color: var(--muted); margin-bottom: 3px; }
-.affects-badge { display: inline-block; padding: 0 6px; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel, transparent); color: var(--muted); font-size: .76rem; }
+.affects-badge { display: inline-block; padding: 0 2px; border: 1px solid var(--rule); border-radius: 2px; background: var(--panel, transparent); color: var(--muted); font-size: .76rem; }
 .ai-guide-tip { margin-top: 4px; font-size: .92rem; color: var(--ink); line-height: 1.4; }
 /* help text: the camera's guide frames it was read from (▣ guide), and both readings where the readers differed */
 .help .guide, .ohelp .guide { font-size: .78rem; white-space: nowrap; }
@@ -349,9 +360,9 @@ details.readings .rd b { color: var(--ink); font-weight: 500; }
 .meta .ok { color: var(--ok); } .meta .warn { color: var(--warn); }
 .note { font-size: .84rem; color: var(--muted); margin: 6px 0; max-width: 80ch; }
 .why { color: var(--warn); font-size: .86rem; margin: 2px 0 6px; }
-.opts { list-style: none; margin: 4px 0 6px; padding: 3px; max-height: 440px; overflow-y: auto; border: 1px solid var(--rule); border-radius: 4px; background: var(--side); }
+.opts { list-style: none; margin: 2px 0 2px; padding: 2px; max-height: 440px; overflow-y: auto; border: 1px solid var(--rule); border-radius: 2px; background: var(--side); }
 @media (max-width: 1120px) { .opts { max-height: 210px; } }
-.opts li { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: center; padding: 4px 7px; border-radius: 3px; min-height: 28px; font-size: .86rem; }
+.opts li { display: flex; flex-wrap: wrap; gap: 0 2px; align-items: center; padding: 2px 7px; border-radius: 2px; min-height: 28px; font-size: .86rem; }
 .opts li .v { font: .72rem var(--mono); color: var(--muted); min-width: 1.8em; text-align: right; }
 .opts li .lab { flex: 1; overflow-wrap: anywhere; }
 .opts li .pf { font-size: .74rem; color: var(--muted); white-space: nowrap; }
@@ -366,7 +377,7 @@ details.readings .rd b { color: var(--ink); font-weight: 500; }
 .rec h3 { margin: 0; font-size: 1.05rem; font-weight: 500; color: var(--strong); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .key { font: .78rem var(--mono); color: var(--muted); }
 .tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; font-size: .82rem; color: var(--muted); }
-.tools button { font-size: .84rem; cursor: pointer; background: var(--field); border: 1px solid var(--rule); border-radius: 3px; padding: 3px 10px; min-height: 30px; color: var(--ink); }
+.tools button { font-size: .84rem; cursor: pointer; background: var(--field); border: 1px solid var(--rule); border-radius: 2px; padding: 2px 10px; min-height: 30px; color: var(--ink); }
 .gallery:empty { display: none; }
 .ev { border-left: 3px solid var(--accent); padding: 2px 0 8px 10px; margin: 10px 0 0; }
 .ev .what { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
@@ -384,21 +395,21 @@ details.more > summary:hover { color: var(--strong); }
 /* frames: natural aspect (4:3 landscape or 3:4 portrait upright); capped reasonably inside thumbnails and lightbox */
 .thumbs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 640px)); gap: 8px; margin-top: 6px; }
 .thumbs figure { margin: 0; max-width: 640px; }
-.thumbs img { width: 100%; height: auto; max-height: 480px; object-fit: contain; border-radius: 3px; border: 1px solid var(--rule); cursor: zoom-in; background: #000; display: block; }
+.thumbs img { width: 100%; height: auto; max-height: 480px; object-fit: contain; border-radius: 2px; border: 1px solid var(--rule); cursor: zoom-in; background: #000; display: block; }
 .thumbs figcaption { font-size: .76rem; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; margin-top: 2px; }
-.refchip { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; color: var(--muted); background: var(--side); border: 1px dashed var(--rule); border-radius: 4px; padding: 5px 9px; cursor: pointer; text-align: left; max-width: 100%; overflow-wrap: anywhere; align-self: start; }
+.refchip { display: inline-flex; align-items: center; gap: 2px; font-size: .78rem; color: var(--muted); background: var(--side); border: 1px dashed var(--rule); border-radius: 2px; padding: 2px 9px; cursor: pointer; text-align: left; max-width: 100%; overflow-wrap: anywhere; align-self: start; }
 .refchip:hover { color: var(--strong); border-color: var(--sel); background: var(--hover); }
 .optstrip { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; margin-top: 8px; }
-.optcard { border: 1px solid var(--rule); border-radius: 4px; padding: 8px; background: var(--side); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.optcard.cur { border-color: var(--sel); }
+.optcard { border: 1px solid var(--rule); border-radius: 2px; padding: 8px; background: var(--side); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.optcard.cur { border-color: var(--focus); }
 .optcard .oc-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-size: .82rem; }
 .optcard .oc-head b { color: var(--strong); font-weight: 500; }
-.optcard img { width: 100%; height: auto; max-height: 220px; object-fit: contain; border-radius: 3px; border: 1px solid var(--rule); cursor: zoom-in; background: #000; display: block; }
+.optcard img { width: 100%; height: auto; max-height: 220px; object-fit: contain; border-radius: 2px; border: 1px solid var(--rule); cursor: zoom-in; background: #000; display: block; }
 .optcard .oc-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: .74rem; color: var(--muted); }
 .tools button.on { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); }
-.reclist { list-style: none; margin: 6px 0; padding: 0; border: 1px solid var(--rule); border-radius: 4px; background: var(--side); }
+.reclist { list-style: none; margin: 2px 0; padding: 0; border: 1px solid var(--rule); border-radius: 2px; background: var(--side); }
 .reclist li + li { border-top: 1px solid var(--rule); }
-.reclist button { background: none; border: 0; cursor: pointer; color: var(--ink); padding: 6px 8px; border-radius: 3px; text-align: left; width: 100%; display: flex; gap: 8px; align-items: center; }
+.reclist button { background: none; border: 0; cursor: pointer; color: var(--ink); padding: 2px 8px; border-radius: 2px; text-align: left; width: 100%; display: flex; gap: 8px; align-items: center; }
 .reclist button:hover { background: var(--hover); }
 .reclist button .rval { margin-left: auto; color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; text-align: right; }
 .empty { color: var(--muted); }
@@ -406,7 +417,7 @@ details.more > summary:hover { color: var(--strong); }
 .items.main-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 4px; align-content: start; }
 @media (max-width: 960px) { .items.main-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .items.main-tiles .ihead { grid-column: 1 / -1; }
-.items.main-tiles .item.main-tile { display: flex; flex-direction: column; align-items: stretch; gap: 3px; background: var(--side); border: 1px solid var(--rule); border-radius: 4px; padding: 7px 8px; cursor: pointer; min-width: 0; }
+.items.main-tiles .item.main-tile { display: flex; flex-direction: column; align-items: stretch; gap: 2px; background: var(--side); border: 1px solid var(--rule); border-radius: 2px; padding: 7px 8px; cursor: pointer; min-width: 0; }
 .items.main-tiles .item.main-tile:hover { background: var(--hover); }
 .items.main-tiles .item.main-tile[aria-current="true"] { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); }
 .items.main-tiles .item.main-tile > * { display: block; padding: 0; min-height: 0; background: none !important; border-radius: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -416,23 +427,23 @@ details.more > summary:hover { color: var(--strong); }
 .items.main-tiles .item.main-tile.dif .vl, .items.main-tiles .item.main-tile.dif .cv { color: #f07ae6; }
 .items.main-tiles .item.main-tile[aria-current="true"] > * { color: inherit !important; }
 .items.main-tiles .item.main-tile .mk { display: flex; gap: 6px; justify-content: flex-end; margin-top: auto; }
-.syschip { display: inline-block; font: .72rem var(--mono); color: var(--warn); border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; line-height: 1.3; vertical-align: baseline; margin-left: 4px; }
+.syschip { display: inline-block; font: .72rem var(--mono); color: var(--warn); border: 1px solid currentColor; border-radius: 2px; padding: 0 2px; line-height: 1.3; vertical-align: baseline; margin-left: 2px; }
 .opts li.other-sys { opacity: .55; }
-.cell-pop { position: fixed; z-index: 30; max-width: min(560px, 92vw); background: var(--bg); color: var(--strong); border: 1px solid var(--sel); border-radius: 4px; padding: 8px 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .55); font-size: .84rem; display: flex; gap: 8px; align-items: flex-start; }
+.cell-pop { position: fixed; z-index: 30; max-width: min(560px, 92vw); background: var(--bg); color: var(--strong); border: 1px solid var(--sel); border-radius: 2px; padding: 8px 10px; box-shadow: 0 2px 24px rgba(0, 0, 0, .55); font-size: .84rem; display: flex; gap: 8px; align-items: flex-start; }
 .cell-pop .cp-txt { font-family: var(--mono); white-space: pre-wrap; word-break: break-word; user-select: text; flex: 1 1 auto; max-height: 45vh; overflow-y: auto; }
-.cell-pop button { flex: 0 0 auto; font-size: .76rem; padding: 2px 8px; min-height: 24px; cursor: pointer; background: var(--field); border: 1px solid var(--rule); border-radius: 3px; }
+.cell-pop button { flex: 0 0 auto; font-size: .76rem; padding: 2px 8px; min-height: 24px; cursor: pointer; background: var(--field); border: 1px solid var(--rule); border-radius: 2px; }
 
 .box { position: fixed; inset: 0; background: var(--shade); z-index: 20; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 16px; }
 .box.open { display: flex; }
-.box img { max-width: 100%; max-height: calc(100vh - 130px); width: auto; height: auto; object-fit: contain; border-radius: 3px; background: #000; }
+.box img { max-width: 100%; max-height: calc(100vh - 130px); width: auto; height: auto; object-fit: contain; border-radius: 2px; background: #000; }
 .box .cap { color: #eee; font: .85rem var(--mono); margin-top: 10px; text-align: center; max-width: 90ch; overflow-wrap: anywhere; }
 .box .bar2 { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
-.box button, .box a { font-size: .88rem; background: #2c2c2c; color: #eee; border: 1px solid #555; border-radius: 3px; padding: 6px 14px; min-height: 36px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+.box button, .box a { font-size: .88rem; background: #2c2c2c; color: #eee; border: 1px solid #555; border-radius: 2px; padding: 2px 14px; min-height: 36px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
 
 /* the view switch, like the editor's Edit | Compare */
 .modes { display: inline-flex; }
 .modes button { cursor: pointer; background: var(--field); border: 1px solid var(--rule); padding: 4px 14px; min-height: 32px; font-size: .95rem; }
-.modes button:first-child { border-radius: 3px 0 0 3px; } .modes button:last-child { border-radius: 0 3px 3px 0; border-left: 0; }
+.modes button:first-child { border-radius: 2px 0 0 2px; } .modes button:last-child { border-radius: 0 2px 2px 0; border-left: 0; }
 .modes button[aria-pressed="true"] { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); }
 /* the camera's menus to pick one of (docs/decisions/0028), over the Menu column's tabs (and beside the strip under
    1440 px); the file layout has no use for it */
@@ -441,10 +452,10 @@ details.more > summary:hover { color: var(--strong); }
 #menus .mlabel { font-size: .78rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
 #menus .mbtns { display: inline-flex; }
 #menus button { padding: 3px 10px; font-size: .86rem; min-height: 28px; text-align: center; }
-#menus button:first-child { border-radius: 3px 0 0 3px; }
+#menus button:first-child { border-radius: 2px 0 0 2px; }
 #menus button:not(:first-child):not(:last-child) { border-radius: 0; border-left: 0; }
 #menus button + button { border-left: 0; }
-#menus button:last-child { border-radius: 0 3px 3px 0; }
+#menus button:last-child { border-radius: 0 2px 2px 0; }
 .strip-menus { flex: 0 0 auto; align-items: center; padding-right: 6px; border-right: 1px solid var(--rule); }
 .strip-menus[hidden] { display: none; }
 .strip-menus button { padding: 2px 8px; font-size: .84rem; min-height: 28px; }
@@ -455,7 +466,7 @@ body.layout .tabstrip { display: none !important; }
 body.layout .find { display: none; }
 .laytools { display: none; gap: 8px; align-items: center; flex-wrap: wrap; }
 body.layout .laytools { display: inline-flex; }
-.laytools input { font: inherit; font-size: .84rem; background: var(--field); color: var(--ink); border: 1px solid var(--rule); border-radius: 3px; min-height: 30px; padding: 2px 6px; }
+.laytools input { font: inherit; font-size: .84rem; background: var(--field); color: var(--ink); border: 1px solid var(--rule); border-radius: 2px; min-height: 30px; padding: 2px 2px; }
 /* the bytes: the whole file in the middle, the byte map as a strip beside it; two dumps side by side; the map */
 #lcenter { display: flex; flex-direction: column; overflow: hidden; }
 #lcenter .cpane { flex: 1 1 auto; min-height: 0; }
@@ -463,7 +474,7 @@ body.layout .laytools { display: inline-flex; }
 #lcenter .cpane.scrolls { overflow: auto; }
 .hexwrap { display: flex; gap: 8px; height: 100%; }
 #bigHex { flex: 1 1 auto; min-width: 0; height: 100%; }
-#strip { flex: 0 0 34px; width: 34px; height: 100%; cursor: pointer; border-radius: 3px; }
+#strip { flex: 0 0 34px; width: 34px; height: 100%; cursor: pointer; border-radius: 2px; }
 .vhex.fill { height: 100%; margin: 0; font-size: .78rem; }
 #pane-diff { display: flex; flex-direction: column; }
 .diffhead { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: .82rem; color: var(--muted); padding: 0 0 4px; }
@@ -471,7 +482,7 @@ body.layout .laytools { display: inline-flex; }
 .diffwrap .vhex { height: 100%; margin: 0; font-size: .78rem; }
 .ctabs button { font-size: .84rem; }
 .vhex { user-select: none; outline: 0; }
-.dinsp { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; font-size: .82rem; margin: 0 0 10px; padding: 6px 8px; background: var(--side); border-radius: 3px; }
+.dinsp { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; font-size: .82rem; margin: 0 0 10px; padding: 2px 8px; background: var(--side); border-radius: 2px; }
 .dinsp .k { color: var(--muted); } .dinsp .m { font-family: var(--mono); overflow-wrap: anywhere; }
 .dinsp h3 { grid-column: 1 / -1; margin: 0 0 3px; font-size: .8rem; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 
@@ -484,20 +495,20 @@ body.layout .laytools { display: inline-flex; }
 .lay-detail:empty { display: none; }
 .lay-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; color: var(--muted); font-size: .78rem; }
 .lay-detail-head b { color: var(--strong); font-weight: 500; }
-.lay-detail-head button { font-size: .76rem; padding: 2px 8px; min-height: 24px; cursor: pointer; background: var(--field); border: 1px solid var(--rule); border-radius: 3px; }
+.lay-detail-head button { font-size: .76rem; padding: 2px 8px; min-height: 24px; cursor: pointer; background: var(--field); border: 1px solid var(--rule); border-radius: 2px; }
 .lay-detail-row { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: baseline; }
 .lay-detail-row .k { color: var(--muted); font-size: .78rem; }
 .lay-detail-v { font-family: var(--mono); white-space: pre-wrap; word-break: break-all; user-select: text; color: var(--strong); }
 .lay-detail-v.dif { color: #f07ae6; }
 .split { cursor: col-resize; touch-action: none; background: linear-gradient(var(--rule), var(--rule)) center / 1px 100% no-repeat; }
-.split:hover, .split:focus-visible, .split.drag { background: linear-gradient(var(--sel), var(--sel)) center / 3px 100% no-repeat; outline: 0; }
+.split:hover, .split:focus-visible, .split.drag { background: linear-gradient(var(--focus), var(--focus)) center / 3px 100% no-repeat; outline: 0; }
 /* the structure: the file's parse tree as the format spec names it, with columns (as 010 Editor's Template
    Results and ImHex's Pattern Data show one) */
 #ltree { overflow-x: auto; }
 .tt { --tc1: 130px; --tc2: 62px; --tc3: 42px; --tc4: 64px; --tc5: 80px; --tc6: 70px;
   min-width: calc(var(--tc1) + var(--tc2) + var(--tc3) + var(--tc4) + var(--tc5) + var(--tc6) + 52px); font-size: .86rem; }
 .tt .row { display: grid; grid-template-columns: var(--tc1) var(--tc2) var(--tc3) var(--tc4) var(--tc5) minmax(var(--tc6), 1fr);
-  gap: 0 8px; align-items: baseline; width: 100%; background: none; border: 0; border-radius: 3px; padding: 2px 6px;
+  gap: 0 8px; align-items: baseline; width: 100%; background: none; border: 0; border-radius: 2px; padding: 2px 2px;
   min-height: 24px; text-align: left; cursor: pointer; color: inherit; font: inherit; }
 .tt .row:hover { background: var(--hover); }
 .tt .row[aria-current="true"] { background: var(--sel); color: var(--sel-ink); }
@@ -508,7 +519,7 @@ body.layout .laytools { display: inline-flex; }
    (a grip sits half over the boundary it drags, so its host cell shows past itself and is never the table's last) */
 .colh { position: relative; overflow: visible; }
 .colgrip { position: absolute; top: -2px; right: -5px; width: 10px; height: calc(100% + 4px); cursor: col-resize; z-index: 2; touch-action: none; background: linear-gradient(var(--rule), var(--rule)) center / 1px 58% no-repeat; }
-.colgrip:hover, .colgrip.drag, .colgrip:focus-visible { background: linear-gradient(var(--sel), var(--sel)) center / 2px 100% no-repeat; }
+.colgrip:hover, .colgrip.drag, .colgrip:focus-visible { background: linear-gradient(var(--focus), var(--focus)) center / 2px 100% no-repeat; }
 .colgrip:focus-visible { outline: 0; }
 .tt .row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tt .row.head > span { position: relative; overflow: visible; }
@@ -517,26 +528,26 @@ body.layout .laytools { display: inline-flex; }
 .tt .tw { display: inline-block; width: 14px; color: var(--muted); }
 .tt .row[aria-current="true"] .tw, .tt .row[aria-current="true"] .k { color: inherit; }
 .tt .k { color: var(--muted); }
-.tt .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.tt .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 2px; vertical-align: -1px; }
 .tt .dif { color: #f07ae6; margin-left: 6px; }
 .cov { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .8rem; color: var(--muted); margin: 0 0 8px; }
 .cov span { display: inline-flex; gap: 5px; align-items: center; }
 .cov i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .cov b { color: var(--strong); font-weight: 500; }
-.covbar { display: flex; height: 10px; border-radius: 3px; overflow: hidden; width: 100%; margin: 2px 0 4px; }
+.covbar { display: flex; height: 10px; border-radius: 2px; overflow: hidden; width: 100%; margin: 2px 0 2px; }
 .maptools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
-.button { cursor: pointer; background: var(--field); border: 1px solid var(--rule); border-radius: 3px; padding: 3px 10px; min-height: 30px; font-size: .84rem; display: inline-flex; align-items: center; }
+.button { cursor: pointer; background: var(--field); border: 1px solid var(--rule); border-radius: 2px; padding: 2px 10px; min-height: 30px; font-size: .84rem; display: inline-flex; align-items: center; }
 .button[aria-pressed="true"] { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); }
-.draftbadge { display: inline-block; font-size: .74rem; color: var(--warn); border: 1px solid currentColor; border-radius: 3px; padding: 0 5px; line-height: 1.35; margin-left: 6px; vertical-align: baseline; font-weight: 500; }
-.rowbadge { display: inline-block; font-size: .7rem; color: var(--muted); border: 1px solid var(--rule); border-radius: 3px; padding: 0 4px; line-height: 1.3; margin-left: 6px; white-space: nowrap; }
+.draftbadge { display: inline-block; font-size: .74rem; color: var(--warn); border: 1px solid currentColor; border-radius: 2px; padding: 0 2px; line-height: 1.35; margin-left: 2px; vertical-align: baseline; font-weight: 500; }
+.rowbadge { display: inline-block; font-size: .7rem; color: var(--muted); border: 1px solid var(--rule); border-radius: 2px; padding: 0 2px; line-height: 1.3; margin-left: 2px; white-space: nowrap; }
 .item[aria-current="true"] .rowbadge { color: inherit; border-color: currentColor; opacity: .85; }
 .maprow { margin: 0 0 10px; }
 .maprow.tight { margin: 0 0 3px; }
 .maprow .lab { font-size: .8rem; color: var(--muted); margin: 0 0 3px; display: flex; justify-content: space-between; gap: 8px; }
 .maprow canvas { display: block; max-width: 100%; cursor: crosshair; }
-.maptools select { font: inherit; font-size: .84rem; background: var(--field); color: var(--ink); border: 1px solid var(--rule); border-radius: 3px; min-height: 30px; }
+.maptools select { font: inherit; font-size: .84rem; background: var(--field); color: var(--ink); border: 1px solid var(--rule); border-radius: 2px; min-height: 30px; }
 .hover { font: .78rem var(--mono); color: var(--muted); min-height: 1.4em; overflow-wrap: anywhere; position: sticky; bottom: 0; background: var(--bg); padding: 4px 0; }
-.hex { font: .84rem/1.5 var(--mono); white-space: pre; overflow-x: auto; margin: 8px 0; padding: 6px 8px; background: var(--side); border-radius: 3px; }
+.hex { font: .84rem/1.5 var(--mono); white-space: pre; overflow-x: auto; margin: 8px 0; padding: 2px 8px; background: var(--side); border-radius: 2px; }
 .hex .o { color: var(--muted); } .hex .a { color: var(--muted); }
 .hex .bh { color: #8fb4ff; } .hex .bv { color: var(--strong); } .hex .bo { color: #555; }
 /* a byte's marks, a later one over an earlier where two meet: the record or block around the chosen bytes (faint),
@@ -551,7 +562,7 @@ body.layout .laytools { display: inline-flex; }
 .hex .hsel.rng { background: var(--hexsel-ink); color: var(--hexsel); }
 .hex .hl { background: rgba(255, 213, 74, .3); box-shadow: 0 0 0 1px #ffd54a; }
 .hex .hsel.hl { background: #ffd54a; color: #000; }
-.hex .cur { outline: 2px solid var(--strong); outline-offset: 0; box-shadow: inset 0 0 0 1.5px var(--bg); border-radius: 2px; }
+.hex .cur { outline: 2px solid var(--strong); outline-offset: 0; box-shadow: inset 0 0 0 1.2px var(--bg); border-radius: 2px; }
 .hex .twin { box-shadow: 0 0 0 1px var(--muted); border-radius: 2px; }
 /* a file's or a section's bytes, drawn a screenful at a time, above its items */
 .vhex { position: relative; height: clamp(160px, 36vh, 460px); overflow: auto; }
@@ -580,7 +591,7 @@ body.layout .laytools { display: inline-flex; }
 .insp tr.on td .dif, .insp tr.on td .linkish, .insp tr.on td .key { color: var(--hexsel-ink); }
 details.explain { margin-top: 12px; }
 details.explain summary { cursor: pointer; color: var(--muted); font-size: .86rem; }
-.linked { border-left: 3px solid #ffd54a; background: var(--side); padding: 5px 9px; margin: 6px 0; font-size: .86rem; border-radius: 0 3px 3px 0; }
+.linked { border-left: 2px solid #ffd54a; background: var(--side); padding: 2px 9px; margin: 2px 0; font-size: .86rem; border-radius: 0 2px 2px 0; }
 .insp { border-collapse: collapse; width: 100%; font-size: .84rem; margin: 6px 0; }
 .insp th, .insp td { text-align: left; padding: 3px 6px; border-top: 1px solid var(--rule); vertical-align: top; }
 .insp th { color: var(--muted); font-weight: 500; font-size: .78rem; }
@@ -628,7 +639,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
 #menu .mhead, #groups .ghead { display: flex; align-items: center; justify-content: space-between; gap: 4px; height: 24px; margin: 0 0 6px; padding: 0 0 6px; border-bottom: 1px solid var(--rule); box-sizing: content-box; }
 .rail-head-left { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex: 1 1 auto; }
 #menu .mhead h2, #groups .ghead h2 { margin: 0; padding: 0; border: 0; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rail-collapse, .rail-pin { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; min-width: 22px; min-height: 22px; padding: 0; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 4px; cursor: pointer; flex: 0 0 auto; font-size: .76rem; }
+.rail-collapse, .rail-pin { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; min-width: 22px; min-height: 22px; padding: 0; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 2px; cursor: pointer; flex: 0 0 auto; font-size: .76rem; }
 .rail-collapse:hover, .rail-pin:hover { color: var(--strong); background: var(--hover); border-color: var(--rule); }
 .rail-ico { display: block; width: 14px; height: 14px; }
 .rail-collapse[data-state="open"] .rail-pane { fill: currentColor; opacity: .78; }
@@ -637,11 +648,13 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
 .rail-pin[data-pinned="true"] .pin-head { fill: currentColor; }
 .rail-pin[data-pinned="false"] .pin-head { fill: none; }
 .rail-pin[data-pinned="false"] .pin-g { transform: rotate(45deg); transform-origin: 8px 8px; }
-#pv-rail-pill { position: fixed; z-index: 60; pointer-events: none; padding: 3px 8px; border-radius: 4px; background: var(--side); border: 1px solid var(--rule); box-shadow: 0 3px 10px rgba(0, 0, 0, .3); color: var(--strong); font-size: .82rem; font-weight: 600; white-space: nowrap; }
-#pv-rail-ctx { position: fixed; z-index: 70; min-width: 190px; padding: 4px; border-radius: 6px; background: var(--side); border: 1px solid var(--rule); box-shadow: 0 6px 20px rgba(0, 0, 0, .32); display: flex; flex-direction: column; gap: 2px; }
+#pv-rail-pill { position: fixed; z-index: 60; pointer-events: none; padding: 2px 8px; border-radius: 2px; background: var(--side); border: 1px solid var(--rule); box-shadow: 0 2px 10px rgba(0, 0, 0, .3); color: var(--strong); font-size: .82rem; font-weight: 600; white-space: nowrap; }
+#pv-rail-ctx { position: fixed; z-index: 70; min-width: 190px; padding: 2px; border-radius: 2px; background: var(--side); border: 1px solid var(--rule); box-shadow: 0 2px 20px rgba(0, 0, 0, .32); display: flex; flex-direction: column; gap: 2px; }
 #pv-rail-ctx[hidden] { display: none; }
-#pv-rail-ctx button { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--ink); font: inherit; font-size: .84rem; cursor: pointer; }
-#pv-rail-ctx button:hover, #pv-rail-ctx button:focus-visible { background: var(--hover); color: var(--strong); outline: none; }
+#pv-rail-ctx button { display: flex; align-items: center; gap: 2px; width: 100%; text-align: left; padding: 2px 8px; border: 0; border-radius: 2px; background: transparent; color: var(--ink); font: inherit; font-size: .84rem; cursor: pointer; }
+#pv-rail-ctx button:hover { background: var(--hover); color: var(--strong); outline: none; }
+#pv-rail-ctx button:focus, #pv-rail-ctx button:focus-visible { background: var(--sel); color: var(--sel-ink); outline: none; }
+#pv-rail-ctx button:focus .ctx-chk, #pv-rail-ctx button:focus-visible .ctx-chk { color: inherit; }
 #pv-rail-ctx button .ctx-chk { width: 14px; flex: 0 0 14px; text-align: center; color: var(--sel); font-weight: 700; }
 /* Sony-style independent 3-mode Tabs (48px icon rail) and Groups (42px numbered badges) with zero-shift overflow flyouts:
    >= 1440px both open · 1100–1439px Tabs compact / Groups open · 760–1099px both compact. */
@@ -693,6 +706,21 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   body.tabs-compact.groups-compact .csplit[data-mcol="3"] { grid-column: 4; grid-row: 1; }
   body.tabs-compact.groups-compact #detail { grid-column: 5; grid-row: 1; }
 
+  /* 3-pane All settings continuous outline (hides #groups column) */
+  body.no-groups #groups, body.no-groups .csplit[data-mcol="2"] { display: none !important; }
+  body.no-groups:not(.tabs-compact) .cols { grid-template-columns: var(--mw1, 208px) 7px var(--mw3, minmax(260px, 1fr)) 7px minmax(240px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
+  body.no-groups:not(.tabs-compact) #menu { display: block; grid-column: 1; grid-row: 1; }
+  body.no-groups:not(.tabs-compact) .csplit[data-mcol="1"] { display: block; grid-column: 2; grid-row: 1; }
+  body.no-groups:not(.tabs-compact) #items { grid-column: 3; grid-row: 1; }
+  body.no-groups:not(.tabs-compact) .csplit[data-mcol="3"] { grid-column: 4; grid-row: 1; }
+  body.no-groups:not(.tabs-compact) #detail { grid-column: 5; grid-row: 1; }
+  body.no-groups.tabs-compact .cols { grid-template-columns: 48px var(--mw3, minmax(260px, 1fr)) 7px minmax(260px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
+  body.no-groups.tabs-compact .csplit[data-mcol="1"] { display: none !important; }
+  body.no-groups.tabs-compact #menu { display: block; grid-column: 1; grid-row: 1; }
+  body.no-groups.tabs-compact #items { grid-column: 2; grid-row: 1; }
+  body.no-groups.tabs-compact .csplit[data-mcol="3"] { grid-column: 3; grid-row: 1; }
+  body.no-groups.tabs-compact #detail { grid-column: 4; grid-row: 1; }
+
   /* Compact Tabs inner presentation & zero-shift flyout overlay */
   body.tabs-compact:not(.tabs-flyout-open) #menu { padding: 10px 9px 10px 10px; overflow-x: hidden; }
   body.tabs-compact:not(.tabs-flyout-open) #menu .mnote,
@@ -704,7 +732,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   body.tabs-compact:not(.tabs-flyout-open) #menu .rail-head-left { justify-content: center; }
   body.tabs-compact:not(.tabs-flyout-open) #menu #tabs > li { display: flex; justify-content: flex-start; }
   body.tabs-compact:not(.tabs-flyout-open) #menu .sel {
-    width: 28px; height: 28px; min-height: 28px; justify-content: center; align-items: center; padding: 0; border-radius: 4px;
+    width: 28px; height: 28px; min-height: 28px; justify-content: center; align-items: center; padding: 0; border-radius: 2px;
     background: var(--tile-bg);
     color: var(--tile-fg);
     border: 1px solid transparent;
@@ -728,8 +756,17 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   body.tabs-compact:not(.tabs-flyout-open) #menu .sel .ricon svg.rail-svg { display: block; width: 28px; height: 28px; }
   body.tabs-compact.tabs-flyout-open #menu {
     width: var(--mw1, 208px); min-width: var(--mw1, 208px); padding: 10px 8px 10px 10px;
-    z-index: 30; background: var(--side); border-right: 1px solid var(--rule); box-shadow: 6px 0 18px rgba(0, 0, 0, .32);
+    z-index: 30; background: var(--side); border-right: 1px solid var(--rule); box-shadow: none;
   }
+  body.tabs-compact.tabs-flyout-open #groups {
+    position: relative;
+    z-index: 29;
+    transform: translateX(calc(var(--mw1, 208px) - 48px));
+    background: var(--side);
+    border-right: 1px solid var(--rule);
+    box-shadow: 6px 0 18px rgba(0, 0, 0, .32);
+  }
+  body.tabs-compact.tabs-flyout-open .csplit[data-mcol="2"] { pointer-events: none; }
 
   /* Compact Groups inner presentation & zero-shift flyout overlay */
   body.groups-compact:not(.groups-flyout-open) #groups { padding: 10px 4px 10px 5px; overflow-x: hidden; }
@@ -741,7 +778,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   body.groups-compact:not(.groups-flyout-open) #groups .rail-head-left { justify-content: center; }
   body.groups-compact:not(.groups-flyout-open) #groups #glist > li { display: flex; justify-content: flex-start; }
   body.groups-compact:not(.groups-flyout-open) #groups .sel {
-    width: 32px; height: 26px; min-height: 26px; justify-content: center; align-items: center; padding: 0; border-radius: 4px;
+    width: 32px; height: 26px; min-height: 26px; justify-content: center; align-items: center; padding: 0; border-radius: 2px;
     background: transparent; border: 0;
   }
   body.groups-compact.groups-flyout-open #groups {
@@ -749,7 +786,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
     z-index: 29; background: var(--side); border-right: 1px solid var(--rule); box-shadow: 6px 0 18px rgba(0, 0, 0, .32);
   }
   body.groups-compact:not(.groups-flyout-open) #groups .num {
-    width: 32px; height: 24px; border-radius: 4px;
+    width: 32px; height: 24px; border-radius: 2px;
     background: color-mix(in srgb, var(--tab-c, #626c7c) 24%, var(--side));
     color: #e8ecf2;
     border: 1px solid color-mix(in srgb, var(--tab-c, #626c7c) 36%, var(--bg));
@@ -780,6 +817,32 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
     }
   }
 }
+/* Responsive Push (>= 1100px): widen compact rail grid tracks inline so #items/#ilist slides over instead of being covered; < 1100px keeps floating overlay flyout. */
+@media (min-width: 1100px) {
+  body.tabs-compact.tabs-flyout-open:not(.groups-compact) .cols {
+    grid-template-columns: var(--mw1, 208px) var(--mw2, 230px) 7px var(--mw3, minmax(240px, 1fr)) 7px minmax(240px, 1.15fr);
+  }
+  body.tabs-compact.tabs-flyout-open.groups-compact:not(.groups-flyout-open) .cols {
+    grid-template-columns: var(--mw1, 208px) 42px var(--mw3, minmax(260px, 1fr)) 7px minmax(260px, 1.15fr);
+  }
+  body.groups-compact.groups-flyout-open:not(.tabs-compact) .cols {
+    grid-template-columns: var(--mw1, 208px) 7px var(--mw2, 220px) var(--mw3, minmax(240px, 1fr)) 7px minmax(240px, 1.15fr);
+  }
+  body.tabs-compact:not(.tabs-flyout-open).groups-compact.groups-flyout-open .cols {
+    grid-template-columns: 48px var(--mw2, 220px) var(--mw3, minmax(260px, 1fr)) 7px minmax(260px, 1.15fr);
+  }
+  body.tabs-compact.tabs-flyout-open.groups-compact.groups-flyout-open .cols {
+    grid-template-columns: var(--mw1, 208px) var(--mw2, 220px) var(--mw3, minmax(260px, 1fr)) 7px minmax(260px, 1.15fr);
+  }
+  body.tabs-compact.tabs-flyout-open #menu,
+  body.tabs-compact.tabs-flyout-open #groups,
+  body.groups-compact.groups-flyout-open #groups {
+    position: relative;
+    transform: none;
+    box-shadow: none;
+  }
+  body.tabs-compact.tabs-flyout-open .csplit[data-mcol="2"] { pointer-events: auto; }
+}
 /* compact and medium (under 760): one pane at a time */
 @media (max-width: 759px) {
   #strip-rail-pin { display: none !important; }
@@ -789,7 +852,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   .cols[data-show="groups"] #items, .cols[data-show="groups"] #detail,
   .cols[data-show="items"] #groups, .cols[data-show="items"] #detail,
   .cols[data-show="detail"] #groups, .cols[data-show="detail"] #items { display: none; }
-  .back { display: inline-flex; background: var(--field); border: 1px solid var(--rule); border-radius: 3px; padding: 2px 9px; cursor: pointer; font-size: .82rem; min-height: 32px; align-items: center; white-space: nowrap; }
+  .back { display: inline-flex; background: var(--field); border: 1px solid var(--rule); border-radius: 2px; padding: 2px 9px; cursor: pointer; font-size: .82rem; min-height: 32px; align-items: center; white-space: nowrap; }
 }
 @media (pointer: coarse) { .sel, .item > * { min-height: 44px; } .opts li { min-height: 40px; } .chips button, .tools button { min-height: 40px; } .button { min-height: 44px; } details.more > summary { padding: 10px 0; } }
 </style>
@@ -812,6 +875,8 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
     <button class="button" id="findprev" title="Previous match (Shift+Enter)">▲</button><button class="button" id="findnext" title="Next match (Enter)">▼</button></span>
   <div class="pv-prefs" role="group" aria-label="Appearance">
     <select id="pv-theme" aria-label="Theme" title="Theme"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+    <select id="pv-highlight" aria-label="Highlight color" title="Highlight color"><option value="orange">Orange</option><option value="theme">Theme</option><option value="custom">Custom</option></select>
+    <input id="pv-hi-color" type="color" value="#f2762e" aria-label="Custom highlight color" title="Custom highlight color" hidden>
     <select id="pv-density" aria-label="Row density" title="Row density"><option value="std">Standard</option><option value="compact">Compact</option></select>
     <button class="button" id="pv-zoom-dec" type="button" title="Smaller text (Cmd/Ctrl -)" aria-label="Smaller text">−</button>
     <span class="key" id="pv-zoom-pct">100%</span>
@@ -854,7 +919,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   <section class="lay-detail" id="lay-detail" aria-label="Selected detail"></section>
 </div>
 <div class="box" id="box" role="dialog" aria-modal="true" aria-label="Frame">
-  <img id="big" alt="">
+  <img id="big" alt="" tabindex="-1">
   <div class="cap" id="cap"></div>
   <div class="bar2"><button id="prev">← Prev</button><a id="file-link" target="_blank" rel="noopener">Open file</a><button id="next">Next →</button><button id="close">Close</button></div>
 </div>
@@ -1015,7 +1080,7 @@ async function unpackCameraData(raw) {
   if (strs && d && d.records) {
     for (const r of Object.values(d.records)) {
       if (!r || typeof r !== "object") continue;
-      for (const fld of ["help", "guide", "affects", "g", "note"]) {
+      for (const fld of ["n", "help", "guide", "affects", "g", "note"]) {
         if (typeof r[fld] === "number") r[fld] = strs[r[fld]] ?? "";
       }
       if (Array.isArray(r.oh)) {
@@ -1212,6 +1277,83 @@ const tabsNow = () => SETS[MENU_NOW] || SETS[MENU_NAMES[0]] || SETS[""];
 // been through JSON, and the rows filled above are the ones in DATA.menus
 DATA.menu = tabsNow();
 const MEM_ROW_NAMES = new Set(["Recall Camera Setting", "Camera Set. Memory"]);
+function pvFindMenuNodeTarget(wantLabel) {
+  const order = MENU_NAMES.length
+    ? [MENU_NOW, ...MENU_NAMES.filter((m) => m !== MENU_NOW)]
+    : [""];
+  const nodeHasSettings = (n) => (n.recs || []).some((k) => R[k] && isVisibleRec(R[k]))
+    || (n.subs || []).some((s) => (s.keys || []).some((k) => R[k] && isVisibleRec(R[k])))
+    || (n.kids || []).some(nodeHasSettings);
+  const findInRows = (nodes, anc) => {
+    for (const node of nodes || []) {
+      if (node.l === wantLabel && nodeHasSettings(node)) {
+        return { node, anc };
+      }
+      const sub = findInRows(node.kids, [...anc, node.id]);
+      if (sub) return sub;
+    }
+    return null;
+  };
+  for (const menuName of order) {
+    const tabs = menuName ? (SETS[menuName] || []) : (DATA.menu || []);
+    for (const t of tabs) {
+      if (t.kind) continue;
+      for (const g of t.groups || []) {
+        if (g.kind) continue;
+        const hit = findInRows(g.rows, []);
+        if (hit) {
+          return {
+            menuName,
+            tabName: t.tab,
+            groupId: "g:" + g.name,
+            nodeId: hit.node.id,
+            ancestorIds: hit.anc,
+          };
+        }
+      }
+    }
+  }
+  return null;
+}
+function pvHasRecMediaIqLink() {
+  return Boolean(pvFindMenuNodeTarget("Image Quality Settings") && pvFindMenuNodeTarget("Rec. Media Settings"));
+}
+function pvJumpToMenuNode(wantLabel) {
+  let target = pvFindMenuNodeTarget(wantLabel);
+  if (!target) return false;
+  const curTabObj = (DATA.menu || []).find((t) => t.tab === state.tab);
+  const stayInAll = Boolean(!state.q && curTabObj && curTabObj.kind === "all_settings");
+  if (target.menuName && target.menuName !== MENU_NOW && SETS[target.menuName]) {
+    MENU_NOW = target.menuName;
+    DATA.menu = tabsNow();
+    state.open.clear();
+    menuTitle();
+    updateHiddenBtn();
+    drawMenuPicker();
+    target = pvFindMenuNodeTarget(wantLabel);
+    if (!target) return false;
+  }
+  if (state.q) {
+    state.q = "";
+    if ($("q")) $("q").value = "";
+  }
+  if (stayInAll) {
+    const allTab = (DATA.menu || []).find((t) => t.kind === "all_settings");
+    if (allTab) state.tab = allTab.tab;
+    state.allClosed.delete("all-tab:" + target.tabName);
+    state.allClosed.delete("all-grp:" + target.tabName + ":" + target.groupId);
+  } else {
+    state.tab = target.tabName;
+    state.group = target.groupId;
+  }
+  for (const aid of target.ancestorIds) state.open.add(aid);
+  state.open.add(target.nodeId);
+  state.item = target.nodeId;
+  show("items");
+  draw();
+  intoView("ilist", "center");
+  return true;
+}
 const MEM_ROW_REC_KEYS = (() => {
   const keys = new Set();
   const collectAll = (node) => {
@@ -1507,7 +1649,7 @@ $("cmp-show").addEventListener("change", (e) => setCompare(+e.target.value, CMP.
 $("cmp-with").addEventListener("change", (e) => { const v = e.target.value; setCompare(CMP.show, /^\d+$/.test(v) ? +v : v); });
 
 // every visit starts on All: a filter kept from the last visit hid most of the page (2026-11-03)
-const state = { tab: (DATA.menu.find((t) => !t.special) || DATA.menu[0]).tab, group: null, item: null, filter: "all", q: "", searchScope: "all", open: new Set(),
+const state = { tab: (DATA.menu.find((t) => !t.special) || DATA.menu[0]).tab, group: null, item: null, filter: "all", q: "", searchScope: "all", open: new Set(), allClosed: new Set(),
   pane: {} };          // pane: a two-pane screen's row (its node id) -> the label of the rail entry whose pane is shown
 function fileLabel(name, fileObj = null) {
   const vs = fileObj ? videoSystem(fileObj) : "";
@@ -1777,7 +1919,7 @@ function selectItemInPlace(nid, openMobile = false) {
   }
   state.item = nid;
   if (openMobile) show("detail");
-  detail(it, currentTabName, currentGroupObj);
+  detail(it, it._tabName || currentTabName, it._groupObj || currentGroupObj);
   syncHash(true);
   return true;
 }
@@ -1841,6 +1983,118 @@ let pvHoverExpandGroups = false;
 let pvTabsHoverIn = 0, pvTabsHoverOut = 0;
 let pvGroupsHoverIn = 0, pvGroupsHoverOut = 0;
 let pvLastInputKbd = false;
+let pvSuppressRailAutoExpand = false;
+let pvLastWorkspaceFocus = null;
+const pvIsVisible = (node) => {
+  if (!node || node.disabled || node.hidden || (node.closest && node.closest("[hidden]"))) return false;
+  if (typeof node.getClientRects === "function" && node.getClientRects().length === 0) return false;
+  const cs = typeof getComputedStyle === "function" ? getComputedStyle(node) : null;
+  if (cs && (cs.display === "none" || cs.visibility === "hidden")) return false;
+  return true;
+};
+const pvTopControls = () => {
+  const top = $("top");
+  if (!top) return [];
+  return [...top.querySelectorAll('button:not(:disabled), select:not(:disabled), input:not(:disabled):not([type="file"]):not([hidden]), a[href]')].filter(pvIsVisible);
+};
+const pvFocusTop = (preferred = null) => {
+  const active = document.activeElement;
+  if (active && active.closest && active.closest("#cols, #lay")) pvLastWorkspaceFocus = active;
+  const ctrls = pvTopControls();
+  if (!ctrls.length) return false;
+  const menusEl = $("menus");
+  const activeM = menusEl && !menusEl.hidden ? (menusEl.querySelector('button[aria-pressed="true"]') || menusEl.querySelector("button")) : null;
+  const target = (preferred && ctrls.includes(preferred)) ? preferred
+    : (activeM && ctrls.includes(activeM)) ? activeM
+    : ctrls[0];
+  target.focus({ preventScroll: true });
+  return true;
+};
+const pvReturnToWorkspace = () => {
+  if (pvLastWorkspaceFocus && pvLastWorkspaceFocus.isConnected !== false && pvIsVisible(pvLastWorkspaceFocus)) {
+    pvLastWorkspaceFocus.focus({ preventScroll: true });
+    return;
+  }
+  if ($("cols") && !$("cols").hidden) {
+    const pane = $(pvPaneFocus) || $("items");
+    const target = (pane && (
+      pane.querySelector('button.sel[aria-current="true"]')
+      || pane.querySelector('.item[aria-current="true"]')
+      || pane.querySelector("button.sel")
+      || pane.querySelector(".item")
+      || [...pane.querySelectorAll("button:not(:disabled)")].find(pvIsVisible)
+    ))
+      || (state.item && [...$("ilist").querySelectorAll(".item")].find((b) => b.getAttribute("data-id") === state.item))
+      || $("tabs").querySelector("button.sel");
+    if (target && target.focus) target.focus({ preventScroll: true });
+    return;
+  }
+  if ($("lay") && !$("lay").hidden) {
+    const target = ($("tree") && ($("tree").querySelector('.row[aria-current="true"]') || $("tree").querySelector(".row"))) || $("ltree");
+    if (target && target.focus) target.focus({ preventScroll: true });
+  }
+};
+const pvOnTopKey = (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const t = e.target;
+  if (!t) return;
+  if (e.key === "Escape") {
+    if (t.id === "q" && (t.value || state.q)) return;
+    if (t.id === "goto" || t.id === "findq") return;
+    e.preventDefault();
+    e.stopPropagation();
+    pvReturnToWorkspace();
+    return;
+  }
+  if (e.key === "ArrowDown") {
+    if (t.tagName === "SELECT") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (t.closest && t.closest("#menus") && (!pvLastWorkspaceFocus || ($("menu") && $("menu").contains(pvLastWorkspaceFocus)))) {
+      setPvPaneFocus("menu");
+      const curT = $("tabs").querySelector('button.sel[aria-current="true"]') || $("tabs").querySelector("button.sel");
+      if (curT) { curT.focus({ preventScroll: true }); return; }
+    }
+    pvReturnToWorkspace();
+    return;
+  }
+  if (e.key === "ArrowUp") {
+    if (t.tagName === "SELECT") return;
+    e.preventDefault();
+    return;
+  }
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    const dir = e.key === "ArrowRight" ? 1 : -1;
+    if (t.tagName === "INPUT" && t.type !== "button" && t.type !== "checkbox") {
+      const val = t.value || "";
+      const s0 = typeof t.selectionStart === "number" ? t.selectionStart : (dir < 0 ? 0 : val.length);
+      const s1 = typeof t.selectionEnd === "number" ? t.selectionEnd : s0;
+      if (val.length > 0 && ((dir < 0 && (s0 > 0 || s1 > 0)) || (dir > 0 && (s0 < val.length || s1 < val.length)))) return;
+    }
+    const menusEl = $("menus");
+    if (menusEl && t.closest && t.closest("#menus")) {
+      const mBtns = [...menusEl.querySelectorAll("button:not(:disabled)")];
+      let mi = mBtns.indexOf(t);
+      if (mi < 0) mi = mBtns.findIndex((b) => b.getAttribute("aria-pressed") === "true");
+      const nextMi = mi + dir;
+      if (mi >= 0 && nextMi >= 0 && nextMi < mBtns.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        mBtns[nextMi].click();
+        const activeM = menusEl.querySelector('button[aria-pressed="true"]') || mBtns[nextMi];
+        if (activeM) activeM.focus({ preventScroll: true });
+        return;
+      }
+    }
+    const ctrls = pvTopControls();
+    const ci = ctrls.indexOf(t);
+    if (ci >= 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      ctrls[(ci + dir + ctrls.length) % ctrls.length].focus({ preventScroll: true });
+    }
+  }
+};
 
 function pvTabsEffectiveMode() {
   const vw = typeof window !== "undefined" ? window.innerWidth : 1480;
@@ -1907,19 +2161,19 @@ function pvRailIconNode(kind) {
     svg.append(s("polygon", { points: "10.0,3.35 11.91,7.72 16.66,8.19 13.09,11.35 14.11,16.01 10.0,13.60 5.89,16.01 6.91,11.35 3.34,8.19 8.09,7.72", stroke: "currentColor", "stroke-width": "0.9" }));
   } else if (kind === "home") {
     svg.append(
-      s("path", { d: "M10 3.0 L2.8 9.6 H4.8 V16.0 A0.9 0.9 0 0 0 5.7 16.9 H14.3 A0.9 0.9 0 0 0 15.2 16.0 V9.6 H17.2 Z", stroke: "currentColor", "stroke-width": "0.8" }),
-      s("rect", { x: "8.3", y: "11.8", width: "3.4", height: "5.2", rx: "0.5", fill: cut }),
+      s("path", { d: "M10 3.0 L2.8 9.6 H4.8 V16.25 A0.55 0.55 0 0 0 5.35 16.8 H14.65 A0.55 0.55 0 0 0 15.2 16.25 V9.6 H17.2 Z", stroke: "currentColor", "stroke-width": "0.8" }),
+      s("rect", { x: "8.3", y: "11.8", width: "3.4", height: "5.2", rx: "0.4", fill: cut }),
     );
   } else if (kind === "camera-still") {
     svg.append(
-      s("path", { d: "M3.2 8.0 A1.8 1.8 0 0 1 5.0 6.2 H6.7 L7.9 4.1 H12.1 L13.3 6.2 H15.0 A1.8 1.8 0 0 1 16.8 8.0 V14.0 A1.8 1.8 0 0 1 15.0 15.8 H5.0 A1.8 1.8 0 0 1 3.2 14.0 Z" }),
+      s("path", { d: "M3.2 7.2 A1.0 1.0 0 0 1 4.2 6.2 H6.7 L7.9 4.1 H12.1 L13.3 6.2 H15.8 A1.0 1.0 0 0 1 16.8 7.2 V14.8 A1.0 1.0 0 0 1 15.8 15.8 H4.2 A1.0 1.0 0 0 1 3.2 14.8 Z" }),
       s("circle", { cx: "10", cy: "11.0", r: "3.15", fill: cut }),
       s("circle", { cx: "10", cy: "11.0", r: "1.55" }),
       s("circle", { cx: "14.8", cy: "8.2", r: "0.8", fill: cut }),
     );
   } else if (kind === "camera-movie") {
     svg.append(
-      s("rect", { x: "2.9", y: "5.7", width: "9.3", height: "8.6", rx: "1.85" }),
+      s("rect", { x: "2.9", y: "5.7", width: "9.3", height: "8.6", rx: "1.0" }),
       s("polygon", { points: "12.4,8.6 17.1,5.9 17.1,14.1 12.4,11.4", stroke: "currentColor", "stroke-width": "0.8" }),
       s("circle", { cx: "6.0", cy: "8.7", r: "1.4", fill: cut }),
       s("line", { x1: "12.25", y1: "6.6", x2: "12.25", y2: "13.4", stroke: cut, "stroke-width": "0.95" }),
@@ -1927,8 +2181,8 @@ function pvRailIconNode(kind) {
   } else if (kind === "exposure") {
     // Eased ~60% fill so optical weight matches curved icons beside it
     svg.append(
-      s("rect", { x: "4.3", y: "4.3", width: "11.4", height: "11.4", rx: "1.8", fill: cut, stroke: "currentColor", "stroke-width": "1.35" }),
-      s("path", { d: "M4.3 15.5 L15.5 4.3 H6.1 A1.8 1.8 0 0 0 4.3 6.1 Z" }),
+      s("rect", { x: "4.3", y: "4.3", width: "11.4", height: "11.4", rx: "0.85", fill: cut, stroke: "currentColor", "stroke-width": "1.35" }),
+      s("path", { d: "M4.3 15.5 L15.5 4.3 H5.15 A0.85 0.85 0 0 0 4.3 5.15 Z" }),
       s("line", { x1: "5.9", y1: "7.6", x2: "9.2", y2: "7.6", stroke: cut, "stroke-width": "1.35" }),
       s("line", { x1: "7.55", y1: "5.95", x2: "7.55", y2: "9.25", stroke: cut, "stroke-width": "1.35" }),
       s("line", { x1: "10.8", y1: "12.7", x2: "14.1", y2: "12.7", stroke: "currentColor", "stroke-width": "1.35" }),
@@ -1950,9 +2204,18 @@ function pvRailIconNode(kind) {
   } else if (kind === "setup") {
     svg.append(
       s("path", { d: "M7.5 7.1 V5.3 A1.0 1.0 0 0 1 8.5 4.3 H11.5 A1.0 1.0 0 0 1 12.5 5.3 V7.1", fill: "none", stroke: "currentColor", "stroke-width": "1.55" }),
-      s("rect", { x: "3.2", y: "6.9", width: "13.6", height: "8.9", rx: "1.75" }),
-      s("line", { x1: "3.1", y1: "10.9", x2: "16.9", y2: "10.9", stroke: cut, "stroke-width": "1.2" }),
-      s("rect", { x: "8.65", y: "9.45", width: "2.7", height: "2.9", rx: "0.55", fill: cut }),
+      s("rect", { x: "3.2", y: "6.9", width: "13.6", height: "8.9", rx: "0.9" }),
+      s("line", { x1: "3.2", y1: "10.9", x2: "16.8", y2: "10.9", stroke: cut, "stroke-width": "1.2" }),
+      s("rect", { x: "8.65", y: "9.45", width: "2.7", height: "2.9", rx: "0.4", fill: cut }),
+    );
+  } else if (kind === "sliders") {
+    svg.append(
+      s("line", { x1: "3.6", y1: "7.0", x2: "16.4", y2: "7.0", stroke: "currentColor", "stroke-width": "1.75" }),
+      s("line", { x1: "3.6", y1: "13.0", x2: "16.4", y2: "13.0", stroke: "currentColor", "stroke-width": "1.75" }),
+      s("circle", { cx: "7.4", cy: "7.0", r: "2.75", fill: cut }),
+      s("circle", { cx: "7.4", cy: "7.0", r: "1.85" }),
+      s("circle", { cx: "12.6", cy: "13.0", r: "2.75", fill: cut }),
+      s("circle", { cx: "12.6", cy: "13.0", r: "1.85" }),
     );
   } else if (kind === "memories") {
     svg.append(
@@ -1961,10 +2224,23 @@ function pvRailIconNode(kind) {
       s("rect", { x: "9.1", y: "5.5", width: "1.35", height: "3.1", rx: "0.35", fill: cut }),
       s("rect", { x: "11.4", y: "6.4", width: "1.35", height: "2.2", rx: "0.35", fill: cut }),
     );
+  } else if (kind === "edits") {
+    svg.append(
+      s("polygon", { points: "12.6,3.7 16.3,7.4 8.7,15.0 5.0,11.3", stroke: "currentColor", "stroke-width": "0.7" }),
+      s("line", { x1: "11.1", y1: "5.2", x2: "14.8", y2: "8.9", stroke: cut, "stroke-width": "1.05" }),
+      s("polygon", { points: "4.5,11.9 8.1,15.5 3.7,16.3" }),
+      s("line", { x1: "10.5", y1: "16.0", x2: "16.2", y2: "16.0", stroke: "currentColor", "stroke-width": "1.45" }),
+    );
+  } else if (kind === "ftp") {
+    svg.append(
+      s("path", { d: "M3.0 5.1 A0.9 0.9 0 0 1 3.9 4.2 H8.1 L9.7 6.2 H16.1 A0.9 0.9 0 0 1 17.0 7.1 V14.9 A0.9 0.9 0 0 1 16.1 15.8 H3.9 A0.9 0.9 0 0 1 3.0 14.9 Z" }),
+      s("polygon", { points: "10.0,7.5 13.1,10.8 6.9,10.8", fill: cut }),
+      s("rect", { x: "9.05", y: "10.4", width: "1.9", height: "3.8", rx: "0.25", fill: cut }),
+    );
   } else {
     // Tightened width (x=4.4..15.6) to balance visual weight across the rail
     for (const [y, nx] of [[4.4, 7.3], [8.6, 11.9], [12.8, 9.2]]) {
-      svg.append(s("rect", { x: "4.4", y, width: "11.2", height: "2.85", rx: "0.85" }));
+      svg.append(s("rect", { x: "4.4", y, width: "11.2", height: "2.85", rx: "0.55" }));
       svg.append(s("rect", { x: nx, y, width: "1.15", height: "2.85", fill: cut }));
     }
   }
@@ -2033,8 +2309,8 @@ function pvRailApply() {
   const gMode = inMenu ? pvGroupsEffectiveMode() : "open";
   const tabsCompact = tMode !== "open";
   const groupsCompact = gMode !== "open";
-  const tabsFlyout = tMode === "auto" && (pvKbdExpandTabs || pvHoverExpandTabs);
-  const groupsFlyout = gMode === "auto" && !tabsFlyout && (pvKbdExpandGroups || pvHoverExpandGroups);
+  const tabsFlyout = inMenu && tMode === "auto" && (pvKbdExpandTabs || pvHoverExpandTabs);
+  const groupsFlyout = inMenu && gMode === "auto" && (tabsFlyout || pvKbdExpandGroups || pvHoverExpandGroups);
   document.body.classList.toggle("tabs-compact", tabsCompact);
   document.body.classList.toggle("groups-compact", groupsCompact);
   document.body.classList.toggle("tabs-flyout-open", tabsFlyout);
@@ -2079,33 +2355,67 @@ function initPvRail() {
   menuEl.dataset.railInit = "1";
   document.addEventListener("pointerdown", () => { pvLastInputKbd = false; }, true);
   document.addEventListener("keydown", () => { pvLastInputKbd = true; }, true);
-  if (colBtn) colBtn.addEventListener("click", (e) => { e.stopPropagation(); pvToggleTabsRail(); });
+  document.addEventListener("focusin", (e) => {
+    if (e.target && e.target.closest && e.target.closest("#cols, #lay")) pvLastWorkspaceFocus = e.target;
+  }, true);
+  const topEl = $("top"), menusHost = $("menus");
+  if (topEl && !topEl.dataset.topKeyInit) {
+    topEl.dataset.topKeyInit = "1";
+    topEl.addEventListener("keydown", pvOnTopKey);
+  }
+  if (menusHost && (!topEl || !topEl.contains(menusHost)) && !menusHost.dataset.topKeyInit) {
+    menusHost.dataset.topKeyInit = "1";
+    menusHost.addEventListener("keydown", pvOnTopKey);
+  }
+  if (colBtn) colBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    pvSetTabsMode(pvTabsEffectiveMode() === "collapsed" ? "open" : "collapsed");
+  });
   if (pinBtn) pinBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     pvSetTabsMode(pvTabsEffectiveMode() === "open" ? "auto" : "open");
   });
-  if (grpColBtn) grpColBtn.addEventListener("click", (e) => { e.stopPropagation(); pvToggleGroupsRail(); });
+  if (grpColBtn) grpColBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    pvSetGroupsMode(pvGroupsEffectiveMode() === "collapsed" ? "open" : "collapsed");
+  });
   if (grpPinBtn) grpPinBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     pvSetGroupsMode(pvGroupsEffectiveMode() === "open" ? "auto" : "open");
   });
   if (stripPin) stripPin.addEventListener("click", (e) => { e.stopPropagation(); pvToggleTabsRail(); });
   let ctxCleanup = null;
-  const closeRailCtx = () => {
+  let ctxAnchor = null;
+  const closeRailCtx = (restoreFocus = false) => {
+    const anchor = ctxAnchor;
+    ctxAnchor = null;
     if (ctxCleanup) {
       const fn = ctxCleanup;
       ctxCleanup = null;
       fn();
     }
-    const m = $("pv-rail-ctx");
+    const m = document.querySelector("#pv-rail-ctx");
     if (m) m.remove();
+    if (restoreFocus && anchor && anchor.isConnected !== false && !anchor.hidden && anchor.focus) {
+      pvSuppressRailAutoExpand = true;
+      try { anchor.focus({ preventScroll: true }); } finally { pvSuppressRailAutoExpand = false; }
+    }
   };
   const openRailCtx = (anchor, isTabs) => {
-    closeRailCtx();
+    closeRailCtx(false);
+    ctxAnchor = anchor;
     const cur = isTabs ? pvTabsEffectiveMode() : pvGroupsEffectiveMode();
     const apply = (mode) => {
-      closeRailCtx();
+      closeRailCtx(false);
       if (isTabs) pvSetTabsMode(mode); else pvSetGroupsMode(mode);
+      const fallback = isTabs
+        ? (!($("rail-collapse")?.hidden) ? $("rail-collapse") : $("rail-pin"))
+        : (!($("grp-rail-collapse")?.hidden) ? $("grp-rail-collapse") : $("grp-rail-pin"));
+      const target = (anchor && anchor.isConnected !== false && !anchor.hidden) ? anchor : fallback;
+      if (target && target.isConnected !== false && !target.hidden && target.focus) {
+        pvSuppressRailAutoExpand = true;
+        try { target.focus({ preventScroll: true }); } finally { pvSuppressRailAutoExpand = false; }
+      }
     };
     const menu = el("div", { id: "pv-rail-ctx", role: "menu", "aria-label": isTabs ? "Tabs column mode" : "Groups column mode" },
       ...[
@@ -2127,17 +2437,43 @@ function initPvRail() {
     const top = Math.max(6, Math.min(window.innerHeight - mh - 6, ar.bottom + 4));
     menu.style.left = `${Math.round(left)}px`;
     menu.style.top = `${Math.round(top)}px`;
-    const first = menu.querySelector("button");
-    if (first) first.focus({ preventScroll: true });
+    const btns = [...menu.querySelectorAll("button")];
+    const initBtn = menu.querySelector('button[aria-checked="true"]') || btns[0];
+    if (initBtn) initBtn.focus({ preventScroll: true });
     let closed = false;
+    const onMenuKey = (ev) => {
+      if (!btns.length) return;
+      const idx = btns.indexOf(document.activeElement);
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const dir = ev.key === "ArrowDown" ? 1 : -1;
+        btns[(Math.max(0, idx) + dir + btns.length) % btns.length].focus({ preventScroll: true });
+      } else if (ev.key === "Home" || ev.key === "End") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        btns[ev.key === "Home" ? 0 : btns.length - 1].focus({ preventScroll: true });
+      } else if (ev.key === "Tab") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const dir = ev.shiftKey ? -1 : 1;
+        const ni = idx < 0 ? (ev.shiftKey ? btns.length - 1 : 0) : (idx + dir + btns.length) % btns.length;
+        btns[ni].focus({ preventScroll: true });
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeRailCtx(true);
+      }
+    };
+    menu.addEventListener("keydown", onMenuKey);
     const onDocClick = (ev) => {
-      if (!menu.contains(ev.target)) closeRailCtx();
+      if (!menu.contains(ev.target)) closeRailCtx(false);
     };
     const onDocKey = (ev) => {
       if (ev.key === "Escape") {
         ev.preventDefault();
         ev.stopPropagation();
-        closeRailCtx();
+        closeRailCtx(true);
       }
     };
     const timer = setTimeout(() => {
@@ -2148,6 +2484,7 @@ function initPvRail() {
     ctxCleanup = () => {
       closed = true;
       clearTimeout(timer);
+      menu.removeEventListener("keydown", onMenuKey);
       document.removeEventListener("pointerdown", onDocClick, true);
       document.removeEventListener("keydown", onDocKey, true);
     };
@@ -2160,47 +2497,83 @@ function initPvRail() {
       openRailCtx(btn, isTabs);
     });
   }
+  let pvHoverPrevFocus = null;
+  let pvHoverFocusedEl = null;
+  const pvFocusHoverRail = (container) => {
+    const prev = document.activeElement;
+    if (prev && !menuEl.contains(prev) && !grpEl.contains(prev)) pvHoverPrevFocus = prev;
+    const target = container.querySelector('button.sel[aria-current="true"]') || container.querySelector("button.sel");
+    if (target && target.focus) {
+      pvHoverFocusedEl = target;
+      pvSuppressRailAutoExpand = true;
+      try { target.focus({ preventScroll: true }); } finally { pvSuppressRailAutoExpand = false; }
+    }
+  };
+  const pvRestoreHoverFocus = () => {
+    if (pvHoverFocusedEl && document.activeElement === pvHoverFocusedEl && pvHoverPrevFocus && pvHoverPrevFocus.isConnected !== false && pvHoverPrevFocus.focus) {
+      pvSuppressRailAutoExpand = true;
+      try { pvHoverPrevFocus.focus({ preventScroll: true }); } finally { pvSuppressRailAutoExpand = false; }
+    }
+    pvHoverPrevFocus = null;
+    pvHoverFocusedEl = null;
+  };
+  const pvCloseHoverTabs = () => {
+    pvHoverExpandTabs = false;
+    pvRailApply();
+    if (!pvHoverExpandGroups) pvRestoreHoverFocus();
+  };
+  const pvCloseHoverGroups = () => {
+    pvHoverExpandGroups = false;
+    pvRailApply();
+    if (!pvHoverExpandTabs) pvRestoreHoverFocus();
+  };
   menuEl.addEventListener("mouseenter", () => {
     clearTimeout(pvTabsHoverOut);
+    clearTimeout(pvGroupsHoverOut);
     if (pvTabsEffectiveMode() !== "auto" || pvHoverExpandTabs) return;
     clearTimeout(pvTabsHoverIn);
     pvTabsHoverIn = setTimeout(() => {
       pvHoverExpandTabs = true;
-      pvHoverExpandGroups = false;
-      clearTimeout(pvGroupsHoverIn); clearTimeout(pvGroupsHoverOut);
       pvRailApply();
+      pvFocusHoverRail($("tabs"));
     }, 200);
   });
   menuEl.addEventListener("mouseleave", () => {
     clearTimeout(pvTabsHoverIn);
     if (!pvHoverExpandTabs) return;
     clearTimeout(pvTabsHoverOut);
-    pvTabsHoverOut = setTimeout(() => { pvHoverExpandTabs = false; pvRailApply(); }, 250);
+    pvTabsHoverOut = setTimeout(pvCloseHoverTabs, 250);
   });
   grpEl.addEventListener("mouseenter", () => {
     clearTimeout(pvGroupsHoverOut);
+    clearTimeout(pvTabsHoverOut);
     if (pvGroupsEffectiveMode() !== "auto" || pvHoverExpandGroups) return;
     clearTimeout(pvGroupsHoverIn);
     pvGroupsHoverIn = setTimeout(() => {
       pvHoverExpandGroups = true;
-      pvHoverExpandTabs = false;
-      clearTimeout(pvTabsHoverIn); clearTimeout(pvTabsHoverOut);
       pvRailApply();
+      pvFocusHoverRail($("glist"));
     }, 200);
   });
   grpEl.addEventListener("mouseleave", () => {
     clearTimeout(pvGroupsHoverIn);
-    if (!pvHoverExpandGroups) return;
-    clearTimeout(pvGroupsHoverOut);
-    pvGroupsHoverOut = setTimeout(() => { pvHoverExpandGroups = false; pvRailApply(); }, 250);
+    if (pvHoverExpandGroups) {
+      clearTimeout(pvGroupsHoverOut);
+      pvGroupsHoverOut = setTimeout(pvCloseHoverGroups, 250);
+    }
+    if (pvHoverExpandTabs) {
+      clearTimeout(pvTabsHoverOut);
+      pvTabsHoverOut = setTimeout(pvCloseHoverTabs, 250);
+    }
   });
   menuEl.addEventListener("focusin", (e) => {
     setPvPaneFocus("menu");
-    if (pvLastInputKbd && pvTabsEffectiveMode() === "auto") {
+    if (!pvSuppressRailAutoExpand) pvHoverFocusedEl = null;
+    if (!pvSuppressRailAutoExpand && pvLastInputKbd && pvTabsEffectiveMode() === "auto") {
       pvKbdExpandTabs = true;
       pvKbdExpandGroups = false;
       pvRailApply();
-    } else if (pvLastInputKbd && pvTabsEffectiveMode() === "collapsed") {
+    } else if (!pvSuppressRailAutoExpand && pvLastInputKbd && pvTabsEffectiveMode() === "collapsed") {
       const btn = e.target && e.target.closest && e.target.closest("button.sel");
       if (btn) pvShowRailPill(btn, btn.getAttribute("title") || btn.textContent || "");
     }
@@ -2215,11 +2588,12 @@ function initPvRail() {
   });
   grpEl.addEventListener("focusin", (e) => {
     setPvPaneFocus("groups");
-    if (pvLastInputKbd && pvGroupsEffectiveMode() === "auto") {
+    if (!pvSuppressRailAutoExpand) pvHoverFocusedEl = null;
+    if (!pvSuppressRailAutoExpand && pvLastInputKbd && pvGroupsEffectiveMode() === "auto") {
       pvKbdExpandGroups = true;
       pvKbdExpandTabs = false;
       pvRailApply();
-    } else if (pvLastInputKbd && pvGroupsEffectiveMode() === "collapsed") {
+    } else if (!pvSuppressRailAutoExpand && pvLastInputKbd && pvGroupsEffectiveMode() === "collapsed") {
       const btn = e.target && e.target.closest && e.target.closest("button.sel");
       if (btn) pvShowRailPill(btn, btn.getAttribute("title") || btn.textContent || "");
     }
@@ -2248,10 +2622,12 @@ function initPvRail() {
       });
     }
   }
+  const isVisibleDetailEl = (node) => !node.closest("[hidden]") && node.getClientRects().length > 0;
   const focusDetailPane = () => {
+    show("detail");
     setPvPaneFocus("detail");
     const dbody = $("dbody");
-    const target = (dbody && (dbody.querySelector(".opts li.on, .opts li.has, button:not(:disabled), a[href], [tabindex='0']"))) || $("detail");
+    const target = (dbody && [...dbody.querySelectorAll(".opts li.on, .opts li.has, button:not(:disabled), a[href], [tabindex='0']")].find(isVisibleDetailEl)) || $("detail");
     if (target) target.focus({ preventScroll: false });
   };
   $("detail").addEventListener("keydown", (e) => {
@@ -2259,17 +2635,24 @@ function initPvRail() {
     if (e.target && e.target.closest && e.target.closest("input, select, textarea")) return;
     if (e.key === "ArrowLeft" || e.key === "Escape") {
       e.preventDefault();
+      show("items");
       setPvPaneFocus("items");
       if (state.item) refocusItem(state.item);
       return;
     }
+    if (e.key === "Enter") {
+      const li = e.target && e.target.closest && e.target.closest(".opts li.has");
+      if (li && !isVisibleDetailEl(li)) { e.preventDefault(); e.stopPropagation(); }
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      const opts = [...$("dbody").querySelectorAll(".opts li.has")];
+      const opts = [...$("dbody").querySelectorAll(".opts li.has")].filter(isVisibleDetailEl);
       if (!opts.length) return;
       const inOpts = e.target && e.target.closest && e.target.closest(".opts");
       if (!inOpts && e.target !== $("detail")) return;
       e.preventDefault();
-      const curIdx = opts.findIndex((li) => li.classList.contains("on") || li === e.target);
+      let curIdx = opts.indexOf(e.target);
+      if (curIdx < 0) curIdx = opts.findIndex((li) => li.classList.contains("on"));
       const nextIdx = Math.max(0, Math.min(opts.length - 1, (curIdx >= 0 ? curIdx : 0) + (e.key === "ArrowDown" ? 1 : -1)));
       const nextOpt = opts[nextIdx];
       if (nextOpt) { nextOpt.click(); nextOpt.focus({ preventScroll: false }); }
@@ -2287,60 +2670,92 @@ function initPvRail() {
     if (fresh) fresh.focus({ preventScroll: false });
   };
   menuEl.addEventListener("keydown", (e) => {
-    const inMenus = !!(e.target && e.target.closest && e.target.closest("#menus"));
-    if (inMenus) {
-      const mBtns = [...$("menus").querySelectorAll("button")];
-      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        e.preventDefault();
-        setPvPaneFocus("menu");
-        if (mBtns.length) {
-          let mi = mBtns.indexOf(e.target);
-          if (mi < 0) mi = mBtns.findIndex((b) => b.getAttribute("aria-pressed") === "true");
-          const nextM = mBtns[Math.max(0, Math.min(mBtns.length - 1, (mi >= 0 ? mi : 0) + (e.key === "ArrowRight" ? 1 : -1)))];
-          if (nextM) {
-            nextM.click();
-            const activeM = $("menus").querySelector('button[aria-pressed="true"]') || nextM;
-            if (activeM) activeM.focus();
-          }
-        }
-        return;
-      }
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setPvPaneFocus("menu");
-        const curT = $("tabs").querySelector('button.sel[aria-current="true"]') || $("tabs").querySelector("button.sel");
-        if (curT) curT.focus();
-        return;
-      }
-      if (e.key === "ArrowUp") { e.preventDefault(); return; }
-      if (e.key === "Escape") { e.preventDefault(); pvRailClearKbd(); setPvPaneFocus("items"); if (state.item) refocusItem(state.item); return; }
-    }
+    if (e.target && e.target.closest && e.target.closest("#menus")) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       setPvPaneFocus("menu");
-      if (e.key === "ArrowUp" && !$("menus").hidden) {
+      if (e.key === "ArrowUp") {
         const btns = [...$("tabs").querySelectorAll("button.sel")];
-        const i = btns.findIndex((b) => b.getAttribute("aria-current") === "true");
+        const hitBtn = e.target && e.target.closest ? e.target.closest("button.sel") : e.target;
+        let i = btns.indexOf(hitBtn);
+        if (i < 0) i = btns.findIndex((b) => b.getAttribute("aria-current") === "true");
         if (i <= 0) {
-          const activeM = $("menus").querySelector('button[aria-pressed="true"]') || $("menus").querySelector("button");
-          if (activeM) { activeM.focus(); return; }
+          pvLastWorkspaceFocus = btns[0] || $("tabs");
+          if (pvFocusTop()) return;
         }
       }
       stepNavList($("tabs"), e.key === "ArrowDown" ? 1 : -1);
     } else if (e.key === "ArrowRight") {
       e.preventDefault();
       pvKbdExpandTabs = false;
+      if (document.body.classList.contains("no-groups")) {
+        pvKbdExpandGroups = false;
+        pvRailApply();
+        show("items");
+        setPvPaneFocus("items");
+        if (state.item) refocusItem(state.item);
+        return;
+      }
       pvKbdExpandGroups = pvGroupsEffectiveMode() === "auto";
       pvRailApply();
+      if (window.innerWidth < 760) show("groups");
       setPvPaneFocus("groups");
       const curG = $("glist").querySelector('button.sel[aria-current="true"]') || $("glist").querySelector("button.sel");
       if (curG) curG.focus();
-    } else if (e.key === "Escape") { e.preventDefault(); pvRailClearKbd(); setPvPaneFocus("items"); if (state.item) refocusItem(state.item); }
+    } else if (e.key === "Escape") { e.preventDefault(); pvRailClearKbd(); show("items"); setPvPaneFocus("items"); if (state.item) refocusItem(state.item); }
   });
+  const pvStepGroups = (dir) => {
+    const glist = $("glist");
+    const btns = glist ? [...glist.querySelectorAll("button.sel")] : [];
+    const i = btns.findIndex((b) => b.getAttribute("aria-current") === "true");
+    const curIdx = i >= 0 ? i : 0;
+    if (btns.length && curIdx + dir >= 0 && curIdx + dir < btns.length) {
+      btns[curIdx + dir].click();
+      setPvPaneFocus("groups");
+      const fresh = glist.querySelector('button.sel[aria-current="true"]') || glist.querySelector("button.sel");
+      if (fresh) fresh.focus({ preventScroll: false });
+      return true;
+    }
+    if (!state.q.trim()) {
+      const camTabs = DATA.menu.filter((t) => tabVisible(t) && !t.kind && !t.special && groupsOf(t).some((g) => g.num !== null));
+      const ti = camTabs.findIndex((t) => t.tab === state.tab);
+      if (camTabs.length >= 2 && ti >= 0) {
+        const nextTab = camTabs[(ti + (dir > 0 ? 1 : -1) + camTabs.length) % camTabs.length];
+        const visGroups = groupsOf(nextTab).filter((g) => g.n > 0 || (state.filter === "all" && g.num !== null && g.rows.some(hasVisibleNode)));
+        if (visGroups.length) {
+          state.tab = nextTab.tab;
+          state.group = (dir > 0 ? visGroups[0] : visGroups[visGroups.length - 1]).id;
+          state.item = null;
+          draw();
+          setPvPaneFocus("groups");
+          const fresh = $("glist")?.querySelector('button.sel[aria-current="true"]');
+          if (fresh) fresh.focus({ preventScroll: false });
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  let pvGrpWheelAccum = 0, pvGrpWheelCrossAt = 0;
+  grpEl.addEventListener("wheel", (e) => {
+    if (!e || e.ctrlKey || !Number.isFinite(e.deltaY) || e.deltaY === 0) return;
+    const now = Date.now();
+    if (now < pvGrpWheelCrossAt) { e.preventDefault(); return; }
+    pvGrpWheelAccum += e.deltaY;
+    if (Math.abs(pvGrpWheelAccum) < 28) { e.preventDefault(); return; }
+    const step = pvGrpWheelAccum > 0 ? 1 : -1;
+    pvGrpWheelAccum = 0;
+    const beforeTab = state.tab;
+    if (pvStepGroups(step)) {
+      e.preventDefault();
+      if (state.tab !== beforeTab) pvGrpWheelCrossAt = now + 160;
+    }
+  }, { passive: false });
   grpEl.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPvPaneFocus("groups"); stepNavList($("glist"), e.key === "ArrowDown" ? 1 : -1); }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPvPaneFocus("groups"); pvStepGroups(e.key === "ArrowDown" ? 1 : -1); }
     else if (e.key === "ArrowLeft") {
       e.preventDefault();
+      if (window.innerWidth < 760) return;
       pvKbdExpandGroups = false;
       pvKbdExpandTabs = pvTabsEffectiveMode() === "auto";
       pvRailApply();
@@ -2350,9 +2765,10 @@ function initPvRail() {
     } else if (e.key === "ArrowRight" || e.key === "Enter") {
       e.preventDefault();
       pvRailClearKbd();
+      show("items");
       setPvPaneFocus("items");
       if (state.item) refocusItem(state.item);
-    } else if (e.key === "Escape") { e.preventDefault(); pvRailClearKbd(); setPvPaneFocus("items"); if (state.item) refocusItem(state.item); }
+    } else if (e.key === "Escape") { e.preventDefault(); pvRailClearKbd(); show("items"); setPvPaneFocus("items"); if (state.item) refocusItem(state.item); }
   });
   pvFocusDetail = focusDetailPane;
   setPvPaneFocus("items");
@@ -2374,7 +2790,14 @@ function draw() {
   updateHiddenBtn();
   const visTabs = DATA.menu.filter(tabVisible);
   const allEntryTab = SETS[ALL_MENU] ? { tab: "All settings", kind: "all_settings", groups: SETS[ALL_MENU].flatMap((t) => t.groups || []), others: SETS[ALL_MENU].flatMap((t) => t.others || []), special: [] } : null;
-  const navTabs = allEntryTab ? [allEntryTab, ...visTabs] : visTabs;
+  const navTabs = (() => {
+    if (!allEntryTab) return visTabs;
+    const out = [...visTabs];
+    const at = out.findIndex((x) => x.kind === "memories" || x.tab === "Not in the menus" || x.tab === "Unmapped records" || x.tab === "Other");
+    if (at >= 0) out.splice(at, 0, allEntryTab);
+    else out.push(allEntryTab);
+    return out;
+  })();
   const qActive = !!state.q.trim() && state.searchScope === "all";
   if ($("q-scope-all")) $("q-scope-all").setAttribute("aria-pressed", String(state.searchScope === "all"));
   if ($("q-scope-this")) $("q-scope-this").setAttribute("aria-pressed", String(state.searchScope === "this"));
@@ -2445,7 +2868,71 @@ function draw() {
       el("span", { class: "n" }, `(${g.n})`)))]).filter(Boolean));
   initPvRail();
 
-  const lines = group ? (group.spec ? specialLines(group.spec) : linesOf(group)) : [];
+  const isAllSettings = !!(tab && tab.kind === "all_settings" && !qActive);
+  document.body.classList.toggle("no-groups", isAllSettings);
+  if ($("groups")) $("groups").hidden = isAllSettings;
+  let lines, foldIds;
+  if (isAllSettings) {
+    lines = [];
+    const allToggleIds = [];
+    const innerFoldIds = [];
+    const srcTabs = visTabs.filter((t) => !t.kind && t.tab !== "All settings");
+    for (const t of srcTabs) {
+      const tGroups = groupsOf(t).filter((g) => g.n > 0 || (!state.q && state.filter === "all" && g.num !== null && g.rows.some(hasVisibleNode)));
+      if (!tGroups.length) continue;
+      const tKey = `all-tab:${t.tab}`;
+      allToggleIds.push(tKey);
+      const tOpen = !state.allClosed.has(tKey);
+      const tCount = tGroups.reduce((sum, g) => sum + g.n, 0);
+      lines.push({ id: tKey, allHead: "tab", label: t.tab, tabColor: color(t.tab), count: tCount, open: tOpen, allToggle: tKey, depth: 0, rs: [] });
+      if (!tOpen) continue;
+      for (const g of tGroups) {
+        const gKey = `all-grp:${t.tab}:${g.id}`;
+        allToggleIds.push(gKey);
+        const gOpen = !state.allClosed.has(gKey);
+        lines.push({ id: gKey, allHead: "group", label: g.name, num: g.num, tabColor: color(t.tab), count: g.n, open: gOpen, allToggle: gKey, parentId: tKey, depth: 0, rs: [] });
+        if (!gOpen) continue;
+        if (!g.spec && !state.q.trim()) innerFoldIds.push(...groupFoldIds(g));
+        const gLines = g.spec ? specialLines(g.spec) : linesOf(g);
+        for (const gl of gLines) {
+          lines.push({
+            ...gl,
+            parentId: gl.parentId || gKey,
+            _tabName: t.tab,
+            _groupObj: g,
+            depth: gl.split || gl.inside ? gl.depth : Math.min(4, (gl.depth || 0) + 1),
+          });
+        }
+      }
+    }
+    foldIds = [...allToggleIds, ...innerFoldIds];
+    currentLines = lines;
+    if (!lines.some((x) => x.id === state.item)) state.item = (lines.find((x) => x.id) || {}).id || null;
+    if ($("itabcrumb")) $("itabcrumb").replaceChildren();
+    $("ititle").replaceChildren("All settings", state.filter !== "all" ? el("button", { class: "tag-filter",
+      onclick: () => { state.filter = "all"; chips(); draw(); } }, `only ${FILTERS.find((f) => f[0] === state.filter)[1].toLowerCase()} · show all`) : "");
+    const expBtn = $("expand-all");
+    if (expBtn) {
+      expBtn.hidden = foldIds.length === 0;
+      if (!expBtn.hidden) {
+        const allOpen = allToggleIds.every((id) => !state.allClosed.has(id)) && innerFoldIds.every((id) => state.open.has(id));
+        expBtn.textContent = allOpen ? "Collapse all" : "Expand all";
+        expBtn.title = allOpen ? "Collapse all tabs, groups, and submenus" : "Expand all tabs, groups, and submenus";
+        expandHandler = () => {
+          if (allOpen) {
+            for (const id of allToggleIds) state.allClosed.add(id);
+            for (const id of innerFoldIds) state.open.delete(id);
+          } else {
+            for (const id of allToggleIds) state.allClosed.delete(id);
+            for (const id of innerFoldIds) state.open.add(id);
+          }
+          draw();
+        };
+      } else expandHandler = null;
+    }
+    $("icount").textContent = String(lines.filter((x) => x.id && !x.allHead).length);
+  } else {
+  lines = group ? (group.spec ? specialLines(group.spec) : linesOf(group)) : [];
   currentLines = lines;
   if (!lines.some((x) => x.id === state.item)) state.item = (lines.find((x) => x.id) || {}).id || null;
   if ($("itabcrumb")) {
@@ -2467,7 +2954,7 @@ function draw() {
   }
   $("ititle").replaceChildren(group ? group.name : "Nothing matches", state.filter !== "all" ? el("button", { class: "tag-filter",
     onclick: () => { state.filter = "all"; chips(); draw(); } }, `only ${FILTERS.find((f) => f[0] === state.filter)[1].toLowerCase()} · show all`) : "");
-  const foldIds = group && !group.spec && !state.q.trim() ? groupFoldIds(group) : [];
+  foldIds = group && !group.spec && !state.q.trim() ? groupFoldIds(group) : [];
   const expBtn = $("expand-all");
   if (expBtn) {
     expBtn.hidden = foldIds.length === 0;
@@ -2483,7 +2970,8 @@ function draw() {
     } else expandHandler = null;
   }
   $("icount").textContent = group ? String(lines.filter((x) => x.id).length) : "";
-  const cmpOn = comparing(), mainTiles = !!(group && group.kind === "main");
+  }
+  const cmpOn = comparing(), mainTiles = !isAllSettings && !!(group && group.kind === "main");
   $("ilist").classList.toggle("main-tiles", mainTiles);
   $("ilist").classList.toggle("cmp", cmpOn && !mainTiles);
   const hasItemRows = !mainTiles && lines.some((x) => x.id);
@@ -2518,7 +3006,8 @@ function draw() {
     + (tiles ? `${tiles.filter((x) => x.dif).length} of ${tiles.length} tiles differ` : `${recs.filter(differs).length} of ${recs.length} differ`));
   $("ilist").replaceChildren(...(cmpHead ? [cmpHead] : []), ...lines.map((it) => it.inside ? null
     : it.split ? screenEl(it, lines, cmpOn) : itemEl(it, cmpOn)).filter(Boolean));
-  detail(lines.find((x) => x.id === state.item), tab.tab, group);
+  const selLine = lines.find((x) => x.id === state.item);
+  detail(selLine, (selLine && selLine._tabName) || tab.tab, (selLine && selLine._groupObj) || group);
   if (first && window.innerWidth >= 760) {
     first = false;
     for (const id of ["glist", "ilist"]) intoView(id, "center");
@@ -2531,6 +3020,43 @@ let first = true;
 // its rail (screenEl), so a click, the arrow keys, the search and the compare column work in a pane as anywhere else
 function itemEl(it, cmpOn) {
   if (it.head) return el("div", { class: "ihead" }, it.head);
+  if (it.allHead) {
+    const isTab = it.allHead === "tab";
+    const chev = it.open ? "▾" : "▸";
+    const nameParts = [
+      chev + " ",
+      !isTab && it.num !== null && it.num !== undefined ? el("span", { class: "gnum" }, String(it.num)) : null,
+      el("span", { style: it.tabColor ? `color:${it.tabColor}` : "" }, it.label),
+    ].filter(Boolean);
+    return el("div", {
+      class: `item ${isTab ? "all-tab-head" : "all-grp-head"} foldable`,
+      style: it.tabColor ? `--tab-c:${it.tabColor}` : "",
+      "data-id": it.id,
+      "aria-current": String(it.id === state.item),
+      tabindex: "0",
+      role: "button",
+      "aria-expanded": String(!!it.open),
+      title: `Click or press Enter/Space to ${it.open ? "collapse" : "expand"} ${it.label}`,
+      onkeydown: (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          e.currentTarget.click();
+          refocusItem(it.id);
+        }
+      },
+      onclick: () => {
+        if (state.allClosed.has(it.allToggle)) state.allClosed.delete(it.allToggle);
+        else state.allClosed.add(it.allToggle);
+        state.item = it.id;
+        draw();
+      },
+    },
+    el("span", { class: "nm" }, ...nameParts),
+    el("span", { class: "vl" }, `(${it.count})`),
+    cmpOn ? el("span", { class: "cv" }, "") : null,
+    el("span", { class: "mk" }, ""));
+  }
   if (it.special) return specialItem(it, cmpOn);
   const proved = it.rs.filter((r) => r.proved).length, pics = it.rs.reduce((n, r) => n + r.pics, 0);
   const na = it.rs.length && it.rs.every((r) => r.proved || r.why) && it.rs.some((r) => r.why);
@@ -2551,7 +3077,19 @@ function itemEl(it, cmpOn) {
   const cvText = it.rec && cmpOn ? `${differs(it.rec) ? "→ " : ""}${fmtWithRaw(it.rec, vB)}${d && !differs(it.rec) ? " · a linked record differs" : ""}` : "";
   return el("div", { class: `item d${Math.min(it.depth, 4)}${it.foldable ? " foldable" : ""}${it.parent ? " parent" : ""}${off ? " off" : ""}${d ? " dif" : ""}`,
     "data-id": it.id, "aria-current": String(it.id === state.item), tabindex: "0", role: "button", title: lineTip(it),
-    onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } },
+    onkeydown: (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (it.toggle) {
+          e.stopPropagation();
+          e.currentTarget.click();
+          refocusItem(it.id);
+        } else {
+          if (e.key === " ") e.stopPropagation();
+          e.currentTarget.click();
+        }
+      }
+    },
     onclick: () => {
       if (it.toggle) {
         if (state.open.has(it.toggle)) state.open.delete(it.toggle); else state.open.add(it.toggle);
@@ -2596,10 +3134,26 @@ function screenEl(it, lines, cmpOn) {
 function refocusRail(k) { [...document.querySelectorAll(".rail .sel")].find((b) => b.dataset.k === k)?.focus({ preventScroll: false }); }
 function railKeys(e, id) {
   const bs = [...$("ilist").querySelectorAll(`.rail[data-node="${id}"] .sel`)], i = bs.indexOf(document.activeElement);
-  if (i < 0 || !["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
+  if (i < 0 || !["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Home", "End", "Enter", "Escape"].includes(e.key)) return;
   e.preventDefault(); e.stopPropagation();          // the rail's arrows are its own, not the rows'
+  if (e.key === "ArrowRight" || e.key === "Enter") {
+    const sv = e.currentTarget.closest && e.currentTarget.closest(".screenview");
+    const target = sv && (sv.querySelector('.items .item[aria-current="true"]') || sv.querySelector(".items .item"));
+    if (target) {
+      const nid = target.getAttribute("data-id");
+      if (nid && !selectItemInPlace(nid, false)) { state.item = nid; draw(); }
+      refocusItem(nid);
+    } else {
+      pvFocusDetail();
+    }
+    return;
+  }
+  if (e.key === "ArrowLeft" || e.key === "Escape") {
+    if (id) { state.item = id; draw(); intoView("ilist"); refocusItem(id); }
+    return;
+  }
   const j = Math.max(0, Math.min(bs.length - 1, e.key === "Home" ? 0 : e.key === "End" ? bs.length - 1
-    : i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1)));
+    : i + (e.key === "ArrowDown" ? 1 : -1)));
   if (j === i) return;
   const k = bs[j].dataset.k;
   bs[j].click();
@@ -2613,6 +3167,13 @@ const STATES = { greyed: "Greyed", never: "Not opened by the kit (an action, or 
 function detail(it, tab, group) {
   const body = $("dbody");
   if (!it) { body.replaceChildren(el("p", { class: "empty" }, "Choose a row.")); return; }
+  if (it.allHead) {
+    body.replaceChildren(
+      el("div", { class: "title" }, it.label),
+      el("p", { class: "empty" }, "A heading in All settings. Enter or Space folds or expands it, Left folds it and Right expands it; Up and Down move through the rows."),
+    );
+    return;
+  }
   if (it.special) { body.replaceChildren(...specialDetail(it, tab, group).flat().filter(Boolean)); return; }
   const ancestors = [];
   const byLineId = new Map(currentLines.filter((l) => l.id).map((l) => [l.id, l]));
@@ -2750,10 +3311,56 @@ function detail(it, tab, group) {
       onclick: () => { state.tab = memTab.tab; state.group = state.item = null; show("groups"); draw(); },
     }, `Open ${memTab.tab} →`)));
   }
+  if (pvHasRecMediaIqLink()) {
+    const inRecMedia = (it.node && it.node.l === "Rec. Media Settings")
+      || (it.under && it.under.l === "Rec. Media Settings")
+      || ancestors.some((a) => a.node && a.node.l === "Rec. Media Settings")
+      || Boolean(it.rec && Array.isArray(it.rec.rp) && it.rec.rp[0] === "Rec. Media Settings");
+    const inIq = !inRecMedia && (
+      (it.node && it.node.l === "Image Quality Settings")
+      || (it.under && it.under.l === "Image Quality Settings")
+      || ancestors.some((a) => a.node && a.node.l === "Image Quality Settings")
+      || Boolean(it.rec && Array.isArray(it.rec.rp) && it.rec.rp[0] === "Image Quality Settings")
+    );
+    if (inRecMedia || inIq) {
+      const crossTarget = inRecMedia ? "Image Quality Settings" : "Rec. Media Settings";
+      const crossTip = inRecMedia
+        ? "Open Shooting › Image Quality/Rec › Image Quality Settings"
+        : "Open Shooting › Media › Rec. Media Settings";
+      const crossLi = el("li", {}, el("button", {
+        type: "button",
+        class: "pv-cross-link",
+        title: crossTip,
+        onclick: () => pvJumpToMenuNode(crossTarget),
+      },
+        el("span", { class: "dot" }),
+        el("span", {}, crossTarget),
+        el("span", { class: "rval" }, `${crossTarget} ›`)));
+      const lists = out.filter((n) => n && n.tagName === "UL" && String(n.className || "").includes("reclist"));
+      if (lists.length) lists[lists.length - 1].append(crossLi);
+      else out.push(el("ul", { class: "reclist" }, [crossLi]));
+    }
+  }
   body.replaceChildren(...out);
 }
 // the definition viewer carries the definition alone: where a proof's pictures are
 const NO_PICTURES = "The camera's screens that proved these values exist only for whoever mapped the camera with Camset's kit; this page carries the definition alone.";
+
+function pvThumbImg(attrs, openFn) {
+  return el("img", {
+    ...attrs,
+    tabindex: "0",
+    role: "button",
+    onclick: openFn,
+    onkeydown: (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        openFn();
+      }
+    },
+  });
+}
 
 function walkBlock(node) {
   const g = el("div", { class: "gallery" });
@@ -2767,7 +3374,7 @@ function walkBlock(node) {
     node.walk.length ? el("div", { class: "tools" }, el("button", { onclick: () => {
       if (g.childElementCount) { g.replaceChildren(); return; }
       g.replaceChildren(el("div", { class: "ev" }, el("div", { class: "what" }, el("b", {}, "The walk"), " · each option with the cursor on it (pass 1)"),
-        el("div", { class: "thumbs" }, node.walk.map(([src, lab], i) => el("figure", {}, el("img", { src, loading: "lazy", alt: lab, onclick: () => big(seq, i) }), el("figcaption", {}, lab))))));
+        el("div", { class: "thumbs" }, node.walk.map(([src, lab], i) => el("figure", {}, pvThumbImg({ src, loading: "lazy", alt: lab }, () => big(seq, i)), el("figcaption", {}, lab))))));
     } }, `The walk's pictures (${node.walk.length})`)) : null, g);
 }
 
@@ -2933,7 +3540,13 @@ function record(r, several, node = null, ancestors = []) {
       optEls.set(v, li);
       if (can) {
         li.addEventListener("click", () => choose(v, li));
-        li.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); choose(v, li); } });
+        li.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            if (li.closest("[hidden]") || li.getClientRects().length === 0) return;
+            ev.preventDefault();
+            choose(v, li);
+          }
+        });
       }
       return li;
     }))) : null;
@@ -2945,7 +3558,7 @@ function record(r, several, node = null, ancestors = []) {
       count: node.walk.length,
       title: `Pass 1 walk (${PICS(node.walk.length)}): each option with the cursor on it`,
       body: el("div", { class: "thumbs" }, node.walk.map(([src, lab], i) => el("figure", {},
-        el("img", { src, loading: "lazy", alt: lab, onclick: () => big(seq, i) }),
+        pvThumbImg({ src, loading: "lazy", alt: lab }, () => big(seq, i)),
         el("figcaption", {}, lab)))),
     };
   })() : null;
@@ -3016,6 +3629,18 @@ function record(r, several, node = null, ancestors = []) {
     tabBtns[k] = b;
     return b;
   }));
+  tabBar.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+    const btns = tabDefs.map(([k]) => tabBtns[k]).filter(Boolean);
+    if (!btns.length) return;
+    const i = Math.max(0, btns.indexOf(e.target));
+    const ni = e.key === "Home" ? 0 : e.key === "End" ? btns.length - 1
+      : (i + (e.key === "ArrowRight" ? 1 : -1) + btns.length) % btns.length;
+    e.preventDefault();
+    e.stopPropagation();
+    btns[ni].click();
+    btns[ni].focus({ preventScroll: true });
+  });
 
   const box = el("div", { class: "rec" },
     several ? el("h3", {}, r.n, el("span", { class: "key" }, r.k)) : null,
@@ -3160,7 +3785,7 @@ function gallery(r, value, extraAudit = null, navTrail = null) {
       : `${e.run} · ${HOW[e.how] || e.how}`;
     seen.set(refKey, { idx: i, file, where });
     seq.push({ src, cap: `${e.run} · ${file} · ${cap}${known(e.v) ? " · value " + e.v : ""}` });
-    return el("figure", { title: file }, el("img", { src, loading: "lazy", alt: cap, onclick: () => big(seq, i) }), el("figcaption", {}, cap));
+    return el("figure", { title: file }, pvThumbImg({ src, loading: "lazy", alt: cap }, () => big(seq, i)), el("figcaption", {}, cap));
   };
   const thumbs = (e, shots) => el("div", { class: "thumbs" }, shots.map(([src, step, cap]) => addShotNode(e, src, step, cap)));
   // Action -> Result storyboard (ADR 28): Step 1 (option lit before OK) -> Step 2 (after OK confirmation) side by side.
@@ -3339,7 +3964,7 @@ function optionStrip(r, onDetail, preferStep = "after OK") {
       const i = seq.length;
       seen.set(refKey, { idx: i, file, where: `${lab} (${step === "after OK" ? "after OK" : step === "option lit" ? "before OK" : (HOW[e.how] || e.how)})` });
       seq.push({ src, cap: `${v} = ${lab} · ${e.run} · ${file} · ${cap}` });
-      media = el("img", { src, loading: "lazy", alt: `${lab}: ${cap}`, title: file, onclick: () => big(seq, i) });
+      media = pvThumbImg({ src, loading: "lazy", alt: `${lab}: ${cap}`, title: file }, () => big(seq, i));
     }
     return el("div", { class: "optcard" + (v === cur ? " cur" : "") },
       el("div", { class: "oc-head" }, el("span", { class: "v" }, String(v)), el("b", {}, lab),
@@ -3397,6 +4022,22 @@ if ($("pv-guide-tabs")) {
     try { localStorage.setItem("camset_pv_guide", b.dataset.hmode); } catch {}
     syncPvGuideTabs();
     if (typeof draw === "function") draw();
+  });
+  $("pv-guide-tabs").addEventListener("keydown", (e) => {
+    if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.altKey || e.ctrlKey || e.metaKey) return;
+    const btns = [...$("pv-guide-tabs").querySelectorAll("button[data-hmode]:not(:disabled)")];
+    if (!btns.length) return;
+    const dir = e.key === "ArrowRight" ? 1 : -1;
+    let i = btns.indexOf(e.target);
+    if (i < 0) i = btns.findIndex((b) => b.getAttribute("aria-selected") === "true");
+    const ni = i + dir;
+    if (i >= 0 && ni >= 0 && ni < btns.length) {
+      e.preventDefault();
+      e.stopPropagation();
+      btns[ni].click();
+      const fresh = $("pv-guide-tabs").querySelector('button[aria-selected="true"]') || btns[ni];
+      if (fresh) fresh.focus({ preventScroll: true });
+    }
   });
 }
 function aiGuideBlock(r) {
@@ -3548,7 +4189,19 @@ function specialItem(it, cmpOn) {
   const tile = it.special === "tile";
   return el("div", { class: `item${tile ? " main-tile" : ""} d${Math.min(it.depth || 0, 4)}${it.off ? " off" : ""}${it.dif ? " dif" : ""}`,
     "data-id": it.id, "aria-current": String(it.id === state.item), tabindex: "0", role: "button", title: it.title || undefined,
-    onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } },
+    onkeydown: (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (it.toggle) {
+          e.stopPropagation();
+          e.currentTarget.click();
+          refocusItem(it.id);
+        } else {
+          if (e.key === " ") e.stopPropagation();
+          e.currentTarget.click();
+        }
+      }
+    },
     onclick: () => { state.item = it.id; show("detail"); draw(); } },
     el("span", { class: "nm" }, it.name), el("span", { class: "vl" }, it.value || ""), cmpOn ? el("span", { class: "cv" }, it.cv || "") : null,
     el("span", { class: "mk" }, it.pics ? `▣ ${it.pics}` : "", it.dot === null || it.dot === undefined ? "" : el("span", { class: "dot " + it.dot })));
@@ -3568,7 +4221,7 @@ function specialDetail(it, tab, group) {
 }
 // a thumbnail that opens a list of frames in the lightbox at its first
 function shotOf(seq, cap) {
-  return el("div", { class: "thumbs" }, el("figure", {}, el("img", { src: seq[0].src, loading: "lazy", alt: cap, onclick: () => big(seq, 0) }), el("figcaption", {}, cap)));
+  return el("div", { class: "thumbs" }, el("figure", {}, pvThumbImg({ src: seq[0].src, loading: "lazy", alt: cap }, () => big(seq, 0)), el("figcaption", {}, cap)));
 }
 // a setting as a link to its row, with its value in the section shown
 function recLink(k, sec) {
@@ -4114,15 +4767,58 @@ $("back-groups").onclick = () => show("groups");
 $("back-items").onclick = () => show("items");
 
 let seqNow = [], at = 0, boxTrigger = null;
-function big(l, i) { boxTrigger = document.activeElement; seqNow = l; at = i; paint(); $("box").classList.add("open"); $("close").focus(); }
+function big(l, i) { boxTrigger = document.activeElement; seqNow = l; at = i; paint(); $("box").classList.add("open"); $("big").focus({ preventScroll: true }); }
 function paint() { const f = seqNow[at]; $("big").src = f.src; $("big").alt = f.cap; $("cap").textContent = `${at + 1} / ${seqNow.length} · ${f.cap}`; $("file-link").href = f.src; }
 function step(d) { if (!seqNow.length) return; at = (at + d + seqNow.length) % seqNow.length; paint(); }
-function hide() { $("box").classList.remove("open"); $("big").removeAttribute("src"); if (boxTrigger && boxTrigger.focus) { boxTrigger.focus(); boxTrigger = null; } }
+function hide() { $("box").classList.remove("open"); $("big").removeAttribute("src"); if (boxTrigger && boxTrigger.isConnected !== false && boxTrigger.focus) { boxTrigger.focus({ preventScroll: true }); } boxTrigger = null; }
 $("prev").onclick = () => step(-1); $("next").onclick = () => step(1); $("close").onclick = hide;
 $("box").addEventListener("click", (e) => { if (e.target === $("box")) hide(); });
+function pvStepItemsGroupOrWrap(dir) {
+  if (document.body.classList.contains("no-groups") || state.q.trim() || $("ilist").classList.contains("main-tiles")) return false;
+  const camTabs = DATA.menu.filter((t) => tabVisible(t) && !t.kind && !t.special && groupsOf(t).some((g) => g.num !== null));
+  const ti = camTabs.findIndex((t) => t.tab === state.tab);
+  if (ti < 0) return false;
+  const visGroupsOf = (t) => groupsOf(t).filter((g) => g.num !== null && (g.n > 0 || (state.filter === "all" && g.rows.some(hasVisibleNode))));
+  const curGroups = visGroupsOf(camTabs[ti]);
+  const gi = curGroups.findIndex((g) => g.id === state.group);
+  if (gi < 0) return false;
+  let nextTab, nextGroup;
+  if (gi + dir >= 0 && gi + dir < curGroups.length) {
+    nextTab = camTabs[ti];
+    nextGroup = curGroups[gi + dir];
+  } else if (camTabs.length >= 2) {
+    const nt = camTabs[(ti + (dir > 0 ? 1 : -1) + camTabs.length) % camTabs.length];
+    const ng = visGroupsOf(nt);
+    if (!ng.length) return false;
+    nextTab = nt;
+    nextGroup = dir > 0 ? ng[0] : ng[ng.length - 1];
+  } else {
+    return false;
+  }
+  state.tab = nextTab.tab;
+  state.group = nextGroup.id;
+  const nextLines = nextGroup.spec ? specialLines(nextGroup.spec) : linesOf(nextGroup);
+  const idLines = nextLines.filter((x) => x.id && !x.inside);
+  state.item = idLines.length ? (dir > 0 ? idLines[0].id : idLines[idLines.length - 1].id) : null;
+  draw();
+  if (dir < 0) {
+    const rendered = [...$("ilist").querySelectorAll(".item")];
+    const lastId = rendered.length ? rendered[rendered.length - 1].getAttribute("data-id") : null;
+    if (lastId && lastId !== state.item) {
+      state.item = lastId;
+      draw();
+    }
+  }
+  setPvPaneFocus("items");
+  intoView("glist");
+  intoView("ilist");
+  if (state.item) refocusItem(state.item);
+  return true;
+}
+
 document.addEventListener("keydown", (e) => {
   if ($("box").classList.contains("open")) {
-    if (e.key === "Escape") hide();
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); hide(); }
     else if (e.key === "ArrowLeft") step(-1);
     else if (e.key === "ArrowRight") step(1);
     else if (e.key === "Tab") {
@@ -4130,9 +4826,17 @@ document.addEventListener("keydown", (e) => {
       if (fcs.length) {
         const fi = fcs.indexOf(document.activeElement);
         e.preventDefault();
-        fcs[(fi + (e.shiftKey ? -1 : 1) + fcs.length) % fcs.length].focus();
+        const ni = fi < 0 ? (e.shiftKey ? fcs.length - 1 : 0) : (fi + (e.shiftKey ? -1 : 1) + fcs.length) % fcs.length;
+        fcs[ni].focus();
       }
     }
+    return;
+  }
+  if (e.key === "F6" && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    const inTop = e.target && e.target.closest && e.target.closest("#top");
+    if (inTop) pvReturnToWorkspace();
+    else pvFocusTop();
     return;
   }
   const isBackslash = e.code === "Backslash" || e.key === "\\" || (e.shiftKey && e.key === "|");
@@ -4185,16 +4889,42 @@ document.addEventListener("keydown", (e) => {
     }
   }
   if ($("cols").hidden || e.altKey || e.ctrlKey || e.metaKey) return;
-  if (e.target && e.target.closest && e.target.closest("input, select, textarea, .rail, #menu, #groups, #detail")) return;
-  if (!["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(e.key)) return;
+  if (e.target && e.target.closest && e.target.closest("#top, #menus, input, select, textarea, .rail, #menu, #groups, #detail")) return;
+  if (!["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter"].includes(e.key)) return;
   const items = [...$("ilist").querySelectorAll(".item")];
-  if (!items.length) return;
+  if (!items.length) {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && pvStepItemsGroupOrWrap(e.key === "ArrowDown" ? 1 : -1)) {
+      e.preventDefault();
+    }
+    return;
+  }
   setPvPaneFocus("items");
   const i = items.findIndex((b) => b.getAttribute("aria-current") === "true");
   const curIdx = i >= 0 ? i : 0;
   const curEl = items[curIdx];
   const curId = curEl.getAttribute("data-id");
   const curLine = currentLines.find((x) => x.id === curId);
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (!$("ilist").classList.contains("main-tiles") && curLine && curLine.allToggle) {
+      if (state.allClosed.has(curLine.allToggle)) state.allClosed.delete(curLine.allToggle);
+      else state.allClosed.add(curLine.allToggle);
+      state.item = curId;
+      draw();
+      intoView("ilist");
+      refocusItem(curId);
+    } else if (!$("ilist").classList.contains("main-tiles") && curLine && curLine.toggle) {
+      if (state.open.has(curLine.toggle)) state.open.delete(curLine.toggle);
+      else state.open.add(curLine.toggle);
+      state.item = curId;
+      draw();
+      intoView("ilist");
+      refocusItem(curId);
+    } else {
+      pvFocusDetail();
+    }
+    return;
+  }
   const selectIdx = (idx) => {
     const next = items[Math.max(0, Math.min(items.length - 1, idx))];
     if (!next) return;
@@ -4224,7 +4954,17 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    const next = items[Math.max(0, Math.min(items.length - 1, curIdx + (e.key === "ArrowDown" ? 1 : -1)))];
+    const dir = e.key === "ArrowDown" ? 1 : -1;
+    if (curIdx + dir < 0 || curIdx + dir >= items.length) {
+      if (document.body.classList.contains("no-groups") && !state.q.trim() && items.length > 1) {
+        e.preventDefault();
+        selectIdx(dir > 0 ? 0 : items.length - 1);
+      } else if (pvStepItemsGroupOrWrap(dir)) {
+        e.preventDefault();
+      }
+      return;
+    }
+    const next = items[curIdx + dir];
     if (next && (i < 0 || next !== items[i])) {
       e.preventDefault();
       const nid = next.getAttribute("data-id");
@@ -4236,6 +4976,29 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "ArrowRight") {
     e.preventDefault();
+    const svRail = [...$("ilist").querySelectorAll(`.rail[data-node="${curId}"] .sel`)];
+    if (svRail.length) {
+      const railTarget = svRail.find((b) => b.getAttribute("aria-current") === "true") || svRail[0];
+      if (railTarget) { railTarget.focus({ preventScroll: false }); return; }
+    }
+    if (curLine && curLine.allToggle) {
+      if (!curLine.open) {
+        state.allClosed.delete(curLine.allToggle);
+        state.item = curId;
+        draw();
+        intoView("ilist");
+        refocusItem(curId);
+        return;
+      }
+      const child = currentLines.find((x) => x.id && x.parentId === curId);
+      if (child) {
+        state.item = child.id;
+        draw();
+        intoView("ilist");
+        refocusItem(child.id);
+        return;
+      }
+    }
     if (curLine && curLine.toggle) {
       if (!curLine.open) {
         state.open.add(curLine.toggle);
@@ -4258,13 +5021,24 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "ArrowLeft" && curLine) {
-    if (curLine.toggle && curLine.open && !state.q.trim()) {
+    if (curLine.allToggle && curLine.open && !state.q.trim()) {
+      e.preventDefault();
+      state.allClosed.add(curLine.allToggle);
+      state.item = curId;
+      draw();
+      intoView("ilist");
+      refocusItem(curId);
+    } else if (curLine.toggle && curLine.open && !state.q.trim()) {
       e.preventDefault();
       state.open.delete(curLine.toggle);
       state.item = curId;
       draw();
       intoView("ilist");
       refocusItem(curId);
+    } else if (curEl.closest && curEl.closest(".screenview")) {
+      const sv = curEl.closest(".screenview");
+      const railBtn = sv.querySelector('.rail .sel[aria-current="true"]') || sv.querySelector(".rail .sel");
+      if (railBtn) { e.preventDefault(); railBtn.focus({ preventScroll: false }); return; }
     } else if (curLine.parentId) {
       e.preventDefault();
       const pid = curLine.parentId;
@@ -4272,12 +5046,21 @@ document.addEventListener("keydown", (e) => {
       draw();
       intoView("ilist");
       refocusItem(pid);
+    } else if (document.body.classList.contains("no-groups")) {
+      e.preventDefault();
+      pvKbdExpandGroups = false;
+      pvKbdExpandTabs = pvTabsEffectiveMode() === "auto";
+      pvRailApply();
+      setPvPaneFocus("menu");
+      const curT = $("tabs").querySelector('button.sel[aria-current="true"]') || $("tabs").querySelector("button.sel");
+      if (curT) curT.focus();
     } else {
       // At top level of Items: ArrowLeft steps into Groups and expands it inline if compact.
       e.preventDefault();
       pvKbdExpandTabs = false;
       pvKbdExpandGroups = pvGroupsBaseCompact();
       pvRailApply();
+      show("groups");
       setPvPaneFocus("groups");
       const curG = $("glist").querySelector('button.sel[aria-current="true"]') || $("glist").querySelector("button.sel");
       if (curG) curG.focus();
@@ -4723,6 +5506,59 @@ function keepWidths() {
 }
 { const w = storedJson(WIDTHS); for (const [n, v] of [[1, "--lw1"], [3, "--lw3"], ["mh", "--mh"]]) if (typeof w[n] === "string" && w[n]) $("lay").style.setProperty(v, w[n]); }
 const stacked = () => $("lay").classList.contains("stacked");
+function pvMeasureTextPx(txt) {
+  const s = String(txt || "");
+  if (!s) return 0;
+  try {
+    if (!pvMeasureTextPx._cv && typeof document.createElement === "function") {
+      pvMeasureTextPx._cv = document.createElement("canvas");
+    }
+    const ctx2 = pvMeasureTextPx._cv && typeof pvMeasureTextPx._cv.getContext === "function"
+      ? pvMeasureTextPx._cv.getContext("2d")
+      : null;
+    if (ctx2) {
+      ctx2.font = "13px system-ui, -apple-system, sans-serif";
+      return ctx2.measureText(s).width;
+    }
+  } catch {}
+  return s.length * 7.4;
+}
+function pvAutoFitItemsWidthPx() {
+  let maxW = 280;
+  const walkRows = (rows, depth = 0) => {
+    for (const r of rows || []) {
+      const label = (r && (r.label || r.name || r.row)) || "";
+      if (label) maxW = Math.max(maxW, depth * 14 + pvMeasureTextPx(label) + 120);
+      if (r && Array.isArray(r.rows)) walkRows(r.rows, depth + 1);
+      if (r && Array.isArray(r.items)) walkRows(r.items, depth + 1);
+      if (r && Array.isArray(r.children)) walkRows(r.children, depth + 1);
+    }
+  };
+  const sets = typeof SETS === "object" && SETS ? Object.values(SETS) : [];
+  for (const tabs of sets) {
+    for (const t of tabs || []) {
+      for (const g of (t && t.groups) || []) walkRows(g.rows || g.items || [], 0);
+      walkRows((t && t.others) || [], 0);
+    }
+  }
+  const itemsEl = $("items");
+  if (itemsEl && typeof itemsEl.querySelectorAll === "function") {
+    for (const elNode of itemsEl.querySelectorAll("button, .row, .rname")) {
+      if (elNode && elNode.textContent) maxW = Math.max(maxW, pvMeasureTextPx(elNode.textContent) + 48);
+    }
+  }
+  return Math.round(Math.max(280, Math.min(560, maxW)));
+}
+function pvAutoFitTreeWidthPx() {
+  let maxW = 240;
+  const treeEl = $("tree");
+  if (treeEl && typeof treeEl.querySelectorAll === "function") {
+    for (const elNode of treeEl.querySelectorAll('[role="treeitem"]')) {
+      if (elNode && elNode.textContent) maxW = Math.max(maxW, pvMeasureTextPx(elNode.textContent) + 56);
+    }
+  }
+  return Math.round(Math.max(240, Math.min(520, maxW)));
+}
 for (const sp of document.querySelectorAll("#lay .split")) {
   const n = +sp.dataset.col, width = () => (n === 1 ? $("ltree") : $("lhex")).getBoundingClientRect().width || parseFloat($("lay").style.getPropertyValue(`--lw${n}`)) || 360;
   const rows = () => n === 3 && stacked();
@@ -4741,7 +5577,15 @@ for (const sp of document.querySelectorAll("#lay .split")) {
     if (rows()) setHeight($("lcenter").getBoundingClientRect().height + d); else setWidth(n, width() + (n === 1 ? d : -d));
     keepWidths(); redrawMaps();
   });
-  sp.addEventListener("dblclick", () => { $("lay").style.removeProperty(rows() ? "--mh" : `--lw${n}`); keepWidths(); redrawMaps(); });
+  sp.addEventListener("dblclick", () => {
+    if (!rows() && n === 1) {
+      setWidth(1, pvAutoFitTreeWidthPx());
+    } else {
+      $("lay").style.removeProperty(rows() ? "--mh" : `--lw${n}`);
+    }
+    keepWidths();
+    redrawMaps();
+  });
 }
 // the menu view's pane widths (and stacked groups height on 760-1099px)
 const MCOLS = "camset-viewer-menu-widths";
@@ -4820,7 +5664,14 @@ for (const sp of document.querySelectorAll("#cols .csplit")) {
     setMenuSize(n, size() + d);
     keepMenuWidths();
   });
-  sp.addEventListener("dblclick", () => { $("cols").style.removeProperty(rows() ? "--mgh" : mVar(n)); keepMenuWidths(); });
+  sp.addEventListener("dblclick", () => {
+    if (!rows() && n === 3) {
+      setMenuSize(3, pvAutoFitItemsWidthPx());
+    } else {
+      $("cols").style.removeProperty(rows() ? "--mgh" : mVar(n));
+    }
+    keepMenuWidths();
+  });
 }
 // side by side or stacked (kept in this browser when it can be)
 const ARRANGE = "camset-viewer-stacked";
@@ -6026,6 +6877,62 @@ $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout
 if ($("q-scope-all")) $("q-scope-all").addEventListener("click", () => { state.searchScope = "all"; draw(); });
 if ($("q-scope-this")) $("q-scope-this").addEventListener("click", () => { state.searchScope = "this"; draw(); });
 const PV_THEME_KEY = "camset-viewer-theme", PV_DENSITY_KEY = "camset-viewer-density", PV_SCALE_KEY = "camset-viewer-scale";
+const PV_HIGHLIGHT_KEY = "camset-viewer-highlight", PV_HI_COLOR_KEY = "camset-viewer-hi-color";
+const PV_HI_VARS = ["--sel", "--sel-ink", "--sel-muted", "--sel-muted-ink", "--focus", "--accent"];
+function pvApplyHighlight() {
+  const root = document.documentElement;
+  const modeRaw = store.get(PV_HIGHLIGHT_KEY);
+  const mode = (modeRaw === "theme" || modeRaw === "custom") ? modeRaw : "orange";
+  const hexRaw = String(store.get(PV_HI_COLOR_KEY) || "#f2762e").trim();
+  const hex = /^#[0-9a-fA-F]{6}$/.test(hexRaw) ? hexRaw.toLowerCase() : "#f2762e";
+  if ($("pv-highlight")) $("pv-highlight").value = mode;
+  if ($("pv-hi-color")) {
+    $("pv-hi-color").value = hex;
+    $("pv-hi-color").hidden = mode !== "custom";
+  }
+  if (mode === "orange") {
+    for (const v of PV_HI_VARS) root.style.removeProperty(v);
+    return;
+  }
+  const t = root.dataset.theme;
+  const light = t === "light" || (t !== "dark" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
+  if (mode === "theme") {
+    const pal = light
+      ? { "--sel": "#90d1ff", "--sel-ink": "#003e64", "--sel-muted": "#e0e3e8", "--sel-muted-ink": "#000000", "--focus": "#0062ad", "--accent": "#0b5cad" }
+      : { "--sel": "#005c80", "--sel-ink": "#c0deff", "--sel-muted": "#323438", "--sel-muted-ink": "#ffffff", "--focus": "#5aaaff", "--accent": "#6cb6ff" };
+    for (const [k, v] of Object.entries(pal)) root.style.setProperty(k, v);
+    return;
+  }
+  const rgb = [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+  const mix = (a, b, f) => a.map((x, i) => Math.round(x * (1 - f) + b[i] * f));
+  const toHex = (c) => "#" + c.map((x) => Math.max(0, Math.min(255, x)).toString(16).padStart(2, "0")).join("");
+  const lum = (c) => {
+    const ch = (u) => { const s = u / 255; return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+    return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+  };
+  const cr = (a, b) => { const l1 = lum(a), l2 = lum(b); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); };
+  const W = [255, 255, 255], B = [0, 0, 0], bg = light ? [244, 244, 244] : [27, 27, 27];
+  let sel = light ? mix(rgb, W, 0.60) : mix(rgb, B, 0.35);
+  for (let s = 0; s <= 16; s++) {
+    const c = light ? mix(rgb, W, Math.min(0.95, 0.60 + s * 0.025)) : mix(rgb, B, Math.min(0.95, 0.35 + s * 0.04));
+    sel = c;
+    if (cr(light ? B : W, c) >= 4.5) break;
+  }
+  const selInk = cr(W, sel) >= cr(B, sel) ? "#ffffff" : "#000000";
+  const muted = mix(bg, light ? B : W, light ? 0.13 : 0.16);
+  const mutedInk = light ? "#000000" : "#ffffff";
+  let foc = rgb;
+  for (let s = 0; s <= 24; s++) {
+    const c = mix(rgb, light ? B : W, s / 24);
+    if (cr(c, bg) >= 3.0) { foc = c; break; }
+  }
+  root.style.setProperty("--sel", toHex(sel));
+  root.style.setProperty("--sel-ink", selInk);
+  root.style.setProperty("--sel-muted", toHex(muted));
+  root.style.setProperty("--sel-muted-ink", mutedInk);
+  root.style.setProperty("--focus", toHex(foc));
+  root.style.setProperty("--accent", toHex(foc));
+}
 function pvGetScale() {
   const v = parseFloat(store.get(PV_SCALE_KEY));
   return Number.isFinite(v) && v >= 0.85 && v <= 1.65 ? v : 1.0;
@@ -6042,6 +6949,7 @@ function pvSetTheme(t) {
   if (v === "auto") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = v;
   if ($("pv-theme")) $("pv-theme").value = v;
+  pvApplyHighlight();
 }
 function pvSetDensity(d) {
   const v = d === "compact" ? "compact" : "std";
@@ -6053,6 +6961,14 @@ pvSetTheme(store.get(PV_THEME_KEY) || "auto");
 pvSetDensity(store.get(PV_DENSITY_KEY) || "std");
 pvSetScale(pvGetScale());
 if ($("pv-theme")) $("pv-theme").addEventListener("change", (e) => pvSetTheme(e.target.value));
+if ($("pv-highlight")) $("pv-highlight").addEventListener("change", (e) => { store.set(PV_HIGHLIGHT_KEY, e.target.value); pvApplyHighlight(); });
+if ($("pv-hi-color")) $("pv-hi-color").addEventListener("input", (e) => { store.set(PV_HI_COLOR_KEY, e.target.value); store.set(PV_HIGHLIGHT_KEY, "custom"); pvApplyHighlight(); });
+if (window.matchMedia) {
+  const mq = window.matchMedia("(prefers-color-scheme: light)");
+  const onMq = () => pvApplyHighlight();
+  if (mq.addEventListener) mq.addEventListener("change", onMq);
+  else if (mq.addListener) mq.addListener(onMq);
+}
 if ($("pv-density")) $("pv-density").addEventListener("change", (e) => pvSetDensity(e.target.value));
 if ($("pv-zoom-dec")) $("pv-zoom-dec").addEventListener("click", () => pvSetScale(pvGetScale() - 0.1));
 if ($("pv-zoom-inc")) $("pv-zoom-inc").addEventListener("click", () => pvSetScale(pvGetScale() + 0.1));
@@ -6076,6 +6992,14 @@ function choose(p, len) {
   intoView("tree");
 }
 $("goto").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    e.target.blur();
+    $("findn").textContent = "";
+    pvReturnToWorkspace();
+    return;
+  }
   if (e.key !== "Enter" || !L.f) return;
   const q = e.target.value.trim(), f = L.f;
   let m = q.match(/^(?:id|r|#)\s*(?:0x)?([0-9a-f]{1,4})$/i);
@@ -6117,7 +7041,10 @@ function findStep(d) {
   $("findn").textContent = `${FIND.i + 1} of ${FIND.hits.length}${FIND.hits.length >= 5000 ? "+" : ""}`;
   choose(p, len);
 }
-$("findq").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); } });
+$("findq").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); }
+  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); e.target.blur(); pvReturnToWorkspace(); }
+});
 $("findnext").onclick = () => findStep(1);
 $("findprev").onclick = () => findStep(-1);
 
@@ -6185,7 +7112,19 @@ if (startKey) showInLayout(startKey, false);
     if (!pinned) hideT = setTimeout(() => close(), 140);
   });
   document.addEventListener("pointerdown", (e) => { if (pop && !pop.contains(e.target)) close(true); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pop) close(true); });
+  document.addEventListener("contextmenu", () => { if (pop) close(true); }, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && pop) {
+      const bigEl = document.querySelector("#big");
+      const hasOverlay = !!(document.querySelector("#pv-rail-ctx") || (bigEl && !bigEl.hidden) || document.querySelector("dialog[open]"));
+      const wasPinned = pinned;
+      close(true);
+      if (wasPinned && !hasOverlay) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }
+  }, true);
   window.addEventListener("scroll", () => { if (pop && !pinned) close(true); }, true);
 })();
 </script>

@@ -352,21 +352,42 @@ impl App {
                     .show_ui(ui, |ui| {
                         full_width_combo_menu(ui, |ui| {
                             ui.set_min_width(300.0);
-                            named(ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Type to filter the items")), "Filter the items");
+                            let filt_r = named(ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Type to filter the items")), "Filter the items");
+                            let filt_down = filt_r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::ArrowDown));
+                            let filt_enter = (filt_r.has_focus() || filt_r.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
                             if let Some(why) = &excluded { ui.label(RichText::new(why).small().color(weak)); }
                             let q = filter.trim().to_lowercase();
                             let mut shown = 0;
+                            let mut first_enabled: Option<i64> = None;
+                            let mut first_enabled_id: Option<egui::Id> = None;
                             for x in items.iter().filter(|x| q.is_empty() || x.name.to_lowercase().contains(&q) || x.tab.as_ref().is_some_and(|t| t.to_lowercase().contains(&q))) {
                                 shown += 1;
                                 let there = where_in(x.code);
+                                if there.is_none() && first_enabled.is_none() {
+                                    first_enabled = Some(x.code);
+                                }
                                 let text = match (&x.tab, there) {
                                     (_, Some((a, b))) => format!("{}   (in {name} {}, item {})", x.name, a + 1, b + 1),
                                     (Some(t), None) => format!("{}   ({t})", x.name),
                                     (None, None) => x.name.clone(),
                                 };
                                 let r = ui.add_enabled(there.is_none(), egui::Button::new(text).frame(false));
+                                if there.is_none() && first_enabled_id.is_none() {
+                                    first_enabled_id = Some(r.id);
+                                }
                                 if r.clicked() {
                                     chosen = Some(x.code);
+                                    ui.memory_mut(|m| m.close_popup());
+                                }
+                            }
+                            if filt_down {
+                                if let Some(eid) = first_enabled_id {
+                                    ui.memory_mut(|m| m.request_focus(eid));
+                                }
+                            }
+                            if filt_enter && chosen.is_none() {
+                                if let Some(code) = first_enabled {
+                                    chosen = Some(code);
                                     ui.memory_mut(|m| m.close_popup());
                                 }
                             }
@@ -466,7 +487,7 @@ impl App {
         let editable = self.editable();
         let code = s.menu_code;
         let mut msg: Option<String> = None;
-        resp.context_menu(|ui| {
+        focused_context_menu(resp, |ui| {
             match code {
                 Some(c) => {
                     if let Some((p, i)) = self.mymenu_find(c) {
@@ -512,6 +533,7 @@ impl App {
         let mut moved: Option<(Vec<Action>, String)> = None;
         // an item put in a place with its picker: the place and the item's code
         let mut put: Option<(usize, usize, i64)> = None;
+        let mut pick_place: Option<(String, String)> = None;
         let items = self.mymenu_items();
         let packed = self.schema.camera.my_menu.as_ref().is_some_and(|m| m.packed);
         // the place a jump chose (Compare's Open in Edit on a place): its page and number, marked and brought into view once
@@ -529,12 +551,27 @@ impl App {
                     egui::Grid::new(("mymenu_page", p)).striped(true).num_columns(4).spacing([14.0, 4.0]).show(ui, |ui| {
                         for (i, place) in places.iter().enumerate() {
                             // an edited place in the edit colour and marked, as any edit; what it held on hover
-                            let ink = if place.edited { tone::edit(ui.visuals()) } else { ui.visuals().text_color() };
+                            let is_chosen = chosen == Some((p, i));
+                            let place_key = self.schema.camera.my_menu.as_ref()
+                                .and_then(|mm| mm.records.get(p).copied())
+                                .and_then(|rec_id| self.schema.settings.iter().find(|s| s.area == "global" && s.id == rec_id && s.index == Some(i as u16)))
+                                .map(|s| (s.name.clone(), s.key.clone()));
+                            let ink = if is_chosen { tone::chosen_text(ui.visuals()) } else if place.edited { tone::edit(ui.visuals()) } else { ui.visuals().text_color() };
                             let mark = if place.edited { format!("{EDIT_MARK} ") } else { String::new() };
                             let was = if place.edited { format!("\nWas: {}", place.was) } else { String::new() };
-                            if chosen == Some((p, i)) {
-                                let r = ui.label(RichText::new(format!("▶ {}", i + 1)).strong().color(ui.visuals().selection.stroke.color))
-                                    .on_hover_text("Selected My Menu place");
+                            let num_txt = if is_chosen {
+                                RichText::new((i + 1).to_string()).strong().color(tone::chosen_text(ui.visuals()))
+                            } else {
+                                RichText::new((i + 1).to_string()).color(weak)
+                            };
+                            let r = ui.selectable_label(is_chosen, num_txt)
+                                .on_hover_text(if is_chosen { "Selected My Menu place" } else { "Click to select this My Menu place" });
+                            if r.clicked() {
+                                if let Some((pn, pk)) = place_key.clone() {
+                                    pick_place = Some((pn, pk));
+                                }
+                            }
+                            if is_chosen {
                                 let key = egui::Id::new(("mymenu_place_shown", p, i));
                                 let want_scroll = ui.data(|d| d.get_temp::<bool>(egui::Id::new("mymenu_scroll_focus"))).unwrap_or(false);
                                 if want_scroll || ui.data(|d| d.get_temp::<bool>(key)).is_none() {
@@ -544,11 +581,17 @@ impl App {
                                         d.insert_temp(egui::Id::new("mymenu_scroll_focus"), false);
                                     });
                                 }
-                            } else {
-                                ui.label(RichText::new((i + 1).to_string()).color(weak));
                             }
                             if place.empty {
-                                ui.label(RichText::new(format!("{mark}{}", place.name)).italics().color(if place.edited { ink } else { weak })).on_hover_text(format!("An empty place{was}"));
+                                let er = ui.selectable_label(
+                                    is_chosen,
+                                    RichText::new(format!("{mark}{}", place.name)).italics().color(if is_chosen || place.edited { ink } else { weak }),
+                                ).on_hover_text(format!("An empty place{was}"));
+                                if er.clicked() {
+                                    if let Some((pn, pk)) = place_key.clone() {
+                                        pick_place = Some((pn, pk));
+                                    }
+                                }
                                 ui.label("");
                                 if !packed || first_empty == Some(i) {
                                     if let Some(code) = self.mymenu_pick(ui, &items, p, i, None, editable) { put = Some((p, i, code)); }
@@ -562,11 +605,21 @@ impl App {
                                 let text = RichText::new(format!("{mark}{}", place.name)).color(ink);
                                 match place.settings.first() {
                                     Some(s) => {
-                                        if ui.link(text).on_hover_text(format!("Click to open {} in its menu ({}){was}", s.name, self.where_shown(s))).clicked() {
+                                        if is_chosen {
+                                            let sr = ui.selectable_label(true, text.strong()).on_hover_text(format!("Click to open {} in its menu ({}){was}", s.name, self.where_shown(s)));
+                                            if sr.clicked() { go = Some(s.clone()); }
+                                        } else if ui.link(text).on_hover_text(format!("Click to open {} in its menu ({}){was}", s.name, self.where_shown(s))).clicked() {
                                             go = Some(s.clone());
                                         }
                                     }
-                                    None => { ui.label(text).on_hover_text(format!("No setting the editor knows belongs to this item, so it has no value to show{was}")); }
+                                    None => {
+                                        let nr = ui.selectable_label(is_chosen, text).on_hover_text(format!("No setting the editor knows belongs to this item, so it has no value to show{was}"));
+                                        if nr.clicked() {
+                                            if let Some((pn, pk)) = place_key.clone() {
+                                                pick_place = Some((pn, pk));
+                                            }
+                                        }
+                                    }
                                 }
                                 if place.settings.len() > 1 {
                                     let more: Vec<String> = place.settings[1..].iter().map(|s| format!("{} > {} > {}", menu_rows::camera_tab(s), menu_rows::camera_group(s), s.name)).collect();
@@ -575,8 +628,22 @@ impl App {
                             });
                             // the value as the search results show it; one the file does not hold is said, not dashed
                             match place.settings.first() {
-                                Some(s) if s.text.is_some() || doc.value(0, s.slot()).is_some() => { ui.label(self.row_value_in(0, s)); }
-                                Some(_) => { ui.label(RichText::new("not held in this file").color(weak)); }
+                                Some(s) if s.text.is_some() || doc.value(0, s.slot()).is_some() => {
+                                    let vr = ui.selectable_label(is_chosen, RichText::new(self.row_value_in(0, s)).color(if is_chosen { tone::chosen_text(ui.visuals()) } else { ui.visuals().text_color() }));
+                                    if vr.clicked() {
+                                        if let Some((pn, pk)) = place_key.clone() {
+                                            pick_place = Some((pn, pk));
+                                        }
+                                    }
+                                }
+                                Some(_) => {
+                                    let vr = ui.selectable_label(is_chosen, RichText::new("not held in this file").color(if is_chosen { tone::chosen_text(ui.visuals()) } else { weak }));
+                                    if vr.clicked() {
+                                        if let Some((pn, pk)) = place_key.clone() {
+                                            pick_place = Some((pn, pk));
+                                        }
+                                    }
+                                }
                                 None => { ui.label(""); }
                             }
                             ui.horizontal(|ui| {
@@ -612,7 +679,10 @@ impl App {
                         // the setting a jump (next edit, a link) opened: marked, and brought into view once
                         let here = self.group.as_deref() == Some(group.as_str()) && self.item.as_deref() == Some(s.name.as_str());
                         let mut text = RichText::new(if edited { format!("{EDIT_MARK} {}", self.setting_title(s)) } else { self.setting_title(s) });
-                        if edited { text = text.color(tone::edit(ui.visuals())).strong(); }
+                        if edited {
+                            let c = if here { tone::chosen_text(ui.visuals()) } else { tone::edit(ui.visuals()) };
+                            text = text.color(c).strong();
+                        }
                         let r = ui.selectable_label(here, text).on_hover_text(self.mymenu_row_hover(s));
                         let key = format!("{group}\n{}", s.name);
                         if here && ui.data(|d| d.get_temp::<String>(scrolled)).as_ref() != Some(&key) {
@@ -645,8 +715,13 @@ impl App {
                 Err(why) => self.status = why,
             }
         }
+        if let Some((pn, pk)) = pick_place {
+            self.select(None, None, Some((&pn, &pk)));
+            self.focus = Focus::Items;
+        }
         if let Some((g, s)) = pick {
             self.select(None, Some(g), Some((&s.name, &s.key)));
+            self.focus = Focus::Items;
         }
         if let Some(s) = go {
             self.open_in_menu(&s);

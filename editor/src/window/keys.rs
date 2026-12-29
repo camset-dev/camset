@@ -9,8 +9,24 @@ pub(crate) fn step_in(len: usize, pos: usize, step: i32) -> Option<usize> {
     Some((pos as i64 + step as i64).clamp(0, last as i64) as usize)
 }
 
+/// Which row of the TopBar roving toolbar currently holds keyboard focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TopBarRow {
+    Row2,
+    Row1,
+}
+
+/// Active roving keyboard focus state inside the TopBar (`ArrowUp` from top edge or `F6` / `Shift+F6`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TopBarFocusState {
+    pub row: TopBarRow,
+    pub idx: usize,
+    pub return_focus: Focus,
+    pub applied: bool,
+}
+
 /// Which of the menu columns the arrow keys move in.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Focus {
     Tabs,
     Groups,
@@ -26,6 +42,8 @@ pub(crate) enum DetailSubKind {
     HybridParams,
     SubChoices,
     Categorized,
+    Orientations,
+    CustomPanel,
 }
 
 /// Active horizontal strip inside the middle Items pane (`Focus::Items`), supporting left/right keyboard stepping.
@@ -186,6 +204,218 @@ impl App {
             || self.show_log || self.show_changes || self.link_ui.camera_report.is_some() || self.blocking_modal_open()
     }
 
+    pub(crate) fn any_popup_or_menu_open(&self, ctx: &egui::Context) -> bool {
+        self.had_popup_open_this_frame
+            || any_bar_or_popup_open(ctx)
+            || self.main_popup_id.get().is_some_and(|id| ctx.memory(|m| m.is_popup_open(id)))
+            || self.cmp_mem.cmp_picker_id.get().is_some_and(|id| ctx.memory(|m| m.is_popup_open(id)))
+    }
+
+    pub(crate) fn enter_top_bar(&mut self, ctx: &egui::Context, row: TopBarRow, return_focus: Focus) {
+        let r1_empty = self.top_row1_ids.borrow().is_empty();
+        let r2_empty = self.top_row2_ids.borrow().is_empty();
+        let target_row = match row {
+            TopBarRow::Row2 if !r2_empty => TopBarRow::Row2,
+            TopBarRow::Row2 if !r1_empty => TopBarRow::Row1,
+            TopBarRow::Row1 if !r1_empty => TopBarRow::Row1,
+            TopBarRow::Row1 if !r2_empty => TopBarRow::Row2,
+            _ => return,
+        };
+        self.top_bar_focus = Some(TopBarFocusState { row: target_row, idx: 0, return_focus, applied: false });
+        self.nav_rail.menu_bar_focus = false;
+        self.focus_top_bar_slot(ctx);
+    }
+
+    pub(crate) fn exit_top_bar(&mut self, ctx: &egui::Context) {
+        if let Some(tb) = self.top_bar_focus.take() {
+            ctx.memory_mut(|m| {
+                if let Some(f) = m.focused() {
+                    m.surrender_focus(f);
+                }
+            });
+            self.focus = tb.return_focus;
+        }
+        self.nav_rail.menu_bar_focus = false;
+    }
+
+    fn focus_top_bar_slot(&mut self, ctx: &egui::Context) {
+        let Some(mut tb) = self.top_bar_focus else { return };
+        let ids = match tb.row {
+            TopBarRow::Row1 => self.top_row1_ids.borrow().clone(),
+            TopBarRow::Row2 => self.top_row2_ids.borrow().clone(),
+        };
+        if ids.is_empty() {
+            return;
+        }
+        tb.idx = tb.idx.min(ids.len() - 1);
+        let id = ids[tb.idx];
+        tb.applied = true;
+        self.top_bar_focus = Some(tb);
+        ctx.memory_mut(|m| m.request_focus(id));
+    }
+
+    /// Handle roving toolbar navigation when `self.top_bar_focus` is active (`ArrowLeft`/`ArrowRight`,
+    /// `ArrowUp` Row2->Row1, `ArrowDown` opens menu triggers or Row1->Row2->workspace, `Home`/`End`, `Escape`).
+    fn top_bar_keyboard_nav(&mut self, ctx: &egui::Context) -> bool {
+        let Some(mut tb) = self.top_bar_focus else { return false };
+        if self.any_popup_or_menu_open(ctx) {
+            return true;
+        }
+        let ids_now = match tb.row {
+            TopBarRow::Row1 => self.top_row1_ids.borrow().clone(),
+            TopBarRow::Row2 => self.top_row2_ids.borrow().clone(),
+        };
+        let focused_id = ids_now.get(tb.idx).copied();
+        let search_focused = ctx.memory(|m| m.focused()) == Some(egui::Id::new(SEARCH_ID));
+        if let Some(fid) = focused_id {
+            if !search_focused {
+                ctx.memory_mut(|m| {
+                    m.set_focus_lock_filter(
+                        fid,
+                        egui::EventFilter {
+                            tab: false,
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            escape: true,
+                        },
+                    );
+                });
+            }
+        }
+        let [esc] = take_plain_keys(ctx, [egui::Key::Escape]);
+        if esc {
+            if search_focused && !self.search.is_empty() {
+                self.search.clear();
+                ctx.memory_mut(|m| m.surrender_focus(egui::Id::new(SEARCH_ID)));
+                if self.view == View::Search {
+                    self.view = View::Main;
+                }
+            }
+            self.exit_top_bar(ctx);
+            return true;
+        }
+        if search_focused && !self.search.is_empty() {
+            let [up, down] = take_plain_keys(ctx, [egui::Key::ArrowUp, egui::Key::ArrowDown]);
+            if up && tb.row == TopBarRow::Row2 && !self.top_row1_ids.borrow().is_empty() {
+                tb.row = TopBarRow::Row1;
+                tb.idx = 0;
+                self.top_bar_focus = Some(tb);
+                self.focus_top_bar_slot(ctx);
+                return true;
+            }
+            if down {
+                self.exit_top_bar(ctx);
+                return true;
+            }
+            return true;
+        }
+        let [left, right, up, down, home, end] = take_plain_keys(
+            ctx,
+            [
+                egui::Key::ArrowLeft,
+                egui::Key::ArrowRight,
+                egui::Key::ArrowUp,
+                egui::Key::ArrowDown,
+                egui::Key::Home,
+                egui::Key::End,
+            ],
+        );
+        let len = ids_now.len();
+        if left && len > 0 {
+            tb.idx = tb.idx.saturating_sub(1);
+            self.top_bar_focus = Some(tb);
+            self.focus_top_bar_slot(ctx);
+        } else if right && len > 0 {
+            tb.idx = (tb.idx + 1).min(len - 1);
+            self.top_bar_focus = Some(tb);
+            self.focus_top_bar_slot(ctx);
+        } else if home && len > 0 {
+            tb.idx = 0;
+            self.top_bar_focus = Some(tb);
+            self.focus_top_bar_slot(ctx);
+        } else if end && len > 0 {
+            tb.idx = len - 1;
+            self.top_bar_focus = Some(tb);
+            self.focus_top_bar_slot(ctx);
+        } else if up {
+            if tb.row == TopBarRow::Row2 && !self.top_row1_ids.borrow().is_empty() {
+                tb.row = TopBarRow::Row1;
+                tb.idx = 0;
+                self.top_bar_focus = Some(tb);
+                self.focus_top_bar_slot(ctx);
+            }
+        } else if down {
+            if let Some(fid) = focused_id.filter(|&id| crate::window::widgets::is_menu_trigger(ctx, id)) {
+                crate::window::widgets::request_open_menu_trigger(ctx, fid);
+                return true;
+            }
+            if tb.row == TopBarRow::Row1 && !self.top_row2_ids.borrow().is_empty() {
+                tb.row = TopBarRow::Row2;
+                tb.idx = 0;
+                self.top_bar_focus = Some(tb);
+                self.focus_top_bar_slot(ctx);
+            } else {
+                self.exit_top_bar(ctx);
+            }
+        } else if !tb.applied {
+            self.focus_top_bar_slot(ctx);
+        }
+        true
+    }
+
+    fn handle_cmp_picker_keys(&mut self, ctx: &egui::Context) -> bool {
+        if let Some(id) = self.cmp_mem.cmp_picker_id.get() {
+            if !ctx.memory(|m| m.is_popup_open(id)) {
+                self.cmp_mem.cmp_picker_id.set(None);
+            }
+        }
+        if self.cmp_mem.cmp_picker_id.get().is_none() {
+            return false;
+        }
+        if take_plain_keys(ctx, [egui::Key::Escape])[0] {
+            ctx.memory_mut(|m| {
+                if let Some(f) = m.focused() {
+                    m.surrender_focus(f);
+                }
+                m.close_popup();
+            });
+            self.cmp_mem.cmp_picker_id.set(None);
+            self.detail_nav.detail_cursor.set(None);
+            return true;
+        }
+        if !typing(ctx) {
+            let [up, down, left, right, enter, space] = take_plain_keys(
+                ctx,
+                [
+                    egui::Key::ArrowUp,
+                    egui::Key::ArrowDown,
+                    egui::Key::ArrowLeft,
+                    egui::Key::ArrowRight,
+                    egui::Key::Enter,
+                    egui::Key::Space,
+                ],
+            );
+            if up {
+                self.detail_nav.detail_key_step.set(self.detail_nav.detail_key_step.get() - 1);
+                self.detail_nav.detail_scroll_cursor.set(true);
+            }
+            if down {
+                self.detail_nav.detail_key_step.set(self.detail_nav.detail_key_step.get() + 1);
+                self.detail_nav.detail_scroll_cursor.set(true);
+            }
+            if left {
+                self.cmp_mem.cmp_picker_x_step.set(self.cmp_mem.cmp_picker_x_step.get() - 1);
+            }
+            if right {
+                self.cmp_mem.cmp_picker_x_step.set(self.cmp_mem.cmp_picker_x_step.get() + 1);
+            }
+            if enter || space {
+                self.detail_nav.detail_key_activate.set(true);
+            }
+        }
+        true
+    }
+
     fn active_group_is_family(&self, tab: &str) -> bool {
         self.group.as_ref().is_some_and(|g| {
             self.tab_groups(tab).into_iter().any(|(name, family, _)| name == *g && family)
@@ -228,16 +458,147 @@ impl App {
     }
 
     fn keyboard_nav_inner(&mut self, ctx: &egui::Context) {
+        if self.modal_open() {
+            return;
+        }
+        if self.handle_cmp_picker_keys(ctx) {
+            return;
+        }
+        if self.top_bar_focus.is_some() {
+            if self.any_popup_or_menu_open(ctx) {
+                return;
+            }
+            let clicked_elsewhere = ctx.input(|i| i.pointer.any_pressed());
+            if clicked_elsewhere {
+                self.top_bar_focus = None;
+            } else if self.top_bar_keyboard_nav(ctx) {
+                return;
+            }
+        }
         if self.mode == Mode::Compare {
             self.compare_keyboard_nav(ctx);
+            return;
+        }
+        if self.mode == Mode::Edit && self.view == View::Main && !self.modal_open() {
+            if let Some(id) = self.main_popup_id.get() {
+                if !ctx.memory(|m| m.is_popup_open(id)) {
+                    self.main_popup_id.set(None);
+                    self.main_popup_cursor.set(None);
+                } else {
+                    if take_plain_keys(ctx, [egui::Key::Escape])[0] {
+                        ctx.memory_mut(|m| {
+                            if let Some(f) = m.focused() {
+                                m.surrender_focus(f);
+                            }
+                            m.close_popup();
+                        });
+                        self.main_popup_id.set(None);
+                        self.main_popup_cursor.set(None);
+                        return;
+                    }
+                    if typing(ctx) {
+                        if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            self.main_key_activate.set(true);
+                        }
+                    } else {
+                        let [up, down, enter, space] = take_plain_keys(
+                            ctx,
+                            [egui::Key::ArrowUp, egui::Key::ArrowDown, egui::Key::Enter, egui::Key::Space],
+                        );
+                        if up {
+                            self.main_popup_step.set(self.main_popup_step.get() - 1);
+                        }
+                        if down {
+                            self.main_popup_step.set(self.main_popup_step.get() + 1);
+                        }
+                        if enter || space {
+                            self.main_key_activate.set(true);
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+        if self.on_welcome()
+            && !self.modal_open()
+            && !typing(ctx)
+            && !self.any_popup_or_menu_open(ctx)
+        {
+            let (n_cards, n_recent, n_samples) = self.welcome_counts();
+            let total = n_cards + n_recent + n_samples;
+            if total == 0 {
+                return;
+            }
+            let (plain_tab, shift_tab) = consume_pane_tab(ctx);
+            let [left, right, up, down] = take_plain_keys(
+                ctx,
+                [egui::Key::ArrowLeft, egui::Key::ArrowRight, egui::Key::ArrowUp, egui::Key::ArrowDown],
+            );
+            let mut cur = self.welcome_idx.min(total - 1);
+            let mut moved = false;
+            if plain_tab {
+                cur = (cur + 1) % total;
+                moved = true;
+            } else if shift_tab {
+                cur = (cur + total - 1) % total;
+                moved = true;
+            } else if cur < n_cards {
+                if left {
+                    cur = cur.saturating_sub(1);
+                    moved = true;
+                } else if right {
+                    cur = (cur + 1).min(n_cards - 1);
+                    moved = true;
+                } else if down {
+                    if n_recent > 0 {
+                        cur = n_cards;
+                    } else if n_samples > 0 {
+                        cur = n_cards + n_recent;
+                    }
+                    moved = true;
+                }
+            } else if cur < n_cards + n_recent {
+                if up {
+                    cur = if cur == n_cards { 0 } else { cur - 1 };
+                    moved = true;
+                } else if down {
+                    cur = (cur + 1).min(n_cards + n_recent - 1);
+                    moved = true;
+                } else if right && n_samples > 0 {
+                    cur = n_cards + n_recent + (cur - n_cards).min(n_samples - 1);
+                    moved = true;
+                }
+            } else if up {
+                cur = if cur == n_cards + n_recent { n_cards - 1 } else { cur - 1 };
+                moved = true;
+            } else if down {
+                cur = (cur + 1).min(total - 1);
+                moved = true;
+            } else if left && n_recent > 0 {
+                cur = n_cards + (cur - (n_cards + n_recent)).min(n_recent - 1);
+                moved = true;
+            }
+            if moved {
+                self.welcome_idx = cur;
+                self.release_non_text_focus(ctx);
+                ctx.data_mut(|d| d.insert_temp(egui::Id::new("welcome_scroll_focus"), true));
+            }
+            if (ctx.memory(|m| m.focused().is_none()) || self.top_mode_focused(ctx))
+                && ctx.input_mut(|i| {
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                        || i.consume_key(egui::Modifiers::NONE, egui::Key::Space)
+                })
+            {
+                self.release_non_text_focus(ctx);
+                self.welcome_activate.set(true);
+            }
             return;
         }
         if self.mode != Mode::Edit
             || (self.doc.is_none() && self.ftp.ftp_doc.is_none())
             || self.modal_open()
             || typing(ctx)
-            || ctx.memory(|m| m.any_popup_open())
-            || ctx.is_context_menu_open()
+            || self.any_popup_or_menu_open(ctx)
         {
             return;
         }
@@ -256,6 +617,8 @@ impl App {
         if self.focus != Focus::Items {
             self.items_has_grid_row.set(false);
         }
+        let in_custom_detail = self.focus == Focus::Detail
+            && self.detail_nav.detail_sub_kind.get() == DetailSubKind::CustomPanel;
         let (left, right, up, down, val_minus, val_plus) = ctx.input(|i| {
             if i.modifiers.alt || i.modifiers.command || i.modifiers.ctrl {
                 (false, false, false, false, false, false)
@@ -270,16 +633,17 @@ impl App {
                 )
             }
         });
-        if left || right || up || down || val_minus || val_plus {
-            self.keep_focus(ctx);
+        if !in_custom_detail && (left || right || up || down || val_minus || val_plus) {
+            self.keep_or_release_top_mode_focus(ctx);
         }
         // Single-content sidebar views (`Main`, `MyMenu`, `Search`, `Memories`, `Changes`, `Unmapped`, `Records`, `Ftp`):
         // 2-pane traversal between the Menu (`Focus::Tabs`) and the right content pane (`Focus::Items`),
         // with full arrow-key item navigation inside `Main` and `MyMenu` when `Focus::Items` is active.
         if !has_detail_pane {
-            if ctx.memory(|m| m.focused().is_none()) {
+            if ctx.memory(|m| m.focused().is_none()) || self.top_mode_focused(ctx) {
                 let (plain_tab, shift_tab) = consume_pane_tab(ctx);
                 if plain_tab || shift_tab {
+                    self.keep_or_release_top_mode_focus(ctx);
                     self.item_strip = None;
                     self.items_has_grid_row.set(false);
                     self.focus = if self.focus == Focus::Tabs { Focus::Items } else { Focus::Tabs };
@@ -294,15 +658,129 @@ impl App {
                     let tiles = self.main_active_tiles();
                     if self.focus == Focus::Tabs {
                         if right {
+                            let _ = take_plain_keys(ctx, [egui::Key::ArrowRight]);
                             self.item_strip = None;
                             self.items_has_grid_row.set(false);
                             self.focus = Focus::Items;
+                            self.main_row_idx = None;
                             self.ensure_single_pane_selection();
                             ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
                         }
                         return;
                     }
+                    if left || right || up || down {
+                        let _ = take_plain_keys(
+                            ctx,
+                            [egui::Key::ArrowLeft, egui::Key::ArrowRight, egui::Key::ArrowUp, egui::Key::ArrowDown],
+                        );
+                    }
+                    let (at, _) = self.main_tile_choices();
+                    let tile_set_name = self
+                        .schema
+                        .camera
+                        .main_tiles
+                        .as_ref()
+                        .and_then(|t| t.0.get(at).or_else(|| t.0.first()))
+                        .map(|s| s.name.as_str());
+                    let bottom_rows = self
+                        .doc
+                        .as_ref()
+                        .map(|doc| self.main_bottom_rows(doc, self.target, tile_set_name, &tiles))
+                        .unwrap_or_default();
+                    let activate = (ctx.memory(|m| m.focused().is_none()) || self.top_mode_focused(ctx))
+                        && ctx.input_mut(|i| {
+                            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                                || i.consume_key(egui::Modifiers::NONE, egui::Key::Space)
+                        });
+                    if activate {
+                        self.keep_or_release_top_mode_focus(ctx);
+                    }
+                    let val_step = if val_plus { 1 } else if val_minus { -1 } else { 0 };
+                    if let Some(r_raw) = self.main_row_idx {
+                        if bottom_rows.is_empty() {
+                            self.main_row_idx = None;
+                        } else {
+                            let r = r_raw.min(bottom_rows.len() - 1);
+                            self.main_row_idx = Some(r);
+                            if down {
+                                if r + 1 < bottom_rows.len() {
+                                    self.main_row_idx = Some(r + 1);
+                                    self.main_mr_idx = 0;
+                                    self.main_focus = Some(bottom_rows[r + 1].caption().to_string());
+                                    ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), true));
+                                }
+                                return;
+                            }
+                            if up {
+                                if r > 0 {
+                                    self.main_row_idx = Some(r - 1);
+                                    self.main_mr_idx = 0;
+                                    self.main_focus = Some(bottom_rows[r - 1].caption().to_string());
+                                    ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), true));
+                                } else {
+                                    self.main_row_idx = None;
+                                    if !tiles.is_empty() {
+                                        let layout = crate::pages::main_page::layout_main_tiles(&tiles);
+                                        let max_row = layout.slots.last().map_or(0, |s| s.visual_row);
+                                        let return_idx = self
+                                            .main_last_tile_idx
+                                            .filter(|&i| layout.slots.get(i).is_some_and(|s| s.visual_row == max_row))
+                                            .or_else(|| layout.slots.iter().find(|s| s.visual_row == max_row).map(|s| s.index))
+                                            .unwrap_or(0);
+                                        self.main_focus = Some(tiles[return_idx].caption.clone());
+                                        ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
+                                    }
+                                }
+                                return;
+                            }
+                            match &bottom_rows[r] {
+                                crate::pages::main_page::MainBottomRow::MrRecall { info, .. } => {
+                                    let n_pills = 1 + info.mr_slots.len() + usize::from(self.has_memories());
+                                    if left {
+                                        if self.main_mr_idx > 0 {
+                                            self.main_mr_idx -= 1;
+                                        } else {
+                                            self.focus = Focus::Tabs;
+                                        }
+                                    } else if right && n_pills > 0 {
+                                        self.main_mr_idx = (self.main_mr_idx + 1).min(n_pills - 1);
+                                    } else if activate {
+                                        self.main_key_activate.set(true);
+                                    }
+                                }
+                                crate::pages::main_page::MainBottomRow::Setting { .. }
+                                | crate::pages::main_page::MainBottomRow::Fraction { .. } => {
+                                    if left {
+                                        self.focus = Focus::Tabs;
+                                    } else if right || activate {
+                                        self.main_key_activate.set(true);
+                                    } else if val_step != 0 {
+                                        self.main_key_val_step.set(val_step);
+                                    }
+                                }
+                            }
+                            return;
+                        }
+                    }
                     let cur = tiles.iter().position(|t| self.main_focus.as_deref() == Some(t.caption.as_str()));
+                    if val_step != 0 {
+                        self.main_key_val_step.set(val_step);
+                    }
+                    if activate {
+                        self.main_key_activate.set(true);
+                    }
+                    if down && !bottom_rows.is_empty() && !tiles.is_empty() {
+                        let layout = crate::pages::main_page::layout_main_tiles(&tiles);
+                        let max_row = layout.slots.last().map_or(0, |s| s.visual_row);
+                        if cur.is_some_and(|i| layout.slots.get(i).is_some_and(|s| s.visual_row >= max_row)) {
+                            self.main_last_tile_idx = cur;
+                            self.main_row_idx = Some(0);
+                            self.main_mr_idx = 0;
+                            self.main_focus = Some(bottom_rows[0].caption().to_string());
+                            ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), true));
+                            return;
+                        }
+                    }
                     let dir = if left {
                         Some(crate::pages::main_page::MainNavDir::Left)
                     } else if right {
@@ -323,6 +801,9 @@ impl App {
                             None if left => {
                                 self.focus = Focus::Tabs;
                             }
+                            None if up => {
+                                self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Items);
+                            }
                             None => {}
                         }
                     }
@@ -331,6 +812,7 @@ impl App {
                 View::MyMenu => {
                     if self.focus == Focus::Tabs {
                         if right {
+                            let _ = take_plain_keys(ctx, [egui::Key::ArrowRight]);
                             self.item_strip = None;
                             self.items_has_grid_row.set(false);
                             self.focus = Focus::Items;
@@ -338,6 +820,9 @@ impl App {
                             ctx.data_mut(|d| d.insert_temp(egui::Id::new("mymenu_scroll_focus"), true));
                         }
                         return;
+                    }
+                    if left || up || down {
+                        let _ = take_plain_keys(ctx, [egui::Key::ArrowLeft, egui::Key::ArrowUp, egui::Key::ArrowDown]);
                     }
                     if left {
                         self.focus = Focus::Tabs;
@@ -356,10 +841,12 @@ impl App {
                 }
                 _ => {
                     if left {
+                        let _ = take_plain_keys(ctx, [egui::Key::ArrowLeft]);
                         self.item_strip = None;
                         self.items_has_grid_row.set(false);
                         self.focus = Focus::Tabs;
                     } else if right {
+                        let _ = take_plain_keys(ctx, [egui::Key::ArrowRight]);
                         self.item_strip = None;
                         self.items_has_grid_row.set(false);
                         self.focus = Focus::Items;
@@ -371,17 +858,24 @@ impl App {
         let in_family = tab.as_deref().is_some_and(|t| {
             matches!(self.sub_view, Some(GroupSubView::FamilyTable { .. })) || self.active_group_is_family(t)
         });
-        // Linear Tab / Shift+Tab pane navigation when no UI widget holds focus (no focus trap inside Detail).
-        if ctx.memory(|m| m.focused().is_none()) {
+        // Linear Tab / Shift+Tab pane navigation when no text field holds focus (no focus trap inside Detail, CustomPanel, or TopBar).
+        if ctx.memory(|m| m.focused().is_none()) || self.top_mode_focused(ctx) || in_custom_detail {
             let can_detail = if is_all {
-                self.all_head.is_none() && self.item.is_some()
+                self.all_head.is_none() && (self.item.is_some() || self.item_head.is_some() || self.item_no_record.is_some())
             } else {
-                !in_family && self.item_head.is_none() && (self.item.is_some() || self.item_no_record.is_some())
+                !in_family && (
+                    (self.item_head.is_none() && (self.item.is_some() || self.item_no_record.is_some()))
+                    || self.item_head.as_ref().is_some_and(|p| tab.as_deref().is_some_and(|t| self.head_is_custom_entry(t, p)))
+                )
             };
             let kind = self.detail_nav.detail_sub_kind.get();
-            let has_sub = can_detail && kind != DetailSubKind::None;
+            let has_sub = can_detail && !matches!(kind, DetailSubKind::None | DetailSubKind::CustomPanel);
             let (plain_tab, shift_tab) = consume_pane_tab(ctx);
             if plain_tab {
+                self.keep_or_release_top_mode_focus(ctx);
+                if in_custom_detail {
+                    self.release_non_text_focus(ctx);
+                }
                 self.item_strip = None;
                 self.items_has_grid_row.set(false);
                 match self.focus {
@@ -417,6 +911,10 @@ impl App {
                 return;
             }
             if shift_tab {
+                self.keep_or_release_top_mode_focus(ctx);
+                if in_custom_detail {
+                    self.release_non_text_focus(ctx);
+                }
                 self.item_strip = None;
                 self.items_has_grid_row.set(false);
                 match self.focus {
@@ -497,7 +995,7 @@ impl App {
                 if home { self.all_nav_y = i32::MIN; }
                 if end { self.all_nav_y = i32::MAX; }
                 if p_left || p_right || p_up || p_down || pg_up || pg_dn || home || end {
-                    self.keep_focus(ctx);
+                    self.keep_or_release_top_mode_focus(ctx);
                 }
                 if let Some(key) = self.all_head.clone() {
                     if enter_or_space {
@@ -515,7 +1013,7 @@ impl App {
                     }
                 } else if p_left {
                     self.focus = Focus::Tabs;
-                } else if (p_right || enter_or_space) && self.item.is_some() {
+                } else if (p_right || enter_or_space) && (self.item.is_some() || self.item_head.is_some() || self.item_no_record.is_some()) {
                     self.focus = Focus::Detail;
                     self.item_strip = None;
                     self.detail_nav.detail_cursor.set(None);
@@ -547,6 +1045,24 @@ impl App {
                     return;
                 }
                 if let Some(path) = self.item_head.clone() {
+                    if self.head_is_custom_entry(tab_name, &path) {
+                        let enter = free && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
+                        if right || enter {
+                            let _ = take_plain_keys(ctx, [egui::Key::ArrowRight]);
+                            self.focus = Focus::Detail;
+                            self.item_strip = None;
+                            self.detail_nav.detail_pane_sub.set(false);
+                            self.detail_nav.detail_scroll_cursor.set(true);
+                            return;
+                        }
+                        if left {
+                            let _ = take_plain_keys(ctx, [egui::Key::ArrowLeft]);
+                            self.focus = Focus::Groups;
+                            self.item_strip = None;
+                            return;
+                        }
+                        return;
+                    }
                     let group = self.group.clone().or_else(|| self.tab_groups(tab_name).first().map(|(g, _, _)| g.clone()));
                     if let Some(g) = group {
                         let fold_ids = if let Some((_, false, rows)) = self.tab_groups(tab_name).into_iter().find(|(n, _, _)| n == &g) {
@@ -598,20 +1114,24 @@ impl App {
                                     match line {
                                         Line::Row { .. } => {
                                             if let Some(fid) = menu_rows::own_row_fold_id(&lines, &rows, li) {
-                                                let key = Self::fold_key(tab_name, &g, &fid);
-                                                let folded = self.folded.contains(&key);
-                                                let toggle = want_toggle && ctx.input_mut(|i| {
-                                                    i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
-                                                        || i.consume_key(egui::Modifiers::NONE, egui::Key::Space)
-                                                });
-                                                if toggle || (left && !folded) || (right && folded) {
-                                                    if folded { self.folded.remove(&key); } else { self.folded.insert(key); }
-                                                    self.remember_folds();
-                                                    return;
+                                                if !self.camera_layout() || self.own_row_has_visible_clean_children(&lines, &rows, li) {
+                                                    let key = Self::fold_key(tab_name, &g, &fid);
+                                                    let folded = self.folded.contains(&key);
+                                                    let toggle = want_toggle && ctx.input_mut(|i| {
+                                                        i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                                                            || i.consume_key(egui::Modifiers::NONE, egui::Key::Space)
+                                                    });
+                                                    if toggle || (left && !folded) || (right && folded) {
+                                                        if folded { self.folded.remove(&key); } else { self.folded.insert(key); }
+                                                        self.remember_folds();
+                                                        return;
+                                                    }
                                                 }
                                             }
                                         }
-                                        Line::Screen { index, .. } => {
+                                        Line::Screen { index, .. }
+                                            if !self.camera_layout() || self.expert_hidden_settings() =>
+                                        {
                                             let sc_key = Self::fold_key(tab_name, &g, &Self::screen_id(&rows[*index][0]));
                                             let is_open = self.folded.contains(&sc_key);
                                             let folded = !is_open;
@@ -634,7 +1154,63 @@ impl App {
                 }
             }
         }
+        if in_custom_detail {
+            // Let egui traverse 2D widgets inside the right-pane CustomPanel while keeping Tab/Escape
+            // under pane navigation, and exit cleanly to Focus::Items when ArrowLeft hits the left edge.
+            if let Some(fid) = ctx.memory(|m| m.focused()) {
+                self.detail_nav.detail_prev_widget.set(Some(fid));
+                ctx.memory_mut(|m| {
+                    m.set_focus_lock_filter(
+                        fid,
+                        egui::EventFilter {
+                            tab: true,
+                            horizontal_arrows: false,
+                            vertical_arrows: false,
+                            escape: true,
+                        },
+                    );
+                });
+                let cur_rect = ctx.read_response(fid).map(|r| r.rect);
+                if left && self.detail_nav.detail_panel_rect.get().is_some() {
+                    let prev_focused = fid;
+                    let has_left = cur_rect.is_some_and(|cr| {
+                        // Look for any other focusable widget rendered inside the right pane strictly to the left.
+                        let panel_r = self.detail_nav.detail_panel_rect.get().unwrap_or(egui::Rect::NOTHING);
+                        ctx.data(|d| {
+                            d.get_temp::<Vec<(egui::Id, egui::Rect)>>(egui::Id::new("camset_detail_custom_widgets"))
+                                .is_some_and(|ws| {
+                                    ws.iter().any(|(id, r)| {
+                                        let overlap_y = r.bottom().min(cr.bottom()) - r.top().max(cr.top());
+                                        let min_h = r.height().min(cr.height());
+                                        *id != prev_focused
+                                            && panel_r.intersects(*r)
+                                            && min_h > 0.0
+                                            && overlap_y >= 0.4 * min_h
+                                            && r.center().x < cr.left() - 2.0
+                                    })
+                                })
+                        })
+                    });
+                    if !has_left {
+                        let _ = take_plain_keys(ctx, [egui::Key::ArrowLeft]);
+                        self.release_non_text_focus(ctx);
+                        self.detail_nav.detail_prev_widget.set(None);
+                        self.detail_nav.detail_cursor.set(None);
+                        self.detail_nav.detail_sub_cursor.set(None);
+                        self.detail_nav.detail_pane_sub.set(false);
+                        self.focus = Focus::Items;
+                        return;
+                    }
+                }
+            } else if left {
+                let _ = take_plain_keys(ctx, [egui::Key::ArrowLeft]);
+                self.detail_nav.detail_prev_widget.set(None);
+                self.focus = Focus::Items;
+            }
+            return;
+        }
         if left {
+            let _ = take_plain_keys(ctx, [egui::Key::ArrowLeft]);
             self.item_strip = None;
             self.items_has_grid_row.set(false);
             self.focus = match self.focus {
@@ -647,6 +1223,10 @@ impl App {
                             return;
                         }
                         (DetailSubKind::HybridParams, true) => {
+                            self.detail_nav.detail_key_x.set(-1);
+                            return;
+                        }
+                        (DetailSubKind::Orientations, true) => {
                             self.detail_nav.detail_key_x.set(-1);
                             return;
                         }
@@ -672,6 +1252,7 @@ impl App {
             };
         }
         if right {
+            let _ = take_plain_keys(ctx, [egui::Key::ArrowRight]);
             match self.focus {
                 Focus::Tabs => {
                     self.focus = Focus::Groups;
@@ -700,7 +1281,11 @@ impl App {
                             self.detail_nav.detail_key_x.set(1);
                             return;
                         }
-                        (DetailSubKind::SubChoices, false) => {
+                        (DetailSubKind::Orientations, true) => {
+                            self.detail_nav.detail_key_x.set(1);
+                            return;
+                        }
+                        (DetailSubKind::SubChoices, false) | (DetailSubKind::Orientations, false) => {
                             self.detail_nav.detail_pane_sub.set(true);
                             self.detail_nav.detail_sub_cursor.set(Some(0));
                             self.detail_nav.detail_sub_scroll.set(true);
@@ -721,6 +1306,9 @@ impl App {
         if self.focus == Focus::Detail && has_detail_pane {
             let kind = self.detail_nav.detail_sub_kind.get();
             let sub = self.detail_nav.detail_pane_sub.get();
+            if up || down {
+                let _ = take_plain_keys(ctx, [egui::Key::ArrowUp, egui::Key::ArrowDown]);
+            }
             if up {
                 self.detail_nav.detail_key_step.set(self.detail_nav.detail_key_step.get() - 1);
                 if sub { self.detail_nav.detail_sub_scroll.set(true); } else { self.detail_nav.detail_scroll_cursor.set(true); }
@@ -731,7 +1319,7 @@ impl App {
                 if sub { self.detail_nav.detail_sub_scroll.set(true); } else { self.detail_nav.detail_scroll_cursor.set(true); }
                 if kind == DetailSubKind::Categorized && sub { self.detail_nav.detail_scroll_cursor.set(true); }
             }
-            if sub && matches!(kind, DetailSubKind::HybridParams | DetailSubKind::SubChoices) {
+            if sub && matches!(kind, DetailSubKind::HybridParams | DetailSubKind::SubChoices | DetailSubKind::Orientations) {
                 if val_minus {
                     self.detail_nav.detail_key_val_step.set(self.detail_nav.detail_key_val_step.get() - 1);
                 }
@@ -758,12 +1346,8 @@ impl App {
         if step == 0 {
             return;
         }
-        let groups: Vec<String> = self.tab_groups(&tab).into_iter().map(|(n, _, _)| n).collect();
-        let pos = groups.iter().position(|g| Some(g) == self.group.as_ref()).unwrap_or(0);
-        if let Some(g) = step_in(groups.len(), pos, step).and_then(|i| groups.get(i)).cloned() {
-            self.sub_view = None;
-            self.select(None, Some(g), None);
-        }
+        let _ = take_plain_keys(ctx, [egui::Key::ArrowUp, egui::Key::ArrowDown]);
+        let _ = self.step_group_in_tab_or_wrap(ctx, &tab, step);
     }
 
     /// Keyboard navigation and value-picker routing in Compare mode: `Focus::Tabs` (left Menu) ↔
@@ -772,58 +1356,8 @@ impl App {
         if self.cmp_mem.compare_records || self.primary_doc().is_none() || self.modal_open() {
             return;
         }
-        if let Some(id) = self.cmp_mem.cmp_picker_id.get() {
-            if !ctx.memory(|m| m.is_popup_open(id)) {
-                self.cmp_mem.cmp_picker_id.set(None);
-            }
-        }
-        // Branch A: Compare's in-place value picker is open.
-        if self.cmp_mem.cmp_picker_id.get().is_some() {
-            if take_plain_keys(ctx, [egui::Key::Escape])[0] {
-                ctx.memory_mut(|m| {
-                    if let Some(f) = m.focused() {
-                        m.surrender_focus(f);
-                    }
-                    m.close_popup();
-                });
-                self.cmp_mem.cmp_picker_id.set(None);
-                self.detail_nav.detail_cursor.set(None);
-                return;
-            }
-            if !typing(ctx) {
-                let [up, down, left, right, enter, space] = take_plain_keys(
-                    ctx,
-                    [
-                        egui::Key::ArrowUp,
-                        egui::Key::ArrowDown,
-                        egui::Key::ArrowLeft,
-                        egui::Key::ArrowRight,
-                        egui::Key::Enter,
-                        egui::Key::Space,
-                    ],
-                );
-                if up {
-                    self.detail_nav.detail_key_step.set(self.detail_nav.detail_key_step.get() - 1);
-                    self.detail_nav.detail_scroll_cursor.set(true);
-                }
-                if down {
-                    self.detail_nav.detail_key_step.set(self.detail_nav.detail_key_step.get() + 1);
-                    self.detail_nav.detail_scroll_cursor.set(true);
-                }
-                if left {
-                    self.cmp_mem.cmp_picker_x_step.set(self.cmp_mem.cmp_picker_x_step.get() - 1);
-                }
-                if right {
-                    self.cmp_mem.cmp_picker_x_step.set(self.cmp_mem.cmp_picker_x_step.get() + 1);
-                }
-                if enter || space {
-                    self.detail_nav.detail_key_activate.set(true);
-                }
-            }
-            return;
-        }
         // Branch B: Any other popup / context menu / text input keeps keys for itself.
-        if ctx.memory(|m| m.any_popup_open()) || ctx.is_context_menu_open() || typing(ctx) {
+        if self.any_popup_or_menu_open(ctx) || typing(ctx) {
             return;
         }
         if matches!(self.focus, Focus::Groups | Focus::Detail) {
@@ -833,9 +1367,10 @@ impl App {
             return;
         }
         let free = ctx.memory(|m| m.focused().is_none());
-        if free {
+        if free || self.top_mode_focused(ctx) {
             let (plain_tab, shift_tab) = consume_pane_tab(ctx);
             if plain_tab || shift_tab {
+                self.keep_or_release_top_mode_focus(ctx);
                 if self.focus == Focus::Tabs {
                     self.focus = Focus::Items;
                     self.cmp_mem.cmp_enter_matrix = true;
@@ -849,7 +1384,7 @@ impl App {
             let right = take_plain_keys(ctx, [egui::Key::ArrowRight])[0];
             let enter = free && take_plain_keys(ctx, [egui::Key::Enter])[0];
             if right {
-                self.keep_focus(ctx);
+                self.keep_or_release_top_mode_focus(ctx);
             }
             if right || enter {
                 self.focus = Focus::Items;
@@ -875,7 +1410,7 @@ impl App {
             enter || space
         };
         if left || right || up || down || pg_up || pg_dn || home || end {
-            self.keep_focus(ctx);
+            self.keep_or_release_top_mode_focus(ctx);
         }
         if left {
             if self.cols.len() < 2 {
@@ -937,11 +1472,13 @@ impl App {
     /// record map, the Memories page); a text field with the keyboard keeps them for its text, and an open menu, list or right-click
     /// menu for itself; never with Alt held too, as the page takes them.
     pub(crate) fn fold_keys(&mut self, ctx: &egui::Context) {
+        let popup = self.any_popup_or_menu_open(ctx);
         if let Some(id) = self.refocus.take() {
-            ctx.memory_mut(|m| m.request_focus(id));
+            if !popup && self.top_bar_focus.is_none() {
+                ctx.memory_mut(|m| m.request_focus(id));
+            }
         }
         let here = matches!(self.mode, Mode::Compare) && !self.cmp_mem.compare_records || matches!((self.mode, &self.view), (Mode::Edit, View::All | View::Tab(_) | View::Records | View::Memories));
-        let popup = ctx.memory(|m| m.any_popup_open()) || ctx.is_context_menu_open();
         if self.doc.is_none() || !here || typing(ctx) || popup {
             return;
         }
@@ -970,6 +1507,38 @@ impl App {
     pub(crate) fn keep_focus(&mut self, ctx: &egui::Context) {
         if let Some(id) = ctx.memory(|m| m.focused()) {
             self.refocus = Some(id);
+        }
+    }
+
+    /// Release focus from non-text widgets (such as TopBar buttons like `Edit`) when plain arrow or Tab
+    /// navigation moves through panes, while preserving text inputs so typing keeps its caret.
+    pub(crate) fn release_non_text_focus(&mut self, ctx: &egui::Context) {
+        self.refocus = None;
+        if !typing(ctx) {
+            ctx.memory_mut(|m| {
+                if let Some(f) = m.focused() {
+                    m.surrender_focus(f);
+                }
+            });
+        }
+    }
+
+    /// True when one of the TopBar mode switcher buttons (`Edit` or `Compare`) holds egui's widget focus.
+    pub(crate) fn top_mode_focused(&self, ctx: &egui::Context) -> bool {
+        ctx.memory(|m| m.focused())
+            .is_some_and(|f| self.top_mode_ids.get().contains(&Some(f)))
+    }
+
+    /// Release focus if a TopBar mode button (`Edit` / `Compare`) holds it; otherwise preserve focus on
+    /// content controls reached by Tab or a screen reader (`keep_focus`).
+    pub(crate) fn keep_or_release_top_mode_focus(&mut self, ctx: &egui::Context) {
+        if self.top_bar_focus.is_some() || self.any_popup_or_menu_open(ctx) {
+            return;
+        }
+        if self.top_mode_focused(ctx) {
+            self.release_non_text_focus(ctx);
+        } else {
+            self.keep_focus(ctx);
         }
     }
 
@@ -1068,9 +1637,46 @@ impl App {
             if back_nav { self.nav_go_back(); }
             if fwd_nav { self.nav_go_forward(); }
         }
-        // an open menu or list takes Esc itself
-        if !ctx.memory(|m| m.any_popup_open()) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-            if self.link_ui.camera_report.is_some() { self.link_ui.camera_report = None; }
+        if !modal && !self.any_popup_or_menu_open(ctx) {
+            let (f6, sf6) = ctx.input_mut(|i| {
+                let sf6 = i.consume_key(egui::Modifiers::SHIFT, egui::Key::F6);
+                let f6 = !sf6 && i.consume_key(egui::Modifiers::NONE, egui::Key::F6);
+                (f6, sf6)
+            });
+            if f6 {
+                match self.top_bar_focus.map(|t| t.row) {
+                    None => self.enter_top_bar(ctx, TopBarRow::Row1, self.focus),
+                    Some(TopBarRow::Row1) if !self.top_row2_ids.borrow().is_empty() => {
+                        if let Some(mut tb) = self.top_bar_focus {
+                            tb.row = TopBarRow::Row2;
+                            tb.idx = 0;
+                            self.top_bar_focus = Some(tb);
+                            self.focus_top_bar_slot(ctx);
+                        }
+                    }
+                    Some(_) => self.exit_top_bar(ctx),
+                }
+            } else if sf6 {
+                match self.top_bar_focus.map(|t| t.row) {
+                    None => self.enter_top_bar(ctx, TopBarRow::Row2, self.focus),
+                    Some(TopBarRow::Row2) if !self.top_row1_ids.borrow().is_empty() => {
+                        if let Some(mut tb) = self.top_bar_focus {
+                            tb.row = TopBarRow::Row1;
+                            tb.idx = 0;
+                            self.top_bar_focus = Some(tb);
+                            self.focus_top_bar_slot(ctx);
+                        }
+                    }
+                    Some(_) => self.exit_top_bar(ctx),
+                }
+            }
+        }
+        // an open menu, dropdown, or context menu takes Esc itself (never also closing Settings or background state)
+        if !self.any_popup_or_menu_open(ctx) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            if self.show_settings && self.settings_reset_ask.is_some() {
+                self.settings_reset_ask = None;
+            }
+            else if self.link_ui.camera_report.is_some() { self.link_ui.camera_report = None; }
             else if self.show_unchecked { self.show_unchecked = false; }
             else if self.show_draft_unlock { self.show_draft_unlock = false; }
             else if self.link_ui.show_sdk_setup { self.link_ui.show_sdk_setup = false; }
@@ -1091,7 +1697,7 @@ impl App {
             }
             else if self.mode == Mode::Edit && self.focus == Focus::Detail {
                 if self.detail_nav.detail_pane_sub.get()
-                    && matches!(self.detail_nav.detail_sub_kind.get(), DetailSubKind::HybridParams | DetailSubKind::SubChoices | DetailSubKind::Categorized)
+                    && matches!(self.detail_nav.detail_sub_kind.get(), DetailSubKind::HybridParams | DetailSubKind::SubChoices | DetailSubKind::Categorized | DetailSubKind::Orientations)
                 {
                     self.detail_nav.detail_pane_sub.set(false);
                     if self.detail_nav.detail_sub_kind.get() == DetailSubKind::Categorized {
@@ -1100,7 +1706,9 @@ impl App {
                         self.detail_nav.detail_scroll_cursor.set(true);
                     }
                 } else {
+                    self.release_non_text_focus(ctx);
                     self.focus = Focus::Items;
+                    self.detail_nav.detail_prev_widget.set(None);
                     self.detail_nav.detail_cursor.set(None);
                     self.detail_nav.detail_sub_cursor.set(None);
                     self.detail_nav.detail_pane_sub.set(false);

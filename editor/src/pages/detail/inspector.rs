@@ -1,5 +1,18 @@
 use super::*;
 
+enum DetailContextCard {
+    WbFineTune {
+        opt: String,
+        vis: Vec<(Setting, String)>,
+        group_flat: Vec<Setting>,
+    },
+    Custom {
+        entry: Box<crate::pages::menu_view::CustomEntry>,
+        lines: std::rc::Rc<Vec<Line>>,
+        sel_idx: Option<usize>,
+    },
+}
+
 impl App {
     /// Right-pane hybrid inspector for drillable family rows (`Picture Profile`, `Creative Look`, ...):
     /// top scroll region holds the compact active-value pill grid + status notices; bottom region holds
@@ -28,10 +41,10 @@ impl App {
         let changed = cur != orig;
         let foreign = self.foreign_model(&doc.edited);
         let locked = linked.iter().find_map(|l| self.locked_why(l, self.target));
-        let can_edit = editable && s.scalar && cur.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
+        let can_edit = editable && self.effective_scalar_in(s, self.target) && cur.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
 
         self.detail_nav.detail_sub_kind.set(DetailSubKind::HybridParams);
-        let detail_focused = self.mode == Mode::Edit && self.focus == Focus::Detail;
+        let detail_focused = self.workspace_pane_focused(ui.ctx(), Focus::Detail);
         let top_focused = detail_focused && !self.detail_nav.detail_pane_sub.get();
         let bot_focused = detail_focused && self.detail_nav.detail_pane_sub.get();
 
@@ -65,11 +78,11 @@ impl App {
             .show_inside(ui, |ui| {
                 Self::with_pane_focus(ui, top_focused, |ui| {
                 let top_rect = ui.max_rect();
-                if !self.modal_open()
-                    && !ui.ctx().memory(|m| m.any_popup_open())
-                    && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| top_rect.contains(p)))
-                {
-                    self.detail_nav.detail_next_focus.set(Some((Focus::Detail, false)));
+                if !self.modal_open() && !ui.ctx().memory(|m| m.any_popup_open()) {
+                    let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
+                    if press_pos.is_some_and(|p| top_rect.contains(p) && !self.pointer_in_active_flyout(ui.ctx(), p)) {
+                        self.detail_nav.detail_next_focus.set(Some((Focus::Detail, false)));
+                    }
                 }
                 let top_wrap_w = (ui.available_width() - 10.0).max(64.0);
                 egui::ScrollArea::both()
@@ -198,7 +211,7 @@ impl App {
                                 let shown_lbl = if self.show_raw { format!("{base} [{v}]") } else { base };
                                 let mut text = RichText::new(shown_lbl);
                                 if Some(v) == cur {
-                                    text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color });
+                                    text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { tone::chosen_text(ui.visuals()) });
                                 } else if refused {
                                     text = text.color(tone::caution(ui.visuals()));
                                 } else if opt_grey.is_some() || !seen {
@@ -229,7 +242,7 @@ impl App {
                                 let resp = ui.add_enabled(can_edit, egui::SelectableLabel::new(Some(v) == cur, text)).on_hover_text(hover);
                                 centers.push((resp.rect.center().x, resp.rect.center().y));
                                 if Some(pi) == pill_cursor {
-                                    ui.painter().rect_stroke(resp.rect.expand(2.0), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
+                                    ui.painter().rect_stroke(resp.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
                                     if self.detail_nav.detail_scroll_cursor.replace(false) {
                                         resp.scroll_to_me(None);
                                     }
@@ -282,7 +295,7 @@ impl App {
                 });
             });
         if let Some(resize_resp) = ui.ctx().read_response(split_id.with("__resize")) {
-            if resize_resp.double_clicked() {
+            if crate::window::widgets::splitter_double_clicked(ui.ctx(), resize_resp.rect) {
                 ui.ctx().data_mut(|d| d.insert_temp(manual_id, false));
                 ui.ctx().request_repaint();
             } else if resize_resp.dragged() {
@@ -366,8 +379,11 @@ impl App {
             .show_inside(ui, |ui| {
                 Self::with_pane_focus(ui, bot_focused, |ui| {
                 let bot_rect = ui.max_rect();
-                if ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| bot_rect.contains(p))) {
-                    self.detail_nav.detail_next_focus.set(Some((Focus::Detail, true)));
+                if !self.modal_open() && !ui.ctx().memory(|m| m.any_popup_open()) {
+                    let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
+                    if press_pos.is_some_and(|p| bot_rect.contains(p) && !self.pointer_in_active_flyout(ui.ctx(), p)) {
+                        self.detail_nav.detail_next_focus.set(Some((Focus::Detail, true)));
+                    }
                 }
                 let hdr_resp = ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new("Parameters:").strong());
@@ -407,7 +423,7 @@ impl App {
                     cb_resp.response.rect
                 });
                 if active_stop == Some(0) {
-                    ui.painter().rect_stroke(hdr_resp.inner.expand(2.0), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
+                    ui.painter().rect_stroke(hdr_resp.inner, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
                 }
                 if has_inline_folds {
                     ui.horizontal_wrapped(|ui| {
@@ -529,7 +545,7 @@ impl App {
         }).response;
         let row_rect = lbl_resp.rect.union(ctrl_resp.rect);
         if focused {
-            ui.painter().rect_stroke(row_rect.expand(1.5), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(row_rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
             if *scroll {
                 *scroll = false;
                 lbl_resp.scroll_to_me(None);
@@ -685,6 +701,9 @@ impl App {
                         let row_slots: Vec<(usize, usize)> = if open_now {
                             slice.iter().filter_map(|l| match l {
                                 Line::Row { index, .. } => {
+                                    if self.zebra_inline_skip(doc, owner_name, option, sub_rows, &sub_rows[*index]) {
+                                        return None;
+                                    }
                                     let s_idx = stop_idx;
                                     stop_idx += 1;
                                     Some((*index, s_idx))
@@ -707,6 +726,9 @@ impl App {
                                         ui.label(RichText::new(sub_lbl).small().strong().color(tone::weak(ui.visuals())));
                                     }
                                     Line::Row { index, .. } => {
+                                        if self.zebra_inline_skip(doc, owner_name, option, sub_rows, &sub_rows[*index]) {
+                                            continue;
+                                        }
                                         let s_idx = row_slots.get(slot_pos).map_or(usize::MAX, |(_, s)| *s);
                                         slot_pos += 1;
                                         sub_buf.push((*index, s_idx));
@@ -718,7 +740,7 @@ impl App {
                         });
                         if nav.active_stop == Some(head_stop) {
                             let hrect = toggle_resp.rect.union(header_inner.response.rect);
-                            ui.painter().rect_stroke(hrect.expand(1.5_f32), 3.0_f32, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
+                            ui.painter().rect_stroke(hrect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
                             if *nav.scroll {
                                 *nav.scroll = false;
                                 header_inner.response.scroll_to_me(None);
@@ -822,7 +844,7 @@ impl App {
                                     let btn_font = egui::TextStyle::Button.resolve(ui.style());
                                     let small_font = egui::TextStyle::Small.resolve(ui.style());
                                     let mut base_color = if Some(v) == cur {
-                                        if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color }
+                                        if changed { tone::edit(ui.visuals()) } else { tone::chosen_text(ui.visuals()) }
                                     } else if refused {
                                         tone::caution(ui.visuals())
                                     } else if !seen {
@@ -842,7 +864,7 @@ impl App {
                                 } else {
                                     let mut text = RichText::new(disp);
                                     if Some(v) == cur {
-                                        text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color });
+                                        text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { tone::chosen_text(ui.visuals()) });
                                     } else if refused {
                                         text = text.color(tone::caution(ui.visuals()));
                                     } else if !seen {
@@ -871,7 +893,7 @@ impl App {
             }).response
         }).inner;
         if in_focus {
-            ui.painter().rect_stroke(resp.rect.expand(2.0), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(resp.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
             if let Some(ci) = cursor_idx {
                 if Some(ci) != cur_idx {
                     ui.label(RichText::new(format!("Preview: {}  (Enter/Space to apply)", opts[ci].1)).small().color(tone::note(ui.visuals())));
@@ -912,10 +934,17 @@ impl App {
             && s.values.len() >= 2
             && !self.visible_sub_choices(s, cur_probe, &all_subs).is_empty();
         let is_cat = !has_subs && self.doc.is_some() && s.text.is_none() && self.is_detail_categorized(self.target, s, cur_probe);
+        let has_orients = !has_subs
+            && !is_cat
+            && self.doc.is_some()
+            && matches!(s.row.first().map(String::as_str), Some("Focus Area" | "AF Area Registration"))
+            && !self.collect_orientation_rows(s.row[0].as_str(), self.target, self.expert_tech_details()).is_empty();
         let sub_kind = if has_subs {
             DetailSubKind::SubChoices
         } else if is_cat {
             DetailSubKind::Categorized
+        } else if has_orients {
+            DetailSubKind::Orientations
         } else {
             DetailSubKind::None
         };
@@ -923,78 +952,309 @@ impl App {
         if sub_kind == DetailSubKind::None && self.detail_nav.detail_pane_sub.get() {
             self.detail_nav.detail_pane_sub.set(false);
         }
-        let detail_focused = self.mode == Mode::Edit && self.focus == Focus::Detail;
+        let detail_focused = self.workspace_pane_focused(ui.ctx(), Focus::Detail);
         let top_focused = match sub_kind {
-            DetailSubKind::None => detail_focused,
-            DetailSubKind::SubChoices => detail_focused && !self.detail_nav.detail_pane_sub.get(),
-            DetailSubKind::Categorized | DetailSubKind::HybridParams => true,
+            DetailSubKind::None | DetailSubKind::CustomPanel => detail_focused,
+            DetailSubKind::SubChoices | DetailSubKind::Orientations => detail_focused && !self.detail_nav.detail_pane_sub.get(),
+            DetailSubKind::Categorized => detail_focused && self.detail_nav.detail_pane_sub.get(),
+            DetailSubKind::HybridParams => detail_focused && !self.detail_nav.detail_pane_sub.get(),
         };
         let has_nav_controls = sub_kind != DetailSubKind::None
             || (s.text.is_none() && (self.edit_range_in(self.target, s).is_some() || s.values.len() >= 2));
+
+        let ctx_card = self.resolve_detail_context_card(tab, group, s, group_rows);
+        if let Some(card) = ctx_card {
+            Self::pane_focus_bar(ui, sub_kind != DetailSubKind::Categorized && top_focused);
+            let ctx_tag = match &card {
+                DetailContextCard::WbFineTune { opt, .. } => format!("wb:{opt}"),
+                DetailContextCard::Custom { entry, .. } => format!("custom:{}", menu_rows::fold_id(&entry.path, &entry.at).join("/")),
+            };
+            let avail = ui.available_height();
+            let min_h = 90.0_f32.min((avail * 0.30).max(48.0));
+            let max_h = (avail - 150.0).max(min_h);
+            let cap_frac = if avail < 760.0 { 0.38 } else { 0.46 };
+            let auto_cap = (avail * cap_frac).clamp(min_h, max_h);
+            let split_id = egui::Id::new("detail_ctx_split_top");
+            let nat_id = egui::Id::new(("detail_ctx_nat_h", tab, group, ctx_tag.as_str()));
+            let manual_id = egui::Id::new(("detail_ctx_manual", tab, group, ctx_tag.as_str()));
+            let manual = ui.ctx().data(|d| d.get_temp::<bool>(manual_id)).unwrap_or(false);
+            let prev_nat = ui.ctx().data(|d| d.get_temp::<f32>(nat_id));
+            let def_h = prev_nat
+                .map_or((avail * 0.42).clamp(min_h, auto_cap), |nh| (nh + 10.0).clamp(min_h, auto_cap));
+            if !manual {
+                if let Some(mut ps) = egui::containers::panel::PanelState::load(ui.ctx(), split_id) {
+                    if (ps.rect.height() - def_h).abs() > 1.5 {
+                        ps.rect.max.y = ps.rect.min.y + def_h;
+                        ui.ctx().data_mut(|d| d.insert_persisted(split_id, ps));
+                    }
+                }
+            }
+            let last_sel_id = egui::Id::new(("detail_ctx_last_sel", tab, group));
+            let scroll_left_id = egui::Id::new(("detail_ctx_scroll_left", tab, group));
+            let last_sel = ui.ctx().data(|d| d.get_temp::<String>(last_sel_id));
+            let mut scroll_left = ui.ctx().data(|d| d.get_temp::<u8>(scroll_left_id)).unwrap_or(0);
+            if last_sel.as_deref() != Some(s.key.as_str()) {
+                ui.ctx().data_mut(|d| d.insert_temp(last_sel_id, s.key.clone()));
+                scroll_left = 2;
+            }
+            let moved_sel = scroll_left > 0;
+            let next_scroll_left = scroll_left.saturating_sub(1);
+            ui.ctx().data_mut(|d| d.insert_temp(scroll_left_id, next_scroll_left));
+            if scroll_left > 1 {
+                ui.ctx().request_repaint();
+            }
+
+            egui::TopBottomPanel::top(split_id)
+                .resizable(true)
+                .default_height(def_h)
+                .min_height(min_h)
+                .max_height(max_h)
+                .frame(egui::Frame::NONE)
+                .show_inside(ui, |ui| {
+                    Self::with_muted_selection(ui, false, |ui| {
+                        let wrap_w = (ui.available_width() - 6.0).max(64.0);
+                        egui::ScrollArea::vertical()
+                            .id_salt(("detail_ctx_scroll", tab, group, ctx_tag.as_str()))
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.set_max_width(wrap_w);
+                                match card {
+                                    DetailContextCard::WbFineTune { opt, vis, group_flat } => {
+                                        if let Some(doc) = &self.doc {
+                                            ui.label(RichText::new(format!("{tab} › {group}")).small().color(tone::weak(ui.visuals())));
+                                            ui.heading(format!("{opt} fine-tune"));
+                                            let vis_refs: Vec<&(Setting, String)> = vis.iter().collect();
+                                            self.wb_fine_tune_pads_ui(ui, doc, &group_flat, &vis_refs, editable, actions);
+                                        }
+                                    }
+                                    DetailContextCard::Custom { entry, lines, sel_idx } => {
+                                        let entry_fold_id = menu_rows::fold_id(&entry.path, &entry.at);
+                                        let mut closed_opts = false;
+                                        ui.horizontal(|ui| {
+                                            ui.label(RichText::new(format!("{tab} › {group}")).small().color(tone::weak(ui.visuals())));
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                if ui.small_button("Close options").on_hover_text("Collapse options and return to the panel view").clicked() {
+                                                    self.item = None;
+                                                    self.item_key = None;
+                                                    self.item_line = None;
+                                                    self.item_no_record = None;
+                                                    self.item_head = Some(entry_fold_id.clone());
+                                                    self.detail_nav.detail_pane_sub.set(false);
+                                                    closed_opts = true;
+                                                    ui.ctx().request_repaint();
+                                                }
+                                            });
+                                        });
+                                        ui.heading(&entry.label);
+                                        let detail_tab = format!("__detail_md:{tab}");
+                                        if let Some(open) = self.detail_nav.inline_fold_cmd.get() {
+                                            if let Some(grp_rows) = group_rows {
+                                                for id in self.heading_fold_ids(&lines, grp_rows, &entry_fold_id) {
+                                                    let fk = Self::fold_key(&detail_tab, group, &id);
+                                                    if open {
+                                                        self.folded.remove(&fk);
+                                                    } else {
+                                                        self.folded.insert(fk);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if let Some(grp_rows) = group_rows {
+                                            let foreign = self.foreign_a().is_some();
+                                            let prev_focus = self.focus;
+                                            let mut fold_click: Option<Vec<String>> = None;
+                                            let mut card_pick: Option<(String, String)> = None;
+                                            let mut card_line: Option<usize> = None;
+                                            let mut card_norec: Option<(String, usize, i64)> = None;
+                                            let mut card_pick_head: Option<Vec<String>> = None;
+                                            let mut panel_ctx = crate::pages::menu_view::MenuPanelCtx {
+                                                tab: &detail_tab, gname: group, active_rows: grp_rows, current: sel_idx, active_line: self.item_line,
+                                                moved: moved_sel, editable, foreign, actions, fold: &mut fold_click, pick_item: &mut card_pick,
+                                                pick_line: &mut card_line, pick_norec: &mut card_norec, pick_head: &mut card_pick_head, summary_row: None,
+                                            };
+                                            self.render_custom_entry_ui(ui, *entry, &lines, &mut panel_ctx);
+                                            self.focus = prev_focus;
+                                            if let Some(path) = fold_click {
+                                                let keys: Vec<String> = self
+                                                    .heading_fold_ids(&lines, grp_rows, &path)
+                                                    .into_iter()
+                                                    .map(|fid| Self::fold_key(&detail_tab, group, &fid))
+                                                    .collect();
+                                                let was_folded = keys.iter().all(|k| self.folded.contains(k));
+                                                if was_folded {
+                                                    for k in &keys {
+                                                        self.folded.remove(k);
+                                                    }
+                                                } else {
+                                                    for k in keys {
+                                                        self.folded.insert(k);
+                                                    }
+                                                }
+                                                ui.ctx().request_repaint();
+                                            }
+                                            if !closed_opts {
+                                                if let Some(nr) = card_norec {
+                                                    self.select(None, Some(group.to_string()), None);
+                                                    self.item_no_record = Some(nr);
+                                                }
+                                                if let (Some(out), Some(p)) = (pick_out.take(), card_pick) {
+                                                    *out = Some(p);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                ui.add_space(4.0);
+                                let used_h = ui.min_rect().height();
+                                if prev_nat.is_none_or(|p| (p - used_h).abs() > 1.5) {
+                                    ui.ctx().data_mut(|d| d.insert_temp(nat_id, used_h));
+                                    if !manual {
+                                        ui.ctx().request_repaint();
+                                    }
+                                }
+                            });
+                    });
+                });
+            if let Some(resize_resp) = ui.ctx().read_response(split_id.with("__resize")) {
+                if crate::window::widgets::splitter_double_clicked(ui.ctx(), resize_resp.rect) {
+                    ui.ctx().data_mut(|d| d.insert_temp(manual_id, false));
+                    ui.ctx().request_repaint();
+                } else if resize_resp.dragged() {
+                    ui.ctx().data_mut(|d| d.insert_temp(manual_id, true));
+                }
+            }
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show_inside(ui, |ui| {
+                    let lower_rect = ui.max_rect();
+                    if has_nav_controls
+                        && sub_kind != DetailSubKind::Categorized
+                        && !self.modal_open()
+                        && !ui.ctx().memory(|m| m.any_popup_open())
+                    {
+                        let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
+                        if press_pos.is_some_and(|p| lower_rect.contains(p) && !self.pointer_in_active_flyout(ui.ctx(), p)) {
+                            self.detail_nav.detail_next_focus.set(Some((Focus::Detail, false)));
+                        }
+                    }
+                    ui.add_space(4.0);
+                    self.detail_setting_editor_body(
+                        ui,
+                        DetailTarget { tab, group, linked, group_rows, editable },
+                        sub_kind,
+                        has_subs,
+                        detail_focused,
+                        top_focused,
+                        true,
+                        actions,
+                    );
+                });
+            return;
+        }
+
         let detail_rect = ui.max_rect();
         if has_nav_controls
             && sub_kind != DetailSubKind::Categorized
             && !self.modal_open()
             && !ui.ctx().memory(|m| m.any_popup_open())
-            && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| detail_rect.contains(p)))
         {
-            self.detail_nav.detail_next_focus.set(Some((Focus::Detail, false)));
+            let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
+            if press_pos.is_some_and(|p| detail_rect.contains(p) && !self.pointer_in_active_flyout(ui.ctx(), p)) {
+                self.detail_nav.detail_next_focus.set(Some((Focus::Detail, false)));
+            }
         }
         Self::pane_focus_bar(ui, sub_kind != DetailSubKind::Categorized && top_focused);
-        Self::with_muted_selection(ui, top_focused, |ui| {
-        // Sticky top header: setting name, badges, notices, and pinned current value + Revert
-        if let Some(m) = self.detail_heading_ui(ui, tab, group, s, false) {
-            self.set_ai_help_mode(m);
-        }
-        ui.horizontal_wrapped(|ui| {
-            if !s.modes.is_empty() {
-                ui.label(RichText::new(format!("Applies in: {}", s.modes)).small().color(tone::note(ui.visuals()))).on_hover_text(self.modes_hover());
-            }
-            // where the camera greys it whatever the file holds (`grey_in`)
-            if let Some(words) = self.grey_in_words(s) {
-                ui.label(RichText::new(words).small().color(tone::note(ui.visuals())));
-            }
-            if s.in_sets {
-                ui.label(RichText::new("Kept in the memories too").small().color(tone::weak(ui.visuals()))).on_hover_text(self.memories_hover());
-            } else if self.expert_tech_details() && s.area == "global" {
-                ui.label(RichText::new("Live settings only").small().color(tone::weak(ui.visuals()))).on_hover_text("The memories don't keep it");
-            }
-            if self.expert_tech_details() {
-                ui.label(RichText::new(format!("record 0x{:04x}", s.id)).small().color(tone::weak(ui.visuals())));
-            }
-            if self.expert_tech_details() && s.disputed {
-                ui.label(RichText::new(DISPUTED).small().color(tone::caution(ui.visuals())))
-                    .on_hover_text("The proofs of this setting disagree: what the editor shows is not counted as proved");
-            } else if self.shows_proof() {
-                match (&s.proved, s.unproved_in(self.target)) {
-                    (_, Some(u)) => {
-                        ui.label(RichText::new(s.proof_badge_in(self.target).0).small().color(tone::note(ui.visuals()))).on_hover_text(&u.why);
-                    }
-                    (Some(p), None) if p.is_unverified() => {
-                        ui.label(RichText::new(s.proof_badge().0).small().color(tone::caution(ui.visuals())))
-                            .on_hover_text("Draft definition entry: the meaning comes from firmware extraction and has not yet been proved by choosing each option in the camera's own menu");
-                    }
-                    (Some(_), None) => {
-                        ui.label(RichText::new(s.proof_badge().0).small().color(tone::ok(ui.visuals())))
-                            .on_hover_text(proved_hover(s));
-                    }
-                    (None, None) => match &s.unproved_reason {
-                        Some(u) => {
-                            ui.label(RichText::new(s.proof_badge().0).small().color(tone::note(ui.visuals()))).on_hover_text(&u.why);
-                        }
-                        None => {
-                            ui.label(RichText::new(s.proof_badge().0).small().color(tone::weak(ui.visuals())))
-                                .on_hover_text("The meaning comes from the mapping work but has not been checked by choosing each option in the camera's own menu");
-                        }
-                    },
+        self.detail_setting_editor_body(
+            ui,
+            DetailTarget { tab, group, linked, group_rows, editable },
+            sub_kind,
+            has_subs,
+            detail_focused,
+            top_focused,
+            false,
+            actions,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn detail_setting_editor_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        target: DetailTarget<'_>,
+        sub_kind: DetailSubKind,
+        has_subs: bool,
+        detail_focused: bool,
+        top_focused: bool,
+        compact_header: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        let DetailTarget { tab, group, linked, group_rows, editable } = target;
+        let s = &linked[0];
+        let draw_header = |app: &mut Self, ui: &mut egui::Ui, show_title: bool| {
+            Self::with_muted_selection(ui, top_focused, |ui| {
+                if let Some(m) = app.detail_heading_inner_ui(ui, tab, group, s, compact_header, show_title) {
+                    app.set_ai_help_mode(m);
                 }
-            } else if s.not_on_camera() {
-                // with the proof line off, the one plain fact it carries
-                ui.label(RichText::new("Not on this camera's menu").small().color(tone::weak(ui.visuals())));
-            }
-        });
-        });
+                ui.horizontal_wrapped(|ui| {
+                    if !s.modes.is_empty() {
+                        ui.label(RichText::new(format!("Applies in: {}", s.modes)).small().color(tone::note(ui.visuals()))).on_hover_text(app.modes_hover());
+                    }
+                    // where the camera greys it whatever the file holds (`grey_in`)
+                    if let Some(words) = app.grey_in_words(s) {
+                        ui.label(RichText::new(words).small().color(tone::note(ui.visuals())));
+                    }
+                    if s.in_sets {
+                        ui.label(RichText::new("Kept in the memories too").small().color(tone::weak(ui.visuals()))).on_hover_text(app.memories_hover());
+                    } else if app.expert_tech_details() && s.area == "global" {
+                        ui.label(RichText::new("Live settings only").small().color(tone::weak(ui.visuals()))).on_hover_text("The memories don't keep it");
+                    }
+                    if app.expert_tech_details() {
+                        ui.label(RichText::new(format!("record 0x{:04x}", s.id)).small().color(tone::weak(ui.visuals())));
+                    }
+                    if app.expert_tech_details() && s.disputed {
+                        ui.label(RichText::new(DISPUTED).small().color(tone::caution(ui.visuals())))
+                            .on_hover_text("The proofs of this setting disagree: what the editor shows is not counted as proved");
+                    } else if app.shows_proof() {
+                        match (&s.proved, s.unproved_in(app.target)) {
+                            (_, Some(u)) => {
+                                ui.label(RichText::new(s.proof_badge_in(app.target).0).small().color(tone::note(ui.visuals()))).on_hover_text(&u.why);
+                            }
+                            (Some(p), None) if p.is_unverified() => {
+                                ui.label(RichText::new(s.proof_badge().0).small().color(tone::caution(ui.visuals())))
+                                    .on_hover_text("Draft definition entry: the meaning comes from firmware extraction and has not yet been proved by choosing each option in the camera's own menu");
+                            }
+                            (Some(_), None) => {
+                                ui.label(RichText::new(s.proof_badge().0).small().color(tone::ok(ui.visuals())))
+                                    .on_hover_text(proved_hover(s));
+                            }
+                            (None, None) => match &s.unproved_reason {
+                                Some(u) => {
+                                    ui.label(RichText::new(s.proof_badge().0).small().color(tone::note(ui.visuals()))).on_hover_text(&u.why);
+                                }
+                                None => {
+                                    ui.label(RichText::new(s.proof_badge().0).small().color(tone::weak(ui.visuals())))
+                                        .on_hover_text("The meaning comes from the mapping work but has not been checked by choosing each option in the camera's own menu");
+                                }
+                            },
+                        }
+                    } else if s.not_on_camera() {
+                        // with the proof line off, the one plain fact it carries
+                        ui.label(RichText::new("Not on this camera's menu").small().color(tone::weak(ui.visuals())));
+                    }
+                });
+            });
+        };
+        if !compact_header {
+            draw_header(self, ui, true);
+        } else {
+            Self::with_muted_selection(ui, top_focused, |ui| {
+                ui.add(egui::Label::new(RichText::new(Self::humanize_flat_name(&self.full_name(s))).strong()).truncate());
+            });
+        }
         if self.doc.is_none() {
+            if compact_header {
+                draw_header(self, ui, false);
+            }
             Self::with_muted_selection(ui, top_focused, |ui| {
                 self.not_offered_ui(ui, s);
                 if !s.display_rule.is_empty() {
@@ -1004,19 +1264,16 @@ impl App {
             ui.label("Open a settings file to see and edit this value.");
             return;
         }
-        let (cur, orig, changed) = {
-            let Some(doc) = &self.doc else {
-                return;
-            };
-            let cur = doc.value(self.target, s.slot());
-            let orig = doc.original_value(self.target, s.slot());
+        let draw_current_bar = |app: &Self, ui: &mut egui::Ui, actions: &mut Vec<Action>| -> Option<(Option<i64>, Option<i64>, bool)> {
+            let doc = app.doc.as_ref()?;
+            let cur = doc.value(app.target, s.slot());
+            let orig = doc.original_value(app.target, s.slot());
             let changed = cur != orig;
-            ui.add_space(4.0);
-
+            ui.add_space(if compact_header { 2.0 } else { 4.0 });
             Self::with_muted_selection(ui, top_focused, |ui| {
                 if let Some(_rule) = &s.text {
-                    let cur_text = doc.edited.sections.get(self.target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
-                    let orig_text = doc.original.sections.get(self.target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
+                    let cur_text = doc.edited.sections.get(app.target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
+                    let orig_text = doc.original.sections.get(app.target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("Current:").small().color(tone::weak(ui.visuals())));
                         let mut t = RichText::new(if cur_text.is_empty() { "—" } else { cur_text.as_str() }).strong();
@@ -1029,14 +1286,14 @@ impl App {
                             .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.")
                             .clicked()
                         {
-                            actions.push(Action::Revert(self.target, (s.id, None)));
+                            actions.push(Action::Revert(app.target, (s.id, None)));
                         }
                     });
                 } else {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("Current:").small().color(tone::weak(ui.visuals())));
-                        let cur_shown = if !s.scalar && s.index.is_none() && cur.is_none() {
-                            Self::describe_in_set(&doc.edited, self.target, s)
+                        let cur_shown = if !app.effective_scalar_in(s, app.target) && s.index.is_none() && cur.is_none() {
+                            Self::describe_in_set(&doc.edited, app.target, s)
                         } else {
                             Self::describe(s, cur)
                         };
@@ -1050,15 +1307,18 @@ impl App {
                             .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.")
                             .clicked()
                         {
-                            actions.extend(self.revert_actions(std::slice::from_ref(s), self.target));
+                            actions.extend(app.revert_actions(std::slice::from_ref(s), app.target));
                         }
                     });
                 }
                 ui.separator();
             });
-            (cur, orig, changed)
+            Some((cur, orig, changed))
         };
-
+        let Some(sticky_state) = draw_current_bar(self, ui, actions) else {
+            return;
+        };
+        let mut pending_go_to: Option<Setting> = None;
         // Scrollable bottom editor
         let detail_wrap_w = (ui.available_width() - 10.0).max(64.0);
         egui::ScrollArea::both()
@@ -1066,6 +1326,7 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_max_width(detail_wrap_w);
+                let (cur, orig, changed) = sticky_state;
                 if let Some(doc) = &self.doc {
                     let foreign = self.foreign_model(&doc.edited);
                     let locked = linked.iter().find_map(|l| self.locked_why(l, self.target));
@@ -1127,7 +1388,8 @@ impl App {
                     });
                 } else {
                     let mut chosen = cur;
-                    let can_edit = editable && s.scalar && cur.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
+                    let eff_scalar = self.effective_scalar_in(s, self.target);
+                    let can_edit = editable && eff_scalar && cur.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
                     if let (Some((lo, hi)), Some(mut v)) = (self.edit_range_in(self.target, s), cur) {
                         Self::with_muted_selection(ui, top_focused, |ui| {
                         // numeric setting with a known range: only values the camera can produce
@@ -1171,8 +1433,17 @@ impl App {
                             crate::pages::camera_panels::af_frame_canvas_ui(ui, &af, editable, self.target, actions);
                         }
                         });
-                    } else if s.scalar && s.values.len() >= 2 {
+                    } else if eff_scalar && s.values.len() >= 2 {
                         Self::with_muted_selection(ui, top_focused, |ui| {
+                        if let Some(dl) = self.shoot_mode_dial_state(doc, s, self.target).filter(|d| d.menu_override_active) {
+                            ui.add(egui::Label::new(RichText::new("Shooting Mode Dial is set to 'Set with Menu' — P / A / S / M is controlled in software.").small().color(tone::note(ui.visuals()))).wrap());
+                            if let Some(ds) = dl.setup_dial_setting {
+                                if ui.small_button("Shooting Mode Dial in Setup ›").clicked() {
+                                    pending_go_to = Some(ds);
+                                }
+                            }
+                            ui.add_space(4.0);
+                        }
                         let hidden = s.hidden_unproved(self.allow_unobserved);
                         if hidden > 0 && self.expert_tech_details() {
                             ui.label(RichText::new(hidden_words(hidden)).small().color(tone::weak(ui.visuals())));
@@ -1187,7 +1458,7 @@ impl App {
                             }
                         } else if let Some((v, _)) = self.option_choice_ui(ui, self.target, s, (cur, orig), can_edit, foreign.is_some()) {
                             chosen = Some(v);
-                            if sub_kind == DetailSubKind::SubChoices {
+                            if matches!(sub_kind, DetailSubKind::SubChoices | DetailSubKind::Orientations) {
                                 self.detail_nav.detail_next_focus.set(Some((Focus::Detail, false)));
                             }
                         }
@@ -1214,7 +1485,7 @@ impl App {
                             self.detail_nav.detail_scroll_cursor.set(false);
                             self.detail_nav.detail_key_activate.set(false);
                         }
-                        let arr_rec = (!s.scalar && s.index.is_none() && s.text.is_none())
+                        let arr_rec = (!eff_scalar && s.index.is_none() && s.text.is_none())
                             .then(|| doc.edited.sections.get(self.target).and_then(|sec| sec.get(s.id)))
                             .flatten()
                             .filter(|rec| rec.count > 1);
@@ -1233,13 +1504,24 @@ impl App {
                             }
                         } else {
                             Self::with_muted_selection(ui, top_focused, |ui| {
-                                let cur_shown = if !s.scalar && s.index.is_none() && cur.is_none() {
+                                let cur_shown = if !eff_scalar && s.index.is_none() && cur.is_none() {
                                     Self::describe_in_set(&doc.edited, self.target, s)
                                 } else {
                                     Self::describe(s, cur)
                                 };
                                 ui.label(RichText::new(cur_shown).strong());
-                                ui.label(RichText::new("Can't be changed here: only one value is known.").small().color(tone::weak(ui.visuals())));
+                                if let Some(dl) = self.shoot_mode_dial_state(doc, s, self.target).filter(|d| d.locked_by_dial) {
+                                    ui.add(egui::Label::new(RichText::new("Controlled by the camera's physical Mode Dial (the camera applies the hardware dial position when a settings file is loaded).").small().color(tone::weak(ui.visuals()))).wrap());
+                                    if let Some(ds) = dl.setup_dial_setting {
+                                        let now = dl.setup_dial_label.as_deref().unwrap_or("Set with Dial");
+                                        ui.add(egui::Label::new(RichText::new(format!("Software override: Shooting Mode Dial is currently '{now}'. Switch it to 'Set with Menu' to choose P / A / S / M in software.")).small().color(tone::note(ui.visuals()))).wrap());
+                                        if ui.small_button("Open Shooting Mode Dial in Setup ›").clicked() {
+                                            pending_go_to = Some(ds);
+                                        }
+                                    }
+                                } else {
+                                    ui.label(RichText::new("Can't be changed here: only one value is known.").small().color(tone::weak(ui.visuals())));
+                                }
                                 if let Some(af) = self.resolve_af_frame_pair(doc, self.target, s) {
                                     crate::pages::camera_panels::af_frame_canvas_ui(ui, &af, false, self.target, actions);
                                 }
@@ -1293,7 +1575,8 @@ impl App {
                         }
                     });
                     if matches!(s.row.first().map(String::as_str), Some("Focus Area" | "AF Area Registration")) {
-                        Self::with_muted_selection(ui, top_focused, |ui| {
+                        let bot_focused = detail_focused && sub_kind == DetailSubKind::Orientations && self.detail_nav.detail_pane_sub.get();
+                        Self::with_pane_focus(ui, bot_focused, |ui| {
                             ui.add_space(8.0);
                             self.focus_area_orientations_ui(ui, doc, s, editable, actions);
                         });
@@ -1313,15 +1596,38 @@ impl App {
                             ui.label(RichText::new("Camera-wide setting: applies across Still, Movie, and S&Q modes.").small().color(tone::weak(ui.visuals())));
                         });
                     }
+                    if self.mode == Mode::Edit
+                        && matches!(self.view, View::Tab(_) | View::All)
+                        && (self.prefs.flat_list || self.expert_tech_details() || group_rows.is_none())
+                        && self.has_rec_media_iq_link()
+                    {
+                        let cross_btn = match s.row.first().map(String::as_str) {
+                            Some("Rec. Media Settings") => Some(if group == "Image Quality/Rec" {
+                                ("Rec. Media Settings ›", "Open Shooting › Media › Rec. Media Settings", PendingCrossJump::RecMediaSettings)
+                            } else {
+                                ("Image Quality Settings ›", "Open Shooting › Image Quality/Rec › Image Quality Settings", PendingCrossJump::ImageQualitySettings)
+                            }),
+                            Some("Image Quality Settings") => {
+                                Some(("Rec. Media Settings ›", "Open Shooting › Media › Rec. Media Settings", PendingCrossJump::RecMediaSettings))
+                            }
+                            _ => None,
+                        };
+                        if let Some((btn_lbl, btn_tip, jump)) = cross_btn {
+                            Self::with_muted_selection(ui, top_focused, |ui| {
+                                ui.add_space(6.0);
+                                if ui.small_button(btn_lbl).on_hover_text(btn_tip).clicked() {
+                                    self.pending_cross_jump = Some(jump);
+                                }
+                            });
+                        }
+                    }
                 }
                 }
 
-                if let Some(grp_rows) = group_rows {
-                    Self::with_muted_selection(ui, top_focused, |ui| {
-                        self.all_detail_context_card_ui(ui, DetailTarget { tab, group, linked, group_rows: Some(grp_rows), editable }, actions, pick_out.take());
-                    });
+                if compact_header {
+                    ui.add_space(8.0);
+                    draw_header(self, ui, false);
                 }
-
                 if let Some(doc) = &self.doc {
                     Self::with_muted_selection(ui, top_focused, |ui| {
                         ui.add_space(12.0);
@@ -1329,23 +1635,25 @@ impl App {
                     });
                 }
             });
+        if let Some(ds) = pending_go_to {
+            self.nav_record_before_change();
+            self.go_to(&ds);
+        }
     }
 
-    pub(super) fn all_detail_context_card_ui(
-        &mut self,
-        ui: &mut egui::Ui,
-        target: DetailTarget<'_>,
-        actions: &mut Vec<Action>,
-        mut pick_out: Option<&mut Option<(String, String)>>,
-    ) {
-        let DetailTarget { tab, group, linked, group_rows, editable } = target;
-        let s = &linked[0];
-        let group_rows = group_rows.unwrap_or(&[]);
-        if self.mode != Mode::Edit || self.view != View::All || self.prefs.flat_list || self.expert_tech_details() {
-            return;
+    fn resolve_detail_context_card(
+        &self,
+        tab: &str,
+        group: &str,
+        s: &Setting,
+        group_rows: Option<&[Vec<Setting>]>,
+    ) -> Option<DetailContextCard> {
+        let group_rows = group_rows?;
+        if self.mode != Mode::Edit || !matches!(self.view, View::All | View::Tab(_)) || self.prefs.flat_list || self.expert_tech_details() {
+            return None;
         }
         if wb_fine_tune_axis(&s.name).is_some() || is_wb_kelvin_sub(s) {
-            if let Some(doc) = &self.doc {
+            if self.doc.is_some() {
                 let group_flat: Vec<Setting> = group_rows.iter().map(|r| r[0].clone()).collect();
                 let opt = s.under_option.clone().or_else(|| {
                     menu_rows::beside_owner(group_flat.iter(), s).and_then(|own| {
@@ -1371,12 +1679,7 @@ impl App {
                         .collect();
                     let has_gm = vis.iter().any(|(x, _)| wb_fine_tune_axis(&x.name) == Some("G-M"));
                     if has_gm {
-                        let vis_refs: Vec<&(Setting, String)> = vis.iter().collect();
-                        ui.add_space(8.0);
-                        ui.separator();
-                        ui.label(RichText::new("Section context").small().color(tone::weak(ui.visuals())));
-                        self.wb_fine_tune_pads_ui(ui, doc, &group_flat, &vis_refs, editable, actions);
-                        return;
+                        return Some(DetailContextCard::WbFineTune { opt, vis, group_flat });
                     }
                 }
             }
@@ -1388,7 +1691,7 @@ impl App {
         let rec_media_iq = self.cached_rec_media_iq();
         let match_iq_rm = sel_idx.is_none() && rec_media_iq.as_ref().is_some_and(|rm| rm.key == s.key);
         if sel_idx.is_none() && !match_iq_rm {
-            return;
+            return None;
         }
         let mut matched: Option<(usize, crate::pages::menu_view::CustomEntry)> = None;
         let mut li = 0usize;
@@ -1421,69 +1724,15 @@ impl App {
                 li += 1;
             }
         }
-        let Some((_, entry)) = matched else {
-            return;
-        };
+        let (_, entry) = matched?;
         if matches!(entry.block, crate::pages::menu_view::CustomBlock::PresetFocusZoom(_, _))
             && !s.scalar
             && s.index.is_none()
             && s.text.is_none()
         {
-            return;
+            return None;
         }
-        let detail_tab = format!("__detail:{tab}");
-        if let Some(open) = self.detail_nav.inline_fold_cmd.get() {
-            let fold_id = menu_rows::fold_id(&entry.path, &entry.at);
-            for id in self.heading_fold_ids(&lines, group_rows, &fold_id) {
-                let fk = Self::fold_key(&detail_tab, group, &id);
-                if open {
-                    self.folded.remove(&fk);
-                } else {
-                    self.folded.insert(fk);
-                }
-            }
-        }
-        ui.add_space(8.0);
-        ui.separator();
-        ui.label(RichText::new("Section context").small().color(tone::weak(ui.visuals())));
-        let foreign = self.foreign_a().is_some();
-        let prev_focus = self.focus;
-        let mut fold_click: Option<Vec<String>> = None;
-        let mut card_pick: Option<(String, String)> = None;
-        let mut card_line: Option<usize> = None;
-        let mut card_norec: Option<(String, usize, i64)> = None;
-        let mut panel_ctx = crate::pages::menu_view::MenuPanelCtx {
-            tab: &detail_tab, gname: group, active_rows: group_rows, current: sel_idx, active_line: self.item_line,
-            moved: false, editable, foreign, actions, fold: &mut fold_click, pick_item: &mut card_pick,
-            pick_line: &mut card_line, pick_norec: &mut card_norec,
-        };
-        self.render_custom_entry_ui(ui, entry, &lines, &mut panel_ctx);
-        self.focus = prev_focus;
-        if let Some(nr) = card_norec {
-            self.select(None, Some(group.to_string()), None);
-            self.item_no_record = Some(nr);
-        }
-        if let Some(path) = fold_click {
-            let keys: Vec<String> = self
-                .heading_fold_ids(&lines, group_rows, &path)
-                .into_iter()
-                .map(|fid| Self::fold_key(&detail_tab, group, &fid))
-                .collect();
-            let was_folded = keys.iter().all(|k| self.folded.contains(k));
-            if was_folded {
-                for k in &keys {
-                    self.folded.remove(k);
-                }
-            } else {
-                for k in keys {
-                    self.folded.insert(k);
-                }
-            }
-            ui.ctx().request_repaint();
-        }
-        if let (Some(out), Some(p)) = (pick_out.take(), card_pick) {
-            *out = Some(p);
-        }
+        Some(DetailContextCard::Custom { entry: Box::new(entry), lines, sel_idx })
     }
 
     /// Offered `PP*` profile labels for a `Picture Profile` owner row.

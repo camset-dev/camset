@@ -751,7 +751,10 @@ impl App {
     }
 
     fn pending_window_inner(&mut self, ctx: &egui::Context) -> Option<PendingAction> {
-        let (what, issues) = self.pending.clone()?;
+        let Some((what, issues)) = self.pending.clone() else {
+            clear_modal_open_marker(ctx, "write_review");
+            return None;
+        };
         let sending = what == Review::Send;
         let skip_pre = self.expert_skip_pre_write_read();
         let mut actions = Vec::new();
@@ -781,6 +784,7 @@ impl App {
         };
         let review = self.write_review_model(&issues, sending);
         egui::Window::new(title).collapsible(false).resizable(true).default_width(640.0).default_pos(Self::centered_window_pos(ctx, 640.0, 420.0)).constrain_to(ctx.screen_rect()).show(ctx, |ui| {
+            modal_window_scope(ui, "write_review", None, |ui| {
             // the sample, or a file made from it, about to be saved: never for a camera
             if !sending && self.is_sample_doc() {
                 ui.label(RichText::new(SAMPLE_NOT_FOR_A_CAMERA).color(tone::caution(ui.visuals())).strong());
@@ -812,7 +816,7 @@ impl App {
                 egui::Frame::new()
                     .fill(tone::raised(&v))
                     .stroke(egui::Stroke::new(1.0_f32, tone::caution(&v).gamma_multiply(0.6)))
-                    .corner_radius(5.0)
+                    .corner_radius(2.0)
                     .inner_margin(10.0)
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
@@ -847,7 +851,7 @@ impl App {
                 egui::Frame::new()
                     .fill(tone::boxed(&v))
                     .stroke(egui::Stroke::new(1.0_f32, v.widgets.noninteractive.bg_stroke.color))
-                    .corner_radius(5.0)
+                    .corner_radius(2.0)
                     .inner_margin(10.0)
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
@@ -912,7 +916,7 @@ impl App {
                     egui::Frame::new()
                         .fill(tone::raised(&v))
                         .stroke(egui::Stroke::new(1.0_f32, warn))
-                        .corner_radius(5.0)
+                        .corner_radius(2.0)
                         .inner_margin(egui::Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
@@ -973,7 +977,7 @@ impl App {
                     let v = ui.visuals().clone();
                     egui::Frame::new()
                         .fill(tone::raised(&v))
-                        .corner_radius(5.0)
+                        .corner_radius(2.0)
                         .inner_margin(10.0)
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
@@ -1034,6 +1038,7 @@ impl App {
                 let (g, c) = Self::review_buttons(ui, &label, wait);
                 go |= g;
                 cancel |= c;
+            });
             });
         });
         let reverted = !actions.is_empty();

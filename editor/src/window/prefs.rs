@@ -123,6 +123,54 @@ pub(crate) enum RailMode {
     PinnedCollapsed,
 }
 
+/// Active highlight / selection accent mode across Desktop, Web, and Proof Viewer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum HighlightMode {
+    #[default]
+    SonyOrange,
+    FollowTheme,
+    Custom,
+}
+
+impl HighlightMode {
+    pub(crate) fn from_slug(s: &str) -> Self {
+        match s.trim() {
+            "theme" => Self::FollowTheme,
+            "custom" => Self::Custom,
+            _ => Self::SonyOrange,
+        }
+    }
+
+    pub(crate) fn slug(self) -> &'static str {
+        match self {
+            Self::SonyOrange => "orange",
+            Self::FollowTheme => "theme",
+            Self::Custom => "custom",
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::SonyOrange => "Sony Orange",
+            Self::FollowTheme => "Follow theme",
+            Self::Custom => "Custom",
+        }
+    }
+}
+
+pub(crate) const DEFAULT_HIGHLIGHT_RGB: [u8; 3] = [242, 118, 46];
+
+pub(crate) fn parse_hex_rgb(raw: &str) -> Option<[u8; 3]> {
+    let s = raw.trim().trim_start_matches('#');
+    if s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+    Some([r, g, b])
+}
+
 /// User preferences and session state, kept in the user's config folder.
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Prefs {
@@ -143,6 +191,12 @@ pub(crate) struct Prefs {
     /// The window's UI font: `"inter"` (default), `"system"`, `"ubuntu"`, or `"hack"`.
     #[serde(default = "default_font")]
     pub(crate) font: String,
+    /// Selection/focus highlight mode: `""`/`"orange"` (Sony Orange default), `"theme"` (follow theme accent), or `"custom"`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) highlight_mode: String,
+    /// Custom highlight hex color (`#RRGGBB`) used when `highlight_mode == "custom"`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) highlight_color: String,
     #[serde(default)]
     pub(crate) show_record_ids: bool,
     /// The line under a setting's name saying whether it was proved on the camera ("Proved on the camera (3/3)"):
@@ -318,6 +372,8 @@ impl Default for Prefs {
             reopen_last: false,
             // a new user's window follows the computer's dark or light setting
             theme: "system".into(),
+            highlight_mode: "orange".into(),
+            highlight_color: format!("#{:02X}{:02X}{:02X}", DEFAULT_HIGHLIGHT_RGB[0], DEFAULT_HIGHLIGHT_RGB[1], DEFAULT_HIGHLIGHT_RGB[2]),
             light: false,
             zoom: 1.0,
             density: 1,
@@ -463,6 +519,27 @@ impl Prefs {
         self.theme = theme.into();
         if let Some(id) = crate::tone::ThemeId::from_slug(theme) {
             self.light = id.is_light();
+        }
+    }
+
+    pub(crate) fn clean_highlight_mode(&self) -> HighlightMode {
+        HighlightMode::from_slug(&self.highlight_mode)
+    }
+
+    pub(crate) fn clean_highlight_rgb(&self) -> [u8; 3] {
+        parse_hex_rgb(&self.highlight_color).unwrap_or(DEFAULT_HIGHLIGHT_RGB)
+    }
+
+    pub(crate) fn highlight_hex(&self) -> String {
+        let [r, g, b] = self.clean_highlight_rgb();
+        format!("#{r:02x}{g:02x}{b:02x}")
+    }
+
+    pub(crate) fn highlight_spec(&self) -> crate::tone::HighlightSpec {
+        match self.clean_highlight_mode() {
+            HighlightMode::SonyOrange => crate::tone::HighlightSpec::SonyOrange,
+            HighlightMode::FollowTheme => crate::tone::HighlightSpec::FollowTheme,
+            HighlightMode::Custom => crate::tone::HighlightSpec::Custom(self.clean_highlight_rgb()),
         }
     }
 
@@ -1237,6 +1314,8 @@ pub(crate) mod prefs_tests {
     fn reset_display_and_layout_preserves_files_cameras_and_web() {
         let mut p = Prefs {
             theme: "dracula".into(),
+            highlight_mode: "custom".into(),
+            highlight_color: "#2288FF".into(),
             light: true,
             zoom: 1.3,
             density: 2,

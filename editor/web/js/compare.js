@@ -330,7 +330,6 @@ function drawCompareBar(s, f) {
     b.setAttribute("aria-pressed", String(on));
   }
   $("cmp-raw").checked = cmpRaw();
-  if ($("cmp-hidden")) $("cmp-hidden").checked = !!expOpt(s.prefs, "expert_hidden_settings");
   // the record map for mapping work: Expert record pages only, as the Menu's
   const expert = !!(s.prefs && s.prefs.expert);
   const recPages = expOpt(s.prefs, "expert_record_pages");
@@ -1184,6 +1183,8 @@ function wireCmpOverflowPop(root = document) {
   root.addEventListener("mouseout", (e) => {
     if (e.target.closest && e.target.closest(sel)) _cmpPopTimer = setTimeout(hideCmpPop, 150);
   });
+  root.addEventListener("contextmenu", hideCmpPop, true);
+  root.addEventListener("pointerdown", (e) => { if (_cmpPop && !_cmpPop.contains(e.target)) hideCmpPop(); }, true);
 }
 
 function cmpSelectCursor(j, i) {
@@ -1631,6 +1632,24 @@ function cmpCellMenu(j, r, ci) {
 /** The compare's picker for an editable cell of A or B (`c.editable`), as the window's: the setting as the page's
  *  rows draw it in that column's set (`compare_cell`), with the same control, under the cell. A change goes through
  *  "set" (with `col`), so linked records, edit marks, undo and write checks follow. Base cells are read-only. */
+function wireCmpPickerTrap(box) {
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cmpPickClose();
+      return;
+    }
+    if (e.key === "Tab") {
+      const all = [...box.querySelectorAll(FOCUSABLE)].filter((x) => !x.hidden && (!x.getClientRects || x.getClientRects().length > 0));
+      if (!all.length) { e.preventDefault(); return; }
+      const i = all.indexOf(document.activeElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); all[all.length - 1].focus(); }
+      else if (!e.shiftKey && (i === all.length - 1 || i < 0)) { e.preventDefault(); all[0].focus(); }
+    }
+  });
+}
+
 async function cmpPick(j, r, ci, td) {
   const c = j.cols[ci], cell = r.cells[ci];
   const cellKey = (cell && cell.key) || r.key;
@@ -1643,8 +1662,9 @@ async function cmpPick(j, r, ci, td) {
   if (was && was.key === cellKey && cmpColEq(was.col, colTuple)) return; // a second click closes it
   const rect = td ? td.getBoundingClientRect() : { left: 8, bottom: 80 };
   const box = el("div", { class: "cmp-picker", role: "dialog", "aria-label": `${r.name}, ${c.name}` });
+  wireCmpPickerTrap(box);
   document.body.append(box);
-  cmp.pick = { box, key: cellKey, mainKey: r.key, ci, col: colTuple, colId: cmpColId(c), name: c.name, x: rect.left, y: rect.bottom + 2, keys: keyboardFocus(), from: td, focused: false };
+  cmp.pick = { box, key: cellKey, mainKey: r.key, ci, col: colTuple, colId: cmpColId(c), name: c.name, x: rect.left, y: rect.bottom + 2, keys: true, from: td, focused: false };
   placeAt(box, cmp.pick.x, cmp.pick.y);
   // its row stays shown while it is changed or reverted here, even once it no longer differs
   cmp.kept = r.key;
@@ -1722,6 +1742,11 @@ function buildCmpFuncBrowser(r) {
 
   searchIn.addEventListener("input", () => { query = searchIn.value; renderList(); });
   wrap.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target === searchIn) {
+      const firstOpt = listEl.querySelector("button.fp-opt:not(:disabled)");
+      if (firstOpt) { e.preventDefault(); e.stopPropagation(); firstOpt.click(); }
+      return;
+    }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     const opts = [...listEl.querySelectorAll("button.fp-opt:not(:disabled)")];
     if (!opts.length) return;
@@ -1768,17 +1793,64 @@ async function cmpPickRefresh() {
   const inlineCat = !!(j.row.editable && j.row.kind === "choice" && !j.row.tree
     && Array.isArray(j.row.categories) && j.row.categories.length >= 2
     && Array.isArray(j.row.options) && j.row.options.length >= 15);
+  const plainChoiceList = !!(j.row.editable && j.row.kind === "choice" && !j.row.tree && !inlineCat
+    && Array.isArray(j.row.options) && j.row.options.length);
   p.box.classList.toggle("cmp-picker-cat", inlineCat);
   const browser = inlineCat ? buildCmpFuncBrowser(rowWithCol) : null;
+  let choiceList = null;
+  if (plainChoiceList) {
+    const btns = j.row.options.map(([v, label, seen, help]) => {
+      const isCur = v === j.row.value;
+      const [text, title] = optionWords(j.row, v, label, seen === false && !isCur, help);
+      return el("button", {
+        type: "button",
+        class: "sel" + (isCur ? " on" : ""),
+        role: "option",
+        "aria-selected": String(isCur),
+        "data-ctl": "value",
+        title,
+        onclick: async () => {
+          if (v !== j.row.value) await cmpPickSet(rowWithCol, { value: v });
+          else cmpPickClose();
+        },
+      }, text);
+    });
+    choiceList = el("div", { class: "cmp-choice-list", role: "listbox", "aria-label": j.row.name }, ...btns);
+    choiceList.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        e.stopPropagation();
+        const i = btns.indexOf(document.activeElement);
+        const nextIdx = e.key === "Home" ? 0
+          : e.key === "End" ? btns.length - 1
+          : e.key === "ArrowDown" ? (i < 0 ? 0 : (i + 1) % btns.length)
+          : (i <= 0 ? btns.length - 1 : i - 1);
+        btns[nextIdx].focus({ preventScroll: false });
+      }
+    });
+  }
+  const plainHeader = plainChoiceList ? el("div", { class: "set-row" },
+    el("strong", {}, j.row.name),
+    Array.isArray(j.row.categories) && j.row.categories.length >= 2
+      ? el("button", {
+          class: "small fp-browse-btn",
+          type: "button",
+          title: "Browse options by camera category",
+          onclick: (ev) => openFuncPicker(rowWithCol, ev.currentTarget),
+        }, "Browse…")
+      : null,
+    j.row.changed ? el("button", { class: "small", type: "button", onclick: () => act("revert", { target: rowTarget(rowWithCol), key: rowWithCol.key, src: p.col[0] }) }, "Revert") : null,
+    j.row.put_back ? el("button", { class: "small", type: "button", "data-put-back": "", title: j.row.put_back_why || undefined, onclick: () => act("restore", { target: rowTarget(rowWithCol), key: rowWithCol.key, src: p.col[0] }) }, j.row.put_back) : null) : null;
   // why a value is not in the choice, as the window's in-place choice says it: the values held back (hidden_words, in
   // Expert mode) and those the menus never offer (not_offered_lines)
   const held = expOpt(state.prefs, "expert_tech_details") && j.row.hidden_words ? [el("div", { class: "small weak" }, j.row.hidden_words)] : [];
   const why = [...held, ...(j.row.not_offered || []).map((n) => el("div", { class: "small note", title: n.title || undefined }, n.text))];
-  p.box.replaceChildren(el("div", { class: "small weak" }, p.name), row, browser, ...why);
+  p.box.replaceChildren(el("div", { class: "small weak" }, p.name), plainChoiceList ? plainHeader : row, plainChoiceList ? choiceList : browser, ...why);
   placeAt(p.box, p.x, p.y);
   if (mark) focusAgain(p.box, mark);
-  else if (p.keys && !p.focused) {
+  else if (!p.focused) {
     const first = (inlineCat && p.box.querySelector(".cmp-picker-browser .fp-search-in"))
+      || (plainChoiceList && (p.box.querySelector(".cmp-choice-list button.on") || p.box.querySelector(".cmp-choice-list button")))
       || p.box.querySelector('[data-ctl="value"]')
       || p.box.querySelector(FOCUSABLE);
     if (first) first.focus({ preventScroll: true });
@@ -1792,11 +1864,13 @@ function cmpPickClose() {
   cmp.pick = null;
   if (!p) return;
   if (typeof closeFuncPicker === "function") closeFuncPicker(false);
-  const inside = p.box.contains(document.activeElement);
+  const inside = p.box.contains(document.activeElement) || document.activeElement === document.body;
   p.box.remove();
   if (inside) {
-    if (p.from && document.contains(p.from)) p.from.focus({ preventScroll: true });
-    else if (p.colId) {
+    if (p.from && document.contains(p.from)) {
+      if (p.from.tagName === "TD" && !p.from.hasAttribute("tabindex")) p.from.setAttribute("tabindex", "-1");
+      p.from.focus({ preventScroll: true });
+    } else if (p.colId) {
       const again = document.querySelector(`#content td[data-cell-key="${CSS.escape(p.mainKey || p.key)}"][data-col="${CSS.escape(p.colId)}"]`);
       if (again) again.focus({ preventScroll: true });
     }
@@ -1847,13 +1921,30 @@ let cmpMenuFrom = null;   // the control it was opened from, to give the focus b
 
 /** The menu closed; `focusBack`: the focus goes back where it was opened from (Escape, or an item chosen with the
  *  keyboard). A column header it was opened from says its menu is closed (`aria-expanded`). */
+function syncWebPopupOpenClass() {
+  const app = $("app");
+  if (!app) return;
+  const open = !!(
+    (typeof cmpMenuBox !== "undefined" && cmpMenuBox)
+    || document.querySelector(".cmp-menu, .cmp-picker, .func-picker, .popmenu.tile-picker, #moremenu:not([hidden]), #mymenu:not([hidden])")
+    || (typeof cmp !== "undefined" && cmp.pick)
+    || (typeof activeMainTilePicker !== "undefined" && activeMainTilePicker)
+    || (typeof activeFuncPicker !== "undefined" && activeFuncPicker)
+  );
+  app.classList.toggle("popup-open", open);
+}
+
 function cmpHideMenu(focusBack = false) {
   if (cmpMenuBox) cmpMenuBox.remove();
   cmpMenuBox = null;
   const from = cmpMenuFrom;
   cmpMenuFrom = null;
   if (from && from.getAttribute && from.getAttribute("aria-expanded") === "true") from.setAttribute("aria-expanded", "false");
-  if (focusBack && from && document.contains(from)) from.focus({ preventScroll: true });
+  syncWebPopupOpenClass();
+  if (focusBack && from && document.contains(from)) {
+    if (from.tagName === "TD" && !from.hasAttribute("tabindex")) from.setAttribute("tabindex", "-1");
+    from.focus({ preventScroll: true });
+  }
 }
 
 /** A menu at (x, y), as the window's right-click menu: [label, hover, action] items, plain lines
@@ -1883,7 +1974,40 @@ function cmpShowMenu(x, y, items, touch, from = document.activeElement) {
     if (opts.off) greyOut(btn, opts.off);
     return btn;
   }));
-  menuKeys(box, cmpHideMenu);
+  box.addEventListener("keydown", (e) => {
+    const enabled = [...box.querySelectorAll("button:not(:disabled):not(.off)")];
+    const i = enabled.indexOf(document.activeElement);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+      if (!enabled.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const nextIdx = e.key === "Home" ? 0
+        : e.key === "End" ? enabled.length - 1
+        : e.key === "ArrowDown" ? (i < 0 ? 0 : (i + 1) % enabled.length)
+        : (i <= 0 ? enabled.length - 1 : i - 1);
+      enabled[nextIdx].focus({ preventScroll: false });
+      if (enabled[nextIdx].scrollIntoView) enabled[nextIdx].scrollIntoView({ block: "nearest" });
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (cmpMenuFrom && cmpMenuFrom.closest && cmpMenuFrom.closest("#top")) {
+        const triggers = [...document.querySelectorAll('#top [aria-haspopup="menu"]:not(:disabled)')].filter((n) => !n.hidden && n.offsetParent !== null);
+        const ti = triggers.indexOf(cmpMenuFrom);
+        if (ti >= 0 && triggers.length > 1) {
+          const nextTrig = triggers[(ti + (e.key === "ArrowRight" ? 1 : -1) + triggers.length) % triggers.length];
+          cmpHideMenu(false);
+          nextTrig.focus({ preventScroll: true });
+          nextTrig.click();
+        }
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cmpHideMenu(true);
+    } else if (e.key === "Tab") {
+      cmpHideMenu(true);
+    }
+  });
   document.body.append(box);
   placeAt(box, x, y);
   // the finger lifted after a touch and hold does not choose the item under it
@@ -1891,13 +2015,14 @@ function cmpShowMenu(x, y, items, touch, from = document.activeElement) {
     box.style.pointerEvents = "none";
     setTimeout(() => { box.style.pointerEvents = ""; }, 450);
   } else {
-    const first = box.querySelector("button");
+    const first = box.querySelector("button:not(:disabled):not(.off)");
     if (first) first.focus({ preventScroll: true });
   }
   cmpMenuBox = box;
   cmpMenuAt = Date.now();
   cmpMenuFrom = from;
   if (from && from.getAttribute && from.getAttribute("aria-haspopup") === "menu") from.setAttribute("aria-expanded", "true");
+  syncWebPopupOpenClass();
 }
 
 /** The keyboard on a column header drawn no more (the columns cut down to one, so no header row): it goes to the
@@ -2003,7 +2128,8 @@ function cmpMenus(table, menuFor) {
     const items = menuFor(e.target);
     if (!items.length) return;
     e.preventDefault();
-    if (!recent()) cmpShowMenu(e.clientX, e.clientY, items, false);
+    const from = (e.target && e.target.closest && e.target.closest("td, th, button, [tabindex]")) || e.target;
+    if (!recent()) cmpShowMenu(e.clientX, e.clientY, items, false, from);
   });
   let hold = null;
   const cancel = () => { if (hold) clearTimeout(hold.timer); hold = null; };
@@ -2014,7 +2140,8 @@ function cmpMenus(table, menuFor) {
     hold = { x, y, timer: setTimeout(() => {
       hold = null;
       const items = menuFor(target);
-      if (items.length && !recent()) cmpShowMenu(x, y + 8, items, true);
+      const from = (target && target.closest && target.closest("td, th, button, [tabindex]")) || target;
+      if (items.length && !recent()) cmpShowMenu(x, y + 8, items, true, from);
     }, 500) };
   });
   table.addEventListener("pointermove", (e) => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) cancel(); });

@@ -321,7 +321,7 @@ function maybeAutoUnlock(f, cmpB) {
  *  stack by when they were opened or asked for, the newest first: one opened later never lands out of sight below
  *  another. Moved in the page itself, not only in its look, so Tab and a screen reader meet the windows as they are
  *  seen; the focus stays where it was, and where it goes back to when the window closes is unchanged. */
-function toFront(box) {
+function toFront(box, focusIfNeeded = true) {
   const stack = $("windows");
   const first = [...stack.children].find((n) => n.tagName === "SECTION" && !FIXED_WINDOWS.includes(n.id));
   if (first && first !== box) {
@@ -335,28 +335,42 @@ function toFront(box) {
     const modal = dialogs.findIndex((x) => x.modal);
     dialogs.splice(modal < 0 ? dialogs.length : modal, 0, d);
   }
+  if (focusIfNeeded && !box.hidden && !dialogs.some((x) => x.modal) && !box.contains(document.activeElement)) {
+    const first = box.querySelector(".wbody " + FOCUSABLE.split(", ").join(", .wbody ")) || box.querySelector(FOCUSABLE);
+    if (first && typeof first.focus === "function") first.focus({ preventScroll: true });
+  }
 }
 
 /** Open one of the windows (`xp.windows`), with what it shows asked for afresh, at the front of the stack (`toFront`):
  *  a window open already comes to the front too. */
 function openWindow(name) {
+  const wasOpen = !!xp.windows[name];
   xp.windows[name] = true;
   xp.keys[name] = null;
-  toFront($(name));
+  toFront($(name), !wasOpen);
   if (name === "connect") loadCameraCards(true);
   else if (name === "settings" && xp.settingsTab === 1) loadCameraCards();
   if (name === "backups") loadBackups();
   if (name === "history") xp.historyRev = null;
   if (name === "changelog") loadChangelog();
   drawWindows();
+  if (name === "settings" && !wasOpen) {
+    const tabBtn = $("settings") && $("settings").querySelector(".set-tabs button.on");
+    if (tabBtn) tabBtn.focus({ preventScroll: true });
+  }
 }
 
 /** Open Settings on one of its tabs (an index into `settings_tabs`), or turn the open Settings to it: drawn here, as
  *  its tab buttons draw it, since `drawWindows` leaves a window alone while one of its text fields has the focus. */
 function openSettings(tab) {
+  const wasOpen = !!xp.windows.settings;
   xp.settingsTab = tab;
   openWindow("settings");
   drawSettings();
+  if (!wasOpen) {
+    const tabBtn = $("settings") && $("settings").querySelector(".set-tabs button.on");
+    if (tabBtn) tabBtn.focus({ preventScroll: true });
+  }
 }
 
 function closeWindow(name) {
@@ -385,6 +399,7 @@ function fillWindow(name, title, ...kids) {
   box.hidden = false;
   box.scrollTop = top;
   setDialog(box, true, { close: () => closeWindow(name) });
+  if (typeof refocusModalIfLost === "function") refocusModalIfLost(box);
 }
 
 /** True when the window was last drawn for `key` (nothing to do); else it is drawn now, for this key. */
@@ -479,8 +494,38 @@ function drawSettings() {
   if (drawnFor("settings", key)) return;
   const tab = Math.max(0, Math.min(xp.settingsTab, tabs.length - 1));
   const draw = [settingsAppearance, () => cameraCards("settings"), settingsEditing, settingsFiles, settingsDefinitions, settingsAbout][tab] || (() => []);
+  const tabBar = el("div", { class: "set-tabs", role: "tablist", "aria-label": "Settings tabs" },
+    ...tabs.map(([label], i) => {
+      const b = el("button", {
+        type: "button",
+        role: "tab",
+        class: "sel" + (i === tab ? " on" : ""),
+        "aria-selected": String(i === tab),
+        tabindex: i === tab ? "0" : "-1",
+        onclick: () => { xp.settingsTab = i; xp.settingsResetAsk = false; if (i === 1) loadCameraCards(); drawSettings(); },
+      }, plain(label));
+      return b;
+    }));
+  tabBar.addEventListener("keydown", (e) => {
+    const btns = [...tabBar.querySelectorAll("button[role='tab']")];
+    if (!btns.length) return;
+    let next = -1;
+    if (e.key === "ArrowRight") next = (tab + 1) % btns.length;
+    else if (e.key === "ArrowLeft") next = (tab - 1 + btns.length) % btns.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = btns.length - 1;
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    xp.settingsTab = next;
+    xp.settingsResetAsk = false;
+    if (next === 1) loadCameraCards();
+    drawSettings();
+    const activeTab = $("settings") && $("settings").querySelector(".set-tabs button.on");
+    if (activeTab) activeTab.focus({ preventScroll: true });
+  });
   fillWindow("settings", "Settings",
-    el("div", { class: "set-tabs" }, ...tabs.map(([label], i) => selButton(i === tab, plain(label), () => { xp.settingsTab = i; xp.settingsResetAsk = false; if (i === 1) loadCameraCards(); drawSettings(); }))),
+    tabBar,
     el("hr"),
     el("div", { class: "small weak set-row" }, tabs[tab] ? tabs[tab][1] : ""),
     el("div", {}, ...draw()),
@@ -507,11 +552,36 @@ function settingsAppearance() {
     ...themeGroups.map(([group, items]) => el("optgroup", { label: group },
       ...items.map((t) => el("option", { value: t.id }, t.label)))));
   themeSel.value = theme;
+  const hiMode = typeof pageHighlightMode === "function" ? pageHighlightMode() : "orange";
+  const hiHex = typeof pageHighlightColor === "function" ? pageHighlightColor() : "#F2762E";
+  const hiColorIn = el("input", {
+    type: "color",
+    "aria-label": "Custom highlight color",
+    value: hiHex.toLowerCase(),
+    onchange: () => { if (typeof setPageHighlightColor === "function") setPageHighlightColor(hiColorIn.value); again(); },
+  });
+  const hiHexIn = el("input", {
+    type: "text",
+    "aria-label": "Custom highlight hex",
+    maxlength: "7",
+    value: hiHex,
+    style: { width: "6.5em" },
+    onchange: () => {
+      if (typeof setPageHighlightColor === "function") setPageHighlightColor(hiHexIn.value);
+      again();
+    },
+  });
 
   return [
     setCard("Theme and text size",
       el("div", { class: "set-row" }, "Theme:",
         el("span", { class: "combo" }, themeSel)),
+      el("div", { class: "set-row" }, "Highlight color:",
+        selButton(hiMode === "orange", "Sony Orange", () => { setPageHighlightMode("orange"); again(); }, "Sony camera orange selection and focus highlight (default)"),
+        selButton(hiMode === "theme", "Follow theme", () => { setPageHighlightMode("theme"); again(); }, "Use the active theme's native accent color"),
+        selButton(hiMode === "custom", "Custom", () => { setPageHighlightMode("custom"); again(); }, "Pick a custom highlight color (WCAG contrast adjusted)"),
+        hiMode === "custom" ? hiColorIn : null,
+        hiMode === "custom" ? hiHexIn : null),
       el("div", { class: "set-row" }, "Font:",
         ...PAGE_FONTS.map(([id, label, tip]) => selButton(font === id, label, () => { setPageFont(id); again(); }, tip))),
       el("div", { class: "set-row" }, "Text size:",

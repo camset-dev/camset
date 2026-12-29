@@ -484,7 +484,7 @@ impl App {
     pub(crate) fn settings_card<R>(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
         let ret = egui::Frame::group(ui.style())
             .inner_margin(egui::Margin::same(12))
-            .corner_radius(6.0)
+            .corner_radius(2.0)
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.label(RichText::new(title).strong().size(14.0));
@@ -500,7 +500,7 @@ impl App {
     pub(crate) fn settings_card_folding(ui: &mut egui::Ui, title: &str, open: &mut bool, add_contents: impl FnOnce(&mut egui::Ui)) {
         egui::Frame::group(ui.style())
             .inner_margin(egui::Margin::same(12))
-            .corner_radius(6.0)
+            .corner_radius(2.0)
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 let r = egui::CollapsingHeader::new(RichText::new(title).strong().size(14.0))
@@ -595,6 +595,10 @@ impl App {
     }
 
     pub(crate) fn settings_window(&mut self, ctx: &egui::Context) {
+        if !self.show_settings {
+            clear_modal_open_marker(ctx, "settings");
+            return;
+        }
         let mut open = self.show_settings;
         let mut changed = false;
         let mut reload = false;
@@ -620,12 +624,33 @@ impl App {
             [560.0, 360.0],
         )
         .show(ctx, |ui| {
+            modal_window_scope(ui, "settings", None, |ui| {
+                let mut tab_ids = [egui::Id::NULL; 4];
+                let mut tab_focused = None;
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().button_padding = egui::vec2(8.0, 5.0);
-                    for tab in SettingsTab::ALL {
-                        ui.selectable_value(&mut self.settings_tab, tab, RichText::new(tab.label()).size(14.0).strong());
+                    for (ti, tab) in SettingsTab::ALL.into_iter().enumerate() {
+                        let r = ui.selectable_value(&mut self.settings_tab, tab, RichText::new(tab.label()).size(14.0).strong());
+                        if let Some(slot) = tab_ids.get_mut(ti) {
+                            *slot = r.id;
+                        }
+                        if r.has_focus() {
+                            tab_focused = Some(ti);
+                        }
                     }
                 });
+                if let Some(ti) = tab_focused {
+                    if !self.any_popup_or_menu_open(ui.ctx()) {
+                        let (l, r) = ui.input(|i| (i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight)));
+                        if (l || r) && !SettingsTab::ALL.is_empty() {
+                            let next = if r { (ti + 1) % SettingsTab::ALL.len() } else { (ti + SettingsTab::ALL.len() - 1) % SettingsTab::ALL.len() };
+                            self.settings_tab = SettingsTab::ALL[next];
+                            if let Some(&nid) = tab_ids.get(next) {
+                                ui.ctx().memory_mut(|m| m.request_focus(nid));
+                            }
+                        }
+                    }
+                }
                 ui.separator();
                 ui.label(RichText::new(self.settings_tab.subtitle()).small().color(tone::weak(ui.visuals())));
                 ui.add_space(6.0);
@@ -649,6 +674,46 @@ impl App {
                                     if self.draw_theme_selector(ui) {
                                         changed = true;
                                     }
+                                    ui.add_space(6.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label("Highlight color:");
+                                        let cur_hi = self.prefs.clean_highlight_mode();
+                                        for (mode, tip) in [
+                                            (prefs::HighlightMode::SonyOrange, "Use Sony camera orange for selections, focus rings, and active tiles across every theme"),
+                                            (prefs::HighlightMode::FollowTheme, "Use the selected theme's own native accent color"),
+                                            (prefs::HighlightMode::Custom, "Pick any custom highlight color (contrast is adjusted automatically)"),
+                                        ] {
+                                            if ui.selectable_label(cur_hi == mode, mode.label()).on_hover_text(tip).clicked() && cur_hi != mode {
+                                                self.prefs.highlight_mode = mode.slug().into();
+                                                if mode == prefs::HighlightMode::Custom && self.prefs.highlight_color.trim().is_empty() {
+                                                    self.prefs.highlight_color = self.prefs.highlight_hex();
+                                                }
+                                                changed = true;
+                                            }
+                                        }
+                                        if cur_hi == prefs::HighlightMode::Custom {
+                                            let mut rgb = self.prefs.clean_highlight_rgb();
+                                            if ui.color_edit_button_srgb(&mut rgb).changed() {
+                                                self.prefs.highlight_color = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+                                                changed = true;
+                                            }
+                                            let hex_id = egui::Id::new("settings_hi_hex");
+                                            let cur_hex = self.prefs.highlight_hex();
+                                            let mut buf = ui.ctx().data(|d| d.get_temp::<String>(hex_id)).unwrap_or_else(|| cur_hex.clone());
+                                            let resp = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(72.0).char_limit(7).hint_text("#f2762e"));
+                                            if let Some([r, g, b]) = prefs::parse_hex_rgb(&buf) {
+                                                let norm = format!("#{r:02x}{g:02x}{b:02x}");
+                                                if self.prefs.highlight_color != norm {
+                                                    self.prefs.highlight_color = norm;
+                                                    changed = true;
+                                                }
+                                            }
+                                            if resp.lost_focus() {
+                                                buf = self.prefs.highlight_hex();
+                                            }
+                                            ui.ctx().data_mut(|d| d.insert_temp(hex_id, buf));
+                                        }
+                                    });
                                     ui.add_space(6.0);
                                     ui.horizontal_wrapped(|ui| {
                                         ui.label("Font:");
@@ -822,7 +887,7 @@ impl App {
                                             egui::Frame::group(ui.style())
                                                 .fill(tone::boxed(ui.visuals()))
                                                 .inner_margin(egui::Margin::same(10))
-                                                .corner_radius(4.0)
+                                                .corner_radius(2.0)
                                                 .show(ui, |ui| {
                                                     ui.label(RichText::new("Reset display & layout defaults?").strong());
                                                     ui.add(egui::Label::new(
@@ -844,7 +909,7 @@ impl App {
                                             egui::Frame::group(ui.style())
                                                 .fill(tone::boxed(ui.visuals()))
                                                 .inner_margin(egui::Margin::same(10))
-                                                .corner_radius(4.0)
+                                                .corner_radius(2.0)
                                                 .show(ui, |ui| {
                                                     ui.label(RichText::new("Reset all preferences?").strong().color(tone::bad(ui.visuals())));
                                                     ui.add(egui::Label::new(
@@ -1337,6 +1402,7 @@ impl App {
                         }
                     });
             });
+            });
         self.record_sub_window_rect("settings", resp.as_ref());
         self.show_settings = open;
         if !open || self.settings_tab != prev_tab {
@@ -1409,7 +1475,10 @@ impl App {
 
     /// Settings > About > Changes: the changelog built into this editor, release by release.
     pub(crate) fn changes_window(&mut self, ctx: &egui::Context) {
-        if !self.show_changes { return; }
+        if !self.show_changes {
+            clear_modal_open_marker(ctx, "changes");
+            return;
+        }
         let mut open = true;
         let resp = Self::prepare_window(
             &self.prefs,
@@ -1421,17 +1490,26 @@ impl App {
             [440.0, 280.0],
         )
         .show(ctx, |ui| {
-            ui.label(RichText::new(format!("Camset Editor {}", version_words())).color(tone::weak(ui.visuals())));
-            ui.add_space(4.0);
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                for (kind, text) in cached_changelog_blocks() {
-                    match kind {
-                        2 => { ui.add_space(6.0); ui.heading(text); }
-                        3 => { ui.add_space(4.0); ui.label(RichText::new(text).strong()); }
-                        1 => { ui.horizontal_top(|ui| { ui.label("•"); ui.add(egui::Label::new(text).wrap()); }); }
-                        _ => { ui.add(egui::Label::new(text).wrap()); }
+            modal_window_scope(ui, "changes", None, |ui| {
+                ui.label(RichText::new(format!("Camset Editor {}", version_words())).color(tone::weak(ui.visuals())));
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    if !self.any_popup_or_menu_open(ui.ctx()) && !typing(ui.ctx()) {
+                        let (up, down, pgu, pgd) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::PageUp), i.key_pressed(egui::Key::PageDown)));
+                        let dy = if down { -40.0 } else if up { 40.0 } else if pgd { -260.0 } else if pgu { 260.0 } else { 0.0 };
+                        if dy != 0.0 {
+                            ui.scroll_with_delta(egui::vec2(0.0, dy));
+                        }
                     }
-                }
+                    for (kind, text) in cached_changelog_blocks() {
+                        match kind {
+                            2 => { ui.add_space(6.0); ui.heading(text); }
+                            3 => { ui.add_space(4.0); ui.label(RichText::new(text).strong()); }
+                            1 => { ui.horizontal_top(|ui| { ui.label("•"); ui.add(egui::Label::new(text).wrap()); }); }
+                            _ => { ui.add(egui::Label::new(text).wrap()); }
+                        }
+                    }
+                });
             });
         });
         self.record_sub_window_rect("changes", resp.as_ref());

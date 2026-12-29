@@ -36,7 +36,7 @@ pub(crate) fn paint_zebra_ire_card(
     egui::Frame::new()
         .fill(tone::boxed(&v))
         .stroke(v.widgets.noninteractive.bg_stroke)
-        .corner_radius(4.0)
+        .corner_radius(2.0)
         .inner_margin(egui::Margin::symmetric(8, 5))
         .show(ui, |ui| {
             let max_w = ui.available_width().clamp(140.0, 280.0);
@@ -488,7 +488,7 @@ impl App {
                 egui::Frame::new()
                     .fill(tone::boxed(&v))
                     .stroke(v.widgets.noninteractive.bg_stroke)
-                    .corner_radius(4.0)
+                    .corner_radius(2.0)
                     .inner_margin(egui::Margin::symmetric(8, 3))
                     .show(ui, |ui| {
                         let mut job = egui::text::LayoutJob::default();
@@ -592,7 +592,8 @@ impl App {
         muted: bool,
         ctx: &mut MenuPanelCtx<'_>,
     ) {
-        let MenuPanelCtx { editable, active_rows, actions, pick_item, .. } = &mut *ctx;
+        let MenuPanelCtx { tab, editable, active_rows, actions, pick_item, .. } = &mut *ctx;
+        let in_detail = tab.starts_with("__detail");
         let editable = *editable;
         let actions: &mut Vec<Action> = actions;
         let pick_item: &mut Option<(String, String)> = pick_item;
@@ -612,6 +613,7 @@ impl App {
                 ui.push_id((id_tag.0, id_tag.1, id_tag.2, &s.key), |ui| {
                     ui.add_enabled_ui(can, |ui| {
                         let te = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(110.0).char_limit(rule.max_len));
+                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &te);
                         if rule.uppercase {
                             buf = buf.to_uppercase();
                         }
@@ -651,6 +653,7 @@ impl App {
                         if let Some(tip) = lock_tip {
                             r = r.on_disabled_hover_text(tip).on_hover_text(tip);
                         }
+                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
                         let _ = r;
                     });
                 });
@@ -688,6 +691,7 @@ impl App {
                                     }
                                 });
                             });
+                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &cb.response);
                         if let Some(tip) = lock_tip {
                             cb.response.on_disabled_hover_text(tip).on_hover_text(tip);
                         }
@@ -754,7 +758,7 @@ pub(crate) fn touch_pad_area_ui(
     egui::Frame::new()
         .fill(tone::boxed(&v))
         .stroke(v.widgets.noninteractive.bg_stroke)
-        .corner_radius(4.0)
+        .corner_radius(2.0)
         .inner_margin(8.0)
         .show(ui, |ui| {
             ui.set_max_width(frame_w);
@@ -926,7 +930,7 @@ pub(crate) fn bracket_2d_matrix_ui(
     egui::Frame::new()
         .fill(tone::boxed(&v))
         .stroke(v.widgets.noninteractive.bg_stroke)
-        .corner_radius(4.0)
+        .corner_radius(2.0)
         .inner_margin(6.0)
         .show(ui, |ui| {
             ui.set_max_width(frame_w);
@@ -1116,7 +1120,7 @@ pub(crate) fn af_frame_canvas_ui(
     egui::Frame::new()
         .fill(tone::boxed(&v))
         .stroke(v.widgets.noninteractive.bg_stroke)
-        .corner_radius(4.0)
+        .corner_radius(2.0)
         .inner_margin(8.0)
         .show(ui, |ui| {
             ui.set_max_width(frame_w);

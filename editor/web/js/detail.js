@@ -163,7 +163,246 @@ function treeControls(r, set) {
 /** Open either the categorized 2-column function picker (when `categories` exist or `options.length >= 25`) or a
  *  compact quick option picker anchored near `tile` / `chip`. */
 function openRowChoiceOrPicker(r, anchor) {
+  if (anchor && typeof anchor.closest === "function" && anchor.closest("#detail .d-custom-panel")) {
+    openInlineDetailPicker(r, anchor);
+    return;
+  }
   openFuncPicker(r, anchor);
+}
+
+let activeDetailInlinePickKey = null;
+let inlineDetailPickState = { key: null, query: "", activeCat: null, scrollTop: 0 };
+
+function closeInlineDetailPicker(restoreFocus = false) {
+  const pane = $("detail");
+  const prevKey = activeDetailInlinePickKey;
+  activeDetailInlinePickKey = null;
+  inlineDetailPickState = { key: null, query: "", activeCat: null, scrollTop: 0 };
+  if (!pane) return;
+  pane.classList.remove("has-inline-picker");
+  const old = pane.querySelector(".d-inline-picker");
+  if (old) old.remove();
+  let anchor = null;
+  for (const elNode of pane.querySelectorAll(".d-custom-panel .picking")) {
+    elNode.classList.remove("picking");
+    if (!anchor && prevKey && elNode.dataset && elNode.dataset.key === prevKey) anchor = elNode;
+  }
+  if (!anchor && prevKey) {
+    anchor = pane.querySelector(`.d-custom-panel [data-key="${CSS.escape(prevKey)}"]`);
+  }
+  if (restoreFocus && anchor && anchor.isConnected) anchor.focus();
+}
+
+function openInlineDetailPicker(r, anchor, opts = {}) {
+  const pane = $("detail");
+  if (!pane || !r) return;
+  const panelEl = pane.querySelector(".d-custom-panel");
+  if (!panelEl) {
+    openFuncPicker(r, anchor);
+    return;
+  }
+  const sameKey = opts.preserveState && inlineDetailPickState.key === r.key;
+  const activeBefore = document.activeElement;
+  const oldBox = pane.querySelector(".d-inline-picker");
+  const wasInPicker = !!(oldBox && activeBefore && oldBox.contains(activeBefore));
+  const prevVal = (wasInPicker && activeBefore.dataset) ? activeBefore.dataset.val : null;
+  const prevSearch = wasInPicker && activeBefore.classList && activeBefore.classList.contains("fp-search-in");
+  const prevScroll = sameKey
+    ? ((oldBox && oldBox.querySelector(".fp-list") && oldBox.querySelector(".fp-list").scrollTop) || inlineDetailPickState.scrollTop || 0)
+    : 0;
+
+  let activeCat = sameKey ? inlineDetailPickState.activeCat : null;
+  let query = sameKey ? inlineDetailPickState.query : "";
+  if (oldBox) oldBox.remove();
+  for (const n of panelEl.querySelectorAll(".picking")) n.classList.remove("picking");
+
+  activeDetailInlinePickKey = r.key;
+  inlineDetailPickState = { key: r.key, query, activeCat, scrollTop: prevScroll };
+  pane.classList.add("has-inline-picker");
+
+  const markEl = (anchor && anchor.isConnected && panelEl.contains(anchor))
+    ? anchor
+    : panelEl.querySelector(`[data-key="${CSS.escape(r.key)}"]`);
+  if (markEl) {
+    markEl.classList.add("picking");
+    if (!sameKey && typeof markEl.scrollIntoView === "function") {
+      markEl.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  const options = r.options || [];
+  const cats = Array.isArray(r.categories) && r.categories.length ? r.categories : [];
+  if (activeCat && !cats.some((c) => c.name === activeCat)) activeCat = null;
+
+  const searchIn = el("input", {
+    type: "search",
+    class: "fp-search-in",
+    placeholder: "Filter options…",
+    "aria-label": "Filter options",
+    value: query,
+  });
+  const countEl = el("span", { class: "small weak fp-count" }, "");
+  const railEl = el("div", { class: "fp-rail" });
+  const listEl = el("div", { class: "fp-list" });
+  const revertBtn = r.changed
+    ? el("button", {
+        class: "small",
+        type: "button",
+        onclick: async () => {
+          await act("revert", { target: rowTarget(r), key: r.key });
+          if (activeDetailInlinePickKey === r.key) {
+            const pEl = $("detail") && $("detail").querySelector(".d-custom-panel");
+            const mEl = pEl && pEl.querySelector(`[data-key="${CSS.escape(r.key)}"]`);
+            const fresh = (typeof knownRowsByKey !== "undefined" && knownRowsByKey.get(r.key)) || (mEl && mEl._row);
+            if (mEl && fresh) openInlineDetailPicker(fresh, mEl, { preserveState: true, focusSearch: false });
+          }
+        },
+      }, "Revert")
+    : null;
+  const closeBtn = el("button", {
+    class: "small",
+    type: "button",
+    "aria-label": "Close options",
+    onclick: () => closeInlineDetailPicker(true),
+  }, "Close options ×");
+
+  const box = el("div", {
+    class: "d-sec d-inline-picker",
+    role: "region",
+    "aria-label": humanizeDisplayTitle(r.full_name || r.name),
+  },
+    el("div", { class: "fp-head" },
+      el("div", {},
+        el("div", { class: "strong" }, humanizeDisplayTitle(r.full_name || r.name)),
+        el("div", { class: "small weak", style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px" } },
+          el("span", {}, `Current: ${r.label || "—"}`),
+          revertBtn)),
+      closeBtn),
+    el("div", { class: "fp-search" }, searchIn, countEl),
+    cats.length >= 2
+      ? el("div", { class: "fp-body" }, railEl, listEl)
+      : el("div", { class: "fp-body single" }, listEl));
+
+  const renderRail = () => {
+    if (cats.length < 2) return;
+    const mkBtn = (catName, color, labelTxt, count, hasCur) => {
+      const on = activeCat === catName;
+      return el("button", {
+        class: "small fp-cat-btn" + (on ? " on" : ""),
+        type: "button",
+        "aria-pressed": String(on),
+        onclick: () => {
+          activeCat = catName;
+          inlineDetailPickState.activeCat = activeCat;
+          renderRail();
+          renderList(true);
+        },
+      },
+        color ? el("span", { class: "mem-tab-dot", style: { "--c": color } }) : null,
+        el("span", { class: "fp-cat-name" }, `${labelTxt} (${count})`),
+        hasCur ? el("span", { class: "fp-cat-cur", title: "Contains current value" }, "●") : null);
+    };
+    railEl.replaceChildren(
+      mkBtn(null, null, "All", options.length, false),
+      ...cats.map((c) => mkBtn(c.name, c.color, c.name, c.values.length, c.values.includes(r.value))));
+  };
+
+  const renderList = (resetScroll = false) => {
+    const allowed = activeCat ? new Set((cats.find((c) => c.name === activeCat) || {}).values || []) : null;
+    const q = query.trim().toLowerCase();
+    const matched = options.filter(([v, lbl]) => {
+      if (allowed && !allowed.has(v)) return false;
+      return !q || String(lbl || "").toLowerCase().includes(q);
+    });
+    setText(countEl, `${matched.length} of ${options.length}`);
+    if (!matched.length) {
+      listEl.replaceChildren(el("div", { class: "small weak", style: { padding: "8px" } }, "No matching options."));
+      return;
+    }
+    const btns = matched.map(([v, label, seen, help]) => {
+      const isCur = v === r.value;
+      const [text, title] = optionWords(r, v, label, seen === false && !isCur, help);
+      return el("button", {
+        class: "fp-opt" + (isCur ? " current" : "") + (seen === false && !isCur ? " unseen" : ""),
+        type: "button",
+        "data-val": String(v),
+        disabled: !r.editable,
+        title,
+        onclick: async () => {
+          if (!r.editable || v === r.value) return;
+          inlineDetailPickState.scrollTop = listEl.scrollTop;
+          await setSetting(r, { value: v });
+          if (activeDetailInlinePickKey === r.key) {
+            const pEl = $("detail") && $("detail").querySelector(".d-custom-panel");
+            const mEl = pEl && pEl.querySelector(`[data-key="${CSS.escape(r.key)}"]`);
+            const fresh = (typeof knownRowsByKey !== "undefined" && knownRowsByKey.get(r.key)) || (mEl && mEl._row) || { ...r, value: v, label };
+            if (mEl && fresh) {
+              openInlineDetailPicker(fresh, mEl, { preserveState: true, focusSearch: false });
+            }
+          }
+        },
+      }, text);
+    });
+    listEl.replaceChildren(...btns);
+    if (resetScroll) {
+      listEl.scrollTop = 0;
+      inlineDetailPickState.scrollTop = 0;
+    } else if (sameKey) {
+      listEl.scrollTop = prevScroll;
+    } else {
+      const curBtn = listEl.querySelector(".fp-opt.current");
+      if (curBtn && typeof curBtn.scrollIntoView === "function") curBtn.scrollIntoView({ block: "center" });
+    }
+  };
+
+  searchIn.addEventListener("input", () => {
+    query = searchIn.value;
+    inlineDetailPickState.query = query;
+    renderList(true);
+  });
+  listEl.addEventListener("scroll", () => {
+    if (activeDetailInlinePickKey === r.key) inlineDetailPickState.scrollTop = listEl.scrollTop;
+  });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (e.stopPropagation) e.stopPropagation();
+      closeInlineDetailPicker(true);
+      return;
+    }
+    if (e.key === "Enter" && e.target === searchIn) {
+      const firstOpt = listEl.querySelector("button.fp-opt:not(:disabled)");
+      if (firstOpt) {
+        e.preventDefault();
+        if (e.stopPropagation) e.stopPropagation();
+        firstOpt.click();
+      }
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const optEls = [...listEl.querySelectorAll("button.fp-opt:not(:disabled)")];
+      if (!optEls.length) return;
+      e.preventDefault();
+      const i = optEls.indexOf(document.activeElement);
+      const next = e.key === "ArrowDown" ? (i < 0 ? 0 : (i + 1) % optEls.length) : (i <= 0 ? optEls.length - 1 : i - 1);
+      optEls[next].focus();
+    }
+  });
+
+  renderRail();
+  renderList(false);
+  panelEl.after(box);
+
+  if (opts.focusSearch !== false) {
+    searchIn.focus();
+  } else if (prevSearch) {
+    searchIn.focus();
+    const pos = searchIn.value.length;
+    if (typeof searchIn.setSelectionRange === "function") searchIn.setSelectionRange(pos, pos);
+  } else if (prevVal !== null) {
+    const againOpt = listEl.querySelector(`button.fp-opt[data-val="${CSS.escape(prevVal)}"]`);
+    if (againOpt && !againOpt.disabled) againOpt.focus();
+  }
 }
 
 let activeFuncPicker = null;
@@ -283,6 +522,19 @@ function openFuncPicker(r, anchor) {
   };
   const onKey = (e) => {
     if (e.key === "Escape") { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); closeFuncPicker(true); return; }
+    if (e.key === "Enter" && e.target === searchIn) {
+      const firstOpt = listEl.querySelector("button.fp-opt:not(:disabled)");
+      if (firstOpt) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); firstOpt.click(); }
+      return;
+    }
+    if (e.key === "Tab") {
+      const all = [...box.querySelectorAll(FOCUSABLE)].filter((x) => !x.hidden && (!x.getClientRects || x.getClientRects().length > 0));
+      if (!all.length) { e.preventDefault(); return; }
+      const i = all.indexOf(document.activeElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); all[all.length - 1].focus(); }
+      else if (!e.shiftKey && (i === all.length - 1 || i < 0)) { e.preventDefault(); all[0].focus(); }
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       const opts = [...listEl.querySelectorAll("button.fp-opt:not(:disabled)")];
       if (!opts.length) return;
@@ -892,16 +1144,15 @@ function drawRow(r) {
     row.append(box);
   }
   if (!r.col) {
-    row.addEventListener("click", () => {
+    const highlightRow = () => {
+      if (typeof clearWebRowFocus === "function") clearWebRowFocus();
+      row.classList.add("kbd-focus");
       if (typeof isWebDetailActive === "function" && isWebDetailActive() && typeof selectWebDetailRow === "function") {
         selectWebDetailRow(row, r);
       }
-    });
-    row.addEventListener("focusin", () => {
-      if (typeof isWebDetailActive === "function" && isWebDetailActive() && typeof selectWebDetailRow === "function") {
-        selectWebDetailRow(row, r);
-      }
-    });
+    };
+    row.addEventListener("click", highlightRow);
+    row.addEventListener("focusin", highlightRow);
   }
   // where it sits on the camera, as the window's hover says
   if (r.place) name.title = [r.place, name.title || null].filter(Boolean).join("\n");
@@ -1419,8 +1670,9 @@ function drawOrientationTable(orientations, switchVhNote, lookupFn, editable = t
     const rowKey = o[rowKeyProp];
     const target = editable && rowKey && lookupFn ? lookupFn(rowKey) : null;
     if (target && target.kind === "choice" && Array.isArray(target.options) && target.options.length >= 2) {
+      const off = !target.editable || dimVert;
       const sel = el("select", {
-        disabled: !target.editable,
+        disabled: off,
         title: dimVert ? unusedTip : undefined,
         "aria-label": `${o.name} ${colTitle}`,
         "data-key": target.key,
@@ -1437,7 +1689,7 @@ function drawOrientationTable(orientations, switchVhNote, lookupFn, editable = t
       }, ...optionList(target, target.options));
       sel.value = String(target.value);
       return el("td", { class: target.changed ? "now" : (dimVert ? "weak" : undefined) },
-        el("span", { class: "combo narrow" + (target.editable ? "" : " off") }, sel));
+        el("span", { class: "combo narrow" + (off ? " off" : "") }, sel));
     }
     return el("td", { class: dimVert ? "weak" : undefined, title: dimVert ? unusedTip : undefined }, o[txtKey] || "—");
   };
@@ -1476,12 +1728,11 @@ function drawOrientationTable(orientations, switchVhNote, lookupFn, editable = t
     el("div", { class: "scrollx" }, tbl));
 }
 
-/** The detail panel's lines the row does not show already. */
-function rowDetail(r) {
+/** Leading description/guide/metadata lines shown above the value bar and selectable options. */
+function rowLeadDetail(r) {
   const h = state.row_hovers || {};
   const expert = !!(state.prefs && state.prefs.expert);
   const tech = expOpt(state.prefs, "expert_tech_details");
-  const recPages = expOpt(state.prefs, "expert_record_pages");
   const out = [];
   // in a camera's menu a row is titled as the camera draws it there: the setting's full name heads its details
   if (r.full_name) out.push(el("div", { class: "strong", title: "The setting's full name" }, r.full_name));
@@ -1512,6 +1763,24 @@ function rowDetail(r) {
   }
   // a setting this camera's menu does not have, said in plain words where the proof badge does not say it
   if (r.not_on_camera && !(expert && state.prefs.show_proof)) out.push(el("div", { class: "small weak" }, "Not on this camera's menu"));
+  const meta = [];
+  if (r.modes) meta.push(el("span", { class: "modes", title: h.modes }, `Applies in: ${r.modes}`));
+  // where the camera greys it whatever the file holds (`grey_in`)
+  if (r.grey_in) meta.push(el("span", { class: "modes", "data-grey-in": "" }, r.grey_in));
+  if (r.stored === "sets") meta.push(el("span", { class: "weak", title: "Registering a memory (Camera Set. Memory) copies this setting into it. The Memories page shows them side by side." }, "Kept in the memories too"));
+  if (r.stored === "live" && tech) meta.push(el("span", { class: "weak", title: h.live }, "Live settings only"));
+  if (r.record && tech) meta.push(el("span", { class: "weak", title: h.record }, r.record));
+  if (meta.length) out.push(el("div", { class: "meta" }, ...meta));
+  if (r.camera_wide) out.push(el("div", { class: "weak wide-note" }, "Camera-wide setting: applies across Still, Movie, and S&Q modes."));
+  return out;
+}
+
+/** Trailing companion/footer lines shown below the selectable options. */
+function rowTailDetail(r) {
+  const h = state.row_hovers || {};
+  const tech = expOpt(state.prefs, "expert_tech_details");
+  const recPages = expOpt(state.prefs, "expert_record_pages");
+  const out = [];
   // as under the window's option list: the options with a choice of their own (named in Expert mode), and the choice
   // of the one chosen now, changed as on its own row
   if (r.subs) {
@@ -1543,9 +1812,12 @@ function rowDetail(r) {
       box.append(drawWbFineTuneGrid(null, gmSub, gmSub.option, kelvinSub));
     }
     for (const s of visSubs) {
-      const title = s.option !== r.subs.now ? `The camera shows this choice beside ${s.option} when ${s.option} is chosen; it is shown here as it is edited or was opened.`
+      const isActiveOpt = s.option === r.subs.now;
+      const title = !isActiveOpt ? `The camera shows this choice beside ${s.option} when ${s.option} is chosen; it is shown here as it is edited or was opened.`
         : flat ? "The choice the camera shows beside this option. It is also a row of its own in this group." : "The choice the camera shows beside this option (Right opens it on the camera).";
-      const one = el("div", { class: "grid" + (s.key === xp.subFocus ? " focus" : "") }, drawRow(r.col ? { ...s, col: r.col } : s));
+      const subRow = r.col ? { ...s, col: r.col } : s;
+      const one = el("div", { class: "grid subchoice" + (!isActiveOpt ? " off" : "") + (s.key === xp.subFocus ? " focus" : "") },
+        drawRow(!isActiveOpt ? { ...subRow, editable: false } : subRow));
       const subName = String(s.name || "");
       const optPfx = `${s.option}:`;
       const cleanSub = subName.startsWith(optPfx) ? (subName.slice(optPfx.length).trim() || subName) : subName;
@@ -1568,9 +1840,11 @@ function rowDetail(r) {
   }
   if (Array.isArray(r.orientations) && r.orientations.length) {
     const hasCur = r.orientations.some((o) => o.current);
+    const vhOff = /^switch v\/h af area/i.test(r.name || "") && /^off\b/i.test(String(r.label || "").replace(/\s+\[-?\d+\]$/, "").trim());
+    const switchesArea = r.switch_vh_switches_area !== false && !vhOff;
     out.push(el("details", { class: "af-orient", open: hasCur },
       el("summary", { class: "strong" }, "Saved values by camera orientation"),
-      drawOrientationTable(r.orientations, r.switch_vh_note, (k) => knownRowsByKey.get(k), !r.col, r.switch_vh_switches_area !== false)));
+      drawOrientationTable(r.orientations, r.switch_vh_note, (k) => knownRowsByKey.get(k), !r.col, switchesArea)));
   }
   if (Array.isArray(r.hold_companions) && r.hold_companions.length) {
     const pName = String(r.full_name || r.name || "").replace(/: registered$/, "");
@@ -1582,10 +1856,15 @@ function rowDetail(r) {
       : pName === "Metering Mode" ? "Used when a Custom Hold's Metering Mode is set to Spot."
       : pName === "Drive Mode" ? "Used when a Custom Hold's Drive Mode is set to a Bracket mode."
       : "Stored with each Custom Hold registration.";
+    const regOff = r.kind === "choice" && Array.isArray(r.options) && r.options.length === 2
+      && /^(not registered|unchecked|invalid|not ticked|off)$/i.test(String(r.label || "").replace(/\s+\[-?\d+\]$/, "").trim());
     out.push(el("div", { class: "subs hold-comp-detail" },
       el("div", { class: "strong" }, title),
       el("div", { class: "small weak" }, subNote),
-      el("div", { class: "grid" }, ...r.hold_companions.map((c) => drawRow(r.col ? { ...c, col: r.col } : c)))));
+      el("div", { class: "grid" }, ...r.hold_companions.map((c) => {
+        const cr = r.col ? { ...c, col: r.col } : c;
+        return drawRow(regOff ? { ...cr, editable: false } : cr);
+      }))));
   }
   // the pages its options open (Picture Profile's PP1…): the chosen option's link first, the others after it
   if (r.pages && !r.col) out.push(pageLinks(r));
@@ -1597,21 +1876,34 @@ function rowDetail(r) {
   // the mapping team's note, and the records and what is written with them: Expert tech details only
   if (tech && r.note) out.push(el("div", { class: "note" }, r.note));
   if (r.unnamed) out.push(el("div", { class: "note" }, r.unnamed));
-  const meta = [];
-  if (r.modes) meta.push(el("span", { class: "modes", title: h.modes }, `Applies in: ${r.modes}`));
-  // where the camera greys it whatever the file holds (`grey_in`)
-  if (r.grey_in) meta.push(el("span", { class: "modes", "data-grey-in": "" }, r.grey_in));
-  if (r.stored === "sets") meta.push(el("span", { class: "weak", title: "Registering a memory (Camera Set. Memory) copies this setting into it. The Memories page shows them side by side." }, "Kept in the memories too"));
-  if (r.stored === "live" && tech) meta.push(el("span", { class: "weak", title: h.live }, "Live settings only"));
-  if (r.record && tech) meta.push(el("span", { class: "weak", title: h.record }, r.record));
-  if (meta.length) out.push(el("div", { class: "meta" }, ...meta));
-  if (r.camera_wide) out.push(el("div", { class: "weak wide-note" }, "Camera-wide setting: applies across Still, Movie, and S&Q modes."));
   // the values its menus never offer, and a factory value the camera writes itself, in the window's words (not_offered_lines)
   for (const n of r.not_offered || []) out.push(el("div", { class: "note", title: n.title || undefined }, n.text));
   if (r.display_rule) out.push(el("div", { class: "weak" }, `Shown differently on the camera: ${r.display_rule}`));
   // the values the gate holds back, in the window's words (hidden_words), as its detail panel says them
   if (r.hidden_words && tech) out.push(el("div", { class: "weak" }, r.hidden_words));
-  if (r.kind === "fixed") out.push(el("div", { class: "weak" }, "Only one value is known for this setting, so it cannot be changed here."));
+  if (r.dial_control) {
+    if (r.dial_control.locked) {
+      out.push(el("div", { class: "small weak", "data-dial-control": "" }, "Controlled by the camera's physical Mode Dial (the camera applies the hardware dial position when a settings file is loaded)."));
+      if (r.dial_control.setup_link) {
+        const now = r.dial_control.now || "Set with Dial";
+        out.push(el("div", { class: "small" }, `Software override: Shooting Mode Dial is currently '${now}'. Switch it to 'Set with Menu' to choose P / A / S / M in software.`));
+        out.push(el("div", { class: "d-actions" }, el("button", {
+          type: "button",
+          class: "small",
+          onclick: () => openSetting(r.dial_control.setup_link),
+        }, "Open Shooting Mode Dial in Setup ›")));
+      }
+    } else {
+      out.push(el("div", { class: "small weak", "data-dial-control": "" }, "Shooting Mode Dial is set to 'Set with Menu' — P / A / S / M is controlled in software."));
+      if (r.dial_control.setup_link) {
+        out.push(el("div", { class: "d-actions" }, el("button", {
+          type: "button",
+          class: "small",
+          onclick: () => openSetting(r.dial_control.setup_link),
+        }, "Shooting Mode Dial in Setup ›")));
+      }
+    }
+  } else if (r.kind === "fixed") out.push(el("div", { class: "weak" }, "Only one value is known for this setting, so it cannot be changed here."));
   if (r.compare_text !== undefined) out.push(el("div", {}, el("span", { class: "weak" }, "Compare file: "), el("span", { class: "cmpval" }, r.compare_text)));
   if ((tech && r.records) || (recPages && !r.col && r.record_hex)) {
     out.push(el("div", { class: "meta" },
@@ -1620,6 +1912,11 @@ function rowDetail(r) {
   }
   if (r.mymenu_on && !r.col) out.push(el("div", { class: "meta" }, ...myMenuItems(r)));
   return out;
+}
+
+/** The detail panel's lines the row does not show already. */
+function rowDetail(r) {
+  return [...rowLeadDetail(r), ...rowTailDetail(r)];
 }
 
 /** Build the Guide (`Brief | Detailed | Off`) tab strip for the right `#detail` pane, kept in sync with `#grid-head`. */
@@ -1635,6 +1932,7 @@ function makeDetailGuideTabs() {
     ...specs.map(([id, lab, tip]) => el("button", {
       type: "button",
       role: "tab",
+      tabindex: "-1",
       class: "help-tab" + (mode === id ? " on" : ""),
       "data-hmode": id,
       "aria-selected": String(mode === id),
@@ -1686,6 +1984,7 @@ function humanizeDisplayTitle(name) {
 function drawDetailPane(r) {
   const pane = $("detail");
   if (!pane) return;
+  closeInlineDetailPicker(false);
   if (!r) {
     pane.replaceChildren(
       el("div", { class: "d-crumb" }, el("span", {}, "Setting details"), makeDetailGuideTabs()),
@@ -1706,6 +2005,16 @@ function drawDetailPane(r) {
     el("h2", { class: "d-title" }, humanizeDisplayTitle(r.full_name || r.name)),
     expert && r.record_id ? el("span", { class: "d-rec" }, r.record_id) : null);
 
+  // Description/guide/metadata block stays above Current: and selectable options
+  const kids = [crumbEl, headEl];
+  const leadLines = rowLeadDetail(r);
+  if (leadLines.length) {
+    kids.push(el("div", { class: "detail d-sec d-lead" }, ...leadLines));
+  }
+  if (r.iq_role_note) {
+    kids.push(el("div", { class: "small weak d-sec", "data-iq-role": "" }, r.iq_role_note));
+  }
+
   // Current value pill + Revert / Put back / Drill-in action buttons
   const curBar = el("div", { class: "d-cur" },
     el("span", { class: "small weak" }, "Current:"),
@@ -1714,101 +2023,9 @@ function drawDetailPane(r) {
     r.changed ? el("span", { class: "small weak" }, `was ${r.original || "(empty)"}`) : null,
     r.changed ? el("button", { class: "small", type: "button", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "Revert") : null,
     r.put_back ? el("button", { class: "small", type: "button", "data-put-back": "", title: r.put_back_why || undefined, onclick: () => act("restore", { target: rowTarget(r), key: r.key }) }, r.put_back) : null);
+  kids.push(curBar);
 
-  const kids = [crumbEl, headEl, curBar];
-  if (r.iq_role_note) {
-    kids.push(el("div", { class: "small weak d-sec", "data-iq-role": "" }, r.iq_role_note));
-  }
-
-  // Primary interactive control (scrollable option list for choices, +/- + gauge for range, input for text, slots)
-  if (r.kind === "choice" && Array.isArray(r.options) && r.options.length) {
-    const browseBtn = (Array.isArray(r.categories) && r.categories.length >= 2) ? el("button", {
-      class: "small fp-browse-btn",
-      type: "button",
-      title: "Browse options by camera category",
-      onclick: (ev) => openFuncPicker(r, ev.currentTarget),
-    }, "Browse by category…") : null;
-    if (treeAt(r) >= 0) {
-      kids.push(el("div", { class: "d-sec" },
-        el("div", { class: "d-sec-head" }, el("span", {}, "Selection"), browseBtn),
-        el("div", { class: "d-actions" }, ...treeControls(r, set))));
-    }
-    const list = el("ul", { class: "dopts", role: "listbox", "aria-label": `${r.name} options` },
-      ...r.options.map(([v, label, seen, help]) => {
-        const isOn = v === r.value;
-        const refused = !!r.refused && r.refused.includes(v);
-        const grey = r.option_grey && r.option_grey[String(v)];
-        const unseen = seen === false && !isOn;
-        const page = (r.pages || []).find((p) => p.option === label);
-        const tag = refused ? "refused" : grey ? "greyed" : unseen ? "not checked" : page ? "›" : null;
-        const tip = [help, grey ? grey.text : null, refused ? r.refused_why : null, page ? `Opens a page of ${page.count} settings on the camera.` : null].filter(Boolean).join("\n\n") || undefined;
-        const btn = el("button", {
-          type: "button",
-          class: "dopt" + (isOn ? " on" : "") + (unseen ? " unseen" : "") + (grey || refused ? " greyed" : ""),
-          role: "option",
-          "aria-selected": String(isOn),
-          "data-val": String(v),
-          disabled: !r.editable,
-          title: tip,
-          onclick: () => { if (r.editable && v !== r.value) set({ value: v }); },
-        },
-          el("span", { class: "ddot", "aria-hidden": "true" }, isOn ? "●" : ""),
-          el("span", { class: "dlab" }, label),
-          tag ? el("span", { class: "dtag" }, tag) : null);
-        return el("li", {}, btn);
-      }));
-    kids.push(el("div", { class: "d-sec" },
-      el("div", { class: "d-sec-head" }, el("span", {}, `Options (${r.options.length})`), treeAt(r) >= 0 ? null : browseBtn),
-      list));
-  } else if (r.kind === "range") {
-    const setVal = (v) => set({ value: v });
-    const input = numberInput(r, r.name, setVal);
-    const nudge = (d) => () => set({ value: r.value + d * r.step });
-    const geom = gaugeGeometry(r);
-    kids.push(el("div", { class: "d-sec" },
-      el("div", { class: "d-sec-head" }, el("span", {}, "Value"), el("span", { class: "weak" }, rangeWords(r))),
-      el("div", { class: "drag" },
-        el("button", { class: "small", type: "button", disabled: !r.editable || r.value - r.step < r.lo, onclick: nudge(-1), "aria-label": `${r.name}: one step down` }, "−"),
-        input,
-        r.unit ? el("span", { class: "drag-unit" }, r.unit) : null,
-        el("button", { class: "small", type: "button", disabled: !r.editable || r.value + r.step > r.hi, onclick: nudge(1), "aria-label": `${r.name}: one step up` }, "+")),
-      geom ? makeRangeGauge(r, geom, setVal, false) : null));
-  } else if (r.kind === "text") {
-    const input = el("input", { type: "text", maxlength: r.max_len, value: r.label, disabled: !r.editable, spellcheck: "false", autocomplete: "off", "aria-label": r.name });
-    const apply = () => set({ text: input.value });
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
-    kids.push(el("div", { class: "d-sec" },
-      el("div", { class: "d-sec-head" }, el("span", {}, "Text value")),
-      el("div", { class: "textset" }, input, el("button", { class: "small", type: "button", disabled: !r.editable, onclick: apply }, "Apply"))));
-  } else if (r.kind === "slots") {
-    const slots = r.slots || [];
-    kids.push(el("div", { class: "d-sec" },
-      el("div", { class: "d-sec-head" }, el("span", {}, `Items (${slots.length})`)),
-      ...makeSlotControls(r, set)));
-  }
-
-  // Drill-in action button (e.g. Picture Profile / Creative Look parameter page)
-  const drillPages = (r.pages || []).filter((p) => p.drill);
-  if (drillPages.length) {
-    const active = drillPages.find((p) => p.option === r.label) || drillPages[0];
-    const edSum = drillPages.reduce((n, p) => n + (p.edited || 0), 0);
-    kids.push(el("div", { class: "d-actions" }, el("button", {
-      class: "small",
-      type: "button",
-      title: `Edit ${active.option} parameters (${active.count} settings) without changing the active selection`,
-      onclick: () => openSubOption(active),
-    }, edSum ? `Edit ${active.option} › (${edSum})` : `Edit ${active.option} ›`)));
-  }
-
-  // Visual photographer-friendly widgets (AF viewfinder frame, Touch Pad Area, Bracketing 2D matrix)
-  const afNode = makeAfFrameCanvas(r);
-  if (afNode) kids.push(el("div", { class: "d-sec" }, afNode));
-  const tpadNode = makeTouchPadAreaPicker(r, set);
-  if (tpadNode) kids.push(el("div", { class: "d-sec" }, tpadNode));
-  const brkNode = makeBracket2dMatrix(r, set);
-  if (brkNode) kids.push(el("div", { class: "d-sec" }, brkNode));
-
-  // Warnings, locked notice, copy/share bar, inactive/activate banner, proof & raw info
+  // Warnings, locked notice, copy/share bar, inactive/activate banner above selectable options
   if (r.warn) kids.push(el("div", { class: "warn" }, plain("⚠ " + r.warn)));
   if (r.locked) {
     kids.push(el("div", { class: "note", "data-locked": "", title: r.locked_why || undefined }, plain(r.locked)));
@@ -1882,14 +2099,162 @@ function drawDetailPane(r) {
   }
   if (r.grey_note) kids.push(el("div", { class: "small weak", "data-grey": "" }, r.grey_note));
 
+  // Primary interactive control (scrollable option list for choices, +/- + gauge for range, input for text, slots)
+  if (r.kind === "choice" && Array.isArray(r.options) && r.options.length) {
+    const browseBtn = (Array.isArray(r.categories) && r.categories.length >= 2) ? el("button", {
+      class: "small fp-browse-btn",
+      type: "button",
+      title: "Browse options by camera category",
+      onclick: (ev) => openFuncPicker(r, ev.currentTarget),
+    }, "Browse by category…") : null;
+    const tAt = treeAt(r);
+    if (tAt >= 0) {
+      const flat = new Map(r.options.map((o) => [o[0], o]));
+      const list = el("ul", { class: "dopts", role: "listbox", "aria-label": `${r.name} options` },
+        ...r.tree.map((node, ni) => {
+          const isOn = ni === tAt;
+          const pickVal = treePick(node, r.value);
+          const optRow = node.options ? null : flat.get(node.value);
+          const seen = optRow ? optRow[2] : undefined;
+          const help = optRow ? optRow[3] : undefined;
+          const unseen = !node.options && seen === false && !isOn;
+          const refused = !node.options && !!r.refused && r.refused.includes(node.value);
+          const grey = !node.options && r.option_grey && r.option_grey[String(node.value)];
+          const page = (r.pages || []).find((p) => p.option === node.label);
+          const tag = refused ? "refused" : grey ? "greyed" : unseen ? "not checked" : page ? "›" : null;
+          const tip = [help, grey ? grey.text : null, refused ? r.refused_why : null, page ? `Opens a page of ${page.count} settings on the camera.` : null].filter(Boolean).join("\n\n") || undefined;
+          const btn = el("button", {
+            type: "button",
+            class: "dopt" + (isOn ? " on" : "") + (unseen ? " unseen" : "") + (grey || refused ? " greyed" : ""),
+            role: "option",
+            "aria-selected": String(isOn),
+            "data-val": String(pickVal),
+            disabled: !r.editable,
+            title: tip,
+            onclick: () => { if (r.editable && !isOn) set({ value: pickVal }); },
+          },
+            el("span", { class: "ddot", "aria-hidden": "true" }, isOn ? "●" : ""),
+            el("span", { class: "dlab" }, node.label),
+            tag ? el("span", { class: "dtag" }, tag) : null);
+          let subBox = null;
+          if (node.options) {
+            const subSel = el("select", {
+              disabled: !r.editable || !isOn,
+              "aria-label": `${r.name}: ${node.label}`,
+              onchange: () => set({ value: Number(subSel.value) }),
+            }, ...optionList(r, node.options));
+            subSel.value = String(isOn ? r.value : node.options[0][0]);
+            subBox = el("div", { class: "subchoice" + (isOn ? "" : " off"), hidden: !isOn },
+              el("span", { class: "combo sub" + (r.editable && isOn ? "" : " off") }, subSel));
+          }
+          return el("li", {}, btn, subBox);
+        }));
+      kids.push(el("div", { class: "d-sec" },
+        el("div", { class: "d-sec-head" }, el("span", {}, `Options (${r.tree.length})`), browseBtn),
+        list));
+    } else {
+      const list = el("ul", { class: "dopts", role: "listbox", "aria-label": `${r.name} options` },
+        ...r.options.map(([v, label, seen, help]) => {
+          const isOn = v === r.value;
+          const refused = !!r.refused && r.refused.includes(v);
+          const grey = r.option_grey && r.option_grey[String(v)];
+          const unseen = seen === false && !isOn;
+          const page = (r.pages || []).find((p) => p.option === label);
+          const tag = refused ? "refused" : grey ? "greyed" : unseen ? "not checked" : page ? "›" : null;
+          const tip = [help, grey ? grey.text : null, refused ? r.refused_why : null, page ? `Opens a page of ${page.count} settings on the camera.` : null].filter(Boolean).join("\n\n") || undefined;
+          const btn = el("button", {
+            type: "button",
+            class: "dopt" + (isOn ? " on" : "") + (unseen ? " unseen" : "") + (grey || refused ? " greyed" : ""),
+            role: "option",
+            "aria-selected": String(isOn),
+            "data-val": String(v),
+            disabled: !r.editable,
+            title: tip,
+            onclick: () => { if (r.editable && v !== r.value) set({ value: v }); },
+          },
+            el("span", { class: "ddot", "aria-hidden": "true" }, isOn ? "●" : ""),
+            el("span", { class: "dlab" }, label),
+            tag ? el("span", { class: "dtag" }, tag) : null);
+          return el("li", {}, btn);
+        }));
+      kids.push(el("div", { class: "d-sec" },
+        el("div", { class: "d-sec-head" }, el("span", {}, `Options (${r.options.length})`), browseBtn),
+        list));
+    }
+  } else if (r.kind === "range") {
+    const setVal = (v) => set({ value: v });
+    const input = numberInput(r, r.name, setVal);
+    const nudge = (d) => () => set({ value: r.value + d * r.step });
+    const geom = gaugeGeometry(r);
+    kids.push(el("div", { class: "d-sec" },
+      el("div", { class: "d-sec-head" }, el("span", {}, "Value"), el("span", { class: "weak" }, rangeWords(r))),
+      el("div", { class: "drag" },
+        el("button", { class: "small", type: "button", disabled: !r.editable || r.value - r.step < r.lo, onclick: nudge(-1), "aria-label": `${r.name}: one step down` }, "−"),
+        input,
+        r.unit ? el("span", { class: "drag-unit" }, r.unit) : null,
+        el("button", { class: "small", type: "button", disabled: !r.editable || r.value + r.step > r.hi, onclick: nudge(1), "aria-label": `${r.name}: one step up` }, "+")),
+      geom ? makeRangeGauge(r, geom, setVal, false) : null));
+  } else if (r.kind === "text") {
+    const input = el("input", { type: "text", maxlength: r.max_len, value: r.label, disabled: !r.editable, spellcheck: "false", autocomplete: "off", "aria-label": r.name });
+    const apply = () => set({ text: input.value });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
+    kids.push(el("div", { class: "d-sec" },
+      el("div", { class: "d-sec-head" }, el("span", {}, "Text value")),
+      el("div", { class: "textset" }, input, el("button", { class: "small", type: "button", disabled: !r.editable, onclick: apply }, "Apply"))));
+  } else if (r.kind === "slots") {
+    const slots = r.slots || [];
+    kids.push(el("div", { class: "d-sec" },
+      el("div", { class: "d-sec-head" }, el("span", {}, `Items (${slots.length})`)),
+      ...makeSlotControls(r, set)));
+  }
+
+  // Drill-in action button (e.g. Picture Profile / Creative Look parameter page)
+  const drillPages = (r.pages || []).filter((p) => p.drill);
+  if (drillPages.length) {
+    const active = drillPages.find((p) => p.option === r.label) || drillPages[0];
+    const edSum = drillPages.reduce((n, p) => n + (p.edited || 0), 0);
+    kids.push(el("div", { class: "d-actions" }, el("button", {
+      class: "small",
+      type: "button",
+      title: `Edit ${active.option} parameters (${active.count} settings) without changing the active selection`,
+      onclick: () => openSubOption(active),
+    }, edSum ? `Edit ${active.option} › (${edSum})` : `Edit ${active.option} ›`)));
+  }
+
+  // Visual photographer-friendly widgets (AF viewfinder frame, Touch Pad Area, Bracketing 2D matrix)
+  const afNode = makeAfFrameCanvas(r);
+  if (afNode) kids.push(el("div", { class: "d-sec" }, afNode));
+  const tpadNode = makeTouchPadAreaPicker(r, set);
+  if (tpadNode) kids.push(el("div", { class: "d-sec" }, tpadNode));
+  const brkNode = makeBracket2dMatrix(r, set);
+  if (brkNode) kids.push(el("div", { class: "d-sec" }, brkNode));
+
   const proofMeta = [];
   if (r.disputed && expert && tech) proofMeta.push(el("span", { class: "proof no", title: "The proofs of this setting disagree" }, r.disputed));
   else if (r.proof && expert) proofMeta.push(el("span", { class: "proof " + (r.proof_kind || "no"), title: r.proof_why || undefined }, r.proof));
   if (r.raw !== undefined && r.raw !== null) proofMeta.push(el("span", { class: "weak mono" }, r.kind === "text" ? `raw bytes: ${r.raw}` : `raw value: ${r.raw}`));
   if (proofMeta.length) kids.push(el("div", { class: "meta" }, ...proofMeta));
 
-  // Full rowDetail(r): Camera help, AI guide, WB canvas, sub-choices, orientations, inline PP/CL inspector, My Menu
-  const detailLines = rowDetail(r);
+  if (r && !r.col && (!isWebDetailActive() || view.flat)) {
+    if (r.image_quality_link && view.group !== "Image Quality/Rec") {
+      kids.push(el("div", { class: "d-sec" }, el("button", {
+        type: "button",
+        class: "small rm-cross-link",
+        title: "Open Shooting › Image Quality/Rec › Image Quality Settings",
+        onclick: () => openCrossMenuLink(r.image_quality_link),
+      }, "Image Quality Settings ›")));
+    } else if (r.rec_media_link) {
+      kids.push(el("div", { class: "d-sec" }, el("button", {
+        type: "button",
+        class: "small iq-cross-link",
+        title: "Open Shooting › Media › Rec. Media Settings",
+        onclick: () => openCrossMenuLink(r.rec_media_link),
+      }, "Rec. Media Settings ›")));
+    }
+  }
+
+  // Remaining companion/footer details: sub-choices, orientations, inline PP/CL inspector, My Menu
+  const detailLines = rowTailDetail(r);
   if (detailLines.length) {
     const box = el("div", { class: "detail d-sec" }, ...detailLines);
     const wrap = box.querySelector(".page-drill-wrap");
@@ -1900,14 +2265,121 @@ function drawDetailPane(r) {
   if (typeof syncHelpTabs === "function") syncHelpTabs();
 }
 
+const HEADING_GUIDES = {
+  "Image Quality Settings": ["RAW & JPEG/HEIF", "Sets still-image file format (RAW, JPEG, HEIF), compression, quality, and pixel dimensions—either shared across cards or split per slot.", "Use Slot 1, Slot 2, or Simult. Recording when shooting to a single card or mirroring backups, or switch Recording Media to Sort Recording to unlock separate Slot 1 and Slot 2 columns."],
+  "Movie Settings": ["Movie", "Configures recording frame rate and bitrate/color sampling for the active Movie File Format.", "Pick frame rate first (24p/25p for cinema cadence, 30p for web, 60p/120p for smooth motion or slow-motion retiming), then choose 10-bit 4:2:2 when grading Log/HLG."],
+  "S&Q Settings": ["S&Q", "Sets output playback frame rate and sensor capture rate for in-camera Slow & Quick motion video (recorded without audio).", "Capturing faster than the playback rate produces smooth slow motion, while slower capture produces time-compressed quick motion."],
+  "Time-lapse Settings": ["Time-lapse", "Configures interval capture timing and output frame rate for in-camera time-lapse movies.", "Shorter intervals (1–2 s) smooth clouds and traffic; longer intervals (5–30 s) suit stars, shadows, and construction."],
+  "Custom Key/Dial Set.": ["Controls & Dials", "Assigns physical buttons and dials separately for Stills, Movie/S&Q, and Playback.", "Keep critical actions (Tracking On, Eye AF, White Balance, Focus Magnifier) on identical buttons across Stills and Movie, or toggle Compare across modes to audit all modes side by side."],
+  "Fn Menu Settings": ["Controls & Dials", "Configures the 12 quick-access Function (Fn) menu tiles for Stills and Movie/S&Q.", "Reserve Fn slots for settings you adjust between scenes—leaving moment-to-moment controls on physical buttons."],
+  "My Dial Settings": ["Controls & Dials", "Registers up to three alternate dial-assignment banks recalled via a custom button.", "Handy for temporarily remapping control dials to Kelvin White Balance, ISO, or Audio Level without leaving the viewfinder."],
+  "Rec. Media Settings": ["Cards & Files", "Configures dual-slot card selection, simultaneous backup, sort routing, and automatic card overflow.", "Pair matching speed-rated cards when using Simult. Recording so burst buffer clearing and high-bitrate video are not bottlenecked by a slower card."],
+  "File/Folder Settings": ["Cards & Files", "Configures still-image file numbering (Series vs Reset), custom 3-character filename prefix, and Standard vs Date folder naming.", "Keep File Number on Series and assign each camera body a unique 3-character prefix so filenames from multi-body shoots never collide in post."],
+  "File Settings": ["Movie & S&Q", "Configures movie clip numbering, filename format, and custom clip title prefix.", "Use Title + Date or Cam ID + Reel# on multi-camera productions so dailies sort chronologically and identify which body shot each clip."],
+};
+
+function normalizeGuideInfo(guide, label, group) {
+  if (guide && guide.brief) return [guide.affects || group || "Camera menu", guide.brief, guide.detailed || ""];
+  if (Array.isArray(guide) && guide.length >= 2) return [guide[0] || group || "Camera menu", guide[1], guide[2] || ""];
+  if (HEADING_GUIDES[label]) return HEADING_GUIDES[label];
+  return [group || "Camera menu", `Groups related ${label} settings in the camera menu.`, `Expand ${label} to inspect and edit the settings inside it.`];
+}
+
+function makeGuideBoxNode(gInfo) {
+  const guideMode = typeof aiHelpMode === "function" ? aiHelpMode() : "detailed";
+  if (!gInfo || guideMode === "off") return null;
+  return el("div", { class: "ai-guide" },
+    el("div", { class: "ai-guide-meta" },
+      el("span", { class: "ai-guide-tag" }, "Photographer guide (AI)"),
+      el("span", { class: "affects-badge" }, `Affects: ${gInfo[0]}`)),
+    el("div", { class: "ai-guide-tip" }, gInfo[1]),
+    guideMode === "detailed" && gInfo[2] ? el("div", { class: "ai-guide-tip" }, gInfo[2]) : null);
+}
+
+/** Render a Master–Detail custom panel (`CustomEntry`) inside the right `#detail` pane while preserving focus. */
+function drawCustomPanelDetailPane(panel) {
+  const pane = $("detail");
+  if (!pane || !panel) return;
+  const oldPicker = pane.querySelector(".d-inline-picker");
+  const activeBefore = document.activeElement;
+  const wasInInlinePicker = !!(oldPicker && activeBefore && oldPicker.contains(activeBefore));
+  const prevPickerVal = (wasInInlinePicker && activeBefore.dataset) ? activeBefore.dataset.val : null;
+  const prevPickerSearch = !!(wasInInlinePicker && activeBefore.classList && activeBefore.classList.contains("fp-search-in"));
+  const inDet = !!(activeBefore && pane.contains(activeBefore));
+  const activeNavEl = inDet && !wasInInlinePicker ? activeBefore.closest("[data-nav-stop]") : null;
+  const activeNavId = activeNavEl && activeNavEl.dataset ? activeNavEl.dataset.navId || null : null;
+  const mark = (inDet && !wasInInlinePicker && !activeNavId && typeof focusMark === "function") ? focusMark(pane) : null;
+  const crumbParts = [view.tab || panel.tab, view.group || panel.group].filter(Boolean);
+  const gInfo = normalizeGuideInfo(panel.guide, panel.label, panel.group || view.group);
+  const kids = [
+    el("div", { class: "d-crumb" }, el("span", {}, crumbParts.join(" › ") || "Camera menu"), makeDetailGuideTabs()),
+    el("div", { class: "d-head" }, el("h2", { class: "d-title" }, panel.label)),
+    panel.summary && panel.summary.text
+      ? el("div", { class: "d-cur" },
+          el("span", { class: "small weak" }, "Summary:"),
+          el("span", { class: "d-cur-val" + (panel.changed ? " changed" : "") }, panel.summary.text))
+      : null,
+    makeGuideBoxNode(gInfo),
+    el("div", { class: "d-sec d-custom-panel" }, ...(panel.nodes || [])),
+  ].filter(Boolean);
+  pane.replaceChildren(...kids);
+  if (typeof syncHelpTabs === "function") syncHelpTabs();
+  if (activeDetailInlinePickKey) {
+    const matchEl = pane.querySelector(`.d-custom-panel [data-key="${CSS.escape(activeDetailInlinePickKey)}"]`);
+    if (!matchEl) {
+      closeInlineDetailPicker(false);
+    } else {
+      const freshRow = (typeof knownRowsByKey !== "undefined" && knownRowsByKey.get(activeDetailInlinePickKey)) || matchEl._row;
+      if (freshRow) {
+        openInlineDetailPicker(freshRow, matchEl, { preserveState: true, focusSearch: false });
+        if (wasInInlinePicker) {
+          const newPicker = pane.querySelector(".d-inline-picker");
+          if (newPicker) {
+            if (prevPickerSearch) {
+              const sIn = newPicker.querySelector(".fp-search-in");
+              if (sIn) sIn.focus();
+            } else if (prevPickerVal !== null) {
+              const optBtn = newPicker.querySelector(`button.fp-opt[data-val="${CSS.escape(prevPickerVal)}"]`);
+              if (optBtn && !optBtn.disabled) optBtn.focus();
+            }
+          }
+        }
+      } else {
+        closeInlineDetailPicker(false);
+      }
+    }
+  } else {
+    pane.classList.remove("has-inline-picker");
+  }
+  if (inDet && !wasInInlinePicker) {
+    if (activeNavId) {
+      const again = pane.querySelector(`[data-nav-id="${CSS.escape(activeNavId)}"]`);
+      if (again) {
+        if (typeof focusWebRow === "function") focusWebRow(again);
+        else again.focus({ preventScroll: true });
+      }
+    } else if (mark && typeof focusAgain === "function") {
+      focusAgain(pane, mark);
+    }
+  }
+}
+
 /** Render the right `#detail` pane for a Camera-only row (`Line::NoRecord`). */
-function drawNoRecordDetailPane(label) {
+function drawNoRecordDetailPane(label, guide = null) {
   const pane = $("detail");
   if (!pane) return;
-  pane.replaceChildren(
+  closeInlineDetailPicker(false);
+  view.selMdKey = null;
+  const gInfo = guide && guide.brief
+    ? [guide.affects || view.group || "Camera Body", guide.brief, guide.detailed || ""]
+    : [view.group || "Camera Body", "Displayed in the camera's menu, but not stored as an editable record inside camera settings files.", "This row either opens a body-only status/pairing screen or executes an immediate action directly on the camera body."];
+  pane.replaceChildren(...[
     el("div", { class: "d-crumb" }, el("span", {}, [view.tab, view.group].filter(Boolean).join(" › ") || "Camera menu"), makeDetailGuideTabs()),
     el("div", { class: "d-head" }, el("h2", { class: "d-title" }, label)),
     el("div", { class: "d-cur" }, el("span", { class: "small weak" }, "Camera only — set directly on the camera body")),
-    el("div", { class: "d-sec" }, ...noRecordDetailNodes(label)));
+    makeGuideBoxNode(gInfo),
+    el("div", { class: "d-sec" }, ...noRecordDetailNodes(label)),
+  ].filter(Boolean));
+  if (typeof syncHelpTabs === "function") syncHelpTabs();
 }
 

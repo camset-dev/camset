@@ -931,9 +931,9 @@ impl App {
                 let sections = self.shown_sections();
                 let edited = |s: &Setting| self.doc.as_ref().is_some_and(|d| Self::setting_changed_in(d, target, s));
                 menu_tabs.iter().filter(|t| sections.iter().any(|&si| self.settings_in(si, Some(t.as_str())).next().is_some())).map(|t| {
-                    let (mut count, mut changed) = (0, 0);
+                    let count = self.visible_count_in(target, None, Some(t.as_str()), "", false);
+                    let mut changed = 0;
                     for s in self.settings_in(target, Some(t.as_str())) {
-                        count += 1;
                         // My Menu's places count on its own entry (`mymenu_edits`), as in the window
                         changed += (edited(s) && !self.is_mymenu_place(s)) as usize;
                     }
@@ -1068,6 +1068,96 @@ impl App {
         out["ftp_disabled_why"] = Value::Null;
         out["places"] = json!(self.places());
         out["all_settings"] = json!({ "count": all_count, "edited": all_edited });
+        if self.doc.is_some() {
+            let mut best_score = 0usize;
+            let mut best_row: Option<Value> = None;
+            let camera_layout = self.camera_layout();
+            let show_hidden = self.expert_hidden_settings();
+            let show_no_rec = self.prefs.show_no_record;
+            let rec_media_iq = camera_layout.then(|| self.cached_rec_media_iq()).flatten();
+            for bk in self.bar_keys(false, target, menu, "", false) {
+                let BarKey::Tab(tab) = bk else { continue };
+                for (gname, family, rows) in self.tab_groups_in(target, menu, &tab, "", false) {
+                    if family {
+                        continue;
+                    }
+                    if camera_layout {
+                        let lines = self.cached_view_lines(&tab, &gname, &rows);
+                        let def_names: Vec<String> = rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
+                        let mut li = 0usize;
+                        while li < lines.len() {
+                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                                let score = entry.depth * 14 + entry.label.chars().count() * 8 + 210;
+                                if score > best_score {
+                                    best_score = score;
+                                    best_row = Some(json!({ "depth": entry.depth, "title": entry.label, "val": "" }));
+                                }
+                                li = entry.block.end_li().max(li + 1);
+                                continue;
+                            }
+                            match &lines[li] {
+                                Line::NoRecord { label, depth, .. } if show_no_rec && !self.is_memory_register_label(label) => {
+                                    let score = *depth * 14 + label.chars().count() * 8 + 140;
+                                    if score > best_score {
+                                        best_score = score;
+                                        best_row = Some(json!({ "depth": depth, "title": label, "val": menu_rows::CAMERA_ONLY }));
+                                    }
+                                }
+                                Line::Heading { label, depth, .. } => {
+                                    let score = *depth * 14 + label.chars().count() * 8 + 48;
+                                    if score > best_score {
+                                        best_score = score;
+                                        best_row = Some(json!({ "depth": depth, "title": label, "val": "" }));
+                                    }
+                                }
+                                Line::Row { index, depth } | Line::Screen { index, depth } => {
+                                    let s0 = &rows[*index][0];
+                                    if !show_hidden
+                                        && (Self::is_af_registration_stored_data_row(s0)
+                                            || self.is_internal_mode_row(s0, target))
+                                    {
+                                        li += 1;
+                                        continue;
+                                    }
+                                    let is_scr = matches!(lines[li], Line::Screen { .. });
+                                    let title = if is_scr {
+                                        menu_rows::with_words(
+                                            s0.row.last().map(String::as_str).unwrap_or(s0.name.as_str()),
+                                            s0.row_words(s0.row.len().saturating_sub(1)),
+                                        )
+                                    } else {
+                                        self.setting_title(s0)
+                                    };
+                                    let score = *depth * 14 + 24 + title.chars().count() * 8 + 228;
+                                    if score > best_score {
+                                        best_score = score;
+                                        best_row = Some(json!({ "depth": depth, "title": title, "val": "" }));
+                                    }
+                                }
+                                Line::NoRecord { .. } | Line::More | Line::Mode(_) => {}
+                            }
+                            li += 1;
+                        }
+                    } else {
+                        for r in &rows {
+                            let s0 = &r[0];
+                            if !show_hidden && s0.not_on_camera() {
+                                continue;
+                            }
+                            let title = Self::flat_setting_name(&gname, s0);
+                            let score = title.chars().count() * 8 + 236;
+                            if score > best_score {
+                                best_score = score;
+                                best_row = Some(json!({ "depth": 0, "title": title, "val": "" }));
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(br) = best_row {
+                out["widest_mid_row"] = br;
+            }
+        }
         out["memory_modes"] = json!(self.schema.camera.modes().into_iter().map(|(m, secs)| json!([m, secs])).collect::<Vec<_>>());
         // the lines All edits lists (`edit_lines`), which its entry counts, as the window's
         out["edits_b"] = json!(self.unsaved_for(Src::B));

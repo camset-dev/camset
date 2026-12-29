@@ -519,7 +519,7 @@ fn state_for_the_frame() {
     for (t, name) in info.iter().zip(tabs) {
         let n = name.as_str().unwrap();
         assert_eq!(t["name"], n);
-        assert_eq!(t["count"], app.settings_in(0, Some(n)).count());
+        assert_eq!(t["count"], app.visible_count_in(0, None, Some(n), "", false));
         assert_eq!(t["edited"], 0);
         // the definition's colour, grey for a tab it gives none
         let want = app.schema.camera.tab_colors.get(n).map_or("#a0a0a0".to_string(), |[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"));
@@ -5921,4 +5921,56 @@ fn web_main_emits_col_span_pages_and_sq_timelapse_switcher() {
     assert!(dm_opts.iter().any(|o| o[0] == 1 && o[1].as_str().unwrap().contains("Continuous Shooting")));
     let dm_row = stills_hi["rows"].as_array().unwrap().iter().find(|r| r["caption"] == "Drive Mode").unwrap();
     assert!(dm_row["label"].as_str().unwrap().contains("Continuous Shooting"));
+}
+
+#[test]
+fn web_rec_media_and_image_quality_links_across_all_16_definitions() {
+    let mut app = App::new(vec![], Prefs::default());
+    let samples: Vec<(String, String)> = app
+        .defs
+        .samples()
+        .into_iter()
+        .map(|(i, _)| {
+            let d = &app.defs.list[i];
+            (d.model.clone(), d.firmware().to_string())
+        })
+        .collect();
+    let mut dual_count = 0usize;
+    let mut single_count = 0usize;
+    for (model, fw) in samples {
+        let tag = format!("{model} fw {fw}");
+        app.open_sample_by_camera_now(&model, &fw);
+        let has_iq = app
+            .schema
+            .settings
+            .iter()
+            .any(|s| s.row.first().map(String::as_str) == Some("Image Quality Settings"));
+        let has_rm = app
+            .schema
+            .settings
+            .iter()
+            .any(|s| s.row.first().map(String::as_str) == Some("Rec. Media Settings"));
+        assert_eq!(has_iq, has_rm, "{tag}: has_iq != has_rm");
+        let still = app.web_entry_groups(0, Some("Still"), "Shooting");
+        let movie = app.web_entry_groups(0, Some("Movie"), "Shooting");
+        let s_groups = still["groups"].as_array().unwrap();
+        let m_groups = movie["groups"].as_array().unwrap();
+        if has_iq {
+            dual_count += 1;
+            let s_media = s_groups.iter().find(|g| g["name"] == "Media").expect("Still Media group");
+            assert_eq!(s_media["image_quality_link"]["md_head"], json!("Image Quality Settings"), "{tag}: Still Media link");
+            let s_iq = s_groups.iter().find(|g| g["name"] == "Image Quality/Rec").expect("Still IQ group");
+            assert_eq!(s_iq["rec_media_link"]["open_group"], json!("Media"), "{tag}: Still IQ link");
+            let m_media = m_groups.iter().find(|g| g["name"] == "Media").expect("Movie Media group");
+            assert_eq!(m_media["image_quality_link"]["open_menu"], json!("Still"), "{tag}: Movie Media link switches to Still");
+        } else {
+            single_count += 1;
+            for g in s_groups.iter().chain(m_groups.iter()) {
+                assert!(g.get("image_quality_link").is_none(), "{tag}: unexpected image_quality_link on {}", g["name"]);
+                assert!(g.get("rec_media_link").is_none(), "{tag}: unexpected rec_media_link on {}", g["name"]);
+            }
+        }
+    }
+    assert_eq!(dual_count, 11);
+    assert_eq!(single_count, 5);
 }

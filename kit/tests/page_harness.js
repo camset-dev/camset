@@ -206,6 +206,12 @@ class Element {
   blur() { if (activeDoc && activeDoc.activeElement === this) activeDoc.activeElement = activeBody; }
   select() {}
   scrollIntoView() { this.scrolledTo = true; }
+  get isConnected() {
+    for (let x = this; x; x = x.parentNode) {
+      if (x === activeBody || x === activeDoc || (activeDoc && x === activeDoc.documentElement)) return true;
+    }
+    return false;
+  }
   getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
   // no box for an element hidden itself or under a hidden one, one box for any other (as the window's Tab trap asks)
   getClientRects() { for (let x = this; x instanceof Element; x = x.parentNode) if (x.hidden) return []; return [this.getBoundingClientRect()]; }

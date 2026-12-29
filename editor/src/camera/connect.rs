@@ -378,7 +378,7 @@ impl App {
                     };
                     ui.add_space(4.0);
                     egui::Frame::new()
-                        .corner_radius(4.0)
+                        .corner_radius(2.0)
                         .inner_margin(egui::Margin::symmetric(8, 4))
                         .fill(tone::raised(ui.visuals()))
                         .stroke(egui::Stroke::new(1.0_f32, c.gamma_multiply(0.45)))
@@ -616,7 +616,7 @@ impl App {
             ui.add_space(3.0);
             egui::Frame::new()
                 .fill(tone::raised(&v))
-                .corner_radius(5.0)
+                .corner_radius(2.0)
                 .inner_margin(egui::Margin::symmetric(8, 5))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -641,7 +641,7 @@ impl App {
             egui::Frame::new()
                 .fill(tone::raised(&v))
                 .stroke(egui::Stroke::new(1.0_f32, tone::caution(&v).gamma_multiply(0.45)))
-                .corner_radius(5.0)
+                .corner_radius(2.0)
                 .inner_margin(egui::Margin::symmetric(8, 5))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -707,7 +707,7 @@ impl App {
         egui::Frame::new()
             .fill(tone::boxed(&v))
             .stroke(v.widgets.noninteractive.bg_stroke)
-            .corner_radius(6.0)
+            .corner_radius(2.0)
             .inner_margin(egui::Margin::symmetric(8, 4))
             .show(ui, |ui| {
                 if known_rows.is_empty() && new_found.is_empty() {
@@ -867,7 +867,7 @@ impl App {
             egui::Frame::new()
                 .fill(tone::boxed(&v))
                 .stroke(v.widgets.noninteractive.bg_stroke)
-                .corner_radius(6.0)
+                .corner_radius(2.0)
                 .inner_margin(egui::Margin::symmetric(8, 6))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1025,13 +1025,15 @@ impl App {
             .max_height(max_h)
             .constrain_to(screen)
             .show(ctx, |ui| {
-                inner_w = Some(ui.available_width());
-                egui::ScrollArea::vertical()
-                    .max_height((max_h - 16.0).max(180.0))
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        (cards, reconnect, connect_found, read, manage) = self.connect_dialog_ui(ui);
-                    });
+                modal_window_scope(ui, "connect", None, |ui| {
+                    inner_w = Some(ui.available_width());
+                    egui::ScrollArea::vertical()
+                        .max_height((max_h - 16.0).max(180.0))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            (cards, reconnect, connect_found, read, manage) = self.connect_dialog_ui(ui);
+                        });
+                });
             });
         if let Some(inner) = resp.as_ref().filter(|r| r.inner.is_some()) {
             let r = inner.response.rect;
@@ -1104,6 +1106,7 @@ impl App {
             .default_width(520.0)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
+                modal_window_scope(ui, "connect_read_ask", None, |ui| {
                 ui.add(egui::Label::new(format!("{name} is open as File A. What would you like to do with {cam_label}?")).wrap());
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
@@ -1129,8 +1132,10 @@ impl App {
                         choice = Some(0);
                     }
                 });
+                });
             });
         if let Some(c) = choice {
+            clear_modal_open_marker(ctx, "connect_read_ask");
             self.link_ui.connect_read_ask = false;
             match c {
                 1 => {

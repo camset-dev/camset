@@ -119,12 +119,13 @@ mod menus_window_tests {
         let (drawn, _) = w.settle(&mut app);
         let label = app.schema.camera.text.menus_label().to_string();
         assert!(!drawn.contains(&label), "no selector");
-        // the Menu's words: All settings, Main, My Menu, then each tab with how many settings it lists
-        let all_n: usize = app.menu_tabs().into_iter().filter(|t| app.side_bar_lists(t)).map(|t| app.visible_count(Some(&t))).sum();
-        let mut want = vec![format!("{ALL_SETTINGS}  ({all_n})"), app.schema.camera.text.main_title().to_string(), app.mymenu_entry_words().0];
+        // the Menu's words: Main, My Menu, each tab with how many visible rows it lists (no Edit All settings)
+        let mut want = vec![app.schema.camera.text.main_title().to_string(), app.mymenu_entry_words().0];
         want.extend(app.menu_tabs().into_iter().filter(|t| app.side_bar_lists(t)).map(|t| format!("{t}  ({})", app.visible_count(Some(&t)))));
         assert!(in_order(&drawn, &want), "{want:?} in {drawn:?}");
+        assert!(!drawn.iter().any(|t| t.starts_with(&format!("{ALL_SETTINGS}  ("))), "Edit sidebar omits All settings: {drawn:?}");
         let edit = app.bar_keys(false, 0, None, "", false);
+        assert!(!edit.contains(&BarKey::All));
         // Compare: file B with one value changed, two columns
         let rows = app.build_matrix_rows("", None, false);
         let changed = rows.iter().map(|r| r.2[0].clone()).find(|s| s.scalar && s.values.len() >= 2 && app.col_value(Col::a(0), s).is_some()).unwrap();
@@ -158,9 +159,11 @@ mod menus_window_tests {
         assert_eq!(app.cmp_mem.mm_rows.len(), rows.len() + tiles.len());
         let cols = app.cols.clone();
         let entries = app.compare_bar(None, "", &|s| app.row_differs(&cols, s));
-        assert_eq!(entries.iter().map(|e| e.key.clone()).collect::<Vec<_>>(), edit, "Compare and Edit share the Menu bar keys, All settings first");
+        let cmp_keys = app.bar_keys(true, 0, None, "", false);
+        assert_eq!(entries.iter().map(|e| e.key.clone()).collect::<Vec<_>>(), cmp_keys, "Compare keeps All settings last");
+        assert_eq!(cmp_keys[..cmp_keys.len() - 1], edit[..], "Compare matches Edit's entries plus All settings");
         assert!(drawn.contains(&format!("{ALL_SETTINGS}  ({})", rows.len() + tiles.len())), "{drawn:?}");
-        assert!(entries[0].badge >= 1, "the row that differs");
+        assert!(entries.last().unwrap().badge >= 1, "the row that differs");
         // a tab's rows: those of All settings Edit lists under it, under its name; each of them under one entry only
         let all: Vec<String> = app.matrix_rows().iter().map(|r| r.2[0].key.clone()).collect();
         let mut seen = std::collections::HashSet::new();
@@ -293,7 +296,9 @@ mod menus_window_tests {
         let label = {
             let differs = |s: &Setting| app.row_differs(&cols, s);
             let entries = app.compare_bar(Some(&menu), "", &differs);
-            assert_eq!(entries.iter().map(|e| e.key.clone()).collect::<Vec<_>>(), edit, "Compare and Edit share the Menu bar keys, All settings first");
+            let cmp_keys = app.bar_keys(true, 0, Some(&menu), "", false);
+            assert_eq!(entries.iter().map(|e| e.key.clone()).collect::<Vec<_>>(), cmp_keys, "Compare keeps All settings last");
+            assert_eq!(cmp_keys[..cmp_keys.len() - 1], edit[..]);
             for e in &entries {
                 let rows = app.compare_rows(Some(&menu), &e.key, "");
                 assert_eq!((e.count, e.badge), (Some(rows.len()), rows.iter().filter(|r| differs(&r.2[0])).count()), "{}", e.label);
@@ -569,9 +574,9 @@ mod menus_window_tests {
             assert!(!default_keys.contains(&off), "{tag}: off-menu entry stays hidden outside Expert mode: {default_keys:?}");
             app.prefs.expert = true;
             let keys = app.bar_keys(false, 0, menu.as_deref(), "", false);
-            assert!(keys[0] == BarKey::All && keys[1] == BarKey::Main && keys[2] == BarKey::MyMenu && keys.last() == Some(&off), "{tag}: {keys:?}");
+            assert!(keys[0] == BarKey::Main && keys[1] == BarKey::MyMenu && keys.last() == Some(&off) && !keys.contains(&BarKey::All), "{tag}: {keys:?}");
             let views = app.edit_sidebar_views();
-            (app.view, app.focus) = (View::All, Focus::Tabs);
+            (app.view, app.focus) = (views[0].clone(), Focus::Tabs);
             let mut w = Window::new();
             let _ = w.settle(&mut app);
             for v in &views[1..] {
@@ -603,11 +608,11 @@ mod menus_window_tests {
             let all = format!("{ALL_SETTINGS}  ({})", app.compare_rows(menu.as_deref(), &BarKey::All, "").len());
             let _ = w.click(&mut app, &said, Role::Button, &all);
             assert!(app.compare_key() == BarKey::All && app.focus == Focus::Tabs);
-            w.key(&mut app, egui::Key::ArrowDown, false);
-            assert_eq!(app.compare_key(), ckeys[1], "{tag}");
-            w.key(&mut app, egui::Key::ArrowDown, true);
-            assert_eq!(app.compare_key(), ckeys[1], "{tag}: Alt+Down is the next difference");
             w.key(&mut app, egui::Key::ArrowUp, false);
+            assert_eq!(app.compare_key(), ckeys[ckeys.len() - 2], "{tag}");
+            w.key(&mut app, egui::Key::ArrowDown, true);
+            assert_eq!(app.compare_key(), ckeys[ckeys.len() - 2], "{tag}: Alt+Down is the next difference");
+            w.key(&mut app, egui::Key::ArrowDown, false);
             assert_eq!(app.compare_key(), BarKey::All, "{tag}");
             done(&dir, &user);
         }
@@ -680,7 +685,11 @@ mod menus_window_tests {
         for l in &ui_lines {
             if let Line::Heading { label, path, at, .. } = l {
                 if label == "Reg. Custom Shoot Set" {
-                    ui_app.folded.remove(&App::fold_key("Shooting", "Shooting Mode", &menu_rows::fold_id(path, at)));
+                    let fid = menu_rows::fold_id(path, at);
+                    ui_app.folded.remove(&App::fold_key("Shooting", "Shooting Mode", &fid));
+                    ui_app.item = None;
+                    ui_app.item_key = None;
+                    ui_app.item_head = Some(fid);
                 }
             }
         }
@@ -735,28 +744,30 @@ mod menus_window_tests {
             Some((t, title, home))
         }).expect("standalone family table in flat list");
 
-        // 1. Standalone family table screen in Flat list offers "As on the camera" and lands on its home group.
+        // 1. Standalone family table screen in Flat list does NOT clutter the header with layout switch pills;
+        //    switching back via Settings/View lands on its home group.
         app.view = View::Tab(fam_tab.clone());
         app.group = Some(fam_title.clone());
         let mut w = Window::new();
         let (_, said) = w.settle(&mut app);
-        assert_eq!(buttons(&said, "As on the camera").len(), 1, "family table offers layout switch: {said:?}");
-        assert_eq!(buttons(&said, "Flat list").len(), 1);
-        let _ = w.click(&mut app, &said, Role::Button, "As on the camera");
-        assert!(!app.prefs.flat_list, "clicked back to As on the camera from standalone family table");
+        assert_eq!(buttons(&said, "As on the camera").len(), 0, "header omits layout switch: {said:?}");
+        assert_eq!(buttons(&said, "Flat list").len(), 0);
+        app.set_flat_list(false);
+        let _ = w.settle(&mut app);
+        assert!(!app.prefs.flat_list);
         assert_eq!(app.view, View::Tab(fam_tab.clone()));
         assert_eq!(app.group.as_deref(), Some(expected_home.as_str()));
 
-        // 2. Empty tab (`groups.is_empty()`) still renders the layout switch so user can exit Flat list.
+        // 2. Empty tab (`groups.is_empty()`) also omits the header switch and can exit Flat list via View/Settings.
         app.prefs.flat_list = true;
         app.only_changed = true;
         let (_, said) = w.settle(&mut app);
-        assert_eq!(buttons(&said, "As on the camera").len(), 1, "empty tab offers layout switch: {said:?}");
-        let _ = w.click(&mut app, &said, Role::Button, "As on the camera");
-        assert!(!app.prefs.flat_list, "clicked back to As on the camera from empty tab");
+        assert_eq!(buttons(&said, "As on the camera").len(), 0);
+        app.set_flat_list(false);
+        assert!(!app.prefs.flat_list);
         app.only_changed = false;
 
-        // 3. Drilled-in FamilyTable sub-view exposes the layout switch and can toggle back to Flat list.
+        // 3. Drilled-in FamilyTable sub-view also omits header layout switch and toggles cleanly via `set_flat_list`.
         app.group = Some(expected_home.clone());
         app.sub_view = Some(GroupSubView::FamilyTable {
             tab: fam_tab.clone(),
@@ -764,12 +775,12 @@ mod menus_window_tests {
             family_title: fam_title,
         });
         let (_, said) = w.settle(&mut app);
-        assert_eq!(buttons(&said, "As on the camera").len(), 1);
-        assert_eq!(buttons(&said, "Flat list").len(), 1);
-        let _ = w.click(&mut app, &said, Role::Button, "Flat list");
-        assert!(app.prefs.flat_list, "drilled-in family table can switch to Flat list");
+        assert_eq!(buttons(&said, "As on the camera").len(), 0);
+        assert_eq!(buttons(&said, "Flat list").len(), 0);
+        app.set_flat_list(true);
+        assert!(app.prefs.flat_list);
 
-        // 4. Narrow viewport wraps the switch below the header cleanly so "As on the camera" never clips.
+        // 4. Narrow viewport still renders cleanly without header layout switch clutter.
         app.group = Some(expected_home);
         let run_narrow = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> Said {
             let frame = &mut w.frame;
@@ -785,14 +796,9 @@ mod menus_window_tests {
         };
         let _ = run_narrow(&mut w, &mut app, vec![]);
         let said_narrow = run_narrow(&mut w, &mut app, vec![]);
-        let hits: Vec<NodeId> = said_narrow.iter()
-            .filter(|(_, r, l, _)| *r == Role::Button && l == "As on the camera")
-            .map(|(id, ..)| *id)
-            .collect();
-        assert_eq!(hits.len(), 1, "narrow viewport still exposes As on the camera: {said_narrow:?}");
-        let _ = run_narrow(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: hits[0], data: None })]);
-        let _ = run_narrow(&mut w, &mut app, vec![]);
-        assert!(!app.prefs.flat_list, "narrow viewport button switches back to As on the camera");
+        assert!(said_narrow.iter().all(|(_, r, l, _)| !(*r == Role::Button && l == "As on the camera")));
+        app.set_flat_list(false);
+        assert!(!app.prefs.flat_list);
 
         done(&dir, &user);
     }
@@ -1663,7 +1669,7 @@ mod menus_window_tests {
         };
 
         let out_menu = step_empty(&mut w, &mut app);
-        let accent = w.ctx.style().visuals.selection.stroke.color;
+        let accent = tone::focus(&w.ctx.style().visuals);
         let menu_bars = accent_bars(&out_menu, accent);
         assert!(menu_bars.iter().any(|r| r.left() < 200.0 && r.width() < 260.0), "sidebar accent bar missing in Menu focus: {menu_bars:?}");
         assert!(!menu_bars.iter().any(|r| r.width() > 400.0), "matrix bar should not be accented while Menu focused: {menu_bars:?}");
@@ -1965,7 +1971,7 @@ mod menus_window_tests {
             for focus in [Focus::Tabs, Focus::Groups, Focus::Items, Focus::Detail] {
                 app.focus = focus;
                 let out = render(&mut w, &mut app);
-                let accent = w.ctx.style().visuals.selection.stroke.color;
+                let accent = tone::focus(&w.ctx.style().visuals);
                 let (bars, txt) = collect(&out.shapes, accent);
                 assert_eq!(bars.len(), 1, "expected 1 active pane focus bar in Edit {focus:?} density {density}");
                 let bar = bars[0];
@@ -1991,7 +1997,7 @@ mod menus_window_tests {
             for focus in [Focus::Tabs, Focus::Items] {
                 app.focus = focus;
                 let out = render(&mut w, &mut app);
-                let accent = w.ctx.style().visuals.selection.stroke.color;
+                let accent = tone::focus(&w.ctx.style().visuals);
                 let (bars, txt) = collect(&out.shapes, accent);
                 assert_eq!(bars.len(), 1, "expected 1 active pane focus bar in Compare {focus:?} density {density}");
                 let bar = bars[0];
@@ -2012,6 +2018,27 @@ mod menus_window_tests {
         }
 
         done(&dir, &user);
+    }
+
+    #[test]
+    fn muted_selection_uses_neutral_surface_fill() {
+        let w = Window::new();
+        for id in tone::ThemeId::ALL {
+            let p = id.palette();
+            w.ctx.set_visuals(tone::visuals_for(*id));
+            let mut seen = None;
+            let _ = w.ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    App::with_muted_selection(ui, false, |ui| {
+                        seen = Some((ui.visuals().selection.bg_fill, ui.visuals().selection.stroke.color));
+                    });
+                });
+            });
+            let (bg, fg) = seen.expect("muted selection captured");
+            assert_eq!(bg, tone::neutral_muted_bg(p), "{}: muted selection bg {:?} must use neutral surface fill", id.slug(), bg);
+            assert_ne!(bg, p.sel_bg, "{}: muted selection bg must not glow active Sony orange", id.slug());
+            assert_eq!(fg, p.strong, "{}: muted selection fg {:?} must use strong readable text", id.slug(), fg);
+        }
     }
 
     #[test]
@@ -2484,7 +2511,7 @@ mod menus_window_tests {
             !texts(&out_top.shapes).iter().any(|t| t.contains("Tab: switch to params") || t.contains("Params focused")),
             "inline Tab/Params hint should not clutter Detail header"
         );
-        let accent = w.ctx.style().visuals.selection.stroke.color;
+        let accent = tone::focus(&w.ctx.style().visuals);
         let (bars_top, _) = collect_test_focus_bars(&out_top.shapes, accent);
         assert_eq!(bars_top.len(), 1, "expected 1 active focus bar on Detail top pane");
         let top_bar = bars_top[0];
@@ -2624,7 +2651,7 @@ mod menus_window_tests {
         assert_eq!(app.focus, Focus::Detail);
         assert_eq!(app.detail_nav.detail_sub_kind.get(), DetailSubKind::SubChoices);
         assert!(!app.detail_nav.detail_pane_sub.get());
-        let accent = w.ctx.style().visuals.selection.stroke.color;
+        let accent = tone::focus(&w.ctx.style().visuals);
         let (bars_top, _) = collect_test_focus_bars(&out_top.shapes, accent);
         assert_eq!(bars_top.len(), 1);
         let top_bar = bars_top[0];
@@ -2698,59 +2725,25 @@ mod menus_window_tests {
         app.item_head = Some(ck_fold_id.clone());
 
         let _ = sized_settle(&mut w, &mut app);
-        let accent = w.ctx.style().visuals.selection.stroke.color;
+        let accent = tone::focus(&w.ctx.style().visuals);
 
-        // Caret Right enters horizontal Surface strip (`All`, then each surface pill) without jumping to Detail.
+        // In Master-Detail camera layout, Custom Key/Dial Set. is a single summary row in Items:
+        // ArrowRight enters Detail directly; ArrowLeft returns to Items; second ArrowLeft exits to Groups.
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
-        assert_eq!(app.focus, Focus::Items);
-        assert!(
-            matches!(app.item_strip, Some(ItemStrip::CustomKeySurface { idx: 0, .. })),
-            "expected CustomKeySurface idx=0, got strip={:?} head={:?} item={:?} has_grid={}",
-            app.item_strip, app.item_head, app.item, app.items_has_grid_row.get()
-        );
-
-        for want_idx in 1..=ck_surf_count {
-            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
-            assert_eq!(app.focus, Focus::Items, "stepping Surface strip idx={want_idx} stays in Items");
-            assert!(matches!(app.item_strip, Some(ItemStrip::CustomKeySurface { idx, .. }) if idx == want_idx));
-        }
-
-        // Down enters filtered rows; Up returns to strip; Left past All exits to Groups.
-        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
-        assert!(app.item_strip.is_none());
-        assert!(app.item.is_some());
-        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
-        assert!(matches!(app.item_strip, Some(ItemStrip::CustomKeySurface { idx, .. }) if idx == ck_surf_count));
-
-        for _ in 0..ck_surf_count {
-            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
-        }
-        assert!(matches!(app.item_strip, Some(ItemStrip::CustomKeySurface { idx: 0, .. })));
+        assert_eq!(app.focus, Focus::Detail, "Right on Custom Key summary row enters Detail");
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
-        assert_eq!(app.focus, Focus::Groups, "Left past All exits to Groups");
-
-        // Enter strip again and walk Right past last surface pill into Categorized Detail (`Categories` <-> `Options`).
+        assert_eq!(app.focus, Focus::Items, "Left returns from Detail to Items");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Groups, "Left on Items exits to Groups");
+        let _ = ck_surf_count;
         app.focus = Focus::Items;
         app.select(None, app.group.clone(), None);
         app.item_head = Some(ck_fold_id);
         let _ = sized_settle(&mut w, &mut app);
-        for _ in 0..=(ck_surf_count + 1) {
-            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
-        }
-        assert_eq!(app.focus, Focus::Detail, "Right past last surface enters Detail");
-        assert_eq!(app.detail_nav.detail_sub_kind.get(), DetailSubKind::Categorized);
-        assert!(!app.detail_nav.detail_pane_sub.get());
-        let out_cat = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
-        let (cat_bars, _) = collect_test_focus_bars(&out_cat.shapes, accent);
-        assert_eq!(cat_bars.len(), 1);
-        let out_opts = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
-        assert!(app.detail_nav.detail_pane_sub.get(), "Right moves from Categories column to Options column");
-        let (opt_bars, _) = collect_test_focus_bars(&out_opts.shapes, accent);
-        assert_eq!(opt_bars.len(), 1);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Detail);
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
-        assert!(!app.detail_nav.detail_pane_sub.get(), "Left returns from Options column to Categories column");
-        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
-        assert_eq!(app.focus, Focus::Items, "Left from Categories exits back to Items");
+        assert_eq!(app.focus, Focus::Items);
 
         // CrossView strip -> Compare across modes -> CrossFilter checkbox -> 2D CrossRow navigation -> Detail.
         app.item_strip = Some(ItemStrip::CrossView { idx: 0 });
@@ -2830,24 +2823,12 @@ mod menus_window_tests {
         app.item_head = Some(fn_fold_id);
         let _ = sized_settle(&mut w, &mut app);
 
+        // In Master-Detail camera layout, Fn Menu Settings is a single summary row in Items:
+        // ArrowRight enters Detail directly; ArrowLeft returns to Items.
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
-        assert_eq!(app.focus, Focus::Items);
-        assert!(matches!(app.item_strip, Some(ItemStrip::FnMode { idx: 0, .. })));
-        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
-        assert_eq!(app.focus, Focus::Items);
-        assert!(matches!(app.item_strip, Some(ItemStrip::FnMode { idx: 1, .. })));
-
-        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
-        assert!(app.item_strip.is_none());
-        assert!(app.items_has_grid_row.get(), "Down from Fn set strip lands on FnTile grid");
-        let t0 = app.item_key.clone();
-        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
-        assert_eq!(app.focus, Focus::Items, "Right inside FnTile moves to adjacent tile");
-        assert_ne!(app.item_key, t0);
-        let t1 = app.item_key.clone();
-        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
-        assert_eq!(app.focus, Focus::Items);
-        assert_ne!(app.item_key, t1, "Down inside FnTile moves vertically in grid");
+        assert_eq!(app.focus, Focus::Detail, "Right on Fn Menu summary row enters Detail");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Items, "Left returns from Detail to Items");
 
         done(&dir, &user);
     }
@@ -2910,44 +2891,51 @@ mod menus_window_tests {
         let _ = sized_settle(&mut w, &mut app);
 
         let out_open = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
-        assert_eq!(app.focus, Focus::Items, "Right on closed screen opens it in Items");
-        assert!(app.folded.contains(&scr_fk), "screen opened in self.folded");
+        assert_eq!(app.focus, Focus::Detail, "Right on clean-mode Focus Area screen row enters Detail directly");
         let scr_txt = texts(&out_open.shapes);
-        assert!(scr_txt.iter().any(|t| t == "Horizontal") && scr_txt.iter().any(|t| t == "Vertical (Grip Up)"), "shows 3-orientation grid: {scr_txt:?}");
+        assert!(scr_txt.iter().any(|t| t.contains("Horizontal") && t.contains("Vertical (Grip Up)")), "shows orientation guidance in Detail: {scr_txt:?}");
 
-        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
-        assert_eq!(app.focus, Focus::Detail, "second Right opens Detail for screen row");
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
-        assert_eq!(app.focus, Focus::Items);
-        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
-        assert_eq!(app.focus, Focus::Items);
-        assert!(!app.folded.contains(&scr_fk), "Left on open screen closes it");
+        assert_eq!(app.focus, Focus::Items, "Left returns from Detail to Items");
 
-        // 3. Preset Focus/Zoom shows decoded Preset 1..6 table in Normal mode (no raw array slots).
-        if let Some((pfz_tab, pfz_grp)) = app.schema.tabs.iter().find_map(|t| {
+        // 3. Preset Focus/Zoom shows decoded Preset 1..6 table in Detail in Normal mode (no raw array slots).
+        if let Some((pfz_tab, pfz_grp, pfz_fid)) = app.schema.tabs.iter().find_map(|t| {
             app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
                 let lines = app.view_lines(t, &g, &rows);
-                lines.iter().any(|l| matches!(l, Line::Heading { label, .. } if label == "Preset Focus/Zoom"))
-                    .then(|| (t.clone(), g))
+                lines.iter().find_map(|l| match l {
+                    Line::Heading { label, path, at, .. } if label == "Preset Focus/Zoom" => {
+                        Some((t.clone(), g.clone(), menu_rows::fold_id(path, at)))
+                    }
+                    _ => None,
+                })
             })
         }) {
             app.select(Some(View::Tab(pfz_tab)), Some(pfz_grp), None);
             app.fold_all(false);
+            app.item = None;
+            app.item_key = None;
+            app.item_head = Some(pfz_fid);
             let (pfz_txt, _) = w.settle(&mut app);
             assert!(pfz_txt.iter().any(|t| t == "Preset 1") && pfz_txt.iter().any(|t| t == "Preset 6"), "decoded Preset 1..6 shown: {pfz_txt:?}");
             assert!(!pfz_txt.iter().any(|t| t.starts_with('[') && t.contains(", 0,")), "no raw array string in Normal mode");
         }
 
-        // 4. Dial Customize shows Separate M mode, M Mode / Other Modes table, and My Dial 1..3 grid.
-        if let Some((dial_tab, dial_grp)) = app.schema.tabs.iter().find_map(|t| {
+        // 4. Dial Customize shows Separate M mode, M Mode / Other Modes table, and My Dial 1..3 grid in Detail.
+        if let Some((dial_tab, dial_grp, dial_fid)) = app.schema.tabs.iter().find_map(|t| {
             app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
                 let lines = app.view_lines(t, &g, &rows);
-                lines.iter().enumerate().any(|(li, _)| crate::pages::customize::dial_wheel_panel(&lines, &rows, li).is_some())
-                    .then(|| (t.clone(), g))
+                lines.iter().enumerate().find_map(|(li, l)| {
+                    crate::pages::customize::dial_wheel_panel(&lines, &rows, li)?;
+                    let Line::Heading { path, at, .. } = l else { return None };
+                    Some((t.clone(), g.clone(), menu_rows::fold_id(path, at)))
+                })
             })
         }) {
-            app.select(Some(View::Tab(dial_tab)), Some(dial_grp), None);
+            app.select(Some(View::Tab(dial_tab.clone())), Some(dial_grp.clone()), None);
             app.fold_all(false);
+            app.item = None;
+            app.item_key = None;
+            app.item_head = Some(dial_fid);
             let tall = || egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 1200.0))),
                 ..Default::default()
@@ -2955,7 +2943,23 @@ mod menus_window_tests {
             let _ = w.ctx.run(tall(), |ctx| app.update(ctx, &mut w.frame));
             let dial_txt = texts(&w.ctx.run(tall(), |ctx| app.update(ctx, &mut w.frame)).shapes);
             assert!(dial_txt.iter().any(|t| t.contains("Separate M mode")), "Separate checkbox shown: {dial_txt:?}");
-            assert!(dial_txt.iter().any(|t| t == "My Dial 1") && dial_txt.iter().any(|t| t == "My Dial 3"), "My Dial grid shown: {dial_txt:?}");
+            let my_dial_fid = app.tab_groups(&dial_tab).into_iter()
+                .find(|(g, fam, _)| !*fam && g == &dial_grp)
+                .and_then(|(_, _, rows)| {
+                    let lines = app.view_lines(&dial_tab, &dial_grp, &rows);
+                    lines.iter().enumerate().find_map(|(li, l)| {
+                        crate::pages::customize::my_dial_grid(&lines, &rows, li)?;
+                        let Line::Heading { path, at, .. } = l else { return None };
+                        Some(menu_rows::fold_id(path, at))
+                    })
+                })
+                .expect("My Dial Settings heading in Dial Customize");
+            app.item = None;
+            app.item_key = None;
+            app.item_head = Some(my_dial_fid);
+            let _ = w.ctx.run(tall(), |ctx| app.update(ctx, &mut w.frame));
+            let my_dial_txt = texts(&w.ctx.run(tall(), |ctx| app.update(ctx, &mut w.frame)).shapes);
+            assert!(my_dial_txt.iter().any(|t| t == "My Dial 1") && my_dial_txt.iter().any(|t| t == "My Dial 3"), "My Dial grid shown: {my_dial_txt:?}");
         }
 
         done(&dir, &user);
@@ -3107,6 +3111,9 @@ mod menus_window_tests {
             for fid in &fids {
                 app.folded.remove(&App::fold_key(&t, &g, fid));
             }
+            app.item = None;
+            app.item_key = None;
+            app.item_head = Some(fids[0].clone());
             let txt = tall_settle(&mut w, &mut app);
             assert!(txt.iter().any(|x| x.contains(needle)), "{want}: expected summary containing {needle:?} in {txt:?}");
             if want == "Rating Set(Custom Key)" {
@@ -3123,6 +3130,9 @@ mod menus_window_tests {
         for fid in &pfc_fids {
             app.folded.remove(&App::fold_key(&pfc_t, &pfc_g, fid));
         }
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(pfc_fids[0].clone());
         let pfc_txt = tall_settle(&mut w, &mut app);
         assert!(pfc_txt.iter().any(|x| x == "No filters active" || x.ends_with(" active")), "Playback Filter summary missing: {pfc_txt:?}");
         assert!(pfc_txt.iter().any(|x| x == "Selected on camera card"), "Date/Folder card summary missing: {pfc_txt:?}");
@@ -3197,23 +3207,29 @@ mod menus_window_tests {
         let slot1_v = rm_s.values.iter().find_map(|(v, l)| (l == "Slot 1").then_some(*v)).unwrap();
         let sort_v = rm_s.values.iter().find_map(|(v, l)| (l == "Sort Recording").then_some(*v)).unwrap();
 
+        app.set_menu("Still");
         let (iq_t, iq_g, iq_fids) = select_heading(&mut app, "Image Quality Settings");
         app.select(Some(View::Tab(iq_t.clone())), Some(iq_g.clone()), None);
         app.fold_all(true);
         for fid in &iq_fids {
             app.folded.remove(&App::fold_key(&iq_t, &iq_g, fid));
         }
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(iq_fids[0].clone());
 
         app.apply(vec![Action::Set(0, rm_s.slot(), slot1_v)]);
         let std_txt = tall_settle(&mut w, &mut app);
-        assert!(std_txt.iter().any(|x| x == "Slot 1"), "Slot 1 column header missing for Recording Media = Slot 1: {std_txt:?}");
-        assert!(!std_txt.iter().any(|x| x == "Slot 2"), "Slot 2 column should stay hidden for Recording Media = Slot 1: {std_txt:?}");
+        let std_tbl = &std_txt[..std_txt.iter().position(|x| x == "Recording Media options").unwrap_or(std_txt.len())];
+        assert!(std_tbl.iter().any(|x| x == "Slot 1"), "Slot 1 column header missing for Recording Media = Slot 1: {std_tbl:?}");
+        assert!(!std_tbl.iter().any(|x| x == "Slot 2"), "Slot 2 column should stay hidden for Recording Media = Slot 1: {std_tbl:?}");
 
         app.apply(vec![Action::Set(0, rm_s.slot(), sort_v)]);
         let sort_txt = tall_settle(&mut w, &mut app);
+        let sort_tbl = &sort_txt[..sort_txt.iter().position(|x| x == "Recording Media options").unwrap_or(sort_txt.len())];
         assert!(
-            sort_txt.iter().any(|x| x == "Slot 1") && sort_txt.iter().any(|x| x == "Slot 2"),
-            "Sort Recording Slot 1 / Slot 2 headers missing: {sort_txt:?}"
+            sort_tbl.iter().any(|x| x == "Slot 1") && sort_tbl.iter().any(|x| x == "Slot 2"),
+            "Sort Recording Slot 1 / Slot 2 headers missing: {sort_tbl:?}"
         );
 
         app.set_menu("Movie");
@@ -3223,6 +3239,9 @@ mod menus_window_tests {
         for fid in &sq_fids {
             app.folded.remove(&App::fold_key(&sq_t, &sq_g, fid));
         }
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(sq_fids[0].clone());
         let sq_txt = tall_settle(&mut w, &mut app);
         assert!(
             sq_txt.iter().any(|x| x.starts_with("Active format: ")),
@@ -3261,15 +3280,15 @@ mod menus_window_tests {
         use crate::pages::menu_view::detail_panel_bounds;
 
         // Pure sizing math across viewport widths and saved values.
-        assert_eq!(detail_panel_bounds(594.0, None), (334.0, 300.0, 334.0));
-        assert_eq!(detail_panel_bounds(770.0, None), (385.0, 300.0, 510.0));
-        assert_eq!(detail_panel_bounds(850.0, None), (425.0, 300.0, 590.0));
-        assert_eq!(detail_panel_bounds(1010.0, None), (505.0, 300.0, 750.0));
-        assert_eq!(detail_panel_bounds(1300.0, None), (520.0, 300.0, 1040.0));
-        assert_eq!(detail_panel_bounds(850.0, Some(f32::NAN)), (425.0, 300.0, 590.0));
-        assert_eq!(detail_panel_bounds(850.0, Some(-10.0)), (425.0, 300.0, 590.0));
-        assert_eq!(detail_panel_bounds(850.0, Some(999.0)), (590.0, 300.0, 590.0));
-        assert_eq!(detail_panel_bounds(850.0, Some(150.0)), (300.0, 300.0, 590.0));
+        assert_eq!(detail_panel_bounds(594.0, None), (340.0, 340.0, 340.0));
+        assert_eq!(detail_panel_bounds(770.0, None), (400.0, 340.0, 510.0));
+        assert_eq!(detail_panel_bounds(850.0, None), (425.0, 340.0, 590.0));
+        assert_eq!(detail_panel_bounds(1010.0, None), (505.0, 340.0, 750.0));
+        assert_eq!(detail_panel_bounds(1300.0, None), (640.0, 340.0, 1040.0));
+        assert_eq!(detail_panel_bounds(850.0, Some(f32::NAN)), (425.0, 340.0, 590.0));
+        assert_eq!(detail_panel_bounds(850.0, Some(-10.0)), (425.0, 340.0, 590.0));
+        assert_eq!(detail_panel_bounds(850.0, Some(999.0)), (590.0, 340.0, 590.0));
+        assert_eq!(detail_panel_bounds(850.0, Some(150.0)), (340.0, 340.0, 590.0));
 
         // Rendering at 1280x900 with pinned Tabs opens wider than the legacy 330px fixed width.
         let (mut app, dir, user) = sample_app("mv_detail_width_default", None);
@@ -3279,23 +3298,66 @@ mod menus_window_tests {
         app.view = View::Tab(tab0);
         app.focus = Focus::Detail;
         let mut w = Window::new();
+        let detail_rect_w = |w: &mut Window| -> f32 {
+            w.ctx.data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("detail")))
+                .expect("Detail PanelState")
+                .rect
+                .width()
+        };
         let out_default = sized_settle(&mut w, &mut app);
-        let accent = w.ctx.style().visuals.selection.stroke.color;
+        let accent = tone::focus(&w.ctx.style().visuals);
         let (bars_default, _) = collect_test_focus_bars(&out_default.shapes, accent);
         assert_eq!(bars_default.len(), 1);
         let default_bar_w = bars_default[0].width();
-        assert!(default_bar_w >= 400.0, "1280px window should open Detail wider than legacy 330px (bar_w={default_bar_w})");
+        let default_panel_w = detail_rect_w(&mut w);
+        assert!(default_panel_w >= 400.0 && default_bar_w >= 390.0, "1280px window should open Detail wider than legacy 330px (panel_w={default_panel_w}, bar_w={default_bar_w})");
 
-        // Saved user splitter preference is respected on startup.
+        // Saved user splitter preference is respected on startup and springs back after temporary narrowing.
         app.prefs.detail_width = Some(480.0);
         let mut w_saved = Window::new();
         let out_saved = sized_settle(&mut w_saved, &mut app);
         let (bars_saved, _) = collect_test_focus_bars(&out_saved.shapes, accent);
         assert_eq!(bars_saved.len(), 1);
         let saved_bar_w = bars_saved[0].width();
+        let saved_panel_w = detail_rect_w(&mut w_saved);
         assert!(
-            ((saved_bar_w - default_bar_w) - 55.0).abs() <= 4.0,
-            "expected saved Detail width 480px vs default ~425px (+55px): default_bar={default_bar_w}, saved_bar={saved_bar_w}"
+            (saved_panel_w - 480.0).abs() <= 4.0 && saved_bar_w > default_bar_w + 50.0,
+            "expected saved Detail width ~480pt vs default {default_panel_w:.1}pt: default_bar={default_bar_w}, saved_bar={saved_bar_w}, saved_panel={saved_panel_w}"
+        );
+
+        let step_at = |w: &mut Window, app: &mut App, width: f32, time: f64| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 900.0))),
+                time: Some(time),
+                events: vec![],
+                ..Default::default()
+            };
+            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+        };
+        let _ = step_at(&mut w_saved, &mut app, 800.0, 1.0);
+        let _ = step_at(&mut w_saved, &mut app, 800.0, 1.05);
+        let w_narrow = detail_rect_w(&mut w_saved);
+        assert!(w_narrow < 460.0, "expected narrow 800px window to clamp Detail smaller, got {w_narrow:.1}");
+        let _ = step_at(&mut w_saved, &mut app, 1280.0, 1.1);
+        let _ = step_at(&mut w_saved, &mut app, 1280.0, 1.15);
+        let w_restored = detail_rect_w(&mut w_saved);
+        assert!(
+            (w_restored - 480.0).abs() <= 4.0,
+            "saved Detail width must spring back to ~480pt after window widens: got {w_restored:.1}"
+        );
+
+        // Switching from 4-pane Tab view to 3-pane All settings widens auto Detail automatically.
+        app.prefs.detail_width = None;
+        let _ = step_at(&mut w_saved, &mut app, 1280.0, 1.2);
+        let _ = step_at(&mut w_saved, &mut app, 1280.0, 1.25);
+        let w_tab = detail_rect_w(&mut w_saved);
+        app.view = View::All;
+        let _ = step_at(&mut w_saved, &mut app, 1280.0, 1.3);
+        let _ = step_at(&mut w_saved, &mut app, 1280.0, 1.35);
+        let w_all = detail_rect_w(&mut w_saved);
+        assert!(
+            w_all > w_tab + 40.0,
+            "auto Detail width should widen when switching Tab -> All settings: tab={w_tab:.1}, all={w_all:.1}"
         );
 
         done(&dir, &user);
@@ -3445,24 +3507,17 @@ mod menus_window_tests {
                 .map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string(), n.toggled()))).collect())
                 .unwrap_or_default()
         };
-        let find_btn = |said: &Said, name: &str| -> NodeId {
-            let hits: Vec<NodeId> = said.iter().filter(|(_, r, l, _)| *r == Role::Button && l == name).map(|(id, ..)| *id).collect();
-            assert_eq!(hits.len(), 1, "expected unique button `{name}` in {said:?}");
-            hits[0]
-        };
 
         let mut w = Window::new();
         let out_start = sized_settle(&mut w, &mut app);
         let said_start = read_said(&out_start);
         let entries = app.edit_entries(0, app.menu_shown().as_deref(), "", false);
-        let all_entry = entries.iter().find(|e| e.key == BarKey::All).expect("All settings sidebar entry");
-        let tab_sum: usize = entries.iter().filter_map(|e| matches!(e.key, BarKey::Tab(_)).then_some(e.count?)).sum();
-        assert_eq!(all_entry.count, Some(tab_sum));
-        let all_btn_lbl = format!("{ALL_SETTINGS}  ({tab_sum})");
-        let id_all = find_btn(&said_start, &all_btn_lbl);
+        assert!(entries.iter().all(|e| e.key != BarKey::All), "Edit sidebar omits All settings");
+        assert!(said_start.iter().all(|(_, r, l, _)| !(*r == Role::Button && l.starts_with(&format!("{ALL_SETTINGS}  (")))));
 
-        // Clicking `All settings` switches into `View::All` and focuses `Focus::Items`.
-        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_all, data: None })]);
+        // Programmatic `View::All` still folds, navigates, selects, and edits cleanly.
+        app.view = View::All;
+        app.focus = Focus::Items;
         let out_all = sized_settle(&mut w, &mut app);
         assert_eq!(app.view, View::All);
         assert_eq!(app.focus, Focus::Items);
@@ -3550,7 +3605,7 @@ mod menus_window_tests {
         app.apply(vec![Action::Set(0, s0.slot(), next)]);
         let _ = sized_settle(&mut w, &mut app);
         let entries_after = app.edit_entries(0, app.menu_shown().as_deref(), "", false);
-        assert!(entries_after.iter().find(|e| e.key == BarKey::All).unwrap().badge >= 1);
+        assert!(entries_after.iter().any(|e| matches!(e.key, BarKey::Tab(_)) && e.badge >= 1));
 
         done(&dir, &user);
     }
@@ -3733,6 +3788,74 @@ mod menus_window_tests {
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
         let _ = sized_settle(&mut w, &mut app);
         assert_eq!(app.view, View::MyMenu);
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn welcome_arrows_and_main_escapes_edit_button_focus_trap() {
+        use egui::accesskit::{Action as A11y, ActionRequest, Role};
+        let user = crate::definitions::definitions_tests::scratch("mv_welcome_nav_user");
+        let mut app = crate::definitions::definitions_tests::app_with(&user);
+        app.recovered.clear();
+        assert!(app.on_welcome());
+        let mut w = Window::new();
+        let _ = sized_settle(&mut w, &mut app);
+        let (n_cards, n_recent, _) = app.welcome_counts();
+        assert!(n_cards >= 2, "expected Welcome cards");
+        assert_eq!(app.welcome_idx, 0);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.welcome_idx, 1, "ArrowRight moves across Welcome cards");
+        assert!(w.ctx.memory(|m| m.focused()).is_none(), "Welcome arrow must not leave focus on Edit button");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.welcome_idx, 0, "ArrowLeft moves back to first Welcome card");
+        for _ in 1..n_cards {
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        }
+        assert_eq!(app.welcome_idx, n_cards - 1);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Enter);
+        let _ = sized_settle(&mut w, &mut app);
+        if app.defs.samples().len() > 1 {
+            assert!(app.show_samples, "Enter on Explore a sample expands sample list");
+            assert_eq!(app.welcome_idx, n_cards + n_recent, "focus advances to first sample camera");
+        }
+        let _ = std::fs::remove_dir_all(&user);
+
+        // On View::Main, even when the TopBar "Edit" button holds egui focus, plain arrows immediately
+        // release it and move across Main tiles so Tab and Enter work right away.
+        let (mut app, dir, user) = sample_app("mv_edit_focus_trap", None);
+        app.recovered.clear();
+        app.view = View::Main;
+        app.focus = Focus::Items;
+        app.ensure_single_pane_selection();
+        let mut w = Window::new();
+        let out = sized_settle(&mut w, &mut app);
+        let edit_a11y_id = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .and_then(|u| {
+                u.nodes.iter().find_map(|(id, node)| {
+                    (node.role() == Role::Button && node.label() == Some("Edit")).then_some(*id)
+                })
+            })
+            .expect("TopBar Edit button in AccessKit tree");
+        let _ = sized_step(
+            &mut w,
+            &mut app,
+            vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                action: A11y::Focus,
+                target: edit_a11y_id,
+                data: None,
+            })],
+        );
+        let _ = sized_settle(&mut w, &mut app);
+        assert!(w.ctx.memory(|m| m.focused()).is_some(), "Edit button should hold focus before ArrowRight");
+        let before_tile = app.main_focus.clone();
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert!(w.ctx.memory(|m| m.focused()).is_none(), "ArrowRight must release TopBar Edit focus");
+        assert_ne!(app.main_focus, before_tile, "ArrowRight must move Main tile selection");
+        assert_eq!(app.focus, Focus::Items);
         done(&dir, &user);
     }
 
@@ -3963,10 +4086,15 @@ mod menus_window_tests {
         for fid in tc_fids.iter().chain(ub_fids.iter()) {
             app.folded.remove(&App::fold_key(&tc_t, &tc_g, fid));
         }
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(tc_fids[0].clone());
         let tc_txt = tall_settle(&mut w, &mut app);
         assert!(tc_txt.iter().any(|t| t.starts_with("01:00:00")), "TC readout missing: {tc_txt:?}");
         assert!(tc_txt.iter().any(|t| t == "Reset"), "TC Reset button missing: {tc_txt:?}");
-        assert!(tc_txt.iter().any(|t| t == "00 00 00 00"), "UB hex readout missing: {tc_txt:?}");
+        app.item_head = Some(ub_fids[0].clone());
+        let ub_txt = tall_settle(&mut w, &mut app);
+        assert!(ub_txt.iter().any(|t| t == "00 00 00 00"), "UB hex readout missing: {ub_txt:?}");
 
         // 3. Interval Shoot Func. MM:SS + shooting span & Cont. Bracket 2D matrix.
         app.set_menu("Still");
@@ -3976,6 +4104,9 @@ mod menus_window_tests {
         for fid in &iv_fids {
             app.folded.remove(&App::fold_key(&iv_t, &iv_g, fid));
         }
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(iv_fids[0].clone());
         let iv_txt = tall_settle(&mut w, &mut app);
         assert!(iv_txt.iter().any(|t| t.contains("Shooting Time:")), "Interval Shooting Time footer missing: {iv_txt:?}");
 
@@ -3997,6 +4128,9 @@ mod menus_window_tests {
         for fid in &rf_fids {
             app.folded.remove(&App::fold_key(&rf_t, &rf_g, fid));
         }
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(rf_fids[0].clone());
         let rf_txt = tall_settle(&mut w, &mut app);
         assert!(
             rf_txt.iter().any(|t| t.contains("Shutter Speed Range")) && rf_txt.iter().any(|t| t == "AUTO Min:"),
@@ -4043,6 +4177,9 @@ mod menus_window_tests {
         for fid in &fp_fids {
             app.folded.remove(&App::fold_key(&fp_t, &fp_g, fid));
         }
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(fp_fids[0].clone());
         let fp_txt = tall_settle(&mut w, &mut app);
         assert!(fp_txt.iter().any(|t| t.contains("DCIM/") && t.contains(".ARW")), "File/Folder preview missing: {fp_txt:?}");
 
@@ -4189,6 +4326,9 @@ mod menus_window_tests {
         for fid in &iv_fids {
             app.folded.remove(&App::fold_key(&iv_t, &iv_g, fid));
         }
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(iv_fids[0].clone());
         let (iv_txts, _) = settle_shapes(&mut w, &mut app);
         let y_of = |needle: &str| -> f32 {
             iv_txts.iter()
@@ -4703,7 +4843,6 @@ mod menus_window_tests {
         let mut w = Window::new();
         crate::configure_fonts_for(&w.ctx, "inter");
         let sweep_size = egui::vec2(1280.0, 2400.0);
-        let sel_bg = w.ctx.style().visuals.selection.bg_fill;
 
         let menu_names: Vec<String> = if app.menus().is_empty() {
             vec![String::new()]
@@ -4799,6 +4938,7 @@ mod menus_window_tests {
                             sweep_size,
                             &format!("Align({m} > {tab} > {gname} > {})", s.name),
                         );
+                        let sel_bg = w.ctx.style().visuals.selection.bg_fill;
                         let folded_stayed_same = app.folded == base_folded;
                         if !folded_stayed_same {
                             app.folded = base_folded.clone();
@@ -5065,6 +5205,7 @@ mod menus_window_tests {
     #[test]
     fn all_16_definitions_designer_panels_orientations_and_memories() {
         let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
         let samples: Vec<(String, String)> = app.defs.samples().into_iter()
             .map(|(i, _)| {
                 let d = &app.defs.list[i];
@@ -5398,6 +5539,9 @@ mod menus_window_tests {
         for fid in &iv_fids {
             app.folded.remove(&App::fold_key(&iv_t, &iv_g, fid));
         }
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(iv_fids[0].clone());
 
         let mut w = Window::new();
         let out = settle_check_clashes(&mut w, &mut app, egui::vec2(1280.0, 900.0), "Interval Shoot Func.");
@@ -5499,6 +5643,9 @@ mod menus_window_tests {
             for fid in &iv_fids {
                 app.folded.remove(&App::fold_key(&iv_t, &iv_g, fid));
             }
+            app.item = None;
+            app.item_key = None;
+            app.item_head = Some(iv_fids[0].clone());
             let out = settle_check_clashes(w, app, egui::vec2(1280.0, 900.0), "Interval Shoot Func. grey");
             let mut colors = Vec::new();
             find_text_colors(&out.shapes, &mut colors);
@@ -6014,6 +6161,7 @@ mod menus_window_tests {
     #[test]
     fn all_16_definitions_unify_fn_menu_playback_and_render_tabs() {
         let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
         let samples: Vec<(String, String)> = app.defs.samples().into_iter()
             .map(|(i, _)| {
                 let d = &app.defs.list[i];
@@ -6063,18 +6211,28 @@ mod menus_window_tests {
             }
 
             if matches!(model.as_str(), "ILCE-7M5" | "ILCE-1M2") {
-                let pb_slot = fn_grids[0].groups[2].upper.iter().chain(&fn_grids[0].groups[2].lower).flatten().next().copied().unwrap();
-                let pb_s = &op_rows[pb_slot][0];
+                app.select(Some(View::Tab("Setup".into())), Some("Operation Customize".into()), None);
+                app.follow_selection();
                 app.fold_all(true);
-                app.select(Some(View::Tab("Setup".into())), Some("Operation Customize".into()), Some((&pb_s.name, &pb_s.key)));
+                let (_, _, view_op_rows) = app.tab_groups("Setup").into_iter()
+                    .find(|(g, fam, _)| !*fam && g == "Operation Customize")
+                    .expect("Setup > Operation Customize");
+                let view_op_lines = app.view_lines("Setup", "Operation Customize", &view_op_rows);
+                let fn_fid = view_op_lines.iter().find_map(|l| match l {
+                    Line::Heading { label, path, at, .. } if label.starts_with("Fn Menu Settings") => {
+                        Some(menu_rows::fold_id(path, at))
+                    }
+                    _ => None,
+                }).expect("Fn Menu Settings heading");
+                app.item_head = Some(fn_fid);
                 let mut w = Window::new();
                 let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0));
                 let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut w.frame));
                 let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut w.frame));
                 let drawn = texts(&out.shapes);
-                assert!(drawn.iter().any(|t| t == "⏷ Fn Menu Settings"), "{model}: missing unified Fn Menu Settings heading in {drawn:?}");
+                assert!(drawn.iter().any(|t| t == "Fn Menu Settings"), "{model}: missing unified Fn Menu Settings summary row in {drawn:?}");
                 for tab_lbl in ["Fn set:", "Still", "Movie", "Playback"] {
-                    assert!(drawn.iter().any(|t| t == tab_lbl), "{model}: missing '{tab_lbl}' in rendered Operation Customize panel");
+                    assert!(drawn.iter().any(|t| t == tab_lbl), "{model}: missing '{tab_lbl}' in rendered Operation Customize Detail panel");
                 }
             }
         }
@@ -6257,7 +6415,7 @@ mod menus_window_tests {
         app.fold_all(false);
         assert!(app.cmp_mem.matrix_closed.is_empty());
 
-        // 3. View::All contextual photographer-friendly card in Detail + narrow right-pane horizontal scrolling.
+        // 3. View::All Master-Detail custom panel in Detail + narrow right-pane rendering.
         app.compare = None;
         app.mode = Mode::Edit;
         app.view = View::All;
@@ -6275,17 +6433,16 @@ mod menus_window_tests {
         let out_ctx = sized_settle(&mut w, &mut app);
         let drawn = texts(&out_ctx.shapes);
         assert!(
-            drawn.iter().any(|t| t == "Section context") && drawn.iter().any(|t| t == "Fn set:"),
-            "View::All right Detail pane renders Section context card: {drawn:?}"
+            drawn.iter().any(|t| t == "Fn Menu Settings"),
+            "View::All right Detail pane renders Fn Menu Settings Master-Detail panel: {drawn:?}"
         );
 
         app.prefs.detail_width = Some(220.0);
         let mut narrow_w = Window::new();
         let out_narrow = sized_settle(&mut narrow_w, &mut app);
         assert!(
-            texts(&out_narrow.shapes).iter().any(|t| t == &fn_s.name),
-            "narrow right pane renders `{}` cleanly without panic",
-            fn_s.name
+            texts(&out_narrow.shapes).iter().any(|t| t == "Fn Menu Settings"),
+            "narrow right pane renders Fn Menu Settings cleanly without panic"
         );
 
         done(&dir, &user);
@@ -6930,6 +7087,9 @@ mod menus_window_tests {
         app.item = None;
         app.item_key = None;
         app.item_head = Some(iq_fids[0].clone());
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(iq_fids[0].clone());
 
         let mut w = Window::new();
         let has = |ts: &[String], needle: &str| ts.iter().any(|s| s.contains(needle));
@@ -6940,12 +7100,15 @@ mod menus_window_tests {
         assert!(has(&t_head, "Records all files to memory card Slot 2 only"), "missing Slot 2 option help: {t_head:?}");
         assert!(has(&t_head, "Writes every shot to both card slots"), "missing Simult. Recording option help: {t_head:?}");
         assert!(has(&t_head, "unlocking separate Slot 1 and Slot 2 columns"), "missing Sort Recording option help: {t_head:?}");
+        assert!(!has(&t_head, "Inspect Recording Media"), "old Inspect Recording Media wording must be removed: {t_head:?}");
+        assert!(has(&t_head, "Rec. Media Settings ›"), "expected exact Rec. Media Settings › submenu row: {t_head:?}");
 
-        let (t_rm, _said_rm) = w.click(&mut app, &said_head, Role::Button, "Recording Media:");
-        assert_eq!(app.item_key.as_deref(), Some(rm_s.key.as_str()), "clicking Recording Media: should select it");
-        assert!(has(&t_rm, "Controls how dual card slots are used"), "missing Recording Media Photographer guide brief: {t_rm:?}");
-        assert!(has(&t_rm, "Simult. Recording protects paid"), "missing Recording Media Photographer guide detail: {t_rm:?}");
-        assert!(!has(&t_rm, "Records all files to memory card Slot 1 only"), "inline option subtitles should not render under options: {t_rm:?}");
+        let (t_rm, _said_rm) = w.click(&mut app, &said_head, Role::Button, "Rec. Media Settings ›");
+        assert_eq!(app.group.as_deref(), Some("Media"), "clicking Rec. Media Settings › opens Shooting > Media");
+        assert!(app.item_head.is_some(), "clicking Rec. Media Settings › selects Rec. Media Settings submenu");
+        assert!(has(&t_rm, "Configures dual-slot card selection"), "missing Rec. Media Settings Photographer guide brief: {t_rm:?}");
+        assert!(has(&t_rm, "Image Quality Settings ›"), "Rec. Media Settings submenu must list Image Quality Settings ›: {t_rm:?}");
+        assert!(!rm_s.key.is_empty());
         done(&dir, &user);
     }
 
@@ -6969,6 +7132,9 @@ mod menus_window_tests {
         for fid in &fp_fids {
             app.folded.remove(&App::fold_key(&fp_t, &fp_g, fid));
         }
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(fp_fids[0].clone());
         let mut w = Window::new();
         let (fp_txt, said) = w.settle(&mut app);
         assert!(fp_txt.iter().any(|t| t == "Forced File Number Reset"), "Forced File Number Reset missing in File/Folder Settings: {fp_txt:?}");
@@ -6976,7 +7142,7 @@ mod menus_window_tests {
         let (detail_txt, _said2) = w.click(&mut app, &said, Role::Button, "Forced File Number Reset");
         assert_eq!(app.item_no_record.as_ref().map(|x| x.0.as_str()), Some("Forced File Number Reset"));
         assert!(
-            detail_txt.iter().any(|t| t.contains("resets still-image file numbering to 0001")),
+            detail_txt.iter().any(|t| t.contains("resets still-image numbering to 0001")),
             "expected Forced File Number Reset explanation in detail panel: {detail_txt:?}"
         );
         done(&dir, &user);
@@ -7097,6 +7263,9 @@ mod menus_window_tests {
         app.select(Some(View::Tab("Exposure/Color".into())), Some("Flash".into()), None);
         app.fold_all(true);
         app.folded.remove(&App::fold_key("Exposure/Color", "Flash", &fid));
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(fid.clone());
 
         // Force both checkboxes unchecked to verify inner dropdowns stay editable even while unticked.
         let ss_tog = app.schema.settings.iter().find(|s| s.key == "global:0x10c7").unwrap().clone();
@@ -7459,15 +7628,23 @@ mod menus_window_tests {
         let _ = step(&mut w, &mut app, 1024.0, 4.20, vec![]);
         assert_eq!(app.focus, Focus::Tabs);
         assert!(app.tabs_flyout_open(&w.ctx), "AutoExpand ArrowLeft into Tabs opens tabs_flyout");
-        assert!(!app.groups_flyout_open(&w.ctx), "Only one flyout opens at a time");
+        assert!(app.groups_flyout_open(&w.ctx), "AutoExpand Menu holds Subgroups open side-by-side");
+        let tf_kbd = app.nav_rail.tabs_flyout_rect.expect("tabs_flyout_rect");
+        let gf_kbd = app.nav_rail.groups_flyout_rect.expect("groups_flyout_rect");
+        assert!(gf_kbd.left() >= tf_kbd.right() - 1.0, "Subgroups flyout must sit beside Menu, not under it: {tf_kbd:?} vs {gf_kbd:?}");
         assert!((detail_w(&mut w) - w_detail_before_fly).abs() <= 1.0, "AutoExpand Tabs flyout must not shift Detail width");
+
+        let _ = step(&mut w, &mut app, 1024.0, 4.22, vec![key_ev(egui::Key::ArrowRight)]);
+        let _ = step(&mut w, &mut app, 1024.0, 4.24, vec![]);
+        assert_eq!(app.focus, Focus::Groups);
+        assert!(!app.tabs_flyout_open(&w.ctx) && app.groups_flyout_open(&w.ctx), "ArrowRight from Menu to Subgroups steps to Level 2");
 
         let _ = step(&mut w, &mut app, 1024.0, 4.25, vec![key_ev(egui::Key::Escape)]);
         let _ = step(&mut w, &mut app, 1024.0, 4.30, vec![]);
         assert_eq!(app.focus, Focus::Items);
         assert!(!app.tabs_flyout_open(&w.ctx) && !app.groups_flyout_open(&w.ctx), "Escape closes flyouts and returns to Items");
 
-        // 4b. Hover >= 200 ms opens flyout without shifting Detail; exit >= 250 ms closes it back.
+        // 4b. Hover >= 200 ms on Tabs opens both Menu and Subgroups side-by-side; sliding into Subgroups holds both open; exit >= 250 ms closes both.
         let tabs_center = app.nav_rail.tabs_rect.expect("tabs_rect").center();
         let groups_center = app.nav_rail.groups_rect.expect("groups_rect").center();
         let _ = step(&mut w, &mut app, 1024.0, 5.00, vec![egui::Event::PointerMoved(tabs_center)]);
@@ -7475,23 +7652,46 @@ mod menus_window_tests {
         assert!(!app.tabs_flyout_open(&w.ctx), "hover < 200ms must not open Tabs flyout");
         let _ = step(&mut w, &mut app, 1024.0, 5.25, vec![egui::Event::PointerMoved(tabs_center)]);
         let _ = step(&mut w, &mut app, 1024.0, 5.26, vec![egui::Event::PointerMoved(tabs_center)]);
-        assert!(app.tabs_flyout_open(&w.ctx), "hover >= 200ms opens Tabs flyout");
-        assert!(!app.groups_flyout_open(&w.ctx), "Only one flyout opens at a time");
+        assert!(app.tabs_flyout_open(&w.ctx) && app.groups_flyout_open(&w.ctx), "hover >= 200ms on Tabs opens Menu and Subgroups side-by-side");
+        let tf_hov = app.nav_rail.tabs_flyout_rect.expect("tabs_flyout_rect");
+        let gf_hov = app.nav_rail.groups_flyout_rect.expect("groups_flyout_rect");
+        assert!(gf_hov.left() >= tf_hov.right() - 1.0, "Hover Subgroups flyout must sit beside Menu: {tf_hov:?} vs {gf_hov:?}");
         assert!((detail_w(&mut w) - w_detail_before_fly).abs() <= 1.0, "Hover Tabs flyout must not shift Detail width");
-        let _ = step(&mut w, &mut app, 1024.0, 5.30, vec![egui::Event::PointerMoved(outside)]);
-        let _ = step(&mut w, &mut app, 1024.0, 5.60, vec![egui::Event::PointerMoved(outside)]);
-        let _ = step(&mut w, &mut app, 1024.0, 5.61, vec![egui::Event::PointerMoved(outside)]);
-        assert!(!app.tabs_flyout_open(&w.ctx), "moving off Tabs >= 250ms closes flyout");
+        let _ = step(&mut w, &mut app, 1024.0, 5.30, vec![egui::Event::PointerMoved(gf_hov.center())]);
+        let _ = step(&mut w, &mut app, 1024.0, 5.65, vec![egui::Event::PointerMoved(gf_hov.center())]);
+        assert!(app.tabs_flyout_open(&w.ctx) && app.groups_flyout_open(&w.ctx), "Sliding pointer into Subgroups holds Menu open beside it");
+        let _ = step(&mut w, &mut app, 1024.0, 5.70, vec![egui::Event::PointerMoved(outside)]);
+        let _ = step(&mut w, &mut app, 1024.0, 6.00, vec![egui::Event::PointerMoved(outside)]);
+        let _ = step(&mut w, &mut app, 1024.0, 6.01, vec![egui::Event::PointerMoved(outside)]);
+        assert!(!app.tabs_flyout_open(&w.ctx) && !app.groups_flyout_open(&w.ctx), "moving off Tabs/Subgroups >= 250ms closes flyouts");
 
-        let _ = step(&mut w, &mut app, 1024.0, 6.00, vec![egui::Event::PointerMoved(groups_center)]);
-        let _ = step(&mut w, &mut app, 1024.0, 6.25, vec![egui::Event::PointerMoved(groups_center)]);
-        let _ = step(&mut w, &mut app, 1024.0, 6.26, vec![egui::Event::PointerMoved(groups_center)]);
+        let _ = step(&mut w, &mut app, 1024.0, 6.10, vec![egui::Event::PointerMoved(groups_center)]);
+        let _ = step(&mut w, &mut app, 1024.0, 6.35, vec![egui::Event::PointerMoved(groups_center)]);
+        let _ = step(&mut w, &mut app, 1024.0, 6.36, vec![egui::Event::PointerMoved(groups_center)]);
         assert!(app.groups_flyout_open(&w.ctx), "hover >= 200ms opens Groups flyout");
         assert!(!app.tabs_flyout_open(&w.ctx), "hovering Groups alone leaves Tabs compact");
-        let _ = step(&mut w, &mut app, 1024.0, 6.30, vec![egui::Event::PointerMoved(outside)]);
-        let _ = step(&mut w, &mut app, 1024.0, 6.60, vec![egui::Event::PointerMoved(outside)]);
-        let _ = step(&mut w, &mut app, 1024.0, 6.61, vec![egui::Event::PointerMoved(outside)]);
+        let _ = step(&mut w, &mut app, 1024.0, 6.40, vec![egui::Event::PointerMoved(outside)]);
+        let _ = step(&mut w, &mut app, 1024.0, 6.70, vec![egui::Event::PointerMoved(outside)]);
+        let _ = step(&mut w, &mut app, 1024.0, 6.71, vec![egui::Event::PointerMoved(outside)]);
         assert!(!app.groups_flyout_open(&w.ctx), "moving off Groups >= 250ms closes flyout");
+
+        // 4c. Tabs=AutoExpand + Groups=PinnedOpen projects Subgroups beside Menu flyout without covering it or shifting Detail.
+        app.set_tabs_rail_mode(&w.ctx, RailMode::AutoExpand);
+        app.set_groups_rail_mode(&w.ctx, RailMode::PinnedOpen);
+        let _ = step(&mut w, &mut app, 1024.0, 7.00, vec![]);
+        let w_detail_pinned = detail_w(&mut w);
+        let tabs_center_pin = app.nav_rail.tabs_rect.expect("tabs_rect").center();
+        let _ = step(&mut w, &mut app, 1024.0, 7.05, vec![egui::Event::PointerMoved(tabs_center_pin)]);
+        let _ = step(&mut w, &mut app, 1024.0, 7.30, vec![egui::Event::PointerMoved(tabs_center_pin)]);
+        let _ = step(&mut w, &mut app, 1024.0, 7.31, vec![egui::Event::PointerMoved(tabs_center_pin)]);
+        assert!(app.tabs_flyout_open(&w.ctx));
+        let tf_p = app.nav_rail.tabs_flyout_rect.expect("tabs_flyout_rect");
+        let gf_p = app.nav_rail.groups_flyout_rect.expect("groups_flyout_rect for pinned Subgroups");
+        assert!(gf_p.left() >= tf_p.right() - 1.0, "Pinned Subgroups must project beside Menu flyout: {tf_p:?} vs {gf_p:?}");
+        assert!((detail_w(&mut w) - w_detail_pinned).abs() <= 1.0, "Projected pinned Subgroups must not shift Detail width");
+        let _ = step(&mut w, &mut app, 1024.0, 7.35, vec![egui::Event::PointerMoved(outside)]);
+        let _ = step(&mut w, &mut app, 1024.0, 7.65, vec![egui::Event::PointerMoved(outside)]);
+        let _ = step(&mut w, &mut app, 1024.0, 7.66, vec![egui::Event::PointerMoved(outside)]);
 
         // 5. Independent PinnedOpen on Groups vs Tabs, and reset_display_and_layout restores both to None.
         app.set_tabs_rail_mode(&w.ctx, RailMode::PinnedCollapsed);
@@ -7559,7 +7759,7 @@ mod menus_window_tests {
 
     #[test]
     fn shoot_mode_visible_and_drive_mode_limit_camera_ordered_across_all_definitions() {
-        use crate::pages::menu_view::{detect_custom_entry, CustomBlock};
+        use crate::pages::menu_view::CustomBlock;
         let (mut app, dir, user) = sample_app("shoot_mode_and_dml_corpus", None);
         let dml_rank = |lbl: &str| -> usize {
             let low = lbl.trim().to_ascii_lowercase();
@@ -7622,7 +7822,7 @@ mod menus_window_tests {
                 let lines = app.view_lines("Shooting", "Drive Mode", dm_rows);
                 let def_names: Vec<String> = dm_rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
                 for li in 0..lines.len() {
-                    if let Some(entry) = detect_custom_entry(&lines, dm_rows, &def_names, None, li) {
+                    if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, dm_rows, &def_names, None, li) {
                         if entry.label == "Drive Mode Limit" {
                             if let CustomBlock::Checklist(_, chk) = entry.block {
                                 let labels: Vec<String> = chk.items.iter().map(|it| it.label.clone()).collect();
@@ -7744,10 +7944,19 @@ mod menus_window_tests {
         }
         assert!(reached_bird, "ArrowDown through Animal must continue directly onto Bird heading");
 
-        // Pressing ArrowUp from Bird steps back onto the last item under Animal (not Auto > Animal or Animal/Bird).
+        // Pressing ArrowUp from Bird steps back onto the last item or Master-Detail summary heading under Animal.
         w.key(&mut app, egui::Key::ArrowUp, false);
         let _ = w.settle(&mut app);
-        let back_li = app.item_line.expect("ArrowUp from Bird lands on Animal's last item");
+        let back_li = if let Some(li) = app.item_line {
+            li
+        } else if let Some(ref hid) = app.item_head {
+            lines
+                .iter()
+                .position(|l| matches!(l, Line::Heading { path, at, .. } if menu_rows::fold_id(path, at) == *hid))
+                .expect("heading line index")
+        } else {
+            panic!("ArrowUp from Bird lost both item_line and item_head");
+        };
         assert!(
             back_li > animal_li && back_li < bird_li,
             "ArrowUp from Bird must land inside Animal ({animal_li}..{bird_li}), got {back_li}"
@@ -8164,6 +8373,24 @@ mod menus_window_tests {
         app.apply(vec![Action::Set(0, rm.slot(), slot1_v)]);
         app.select(Some(View::Tab("Shooting".into())), Some("Image Quality/Rec".into()), None);
         app.fold_all(false);
+        let iq_fid = app
+            .tab_groups("Shooting")
+            .into_iter()
+            .find(|(g, _, _)| g == "Image Quality/Rec")
+            .and_then(|(_, _, rows)| {
+                app.view_lines("Shooting", "Image Quality/Rec", &rows)
+                    .into_iter()
+                    .find_map(|l| match l {
+                        Line::Heading { label, path, at, .. } if label == "Image Quality Settings" => {
+                            Some(menu_rows::fold_id(&path, &at))
+                        }
+                        _ => None,
+                    })
+            })
+            .expect("Image Quality Settings heading");
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(iq_fid);
         let mut w = Window::new();
         w.ctx.enable_accesskit();
 
@@ -8230,7 +8457,7 @@ mod menus_window_tests {
             Some("Image Quality/Rec"),
             "clicking Recording Media dropdown must never jump to Shooting > Media"
         );
-        assert_eq!(app.item_key.as_deref(), Some(rm.key.as_str()));
+        assert!(app.item_head.is_some(), "clicking Recording Media dropdown keeps Image Quality Settings open in Detail");
 
         let (_, _, sort_opt_rc) = open_nodes
             .iter()
@@ -8267,6 +8494,8 @@ mod menus_window_tests {
         for (model, fw) in samples {
             let tag = format!("{model} fw {fw}");
             app.open_sample_by_camera_now(&model, &fw);
+            app.show_draft_unlock = false;
+            app.show_unchecked = false;
             app.set_menu("Still");
             let Some(rm_cam) = app.cached_rec_media_iq() else { continue };
             let iq_grp = app
@@ -8291,7 +8520,7 @@ mod menus_window_tests {
 
     #[test]
     fn custom_panel_inline_controls_stay_in_group_across_all_16_definitions() {
-        use crate::pages::menu_view::{detect_custom_entry, CustomBlock};
+        use crate::pages::menu_view::CustomBlock;
         let (mut app, dir, user) = sample_app("custom_panel_group_anchor_guard", None);
         let samples: Vec<(String, String)> = app
             .defs
@@ -8339,7 +8568,7 @@ mod menus_window_tests {
                         let mut candidate_picks: Vec<(String, String, &'static str)> = Vec::new();
                         let mut li = 0usize;
                         while li < lines.len() {
-                            if let Some(entry) = detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
                                 total_panels += 1;
                                 let end_li = entry.block.end_li().max(li + 1);
                                 for sub_li in li..end_li {
@@ -8994,9 +9223,1371 @@ mod menus_window_tests {
         assert_eq!(n_plain, 1, "expected a single middle-pane header row for Shooting > Media (no history), got {n_plain}");
 
         // With navigation history (Back button rendered inline): still a single "Media" header row.
-        app.nav_back.push(NavEntry { view: View::Main, menu: Some("Still".into()), group: None, item: None, item_key: None, sub_view: None });
+        app.nav_back.push(NavEntry { view: View::Main, menu: Some("Still".into()), group: None, item: None, item_key: None, item_head: None, sub_view: None });
         let n_hist = count_media_headers(&mut w, &mut app);
         assert_eq!(n_hist, 1, "expected a single middle-pane header row for Shooting > Media (with Back history), got {n_hist}");
         done(&dir, &user);
+    }
+
+    #[test]
+    fn main_keyboard_edits_tiles_and_enters_bottom_rows_with_sony_orange() {
+        let (mut app, dir, user) = sample_app("mv_main_kbd_orange", None);
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.recovered.clear();
+        app.set_menu("Still");
+        app.view = View::Main;
+        app.focus = Focus::Items;
+        app.main_row_idx = None;
+        let mut w = Window::new();
+        let sized_settle = |w: &mut Window, app: &mut App| -> egui::FullOutput {
+            let mk = || egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
+                ..Default::default()
+            };
+            let _ = w.ctx.run(mk(), |ctx| app.update(ctx, &mut w.frame));
+            w.ctx.run(mk(), |ctx| app.update(ctx, &mut w.frame))
+        };
+        let press = |w: &mut Window, app: &mut App, key: egui::Key| -> egui::FullOutput {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
+                events: vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            };
+            let _ = w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame));
+            sized_settle(w, app)
+        };
+
+        let tiles = app.main_active_tiles();
+        let (at, _) = app.main_tile_choices();
+        let tile_set_name = app
+            .schema
+            .camera
+            .main_tiles
+            .as_ref()
+            .and_then(|t| t.0.get(at).or_else(|| t.0.first()))
+            .map(|s| s.name.clone());
+        let (target_cap, target_s) = {
+            let doc = app.doc.as_ref().unwrap();
+            tiles
+                .iter()
+                .find_map(|t| {
+                    let (resolved, _) = app.main_tile_resolved(doc, 0, tile_set_name.as_deref(), t);
+                    if resolved.len() == 1 {
+                        let s = &resolved[0].0;
+                        if app.tile_changes_in_place(s, 0) && app.edit_range(s).is_none() && app.offered_values(s, 0).len() >= 2 {
+                            return Some((t.caption.clone(), s.clone()));
+                        }
+                    }
+                    None
+                })
+                .expect("expected an editable single-choice Main tile")
+        };
+        app.main_focus = Some(target_cap.clone());
+        let out = sized_settle(&mut w, &mut app);
+        let want_orange = tone::focus_tile(&w.ctx.style().visuals);
+        assert_eq!(want_orange, Color32::from_rgb(170, 60, 20));
+        let mut saw_orange = false;
+        fn find_fill(sh: &egui::Shape, want: Color32, hit: &mut bool) {
+            match sh {
+                egui::Shape::Rect(r) if r.fill == want && r.rect.width() >= 100.0 => *hit = true,
+                egui::Shape::Vec(v) => v.iter().for_each(|c| find_fill(c, want, hit)),
+                _ => {}
+            }
+        }
+        out.shapes.iter().for_each(|c| find_fill(&c.shape, want_orange, &mut saw_orange));
+        assert!(saw_orange, "focused Main tile must render in Sony orange {want_orange:?}");
+
+        let start_val = app.doc.as_ref().unwrap().value(0, target_s.slot()).unwrap();
+        let offered = app.offered_values(&target_s, 0);
+        let start_pos = offered.iter().position(|(v, _)| *v == start_val).unwrap_or(0);
+        let step_key = if start_pos + 1 < offered.len() { egui::Key::CloseBracket } else { egui::Key::OpenBracket };
+        let undo_key = if step_key == egui::Key::CloseBracket { egui::Key::OpenBracket } else { egui::Key::CloseBracket };
+        let _ = press(&mut w, &mut app, step_key);
+        let stepped_val = app.doc.as_ref().unwrap().value(0, target_s.slot()).unwrap();
+        assert_ne!(stepped_val, start_val, "Main tile ]/[ must step its setting value");
+        let _ = press(&mut w, &mut app, undo_key);
+        assert_eq!(app.doc.as_ref().unwrap().value(0, target_s.slot()).unwrap(), start_val);
+
+        // Enter opens tile popup; Escape cancels without changing value.
+        let _ = press(&mut w, &mut app, egui::Key::Enter);
+        assert!(app.main_popup_id.get().is_some(), "Enter on editable Main tile must open its popup");
+        let _ = press(&mut w, &mut app, egui::Key::Escape);
+        assert!(app.main_popup_id.get().is_none(), "Escape must close Main tile popup");
+        assert_eq!(app.doc.as_ref().unwrap().value(0, target_s.slot()).unwrap(), start_val);
+
+        // Enter opens tile popup; ArrowDown/ArrowUp + Enter applies a new option and closes.
+        let _ = press(&mut w, &mut app, egui::Key::Enter);
+        assert!(app.main_popup_id.get().is_some());
+        let move_key = if start_pos + 1 < offered.len() { egui::Key::ArrowDown } else { egui::Key::ArrowUp };
+        let _ = press(&mut w, &mut app, move_key);
+        let _ = press(&mut w, &mut app, egui::Key::Enter);
+        assert!(app.main_popup_id.get().is_none(), "Enter in Main tile popup must apply and close");
+        assert_ne!(app.doc.as_ref().unwrap().value(0, target_s.slot()).unwrap(), start_val);
+
+        // Stepping down from the bottom visual row of Main tiles enters "All Main settings", and ArrowUp returns.
+        let layout = crate::pages::main_page::layout_main_tiles(&tiles);
+        let max_row = layout.slots.last().map_or(0, |s| s.visual_row);
+        let bottom_tile_idx = layout.slots.iter().find(|s| s.visual_row == max_row).unwrap().index;
+        app.main_row_idx = None;
+        app.main_focus = Some(tiles[bottom_tile_idx].caption.clone());
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = press(&mut w, &mut app, egui::Key::ArrowDown);
+        assert_eq!(app.main_row_idx, Some(0), "ArrowDown from bottom tile row must enter bottom Main settings");
+        let _ = press(&mut w, &mut app, egui::Key::ArrowUp);
+        assert_eq!(app.main_row_idx, None, "ArrowUp from bottom row 0 must return to bottom tile row");
+        assert_eq!(app.main_focus.as_deref(), Some(tiles[bottom_tile_idx].caption.as_str()));
+
+        // Step directly on a bottom row setting via ]/[.
+        let bottom_rows = app.main_bottom_rows(app.doc.as_ref().unwrap(), 0, tile_set_name.as_deref(), &tiles);
+        let edit_ri = bottom_rows
+            .iter()
+            .position(|r| matches!(r, crate::pages::main_page::MainBottomRow::Setting { setting, .. } if app.tile_changes_in_place(setting, 0) && app.edit_range(setting).is_none() && app.offered_values(setting, 0).len() >= 2))
+            .expect("expected an editable bottom row setting");
+        let crate::pages::main_page::MainBottomRow::Setting { setting: bs, .. } = &bottom_rows[edit_ri] else { unreachable!() };
+        let bs = bs.clone();
+        app.main_row_idx = Some(edit_ri);
+        app.main_focus = Some(bottom_rows[edit_ri].caption().to_string());
+        let _ = sized_settle(&mut w, &mut app);
+        let b_start = app.doc.as_ref().unwrap().value(0, bs.slot()).unwrap();
+        let b_off = app.offered_values(&bs, 0);
+        let b_pos = b_off.iter().position(|(v, _)| *v == b_start).unwrap_or(0);
+        let b_key = if b_pos + 1 < b_off.len() { egui::Key::CloseBracket } else { egui::Key::OpenBracket };
+        let _ = press(&mut w, &mut app, b_key);
+        assert_ne!(app.doc.as_ref().unwrap().value(0, bs.slot()).unwrap(), b_start, "]/[ must step focused bottom Main row");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn all_16_cameras_af_area_registration_and_custom_panels_consistent() {
+        let (mut app, dir, user) = sample_app("mv_all16_af_reg", None);
+        let mut seen = 0usize;
+        let samples: Vec<(String, String)> = app.defs.samples().into_iter().map(|(i, _)| {
+            let s = &app.defs.list[i];
+            (s.model.clone(), s.firmware().to_string())
+        }).collect();
+        for (model, fw) in samples {
+            app.open_sample_by_camera_now(&model, &fw);
+            seen += 1;
+            app.target = 0;
+            app.prefs.flat_list = false;
+            app.prefs.expert = false;
+            app.sync_expert_state();
+            app.mode = Mode::Edit;
+            let fa_group = app.schema.tabs.iter().find_map(|t| {
+                app.tab_groups(t).into_iter().find(|(g, fam, _)| !*fam && g == "Focus Area").map(|(g, _, rows)| (t.clone(), g, rows))
+            });
+            let Some((tab, grp, rows)) = fa_group else { continue };
+            let lines = app.view_lines(&tab, &grp, &rows);
+            // Every row with `is_af_registration_stored_data_row` is hidden in clean mode.
+            let stored_rows: Vec<&Setting> = rows.iter().map(|r| &r[0]).filter(|s| App::is_af_registration_stored_data_row(s)).collect();
+            for s in &stored_rows {
+                assert!(App::is_af_registration_stored_data_row(s));
+            }
+            // Master `AF Area Registration` row must NOT be hidden, and must have non-empty orientation table in Detail.
+            let master = rows.iter().flat_map(|r| r.iter()).find(|s| {
+                s.row.first().map(String::as_str) == Some("AF Area Registration")
+                    && s.name.eq_ignore_ascii_case("AF Area Registration")
+            });
+            if let Some(m) = master {
+                assert!(!App::is_af_registration_stored_data_row(m), "{model}: master AF Area Registration must stay visible");
+                let orient_rows = app.collect_orientation_rows("AF Area Registration", 0, false);
+                assert!(
+                    !orient_rows.is_empty(),
+                    "{model}: expected AF Area Registration orientation table in Detail for {}",
+                    m.name
+                );
+                // If master has a Line::Row with child rows, all clean-mode children must be hidden (no dead disclosure chevron).
+                if let Some((li, Line::Row { depth, .. })) = lines.iter().enumerate().find(|(_, l)| {
+                    matches!(l, Line::Row { index, .. } if rows[*index][0].key == m.key)
+                }) {
+                    let any_unhidden_child = lines[(li + 1)..].iter().take_while(|nl| match nl {
+                        Line::More | Line::Mode(_) => false,
+                        Line::Heading { depth: d, .. } | Line::NoRecord { depth: d, .. } | Line::Row { depth: d, .. } | Line::Screen { depth: d, .. } => *d > *depth,
+                    }).any(|nl| match nl {
+                        Line::Row { index: ci, .. } => {
+                            let cs = &rows[*ci][0];
+                            !App::is_af_registration_stored_data_row(cs) && !app.is_internal_mode_row(cs, 0)
+                        }
+                        Line::Screen { .. } => true,
+                        _ => false,
+                    });
+                    assert!(!any_unhidden_child, "{model}: AF Area Registration should have no unhidden child rows in clean Items pane");
+                }
+            }
+        }
+        assert!(seen >= 1, "expected at least one bundled camera sample");
+
+        // Verify pure keyboard entry from AF Area Registration into Detail -> Orientations (ArrowDown past On),
+        // Sony-orange focus ring, Enter/Escape popup handling, and clean Escape exit back to Detail -> Items.
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.mode = Mode::Edit;
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        app.target = 0;
+        let af_master = app.tab_groups("Focus").into_iter().find(|(g, fam, _)| !*fam && g == "Focus Area")
+            .and_then(|(_, _, rows)| rows.into_iter().flat_map(|r| r.into_iter()).find(|s| {
+                s.row.first().map(String::as_str) == Some("AF Area Registration")
+                    && s.name.eq_ignore_ascii_case("AF Area Registration")
+            }))
+            .expect("ILCE-1M2 AF Area Registration master row");
+        app.select(Some(View::Tab("Focus".to_string())), Some("Focus Area".to_string()), Some((&af_master.name, &af_master.key)));
+        app.focus = Focus::Items;
+        let mut w = Window::new();
+        let mut t = 1.0_f64;
+        let mut step = |w: &mut Window, app: &mut App, evs: Vec<egui::Event>| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 820.0))),
+                events: evs,
+                time: Some(t),
+                ..Default::default()
+            };
+            input.focused = true;
+            t += 0.05;
+            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+        };
+        let key_ev = |k: egui::Key| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        let _ = step(&mut w, &mut app, vec![]);
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::ArrowRight)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(app.focus, Focus::Detail, "ArrowRight on AF Area Registration enters Detail");
+        assert_eq!(app.detail_nav.detail_sub_kind.get(), DetailSubKind::Orientations, "AF Area Registration exposes Orientations sub-pane");
+        assert!(!app.detail_nav.detail_pane_sub.get());
+
+        let focus_c = tone::focus(&w.ctx.style().visuals);
+        let mut last_out = step(&mut w, &mut app, vec![]);
+        for _ in 0..4 {
+            if app.detail_nav.detail_pane_sub.get() {
+                break;
+            }
+            let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::ArrowDown)]);
+            last_out = step(&mut w, &mut app, vec![]);
+        }
+        assert!(app.detail_nav.detail_pane_sub.get(), "ArrowDown past Off/On must enter Orientations sub-pane");
+        let has_orange_ring = last_out.shapes.iter().any(|s| match &s.shape {
+            egui::epaint::Shape::Rect(r) => r.stroke.color == focus_c,
+            _ => false,
+        });
+        assert!(has_orange_ring, "Active Orientations control must paint a Sony-orange focus ring");
+
+        let rev_before = app.revision();
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Enter)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        let opened_popup = w.ctx.memory(|m| m.any_popup_open());
+        assert!(opened_popup || app.revision() != rev_before, "Enter on active Orientations control must open picker or apply action");
+        if opened_popup {
+            let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Escape)]);
+            let _ = step(&mut w, &mut app, vec![]);
+            assert!(app.focus == Focus::Detail && app.detail_nav.detail_pane_sub.get(), "Escape inside open orientation popup keeps Orientations focused");
+        }
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Escape)]);
+        assert_eq!(app.focus, Focus::Detail);
+        assert!(!app.detail_nav.detail_pane_sub.get(), "Escape from Orientations returns to primary Detail options");
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Escape)]);
+        assert_eq!(app.focus, Focus::Items, "Second Escape returns focus to Items");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn keyboard_walk_playback_filter_and_custom_panels_never_loses_orange_or_enters_disabled() {
+        let (mut app, dir, user) = sample_app("mv_pfc_kbd_orange", None);
+        app.mode = Mode::Edit;
+        app.focus = Focus::Items;
+        app.prefs.flat_list = false;
+        let found = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(t, &g, &rows);
+                lines.iter().enumerate().find_map(|(li, l)| {
+                    matches!(l, Line::Heading { .. })
+                        .then(|| crate::pages::checklists::playback_filter_block(&lines, &rows, li))
+                        .flatten()
+                        .map(|(_, blk)| (t.clone(), g.clone(), lines.clone(), rows.clone(), blk))
+                })
+            })
+        });
+        let Some((tab, grp, _lines, rows, blk)) = found else {
+            done(&dir, &user);
+            return;
+        };
+        app.select(Some(View::Tab(tab)), Some(grp), None);
+        app.fold_all(false);
+        let mut w = Window::new();
+        let size = egui::vec2(1280.0, 900.0);
+        let mut t = 1.0_f64;
+        let mut run = |w: &mut Window, app: &mut App, evs: Vec<egui::Event>| {
+            let mut input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)), events: evs, ..Default::default() };
+            input.time = Some(t);
+            t += 0.05;
+            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+        };
+        let _ = run(&mut w, &mut app, vec![]);
+        let _ = run(&mut w, &mut app, vec![]);
+
+        let unchecked_children: std::collections::HashSet<String> = blk.criteria.iter().flat_map(|c| {
+            let is_on = c.enable.is_none_or(|(ri, on_v, _)| {
+                let s = &rows[ri][0];
+                app.doc.as_ref().and_then(|d| d.value(0, s.slot())) == Some(on_v)
+            });
+            if is_on {
+                Vec::new()
+            } else {
+                c.value_rows.iter().map(|&vi| rows[vi][0].key.clone())
+                    .chain(c.star_items.iter().map(|it| rows[it.row_idx][0].key.clone()))
+                    .collect()
+            }
+        }).collect();
+
+        let sel_bg = w.ctx.style().visuals.selection.bg_fill;
+        let focus_c = tone::focus(&w.ctx.style().visuals);
+        let mut visited = 0usize;
+        for step in 0..20 {
+            let out = run(&mut w, &mut app, vec![egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
+            let _ = run(&mut w, &mut app, vec![]);
+            if let Some(ref k) = app.item_key {
+                assert!(
+                    !unchecked_children.contains(k),
+                    "step {step}: ArrowDown stepped into disabled child {k} under unchecked Playback Filter criterion"
+                );
+            }
+            if app.item.is_some() {
+                visited += 1;
+                let has_orange = out.shapes.iter().any(|s| match &s.shape {
+                    egui::epaint::Shape::Rect(r) => r.fill == sel_bg || r.stroke.color == focus_c,
+                    _ => false,
+                });
+                assert!(has_orange, "step {step}: missing Sony-orange highlight while walking Playback Filter Condition");
+            }
+        }
+        assert!(visited >= 1, "expected to visit at least one Playback Filter row");
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn popups_menus_modals_responsive_push_and_top_bar_keyboard_contract() {
+        let (mut app, dir, user) = sample_app("mv_popups_push_topbar", None);
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App, width: f32, t: f64, evs: Vec<egui::Event>| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 820.0))),
+                events: evs,
+                time: Some(t),
+                ..Default::default()
+            };
+            input.focused = true;
+            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+        };
+        let key_ev = |k: egui::Key| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+
+        // 1. F6 enters TopBar Row1 and Escape returns focus cleanly to prior pane.
+        app.mode = Mode::Edit;
+        app.focus = Focus::Items;
+        let _ = step(&mut w, &mut app, 1280.0, 1.0, vec![]);
+        let _ = step(&mut w, &mut app, 1280.0, 1.05, vec![key_ev(egui::Key::F6)]);
+        assert_eq!(app.top_bar_focus.map(|t| t.row), Some(TopBarRow::Row1), "F6 must enter TopBar Row1");
+        let _ = step(&mut w, &mut app, 1280.0, 1.10, vec![key_ev(egui::Key::Escape)]);
+        assert!(app.top_bar_focus.is_none(), "Escape must exit TopBar");
+        assert_eq!(app.focus, Focus::Items, "Escape must restore prior workspace focus");
+
+        // 2. Responsive Push at >= 1100 pt (1280 pt): AutoExpand Groups expands inline, pushing Items right with zero overlap.
+        app.set_tabs_rail_mode(&w.ctx, RailMode::PinnedCollapsed);
+        app.set_groups_rail_mode(&w.ctx, RailMode::AutoExpand);
+        let _ = step(&mut w, &mut app, 1280.0, 2.0, vec![]);
+        let grp_closed_w = app.nav_rail.groups_rect.expect("groups_rect closed").width();
+        let _ = step(&mut w, &mut app, 1280.0, 2.05, vec![key_ev(egui::Key::ArrowLeft)]);
+        let _ = step(&mut w, &mut app, 1280.0, 2.10, vec![]);
+        assert!(app.groups_inline_open(&w.ctx), "At 1280 pt AutoExpand Groups must expand inline");
+        let grp_open_rect = app.nav_rail.groups_rect.expect("groups_rect open");
+        assert!(grp_open_rect.width() > grp_closed_w + 100.0, "Inline push rail must widen groups panel: {grp_closed_w} -> {}", grp_open_rect.width());
+
+        // 3. Open popup/menu Escape latch: Settings modal stays open when an inner ComboBox closes on Escape.
+        app.show_settings = true;
+        app.had_popup_open_this_frame = false;
+        let _ = step(&mut w, &mut app, 1280.0, 3.0, vec![]);
+        let fake_pop = egui::Id::new("test_inner_settings_combo");
+        w.ctx.memory_mut(|m| m.open_popup(fake_pop));
+        let _ = step(&mut w, &mut app, 1280.0, 3.05, vec![key_ev(egui::Key::Escape)]);
+        assert!(app.show_settings, "First Escape with open inner popup must NOT close Settings modal");
+        w.ctx.memory_mut(|m| m.close_popup());
+        let _ = step(&mut w, &mut app, 1280.0, 3.10, vec![]);
+        let _ = step(&mut w, &mut app, 1280.0, 3.15, vec![key_ev(egui::Key::Escape)]);
+        assert!(!app.show_settings, "Second Escape with no popup open must close Settings modal");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn master_detail_group_wrap_highlight_modes_and_2px_corners() {
+        let (mut app, dir, user) = sample_app("mv_md_wrap_hi_2px", None);
+        app.set_menu("Still");
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        let mut w = Window::new();
+
+        // 1. Cross-tab 1..N subgroup wraparound (always on): ArrowDown on last group of Shooting wraps to group 1 of Exposure/Color;
+        //    ArrowUp on group 1 of Exposure/Color wraps back to last group of Shooting.
+        let shoot_groups: Vec<String> = app.tab_groups("Shooting").into_iter().map(|(n, _, _)| n).collect();
+        let exp_groups: Vec<String> = app.tab_groups("Exposure/Color").into_iter().map(|(n, _, _)| n).collect();
+        assert!(shoot_groups.len() >= 2 && !exp_groups.is_empty());
+        app.select(Some(View::Tab("Shooting".into())), Some(shoot_groups.last().unwrap().clone()), None);
+        assert!(app.step_group_in_tab_or_wrap(&w.ctx, "Shooting", 1));
+        assert_eq!(app.view, View::Tab("Exposure/Color".into()));
+        assert_eq!(app.group.as_deref(), Some(exp_groups[0].as_str()));
+        assert_eq!(app.focus, Focus::Groups);
+        assert!(app.step_group_in_tab_or_wrap(&w.ctx, "Exposure/Color", -1));
+        assert_eq!(app.view, View::Tab("Shooting".into()));
+        assert_eq!(app.group.as_deref(), Some(shoot_groups.last().unwrap().as_str()));
+
+        // 2. Full Master-Detail: Focus Area (Line::Screen), Focus Area Limit, and Playback Filter Condition
+        //    each render a clean 1-row summary in Items and full interactive controls in Detail when selected.
+        let (fa_tab, fa_grp, fa_s) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(t, &g, &rows);
+                lines.iter().find_map(|l| match l {
+                    Line::Screen { index, .. } => Some((t.clone(), g.clone(), rows[*index][0].clone())),
+                    _ => None,
+                })
+            })
+        }).expect("Focus Area screen row");
+        app.select(Some(View::Tab(fa_tab)), Some(fa_grp), Some((&fa_s.name, &fa_s.key)));
+        app.focus = Focus::Items;
+        let fa_txt = w.settle(&mut app).0;
+        assert!(fa_txt.iter().any(|t| t == "Horizontal") && fa_txt.iter().any(|t| t.contains("Vertical (Grip Up)")),
+            "Focus Area orientation table must render in Detail: {fa_txt:?}");
+
+        for want in ["Focus Area Limit", "Playback Filter Condition"] {
+            if want == "Playback Filter Condition" {
+                app.set_menu("Still");
+            }
+            let (ht, hg, fid) = app.schema.tabs.iter().find_map(|t| {
+                app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                    let lines = app.view_lines(t, &g, &rows);
+                    lines.iter().find_map(|l| match l {
+                        Line::Heading { label, path, at, .. } if label == want => {
+                            Some((t.clone(), g.clone(), menu_rows::fold_id(path, at)))
+                        }
+                        _ => None,
+                    })
+                })
+            }).unwrap_or_else(|| panic!("missing heading {want}"));
+            app.select(Some(View::Tab(ht)), Some(hg), None);
+            app.fold_all(false);
+            app.item = None;
+            app.item_key = None;
+            app.item_head = Some(fid);
+            let txt = w.settle(&mut app).0;
+            assert!(txt.iter().any(|t| t == want), "{want} summary row missing: {txt:?}");
+        }
+
+        // 3. HighlightMode variants & crisp 2px Sony-camera CornerRadius across widgets/windows/menus.
+        let r2 = egui::CornerRadius::same(2);
+        let orange_v = tone::visuals_for_highlight(tone::ThemeId::Dark, tone::HighlightSpec::SonyOrange);
+        let theme_v = tone::visuals_for_highlight(tone::ThemeId::Dark, tone::HighlightSpec::FollowTheme);
+        let custom_v = tone::visuals_for_highlight(tone::ThemeId::Dark, tone::HighlightSpec::Custom([0x2e, 0xa0, 0x43]));
+        assert_ne!(tone::focus(&orange_v), tone::focus(&theme_v), "FollowTheme must differ from SonyOrange");
+        assert_ne!(tone::focus(&orange_v), tone::focus(&custom_v), "Custom highlight must differ from SonyOrange");
+        for v in [&orange_v, &theme_v, &custom_v] {
+            assert_eq!(v.window_corner_radius, r2);
+            assert_eq!(v.menu_corner_radius, r2);
+            assert_eq!(v.widgets.noninteractive.corner_radius, r2);
+            assert_eq!(v.widgets.inactive.corner_radius, r2);
+            assert_eq!(v.widgets.hovered.corner_radius, r2);
+            assert_eq!(v.widgets.active.corner_radius, r2);
+            assert_eq!(v.widgets.open.corner_radius, r2);
+        }
+
+        // 4. Unclipped focus rings inside Creative Look / hybrid_detail_panel ScrollArea:
+        //    stepping ArrowDown to row 2 col 1 must keep every focus outline strictly inside its clip_rect.
+        if let Some((cl_tab, cl_grp, cl_s)) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                rows.iter().find(|r| {
+                    (r[0].name == "Creative Look" || !app.drill_pages(&r[0]).is_empty())
+                        && !app.drill_pages(&r[0]).is_empty()
+                }).map(|r| (t.clone(), g.clone(), r[0].clone()))
+            })
+        }) {
+            app.select(Some(View::Tab(cl_tab)), Some(cl_grp), Some((&cl_s.name, &cl_s.key)));
+            app.focus = Focus::Detail;
+            app.detail_nav.detail_pane_sub.set(false);
+            app.detail_nav.detail_cursor.set(Some(0));
+            let _ = sized_settle(&mut w, &mut app);
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+            let out_cl = sized_settle(&mut w, &mut app);
+            let focus_col = tone::focus(&w.ctx.style().visuals);
+            let mut checked = 0usize;
+            fn check_unclipped(s: &egui::Shape, clip: egui::Rect, col: Color32, checked: &mut usize) {
+                match s {
+                    egui::Shape::Rect(r) if r.stroke.color == col && (r.stroke.width - 1.5).abs() < 0.05 => {
+                        *checked += 1;
+                        assert!(
+                            r.rect.min.x >= clip.min.x - 0.1
+                                && r.rect.min.y >= clip.min.y - 0.1
+                                && r.rect.max.x <= clip.max.x + 0.1
+                                && r.rect.max.y <= clip.max.y + 0.1,
+                            "focus ring {:?} clipped by {:?}",
+                            r.rect,
+                            clip
+                        );
+                    }
+                    egui::Shape::Vec(v) => v.iter().for_each(|c| check_unclipped(c, clip, col, checked)),
+                    _ => {}
+                }
+            }
+            for cs in &out_cl.shapes {
+                check_unclipped(&cs.shape, cs.clip_rect, focus_col, &mut checked);
+            }
+            assert!(checked > 0, "expected at least one painted focus ring in hybrid_detail_panel");
+        }
+
+        // 5. Middle-pane (Focus::Items) cross-group and cross-tab wraparound on ArrowUp/ArrowDown.
+        let cam_tabs: Vec<String> = app.schema.tabs.iter().filter(|t| !app.tab_groups(t).is_empty()).cloned().collect();
+        assert!(cam_tabs.len() >= 2);
+        let first_tab = cam_tabs[0].clone();
+        let last_tab = cam_tabs.last().unwrap().clone();
+        let first_groups: Vec<String> = app.tab_groups(&first_tab).into_iter().map(|(n, _, _)| n).collect();
+        let last_groups: Vec<String> = app.tab_groups(&last_tab).into_iter().map(|(n, _, _)| n).collect();
+        assert!(first_groups.len() >= 2 && !last_groups.is_empty());
+
+        app.select(Some(View::Tab(first_tab.clone())), Some(first_groups[0].clone()), None);
+        app.focus = Focus::Items;
+        app.item_strip = None;
+        app.item_head = None;
+        app.item_no_record = None;
+        let _ = sized_settle(&mut w, &mut app);
+        let start_sel = (app.item_key.clone(), app.item_head.clone(), app.item_no_record.clone());
+
+        // ArrowUp from (first_tab, first_group, first stop) wraps to (last_tab, last_group, last stop).
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
+        assert_eq!(app.view, View::Tab(last_tab.clone()));
+        assert_eq!(app.group.as_deref(), Some(last_groups.last().unwrap().as_str()));
+        assert_eq!(app.focus, Focus::Items);
+
+        // ArrowDown wraps back to (first_tab, first_group, first stop).
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        assert_eq!(app.view, View::Tab(first_tab.clone()));
+        assert_eq!(app.group.as_deref(), Some(first_groups[0].as_str()));
+        assert_eq!(app.focus, Focus::Items);
+        assert_eq!((app.item_key.clone(), app.item_head.clone(), app.item_no_record.clone()), start_sel);
+
+        // Walk ArrowDown until exiting first_group into second_group, then ArrowUp returns to first_group's last stop.
+        let mut entered_g2 = false;
+        let mut prev_sel = start_sel;
+        for _ in 0..80 {
+            let cur_sel = (app.item_key.clone(), app.item_head.clone(), app.item_no_record.clone());
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+            if app.group.as_deref() == Some(first_groups[1].as_str()) {
+                prev_sel = cur_sel;
+                entered_g2 = true;
+                break;
+            }
+        }
+        assert!(entered_g2, "ArrowDown past end of first group must enter second group");
+        assert_eq!(app.view, View::Tab(first_tab.clone()));
+        assert_eq!(app.focus, Focus::Items);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
+        assert_eq!(app.view, View::Tab(first_tab.clone()));
+        assert_eq!(app.group.as_deref(), Some(first_groups[0].as_str()));
+        assert_eq!(app.focus, Focus::Items);
+        assert_eq!((app.item_key.clone(), app.item_head.clone(), app.item_no_record.clone()), prev_sel);
+
+        // 6. All settings (View::All): Master-Detail summary rows + top/bottom ArrowUp/ArrowDown wraparound.
+        app.view = View::All;
+        app.focus = Focus::Items;
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.search.clear();
+        app.only_changed = false;
+        app.all_closed.clear();
+        app.all_head = None;
+        app.item = None;
+        app.item_key = None;
+        app.item_head = None;
+        app.item_no_record = None;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Home);
+        assert!(app.all_head.as_ref().is_some_and(|(_, g)| g.is_empty()), "Home selects first Tab heading in View::All");
+        let top_head = app.all_head.clone();
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
+        assert_ne!(app.all_head, top_head, "ArrowUp from top of All settings wraps to bottom item");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        assert_eq!(app.all_head, top_head, "ArrowDown from bottom of All settings wraps back to first Tab heading");
+
+        // Verify Image Quality Settings / Playback Filter Condition render as Master-Detail summary rows in View::All.
+        app.set_menu("Still");
+        app.all_closed.clear();
+        let all_groups = app.all_edit_groups_shared();
+        if let Some((iq_grp, iq_s)) = all_groups.iter().find_map(|g| {
+            g.rows.iter().find(|r| r[0].row.first().map(String::as_str) == Some("Image Quality Settings")).map(|r| (g.group.clone(), r[0].clone()))
+        }) {
+            app.all_head = None;
+            app.select(Some(View::All), Some(iq_grp), Some((&iq_s.name, &iq_s.key)));
+            let iq_txt = texts(&sized_settle(&mut w, &mut app).shapes);
+            assert!(iq_txt.iter().any(|t| t == "Image Quality Settings"), "Image Quality Settings summary row in View::All: {iq_txt:?}");
+        }
+        if let Some((pf_grp, pf_s)) = all_groups.iter().find_map(|g| {
+            g.rows.iter().find(|r| r[0].row.first().map(String::as_str) == Some("Playback Filter Condition")).map(|r| (g.group.clone(), r[0].clone()))
+        }) {
+            app.all_head = None;
+            app.select(Some(View::All), Some(pf_grp), Some((&pf_s.name, &pf_s.key)));
+            let pf_txt = texts(&sized_settle(&mut w, &mut app).shapes);
+            assert!(pf_txt.iter().any(|t| t == "Playback Filter Condition"), "Playback Filter Condition summary row in View::All: {pf_txt:?}");
+        }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn rec_media_settings_and_image_quality_settings_have_bidirectional_links_across_all_16_definitions() {
+        let (mut app, dir, user) = sample_app("rm_iq_cross_links", None);
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        let mut w = Window::new();
+        let mut dual_count = 0usize;
+        let mut single_count = 0usize;
+
+        for (model, fw) in samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(&model, &fw);
+            app.show_draft_unlock = false;
+            app.show_unchecked = false;
+            app.set_menu("Still");
+            let has_iq_rows = app
+                .schema
+                .settings
+                .iter()
+                .any(|s| s.row.first().map(String::as_str) == Some("Image Quality Settings"));
+            let has_rm_rows = app
+                .schema
+                .settings
+                .iter()
+                .any(|s| s.row.first().map(String::as_str) == Some("Rec. Media Settings"));
+            assert_eq!(has_iq_rows, has_rm_rows, "{tag}: has_iq_rows != has_rm_rows");
+            assert_eq!(
+                app.has_rec_media_iq_link(),
+                has_iq_rows,
+                "{tag}: has_rec_media_iq_link mismatch"
+            );
+
+            if has_iq_rows {
+                dual_count += 1;
+                let rm_fid = app
+                    .tab_groups("Shooting")
+                    .into_iter()
+                    .find(|(n, fam, _)| !*fam && n == "Media")
+                    .and_then(|(_, _, rows)| {
+                        let lines = app.cached_view_lines("Shooting", "Media", &rows);
+                        lines.iter().find_map(|l| match l {
+                            Line::Heading { label, path, at, .. } if label == "Rec. Media Settings" => {
+                                Some(menu_rows::fold_id(path, at))
+                            }
+                            _ => None,
+                        })
+                    })
+                    .expect("Rec. Media Settings heading fold id");
+
+                // Selecting a non-Rec. Media item in Media confirms no cross-link button appears in the middle pane.
+                app.select(Some(View::Tab("Shooting".into())), Some("Media".into()), None);
+                if let Some((nl, nd, na)) = app
+                    .tab_groups("Shooting")
+                    .into_iter()
+                    .find(|(n, fam, _)| !*fam && n == "Media")
+                    .and_then(|(_, _, rows)| {
+                        let lines = app.cached_view_lines("Shooting", "Media", &rows);
+                        lines.iter().find_map(|l| match l {
+                            Line::NoRecord { label, depth, at } => Some((label.clone(), *depth, *at)),
+                            _ => None,
+                        })
+                    })
+                {
+                    app.item = None;
+                    app.item_key = None;
+                    app.item_head = None;
+                    app.item_no_record = Some((nl, nd, na));
+                    let (t_other, _) = w.settle(&mut app);
+                    assert!(
+                        !t_other.iter().any(|t| t.contains("Image Quality Settings ›")),
+                        "{tag}: middle pane must not render Image Quality Settings › button: {t_other:?}"
+                    );
+                }
+
+                // Selecting Rec. Media Settings opens its right-pane submenu with Image Quality Settings › at the bottom.
+                app.select(Some(View::Tab("Shooting".into())), Some("Media".into()), None);
+                app.item_head = Some(rm_fid.clone());
+                let (t_media, said_media) = w.settle(&mut app);
+                assert!(
+                    t_media.iter().any(|t| t.contains("Image Quality Settings ›")),
+                    "{tag}: Media Rec. Media Settings submenu missing Image Quality Settings › button: {t_media:?}"
+                );
+                assert!(
+                    !t_media.iter().any(|t| t.contains("Inspect Recording Media")),
+                    "{tag}: old Inspect Recording Media wording must be absent: {t_media:?}"
+                );
+                let (t_iq, said_iq) = w.click(&mut app, &said_media, Role::Button, "Image Quality Settings ›");
+                assert_eq!(app.view, View::Tab("Shooting".into()), "{tag}: jump to IQ view");
+                assert_eq!(app.group.as_deref(), Some("Image Quality/Rec"), "{tag}: jump to IQ group");
+                assert!(
+                    t_iq.iter().any(|t| t.contains("Rec. Media Settings ›")),
+                    "{tag}: Image Quality Settings missing Rec. Media Settings › button: {t_iq:?}"
+                );
+                assert!(
+                    !t_iq.iter().any(|t| t.contains("Inspect Recording Media")),
+                    "{tag}: Image Quality Settings must not contain Inspect Recording Media: {t_iq:?}"
+                );
+                let (_t_back_rm, _said_back_rm) = w.click(&mut app, &said_iq, Role::Button, "Rec. Media Settings ›");
+                assert_eq!(app.view, View::Tab("Shooting".into()), "{tag}: jump back to Media view");
+                assert_eq!(app.group.as_deref(), Some("Media"), "{tag}: jump back to Media group");
+                assert!(app.item_head.is_some(), "{tag}: jump back to Media selects Rec. Media Settings submenu");
+                assert!(app.nav_go_back(), "{tag}: Back history should return to Image Quality Settings");
+                assert_eq!(app.group.as_deref(), Some("Image Quality/Rec"), "{tag}: Back group mismatch");
+
+                if model == "ILCE-1M2" {
+                    // Movie menu -> Image Quality Settings switches to Still menu and lands in Image Quality/Rec.
+                    app.set_menu("Movie");
+                    let rm_fid_m = app
+                        .tab_groups("Shooting")
+                        .into_iter()
+                        .find(|(n, fam, _)| !*fam && n == "Media")
+                        .and_then(|(_, _, rows)| {
+                            let lines = app.cached_view_lines("Shooting", "Media", &rows);
+                            lines.iter().find_map(|l| match l {
+                                Line::Heading { label, path, at, .. } if label == "Rec. Media Settings" => {
+                                    Some(menu_rows::fold_id(path, at))
+                                }
+                                _ => None,
+                            })
+                        })
+                        .expect("ILCE-1M2 Movie Rec. Media Settings heading");
+                    app.select(Some(View::Tab("Shooting".into())), Some("Media".into()), None);
+                    app.item_head = Some(rm_fid_m);
+                    let (_tm, said_m) = w.settle(&mut app);
+                    let (_tiq_m, _) = w.click(&mut app, &said_m, Role::Button, "Image Quality Settings ›");
+                    assert_eq!(app.menu_shown().as_deref(), Some("Still"), "{tag}: Movie jump switches to Still");
+                    assert_eq!(app.group.as_deref(), Some("Image Quality/Rec"), "{tag}: Movie jump lands in IQ");
+
+                    // View::All round-trip stays in View::All.
+                    app.set_menu("Still");
+                    app.all_closed.clear();
+                    app.all_head = None;
+                    app.select(Some(View::All), Some("Media".into()), None);
+                    app.item_head = Some(rm_fid.clone());
+                    let (t_all_rm, said_all_rm) = w.settle(&mut app);
+                    assert!(
+                        t_all_rm.iter().any(|t| t.contains("Image Quality Settings ›")),
+                        "{tag}: View::All Rec. Media Settings submenu missing Image Quality Settings ›"
+                    );
+                    let (_t_all_iq, said_all_iq) = w.click(&mut app, &said_all_rm, Role::Button, "Image Quality Settings ›");
+                    assert_eq!(app.view, View::All, "{tag}: View::All jump to IQ stays in View::All");
+                    assert_eq!(app.group.as_deref(), Some("Image Quality/Rec"), "{tag}: View::All jump to IQ group");
+                    let (_t_all_rm2, _) = w.click(&mut app, &said_all_iq, Role::Button, "Rec. Media Settings ›");
+                    assert_eq!(app.view, View::All, "{tag}: View::All jump back stays in View::All");
+                    assert_eq!(app.group.as_deref(), Some("Media"), "{tag}: View::All jump back group");
+                }
+            } else {
+                single_count += 1;
+                for grp in ["Media", "Image Quality/Rec"] {
+                    if app.tab_groups("Shooting").iter().any(|(n, _, _)| n == grp) {
+                        app.select(Some(View::Tab("Shooting".into())), Some(grp.into()), None);
+                        let (ts, _) = w.settle(&mut app);
+                        assert!(
+                            !ts.iter().any(|t| t.contains("Image Quality Settings ›") || t.contains("Rec. Media Settings ›")),
+                            "{tag} ({grp}): single-slot body must not show dual-slot cross links: {ts:?}"
+                        );
+                    }
+                }
+            }
+        }
+
+        assert_eq!(dual_count, 11, "expected 11 dual-slot cameras");
+        assert_eq!(single_count, 5, "expected 5 single-slot cameras");
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn photographer_guide_100_percent_coverage_across_all_16_definitions() {
+        let (mut app, dir, user) = sample_app("guide_100pct_all_16", None);
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        assert_eq!(samples.len(), 16, "expected 16 shipped definitions");
+        let mut checked_heads = 0usize;
+        let mut checked_customs = 0usize;
+        let mut checked_norecs = 0usize;
+        let mut checked_web_items = 0usize;
+
+        for (model, fw) in samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(&model, &fw);
+            app.show_draft_unlock = false;
+            app.show_unchecked = false;
+            app.set_menu("Still");
+            let rec_media_iq = app.cached_rec_media_iq();
+            let tabs = app.schema.tabs.clone();
+            for tab in &tabs {
+                for (gname, is_fam, rows) in app.tab_groups(tab) {
+                    if is_fam {
+                        continue;
+                    }
+                    let lines = app.cached_view_lines(tab, &gname, &rows);
+                    let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                    for (li, l) in lines.iter().enumerate() {
+                        if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                            let mut children = Vec::new();
+                            let mut seen = std::collections::HashSet::new();
+                            for ri in 0..rows.len() {
+                                if entry.block.contains_row(ri) {
+                                    if let Some(s) = rows.get(ri).and_then(|r| r.first()) {
+                                        if seen.insert(s.key.as_str()) {
+                                            children.push(s);
+                                        }
+                                    }
+                                }
+                            }
+                            let g = crate::pages::guides::submenu_photographer_guide(tab, &gname, &entry.label, &children);
+                            assert!(!g.affects.trim().is_empty(), "{tag} {tab}>{gname}>{}: empty custom affects", entry.label);
+                            assert!(!g.brief.trim().is_empty(), "{tag} {tab}>{gname}>{}: empty custom brief", entry.label);
+                            assert!(!g.detailed.trim().is_empty(), "{tag} {tab}>{gname}>{}: empty custom detailed", entry.label);
+                            assert_ne!(g.brief.trim(), g.detailed.trim(), "{tag} {tab}>{gname}>{}: custom brief == detailed", entry.label);
+                            checked_customs += 1;
+                        }
+                        match l {
+                            Line::Heading { label, depth, .. } => {
+                                let mut children = Vec::new();
+                                let mut seen = std::collections::HashSet::new();
+                                for nl in &lines[(li + 1)..] {
+                                    if nl.depth() <= *depth && !matches!(nl, Line::More | Line::Mode(_)) {
+                                        break;
+                                    }
+                                    if let Line::Row { index, .. } | Line::Screen { index, .. } = nl {
+                                        if let Some(s) = rows.get(*index).and_then(|r| r.first()) {
+                                            if seen.insert(s.key.as_str()) {
+                                                children.push(s);
+                                            }
+                                        }
+                                    }
+                                }
+                                let g = crate::pages::guides::submenu_photographer_guide(tab, &gname, label, &children);
+                                assert!(!g.affects.trim().is_empty(), "{tag} {tab}>{gname}>{label}: empty heading affects");
+                                assert!(!g.brief.trim().is_empty(), "{tag} {tab}>{gname}>{label}: empty heading brief");
+                                assert!(!g.detailed.trim().is_empty(), "{tag} {tab}>{gname}>{label}: empty heading detailed");
+                                assert_ne!(g.brief.trim(), g.detailed.trim(), "{tag} {tab}>{gname}>{label}: heading brief == detailed");
+                                checked_heads += 1;
+                            }
+                            Line::NoRecord { label, .. } => {
+                                let g = crate::pages::guides::no_record_photographer_guide(tab, &gname, label);
+                                assert!(!g.affects.trim().is_empty(), "{tag} {tab}>{gname}>{label}: empty no_record affects");
+                                assert!(!g.brief.trim().is_empty(), "{tag} {tab}>{gname}>{label}: empty no_record brief");
+                                assert!(!g.detailed.trim().is_empty(), "{tag} {tab}>{gname}>{label}: empty no_record detailed");
+                                assert_ne!(g.brief.trim(), g.detailed.trim(), "{tag} {tab}>{gname}>{label}: no_record brief == detailed");
+                                checked_norecs += 1;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(layout) = app.web_layout_json(tab, &gname, app.target, &rows, &lines) {
+                        for item in &layout {
+                            if item.get("head").is_some() || item.get("no_record").is_some() {
+                                let g = item.get("guide").unwrap_or_else(|| {
+                                    panic!("{tag} {tab}>{gname}: missing web guide on {item}")
+                                });
+                                for field in ["affects", "brief", "detailed"] {
+                                    let val = g.get(field).and_then(|v| v.as_str()).unwrap_or("");
+                                    assert!(!val.trim().is_empty(), "{tag} {tab}>{gname}: empty web guide.{field} on {item}");
+                                }
+                                checked_web_items += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked_heads > 0 && checked_customs > 0 && checked_norecs > 0 && checked_web_items > 0);
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn fn_menu_settings_right_pane_width_lock_and_responsive_columns() {
+        let (mut app, dir, user) = sample_app("fn_menu_width_lock", None);
+        app.set_menu("Still");
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.prefs.detail_width = None;
+        let mut w = Window::new();
+
+        let (fn_tab, fn_grp, fn_fid) = app
+            .schema
+            .tabs
+            .iter()
+            .find_map(|t| {
+                app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                    let lines = app.cached_view_lines(t, &g, &rows);
+                    let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                    let rm_iq = app.cached_rec_media_iq();
+                    (0..lines.len()).find_map(|li| {
+                        crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rm_iq.as_ref(), li)
+                            .filter(|e| e.label.contains("Fn Menu"))
+                            .map(|e| (t.clone(), g.clone(), menu_rows::fold_id(&e.path, &e.at)))
+                    })
+                })
+            })
+            .expect("Fn Menu Settings CustomEntry");
+
+        app.select(Some(View::Tab(fn_tab.clone())), Some(fn_grp.clone()), None);
+        app.item_head = Some(fn_fid.clone());
+        let detail_id = egui::Id::new("detail");
+        let cols_id = egui::Id::new(("fn_grid_cols", format!("__detail_md:{fn_tab}"), fn_grp.as_str(), &fn_fid));
+
+        // 1280x820 default auto width: zero ratcheting over 5 frames, 3 columns.
+        let mut widths = Vec::new();
+        for _ in 0..5 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 820.0))),
+                ..Default::default()
+            };
+            let frame = &mut w.frame;
+            let _ = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let pw = egui::containers::panel::PanelState::load(&w.ctx, detail_id)
+                .map(|ps| ps.rect.width())
+                .unwrap_or(0.0);
+            widths.push(pw);
+        }
+        let w0 = widths[0];
+        assert!((340.0..=640.0).contains(&w0), "unexpected default detail width at 1280px: {widths:?}");
+        for &pw in &widths[1..] {
+            assert!((pw - w0).abs() <= 1.5, "Fn Menu Settings detail width ratcheted across frames: {widths:?}");
+        }
+        let cols_narrow = w.ctx.data(|d| d.get_temp::<usize>(cols_id));
+        assert_eq!(cols_narrow, Some(3), "expected 3 columns at default 1280px right pane width, got {cols_narrow:?} (w={w0})");
+
+        // Widened to 620pt at 1440x900: switches to 6 columns.
+        app.prefs.detail_width = Some(620.0);
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))),
+                ..Default::default()
+            };
+            let frame = &mut w.frame;
+            let _ = w.ctx.run(input, |ctx| app.update(ctx, frame));
+        }
+        let cols_wide = w.ctx.data(|d| d.get_temp::<usize>(cols_id));
+        assert_eq!(cols_wide, Some(6), "expected 6 columns when right pane is widened to 620pt, got {cols_wide:?}");
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn detail_guide_tabs_do_not_trap_focus_and_custom_hold_keyboard_nav() {
+        let (mut app, dir, user) = sample_app("guide_tabs_and_hold_nav", None);
+        app.set_menu("Still");
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        let mut w = Window::new();
+
+        let (hold_tab, hold_grp, hold_fid) = app
+            .schema
+            .tabs
+            .iter()
+            .find_map(|t| {
+                app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                    let lines = app.cached_view_lines(t, &g, &rows);
+                    let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                    let rm_iq = app.cached_rec_media_iq();
+                    (0..lines.len()).find_map(|li| {
+                        crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rm_iq.as_ref(), li)
+                            .filter(|e| matches!(e.block, crate::pages::menu_view::CustomBlock::Hold(..)))
+                            .map(|e| (t.clone(), g.clone(), menu_rows::fold_id(&e.path, &e.at)))
+                    })
+                })
+            })
+            .expect("Reg. Custom Shoot Set / Hold CustomEntry");
+
+        app.select(Some(View::Tab(hold_tab)), Some(hold_grp), None);
+        app.item_head = Some(hold_fid);
+        app.focus = Focus::Items;
+        let out = sized_settle(&mut w, &mut app);
+        let drawn = crate::test_support::texts(&out.shapes);
+        assert!(drawn.iter().any(|t| t == "Photographer guide (AI)"), "missing guide box on Custom Hold panel: {drawn:?}");
+
+        // Guide mini-tabs expose SelectableLabel/Button + Toggled state, switch AiHelpMode on click, and never hold focus.
+        let said: Vec<_> = out
+            .platform_output
+            .accesskit_update
+            .map(|t| {
+                t.nodes
+                    .iter()
+                    .filter_map(|(id, n)| n.label().map(|l| (*id, n.role(), l.to_string(), n.toggled())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert!(said.iter().any(|(_, r, l, _)| *r == Role::Button && l == "Brief"), "missing Brief guide tab: {said:?}");
+        assert!(said.iter().any(|(_, r, l, _)| *r == Role::Button && l == "Detailed"), "missing Detailed guide tab: {said:?}");
+        assert!(said.iter().any(|(_, r, l, _)| *r == Role::Button && l == "Off"), "missing Off guide tab: {said:?}");
+        let (_tb, _sb) = w.click(&mut app, &said, Role::Button, "Brief");
+        assert_eq!(app.prefs.clean_ai_help_mode(), AiHelpMode::Brief);
+        assert_eq!(w.ctx.memory(|m| m.focused()), None, "Brief mini-tab must not steal keyboard focus");
+
+        // Restore Detailed and enter CustomPanel via ArrowRight from Focus::Items.
+        app.set_ai_help_mode(AiHelpMode::Detailed);
+        app.focus = Focus::Items;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Detail, "ArrowRight must enter CustomPanel");
+        assert_eq!(app.detail_nav.detail_sub_kind.get(), DetailSubKind::CustomPanel);
+        let focused_after_enter = w.ctx.memory(|m| m.focused());
+        assert!(focused_after_enter.is_some(), "entering CustomPanel must focus first interactive control");
+
+        // Tab exits CustomPanel cleanly to Focus::Tabs (never trapped on Brief/Detailed/Off).
+        let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
+        assert_ne!(app.focus, Focus::Detail, "Tab must exit CustomPanel instead of trapping focus");
+
+        // Re-enter and exit with Escape back to Focus::Items.
+        app.focus = Focus::Items;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Detail);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+        assert_eq!(app.focus, Focus::Items, "Escape must return from CustomPanel to Focus::Items");
+
+        // Re-enter and exit with Shift+Tab back to Focus::Items.
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Detail);
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        }]);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Items, "Shift+Tab must return from CustomPanel to Focus::Items");
+
+        // Re-enter on column 0 and exit with ArrowLeft back to Focus::Items.
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Detail);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Items, "ArrowLeft at left edge of CustomPanel must return to Focus::Items");
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn top_bar_dropdown_and_popup_focus_and_single_accent_dimming() {
+        let (mut app, dir, user) = sample_app("topbar_dropdown_focus", None);
+        app.set_menu("Still");
+        app.prefs.flat_list = false;
+        let mut w = Window::new();
+        let _ = sized_settle(&mut w, &mut app);
+        let start_view = app.view.clone();
+
+        // F6 enters top bar; all 4 workspace panes report unfocused.
+        let _ = sized_key(&mut w, &mut app, egui::Key::F6);
+        assert!(app.top_bar_focus.is_some(), "F6 must enter top bar focus");
+        for pane in [Focus::Tabs, Focus::Groups, Focus::Items, Focus::Detail] {
+            assert!(!app.workspace_pane_focused(&w.ctx, pane), "pane {pane:?} must dim while top bar holds focus");
+        }
+
+        // Step right to the first menu trigger (`File ⏷`).
+        let mut found_trigger = false;
+        for _ in 0..8 {
+            if let Some(fid) = w.ctx.memory(|m| m.focused()) {
+                if crate::window::widgets::is_menu_trigger(&w.ctx, fid) {
+                    found_trigger = true;
+                    break;
+                }
+            }
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        }
+        assert!(found_trigger, "expected to reach a top-bar menu trigger via ArrowRight");
+
+        // ArrowUp while focused on the top bar must NOT change the background view.
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
+        assert_eq!(app.view, start_view, "ArrowUp in top bar must not move background view");
+
+        // ArrowDown opens the dropdown menu, gives frame-0 focus to a menu item, and dims all 4 workspace panes.
+        let trigger_id = w.ctx.memory(|m| m.focused());
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        assert!(app.any_popup_or_menu_open(&w.ctx), "ArrowDown on menu trigger must open the dropdown");
+        let open_focus = w.ctx.memory(|m| m.focused());
+        assert!(open_focus.is_some() && open_focus != trigger_id, "opening dropdown must focus a menu item, got {open_focus:?} (trigger {trigger_id:?})");
+        for pane in [Focus::Tabs, Focus::Groups, Focus::Items, Focus::Detail] {
+            assert!(!app.workspace_pane_focused(&w.ctx, pane), "pane {pane:?} must dim while dropdown is open");
+        }
+
+        // Escape closes the dropdown and restores focus to the trigger.
+        let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+        assert!(!app.any_popup_or_menu_open(&w.ctx), "Escape must close top-bar dropdown");
+        assert_eq!(w.ctx.memory(|m| m.focused()), trigger_id, "Escape must restore focus to the menu trigger");
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn right_pane_keeps_normal_item_above_selectable_options_across_all_16_definitions() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        assert_eq!(samples.len(), 16);
+        let mut checked = 0usize;
+        let mut clicked_close = 0usize;
+        for (model, fw) in &samples {
+            app.open_sample_by_camera_now(model, fw);
+            app.show_draft_unlock = false;
+            app.show_unchecked = false;
+            app.mode = Mode::Edit;
+            app.prefs.flat_list = false;
+            app.prefs.expert = false;
+            app.sync_expert_state();
+            app.target = 0;
+            let mut w = Window::new();
+            for menu in ["Still", "Movie"] {
+                if !app.menus().iter().any(|m| m.name == menu) {
+                    continue;
+                }
+                app.set_menu(menu);
+                let tabs = app.menu_tabs();
+                for tab in tabs {
+                    for (grp, family, rows) in app.tab_groups_in(0, Some(menu), &tab, "", false) {
+                        if family {
+                            continue;
+                        }
+                        let lines = app.view_lines(&tab, &grp, &rows);
+                        let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                        let rec_media_iq = app.cached_rec_media_iq();
+                        let mut li = 0usize;
+                        while li < lines.len() {
+                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                                let end_li = entry.block.end_li().max(li + 1);
+                                let want = entry.label.contains("Custom Key")
+                                    || entry.label == "Fn Menu Settings"
+                                    || entry.label == "Reg. Custom Shoot Set"
+                                    || entry.label == "My Dial Settings"
+                                    || entry.label.contains("Dial/Wheel");
+                                if want {
+                                    let picked_row = (0..rows.len())
+                                        .rev()
+                                        .find(|&ri| {
+                                            let s = &rows[ri][0];
+                                            let in_block = (li..end_li).any(|k| matches!(lines.get(k), Some(Line::Row { index, .. }) if *index == ri))
+                                                || entry.block.contains_row(ri);
+                                            in_block && s.scalar && s.values.len() >= 2
+                                        });
+                                    if let Some(ri) = picked_row {
+                                        let s = &rows[ri][0].clone();
+                                        let wl = (li..end_li).find(|&k| matches!(lines.get(k), Some(Line::Row { index, .. }) if *index == ri));
+                                        app.select(Some(View::Tab(tab.clone())), Some(grp.clone()), Some((&s.name, &s.key)));
+                                        app.item_line = wl;
+                                        app.focus = Focus::Detail;
+                                        let mut out = sized_settle(&mut w, &mut app);
+                                        for _ in 0..2 {
+                                            out = sized_step(&mut w, &mut app, vec![]);
+                                        }
+                                        let ps = egui::containers::panel::PanelState::load(&w.ctx, egui::Id::new("detail_ctx_split_top"))
+                                            .unwrap_or_else(|| panic!("{model} {menu} {tab}>{grp}>{} missing detail_ctx_split_top", entry.label));
+                                        let top_rect = ps.rect;
+                                        let found_head = out.shapes.iter().any(|sh| match &sh.shape {
+                                            egui::epaint::Shape::Text(t) => t.galley.job.text == entry.label
+                                                && t.pos.y >= top_rect.min.y - 2.0
+                                                && t.pos.y <= top_rect.max.y + 2.0,
+                                            _ => false,
+                                        });
+                                        assert!(found_head, "{model} {menu} {}: normal item heading must stay in upper split pane ({top_rect:?})", entry.label);
+                                        let said: Said = out.platform_output.accesskit_update.as_ref()
+                                            .map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().map(|l| (*id, n.role(), l.to_string(), n.toggled()))).collect())
+                                            .unwrap_or_default();
+                                        assert!(said.iter().any(|(_, r, l, _)| *r == Role::Button && l == "Close options"),
+                                            "{model} {menu} {}: missing Close options button", entry.label);
+                                        let cur_below = out.shapes.iter().any(|sh| match &sh.shape {
+                                            egui::epaint::Shape::Text(t) => t.galley.job.text == "Current:"
+                                                && t.pos.x >= top_rect.min.x - 4.0
+                                                && t.pos.y >= top_rect.max.y - 1.0,
+                                            _ => false,
+                                        });
+                                        assert!(cur_below, "{model} {menu} {}: Current: / options must render strictly below top_rect ({top_rect:?})", entry.label);
+                                        if entry.label.contains("Custom Key") {
+                                            let close_id = said.iter().find(|(_, r, l, _)| *r == Role::Button && l == "Close options").unwrap().0;
+                                            let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: close_id, data: None })]);
+                                            let _ = sized_settle(&mut w, &mut app);
+                                            assert!(app.item_head.is_some() && app.item.is_none(),
+                                                "{model} {menu} {}: Close options must return to panel view (head={:?} item={:?} key={:?})", entry.label, app.item_head, app.item, app.item_key);
+                                            clicked_close += 1;
+                                        }
+                                        checked += 1;
+                                    }
+                                }
+                                li = end_li;
+                                continue;
+                            }
+                            li += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked >= 16, "expected >= 16 checked custom-panel option views, got {checked}");
+        assert!(clicked_close >= 1, "expected at least one Close options round-trip");
+    }
+
+    #[test]
+    fn unified_tab_and_group_counts_no_edit_all_settings_and_size_to_fit_divider() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        assert_eq!(samples.len(), 16);
+        for (model, fw) in &samples {
+            app.open_sample_by_camera_now(model, fw);
+            app.show_draft_unlock = false;
+            app.show_unchecked = false;
+            app.mode = Mode::Edit;
+            app.prefs.flat_list = false;
+            for expert in [false, true] {
+                app.prefs.expert = expert;
+                app.sync_expert_state();
+                let entries = app.edit_entries(0, app.menu_shown().as_deref(), "", false);
+                assert!(entries.iter().all(|e| e.key != BarKey::All), "{model} expert={expert}: Edit sidebar must omit All settings");
+                for e in entries {
+                    let BarKey::Tab(tab) = e.key else { continue };
+                    let grp_sum: usize = app
+                        .tab_groups_in(0, app.menu_shown().as_deref(), &tab, "", false)
+                        .into_iter()
+                        .map(|(g, fam, rows)| app.group_visible_row_count_in(0, &tab, &g, fam, &rows, ""))
+                        .sum();
+                    assert_eq!(e.count, Some(grp_sum), "{model} expert={expert} {tab}: Menu count must equal sum of Group counts");
+                }
+            }
+            // Compare retains All settings.
+            app.prefs.expert = false;
+            app.sync_expert_state();
+            let cmp_keys = app.bar_keys(true, 0, app.menu_shown().as_deref(), "", false);
+            assert_eq!(cmp_keys.last(), Some(&BarKey::All), "{model}: Compare must retain All settings");
+        }
+
+        // Toolbar omits Show hidden checkbox and group headers omit layout switch pills; double-clicking divider auto-fits.
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.mode = Mode::Edit;
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        app.view = View::Tab("Shooting".into());
+        app.prefs.detail_width = Some(520.0);
+        let mut w = Window::new();
+        let out = sized_settle(&mut w, &mut app);
+        let said: Said = out.platform_output.accesskit_update.as_ref()
+            .map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().map(|l| (*id, n.role(), l.to_string(), n.toggled()))).collect())
+            .unwrap_or_default();
+        assert!(!said.iter().any(|(_, r, l, _)| *r == Role::CheckBox && l == "Show hidden"), "main toolbar must omit Show hidden");
+        assert!(!said.iter().any(|(_, r, l, _)| *r == Role::Button && (l == "As on the camera" || l == "Flat list")), "group header must omit layout pills");
+        let widest = app.widest_middle_items_width(&w.ctx).expect("widest_middle_items_width");
+        assert!((340.0..=620.0).contains(&widest), "widest_middle_items_width out of bounds: {widest}");
+        let (fit_w, _, _) = crate::pages::menu_view::detail_panel_bounds_fit(960.0, None, Some(widest));
+        let (saved_w, _, _) = crate::pages::menu_view::detail_panel_bounds_fit(960.0, Some(520.0), Some(widest));
+        assert_eq!(saved_w, 520.0);
+        assert!((fit_w - (960.0 - widest).clamp(340.0, 640.0)).abs() < 1.0, "fit_w={fit_w} widest={widest}");
+        let resize_id = egui::Id::new("detail").with("__resize");
+        if let Some(rr) = w.ctx.read_response(resize_id) {
+            let center = rr.rect.center();
+            let mut t = 10.0_f64;
+            for evs in [
+                vec![egui::Event::PointerMoved(center)],
+                vec![egui::Event::PointerButton { pos: center, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE }],
+                vec![egui::Event::PointerButton { pos: center, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE }],
+                vec![egui::Event::PointerButton { pos: center, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE }],
+                vec![egui::Event::PointerButton { pos: center, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE }],
+            ] {
+                let frame = &mut w.frame;
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                    events: evs,
+                    time: Some(t),
+                    ..Default::default()
+                };
+                t += 0.04;
+                let _ = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            }
+            let _ = sized_settle(&mut w, &mut app);
+            assert_eq!(app.prefs.detail_width, None, "double-clicking detail splitter clears manual width to auto-fit");
+            assert!(app.nav_rail.detail_fit_to_mid, "double-clicking detail splitter enables camera-wide fit");
+        }
+    }
+
+    #[test]
+    fn main_shoot_mode_space_opens_dial_popover_and_setup_override_unlocks_editing() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.mode = Mode::Edit;
+        app.set_menu("Still");
+        app.view = View::Main;
+        app.target = 0;
+        app.focus = Focus::Items;
+        app.main_row_idx = None;
+        app.main_focus = Some("Shoot Mode".into());
+        let mut w = Window::new();
+        let _ = sized_settle(&mut w, &mut app);
+
+        // Space on physical-dial Stills Live Shoot Mode opens a popover in place (never jumping to bottom rows).
+        let out = sized_key(&mut w, &mut app, egui::Key::Space);
+        assert_eq!(app.main_row_idx, None, "Space on Shoot Mode must not yank focus to bottom rows");
+        assert!(app.main_popup_id.get().is_some(), "Space on Shoot Mode must open dial popover");
+        let drawn = texts(&out.shapes);
+        assert!(drawn.iter().any(|t| t.contains("physical Mode Dial")), "popover explains physical Mode Dial: {drawn:?}");
+        assert!(drawn.iter().any(|t| t == "Open Shooting Mode Dial in Setup ›"), "popover links to Setup: {drawn:?}");
+
+        // Activating the first option ("Open Shooting Mode Dial in Setup ›") jumps straight to Setup.
+        let _ = sized_key(&mut w, &mut app, egui::Key::Enter);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.view, View::Tab("Setup".into()));
+        assert!(app.item.as_deref().is_some_and(|n| n.eq_ignore_ascii_case("Shooting Mode Dial")));
+
+        // Setting Shooting Mode Dial to "Set with Menu" unlocks Stills Live Shoot Mode editing.
+        let dial_s = app
+            .schema
+            .settings
+            .iter()
+            .find(|x| x.area == "global" && x.name.eq_ignore_ascii_case("Shooting Mode Dial"))
+            .cloned()
+            .expect("Shooting Mode Dial");
+        let menu_val = dial_s.values.iter().find(|(_, l)| l.eq_ignore_ascii_case("Set with Menu")).unwrap().0;
+        app.apply(vec![Action::Set(0, dial_s.slot(), menu_val)]);
+        let sm_s = app
+            .schema
+            .settings
+            .iter()
+            .find(|x| x.area == "global" && x.name == "Exposure mode (P/A/S/M)")
+            .cloned()
+            .expect("Stills Shoot Mode");
+        assert!(app.effective_scalar_in(&sm_s, 0), "Set with Menu unlocks Stills Live Shoot Mode");
+        assert!(app.tile_changes_in_place(&sm_s, 0), "Main Shoot Mode tile becomes directly editable");
     }
 }

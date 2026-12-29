@@ -165,7 +165,7 @@ let state = null;
 // page: "main", "tab" or "edits"; a search (q) shows its results over any of them; menu: the camera's menu picked on
 // this page (null: the one the set edited opens on, as the editor says in `state.menu`), sent with each request that
 // lists rows, as `target` is, and kept nowhere else
-const view = { page: "main", tab: null, group: null, selKey: null, sub: null, target: 0, q: "", only: false, set: 0, focus: null, mode: "edit", menu: null };
+const view = { page: "main", tab: null, group: null, selKey: null, selMdKey: null, sub: null, target: 0, q: "", only: false, set: 0, focus: null, mode: "edit", menu: null };
 let drawn = null;          // what the page was last drawn for
 let loading = 0;           // the newest page request; answers to older ones are dropped
 let hits = null;           // settings the search found
@@ -258,6 +258,9 @@ const xp = {
   alsoReg: new Map(),                                         // a record an also-kept section holds -> the section's id (a jump opens it)
   subFocus: null,                                             // the sub-choice opened from elsewhere, marked beside its option, by key
   inspectOpt: new Map(),                                      // which drillable option's parameters are inspected per owner setting key
+  pendingGroupEdge: null,                                     // "first" | "last" when wrapping across numbered tabs from #groups
+  pendingFocusGroups: false,                                  // true when cross-tab wrap should keep keyboard focus inside #groups
+  pendingCentralEdge: null,                                   // "first" | "last" when wrapping across numbered tabs from #central
   inlineCache: new Map(),                                     // cached option_page payloads for inline inspector drawers
   camera: null, cameraKey: null,                              // the camera cards (`camera_cards`), the state's camera they follow
   sending: false,                                             // Write… is being opened: a second tap waits for it

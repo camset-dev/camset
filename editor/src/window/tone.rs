@@ -366,9 +366,9 @@ const CLASSIC_DARK: ThemePalette = from_spec(PaletteSpec {
     a_line: rgb(255, 255, 255),
     d_bg: rgb(43, 43, 43),
     d_fg: rgb(147, 147, 147),
-    sel_bg: rgb(0, 92, 128),
-    sel_fg: rgb(192, 222, 255),
-    focus: rgb(90, 170, 255),
+    sel_bg: rgb(170, 60, 20),
+    sel_fg: rgb(255, 255, 255),
+    focus: rgb(242, 118, 46),
     link: rgb(90, 170, 255),
     edit: rgb(255, 165, 0),
     differs: rgb(74, 52, 16),
@@ -393,7 +393,7 @@ const CLASSIC_DARK: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(200, 180, 120),
     um_warn: rgb(230, 120, 80),
     cmp_edited: rgb(88, 48, 4),
-    cmp_cursor: rgb(230, 230, 230),
+    cmp_cursor: rgb(255, 140, 60),
     cmp_map: rgb(38, 38, 38),
     ex_you: rgb(235, 235, 235),
 });
@@ -421,9 +421,9 @@ const CLASSIC_LIGHT: ThemePalette = from_spec(PaletteSpec {
     a_line: rgb(0, 0, 0),
     d_bg: rgb(239, 239, 239),
     d_fg: rgb(105, 105, 105),
-    sel_bg: rgb(144, 209, 255),
-    sel_fg: rgb(0, 80, 120),
-    focus: rgb(0, 98, 173),
+    sel_bg: rgb(255, 206, 176),
+    sel_fg: rgb(122, 36, 8),
+    focus: rgb(176, 56, 18),
     link: rgb(0, 98, 173),
     edit: rgb(150, 87, 0),
     differs: rgb(245, 230, 200),
@@ -448,7 +448,7 @@ const CLASSIC_LIGHT: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(112, 92, 36),
     um_warn: rgb(165, 64, 26),
     cmp_edited: rgb(247, 219, 182),
-    cmp_cursor: rgb(0, 0, 0),
+    cmp_cursor: rgb(160, 66, 22),
     cmp_map: rgb(230, 230, 230),
     ex_you: rgb(56, 56, 56),
 });
@@ -473,12 +473,12 @@ const GITHUB_DARK: ThemePalette = from_spec(PaletteSpec {
     h_line: rgb(158, 167, 177),
     a_bg: rgb(38, 44, 52),
     a_fg: rgb(255, 255, 255),
-    a_line: rgb(88, 166, 255),
+    a_line: rgb(242, 122, 52),
     d_bg: rgb(24, 29, 36),
     d_fg: rgb(142, 150, 160),
-    sel_bg: rgb(19, 68, 122),
-    sel_fg: rgb(210, 234, 255),
-    focus: rgb(88, 166, 255),
+    sel_bg: rgb(158, 58, 24),
+    sel_fg: rgb(255, 255, 255),
+    focus: rgb(242, 122, 52),
     link: rgb(88, 166, 255),
     edit: rgb(240, 156, 48),
     differs: rgb(64, 48, 18),
@@ -503,7 +503,7 @@ const GITHUB_DARK: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(218, 188, 114),
     um_warn: rgb(244, 134, 92),
     cmp_edited: rgb(78, 44, 10),
-    cmp_cursor: rgb(240, 246, 252),
+    cmp_cursor: rgb(255, 162, 86),
     cmp_map: rgb(28, 33, 40),
     ex_you: rgb(230, 237, 243),
 });
@@ -528,12 +528,12 @@ const ONE_DARK: ThemePalette = from_spec(PaletteSpec {
     h_line: rgb(166, 176, 194),
     a_bg: rgb(50, 56, 66),
     a_fg: rgb(255, 255, 255),
-    a_line: rgb(97, 175, 239),
+    a_line: rgb(242, 132, 68),
     d_bg: rgb(46, 50, 60),
     d_fg: rgb(156, 163, 175),
-    sel_bg: rgb(35, 84, 128),
-    sel_fg: rgb(214, 234, 255),
-    focus: rgb(97, 175, 239),
+    sel_bg: rgb(168, 66, 36),
+    sel_fg: rgb(255, 255, 255),
+    focus: rgb(242, 132, 68),
     link: rgb(97, 175, 239),
     edit: rgb(229, 172, 92),
     differs: rgb(74, 58, 32),
@@ -558,7 +558,7 @@ const ONE_DARK: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(220, 190, 126),
     um_warn: rgb(238, 142, 114),
     cmp_edited: rgb(88, 56, 22),
-    cmp_cursor: rgb(236, 240, 246),
+    cmp_cursor: rgb(238, 154, 96),
     cmp_map: rgb(47, 52, 62),
     ex_you: rgb(230, 235, 242),
 });
@@ -580,15 +580,15 @@ const DRACULA: ThemePalette = from_spec(PaletteSpec {
     w_fg: rgb(232, 234, 242),
     h_bg: rgb(78, 84, 108),
     h_fg: rgb(255, 255, 255),
-    h_line: rgb(189, 147, 249),
+    h_line: rgb(180, 188, 218),
     a_bg: rgb(52, 56, 74),
     a_fg: rgb(255, 255, 255),
-    a_line: rgb(189, 147, 249),
+    a_line: rgb(244, 128, 60),
     d_bg: rgb(48, 50, 64),
     d_fg: rgb(162, 170, 196),
-    sel_bg: rgb(82, 58, 134),
-    sel_fg: rgb(242, 234, 255),
-    focus: rgb(189, 147, 249),
+    sel_bg: rgb(164, 58, 28),
+    sel_fg: rgb(255, 255, 255),
+    focus: rgb(244, 128, 60),
     link: rgb(139, 233, 253),
     edit: rgb(255, 184, 108),
     differs: rgb(74, 56, 36),
@@ -613,7 +613,7 @@ const DRACULA: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(234, 214, 136),
     um_warn: rgb(255, 150, 132),
     cmp_edited: rgb(90, 56, 24),
-    cmp_cursor: rgb(248, 248, 242),
+    cmp_cursor: rgb(255, 148, 206),
     cmp_map: rgb(50, 53, 68),
     ex_you: rgb(240, 242, 248),
 });
@@ -635,15 +635,15 @@ const NORD: ThemePalette = from_spec(PaletteSpec {
     w_fg: rgb(229, 233, 240),
     h_bg: rgb(76, 86, 106),
     h_fg: rgb(255, 255, 255),
-    h_line: rgb(136, 192, 208),
+    h_line: rgb(172, 182, 198),
     a_bg: rgb(56, 64, 80),
     a_fg: rgb(255, 255, 255),
-    a_line: rgb(136, 192, 208),
+    a_line: rgb(240, 138, 80),
     d_bg: rgb(54, 60, 74),
     d_fg: rgb(172, 182, 198),
-    sel_bg: rgb(52, 92, 126),
-    sel_fg: rgb(232, 242, 252),
-    focus: rgb(136, 192, 208),
+    sel_bg: rgb(156, 68, 48),
+    sel_fg: rgb(255, 255, 255),
+    focus: rgb(240, 138, 80),
     link: rgb(136, 192, 208),
     edit: rgb(238, 178, 108),
     differs: rgb(78, 66, 40),
@@ -668,7 +668,7 @@ const NORD: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(230, 204, 146),
     um_warn: rgb(238, 156, 130),
     cmp_edited: rgb(88, 60, 32),
-    cmp_cursor: rgb(236, 239, 244),
+    cmp_cursor: rgb(236, 166, 122),
     cmp_map: rgb(54, 61, 76),
     ex_you: rgb(236, 239, 244),
 });
@@ -690,15 +690,15 @@ const TOKYO_NIGHT: ThemePalette = from_spec(PaletteSpec {
     w_fg: rgb(192, 202, 245),
     h_bg: rgb(56, 62, 89),
     h_fg: rgb(246, 248, 255),
-    h_line: rgb(122, 162, 247),
+    h_line: rgb(164, 176, 216),
     a_bg: rgb(46, 52, 74),
     a_fg: rgb(255, 255, 255),
-    a_line: rgb(122, 162, 247),
+    a_line: rgb(242, 126, 58),
     d_bg: rgb(32, 35, 50),
     d_fg: rgb(144, 154, 192),
-    sel_bg: rgb(48, 72, 128),
-    sel_fg: rgb(220, 232, 255),
-    focus: rgb(122, 162, 247),
+    sel_bg: rgb(164, 62, 34),
+    sel_fg: rgb(255, 255, 255),
+    focus: rgb(242, 126, 58),
     link: rgb(122, 162, 247),
     edit: rgb(255, 166, 96),
     differs: rgb(72, 56, 30),
@@ -723,7 +723,7 @@ const TOKYO_NIGHT: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(224, 192, 124),
     um_warn: rgb(255, 148, 118),
     cmp_edited: rgb(88, 52, 20),
-    cmp_cursor: rgb(236, 240, 255),
+    cmp_cursor: rgb(255, 158, 100),
     cmp_map: rgb(32, 35, 52),
     ex_you: rgb(224, 232, 252),
 });
@@ -745,15 +745,15 @@ const CATPPUCCIN_MOCHA: ThemePalette = from_spec(PaletteSpec {
     w_fg: rgb(205, 214, 244),
     h_bg: rgb(69, 71, 90),
     h_fg: rgb(248, 250, 255),
-    h_line: rgb(137, 180, 250),
+    h_line: rgb(176, 184, 214),
     a_bg: rgb(49, 50, 68),
     a_fg: rgb(255, 255, 255),
-    a_line: rgb(137, 180, 250),
+    a_line: rgb(244, 132, 68),
     d_bg: rgb(38, 40, 56),
     d_fg: rgb(154, 162, 188),
-    sel_bg: rgb(58, 76, 130),
-    sel_fg: rgb(224, 236, 255),
-    focus: rgb(137, 180, 250),
+    sel_bg: rgb(166, 62, 36),
+    sel_fg: rgb(255, 255, 255),
+    focus: rgb(244, 132, 68),
     link: rgb(137, 180, 250),
     edit: rgb(250, 179, 135),
     differs: rgb(78, 62, 38),
@@ -778,7 +778,7 @@ const CATPPUCCIN_MOCHA: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(236, 212, 152),
     um_warn: rgb(248, 158, 132),
     cmp_edited: rgb(92, 58, 32),
-    cmp_cursor: rgb(238, 242, 255),
+    cmp_cursor: rgb(250, 179, 135),
     cmp_map: rgb(42, 43, 60),
     ex_you: rgb(228, 234, 250),
 });
@@ -806,9 +806,9 @@ const GRUVBOX_DARK: ThemePalette = from_spec(PaletteSpec {
     a_line: rgb(250, 189, 47),
     d_bg: rgb(50, 48, 46),
     d_fg: rgb(174, 160, 136),
-    sel_bg: rgb(46, 86, 94),
-    sel_fg: rgb(226, 244, 236),
-    focus: rgb(250, 189, 47),
+    sel_bg: rgb(164, 56, 24),
+    sel_fg: rgb(255, 250, 238),
+    focus: rgb(246, 128, 50),
     link: rgb(142, 178, 164),
     edit: rgb(254, 150, 44),
     differs: rgb(80, 62, 26),
@@ -833,7 +833,7 @@ const GRUVBOX_DARK: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(232, 194, 118),
     um_warn: rgb(250, 144, 96),
     cmp_edited: rgb(92, 54, 14),
-    cmp_cursor: rgb(251, 241, 199),
+    cmp_cursor: rgb(254, 148, 66),
     cmp_map: rgb(52, 48, 45),
     ex_you: rgb(242, 228, 192),
 });
@@ -858,12 +858,12 @@ const SOLARIZED_DARK: ThemePalette = from_spec(PaletteSpec {
     h_line: rgb(147, 176, 182),
     a_bg: rgb(8, 58, 70),
     a_fg: rgb(253, 246, 227),
-    a_line: rgb(72, 178, 236),
+    a_line: rgb(244, 126, 54),
     d_bg: rgb(6, 50, 62),
     d_fg: rgb(148, 166, 170),
-    sel_bg: rgb(22, 90, 134),
-    sel_fg: rgb(232, 246, 255),
-    focus: rgb(72, 178, 236),
+    sel_bg: rgb(166, 62, 32),
+    sel_fg: rgb(253, 246, 227),
+    focus: rgb(244, 126, 54),
     link: rgb(78, 182, 238),
     edit: rgb(240, 162, 62),
     differs: rgb(44, 60, 24),
@@ -888,7 +888,7 @@ const SOLARIZED_DARK: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(220, 192, 118),
     um_warn: rgb(246, 138, 98),
     cmp_edited: rgb(74, 56, 14),
-    cmp_cursor: rgb(253, 246, 227),
+    cmp_cursor: rgb(246, 148, 86),
     cmp_map: rgb(5, 51, 63),
     ex_you: rgb(238, 232, 213),
 });
@@ -916,9 +916,9 @@ const MONOKAI: ThemePalette = from_spec(PaletteSpec {
     a_line: rgb(166, 226, 46),
     d_bg: rgb(48, 49, 42),
     d_fg: rgb(166, 166, 150),
-    sel_bg: rgb(73, 72, 62),
-    sel_fg: rgb(248, 248, 242),
-    focus: rgb(102, 217, 239),
+    sel_bg: rgb(168, 56, 36),
+    sel_fg: rgb(255, 255, 255),
+    focus: rgb(246, 126, 54),
     link: rgb(102, 217, 239),
     edit: rgb(253, 151, 31),
     differs: rgb(76, 60, 24),
@@ -943,7 +943,7 @@ const MONOKAI: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(230, 204, 126),
     um_warn: rgb(253, 142, 92),
     cmp_edited: rgb(90, 54, 14),
-    cmp_cursor: rgb(248, 248, 242),
+    cmp_cursor: rgb(253, 151, 56),
     cmp_map: rgb(48, 49, 42),
     ex_you: rgb(244, 244, 236),
 });
@@ -965,15 +965,15 @@ const GITHUB_LIGHT: ThemePalette = from_spec(PaletteSpec {
     w_fg: rgb(36, 41, 47),
     h_bg: rgb(230, 234, 239),
     h_fg: rgb(10, 14, 20),
-    h_line: rgb(9, 105, 218),
+    h_line: rgb(110, 119, 129),
     a_bg: rgb(212, 218, 226),
     a_fg: rgb(10, 14, 20),
-    a_line: rgb(9, 105, 218),
+    a_line: rgb(172, 52, 16),
     d_bg: rgb(240, 242, 245),
     d_fg: rgb(96, 104, 114),
-    sel_bg: rgb(202, 228, 255),
-    sel_fg: rgb(5, 76, 158),
-    focus: rgb(9, 105, 218),
+    sel_bg: rgb(255, 206, 176),
+    sel_fg: rgb(116, 32, 6),
+    focus: rgb(172, 52, 16),
     link: rgb(9, 105, 218),
     edit: rgb(162, 82, 0),
     differs: rgb(252, 240, 208),
@@ -998,7 +998,7 @@ const GITHUB_LIGHT: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(110, 90, 34),
     um_warn: rgb(166, 62, 26),
     cmp_edited: rgb(252, 228, 188),
-    cmp_cursor: rgb(10, 14, 20),
+    cmp_cursor: rgb(162, 62, 22),
     cmp_map: rgb(234, 238, 242),
     ex_you: rgb(36, 41, 47),
 });
@@ -1020,15 +1020,15 @@ const SOLARIZED_LIGHT: ThemePalette = from_spec(PaletteSpec {
     w_fg: rgb(32, 50, 58),
     h_bg: rgb(222, 214, 192),
     h_fg: rgb(0, 43, 54),
-    h_line: rgb(28, 102, 158),
+    h_line: rgb(96, 114, 118),
     a_bg: rgb(204, 196, 174),
     a_fg: rgb(0, 43, 54),
     a_line: rgb(0, 43, 54),
     d_bg: rgb(238, 232, 213),
     d_fg: rgb(88, 106, 112),
-    sel_bg: rgb(188, 218, 230),
-    sel_fg: rgb(12, 74, 114),
-    focus: rgb(22, 102, 160),
+    sel_bg: rgb(248, 196, 158),
+    sel_fg: rgb(104, 26, 4),
+    focus: rgb(168, 52, 14),
     link: rgb(22, 102, 160),
     edit: rgb(158, 68, 12),
     differs: rgb(245, 228, 192),
@@ -1053,7 +1053,7 @@ const SOLARIZED_LIGHT: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(108, 88, 30),
     um_warn: rgb(162, 58, 22),
     cmp_edited: rgb(244, 216, 174),
-    cmp_cursor: rgb(0, 43, 54),
+    cmp_cursor: rgb(158, 62, 18),
     cmp_map: rgb(232, 226, 206),
     ex_you: rgb(42, 60, 68),
 });
@@ -1075,15 +1075,15 @@ const CATPPUCCIN_LATTE: ThemePalette = from_spec(PaletteSpec {
     w_fg: rgb(54, 58, 82),
     h_bg: rgb(204, 208, 218),
     h_fg: rgb(28, 30, 46),
-    h_line: rgb(24, 84, 198),
+    h_line: rgb(102, 108, 126),
     a_bg: rgb(172, 176, 190),
     a_fg: rgb(20, 22, 36),
-    a_line: rgb(24, 84, 198),
+    a_line: rgb(172, 50, 14),
     d_bg: rgb(228, 231, 238),
     d_fg: rgb(94, 98, 118),
-    sel_bg: rgb(174, 204, 248),
-    sel_fg: rgb(18, 68, 152),
-    focus: rgb(24, 84, 198),
+    sel_bg: rgb(255, 202, 168),
+    sel_fg: rgb(112, 30, 6),
+    focus: rgb(172, 50, 14),
     link: rgb(24, 84, 198),
     edit: rgb(164, 72, 8),
     differs: rgb(244, 228, 198),
@@ -1108,7 +1108,7 @@ const CATPPUCCIN_LATTE: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(108, 88, 34),
     um_warn: rgb(164, 58, 28),
     cmp_edited: rgb(246, 216, 180),
-    cmp_cursor: rgb(28, 30, 46),
+    cmp_cursor: rgb(164, 60, 20),
     cmp_map: rgb(220, 224, 232),
     ex_you: rgb(56, 60, 82),
 });
@@ -1136,9 +1136,9 @@ const GRUVBOX_LIGHT: ThemePalette = from_spec(PaletteSpec {
     a_line: rgb(29, 32, 33),
     d_bg: rgb(235, 220, 178),
     d_fg: rgb(98, 90, 82),
-    sel_bg: rgb(180, 210, 194),
-    sel_fg: rgb(12, 82, 92),
-    focus: rgb(7, 102, 120),
+    sel_bg: rgb(246, 188, 146),
+    sel_fg: rgb(100, 24, 4),
+    focus: rgb(162, 46, 12),
     link: rgb(7, 102, 120),
     edit: rgb(156, 58, 4),
     differs: rgb(242, 220, 172),
@@ -1163,7 +1163,7 @@ const GRUVBOX_LIGHT: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(104, 84, 30),
     um_warn: rgb(156, 52, 20),
     cmp_edited: rgb(242, 206, 156),
-    cmp_cursor: rgb(29, 32, 33),
+    cmp_cursor: rgb(156, 54, 14),
     cmp_map: rgb(228, 212, 170),
     ex_you: rgb(54, 50, 48),
 });
@@ -1185,15 +1185,15 @@ const HIGH_CONTRAST_DARK: ThemePalette = from_spec(PaletteSpec {
     w_fg: rgb(248, 250, 252),
     h_bg: rgb(52, 58, 72),
     h_fg: rgb(255, 255, 255),
-    h_line: rgb(120, 206, 255),
-    a_bg: rgb(18, 56, 98),
+    h_line: rgb(255, 146, 72),
+    a_bg: rgb(118, 34, 10),
     a_fg: rgb(255, 255, 255),
     a_line: rgb(255, 255, 255),
     d_bg: rgb(26, 28, 34),
     d_fg: rgb(196, 200, 208),
-    sel_bg: rgb(16, 78, 138),
+    sel_bg: rgb(146, 42, 12),
     sel_fg: rgb(255, 255, 255),
-    focus: rgb(116, 208, 255),
+    focus: rgb(255, 146, 72),
     link: rgb(124, 210, 255),
     edit: rgb(255, 198, 74),
     differs: rgb(44, 32, 6),
@@ -1218,7 +1218,7 @@ const HIGH_CONTRAST_DARK: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(248, 218, 134),
     um_warn: rgb(255, 168, 124),
     cmp_edited: rgb(52, 24, 0),
-    cmp_cursor: rgb(255, 255, 255),
+    cmp_cursor: rgb(255, 186, 102),
     cmp_map: rgb(18, 20, 26),
     ex_you: rgb(255, 255, 255),
 });
@@ -1240,15 +1240,15 @@ const HIGH_CONTRAST_LIGHT: ThemePalette = from_spec(PaletteSpec {
     w_fg: rgb(12, 18, 30),
     h_bg: rgb(208, 216, 228),
     h_fg: rgb(0, 0, 0),
-    h_line: rgb(0, 62, 138),
-    a_bg: rgb(176, 190, 210),
+    h_line: rgb(146, 42, 12),
+    a_bg: rgb(242, 188, 156),
     a_fg: rgb(0, 0, 0),
     a_line: rgb(0, 0, 0),
     d_bg: rgb(234, 236, 240),
     d_fg: rgb(58, 66, 78),
-    sel_bg: rgb(180, 216, 255),
-    sel_fg: rgb(0, 42, 102),
-    focus: rgb(0, 64, 148),
+    sel_bg: rgb(255, 214, 188),
+    sel_fg: rgb(92, 22, 0),
+    focus: rgb(146, 42, 12),
     link: rgb(0, 64, 148),
     edit: rgb(118, 52, 0),
     differs: rgb(255, 236, 186),
@@ -1273,7 +1273,7 @@ const HIGH_CONTRAST_LIGHT: ThemePalette = from_spec(PaletteSpec {
     blocked: rgb(84, 62, 14),
     um_warn: rgb(128, 40, 12),
     cmp_edited: rgb(255, 236, 204),
-    cmp_cursor: rgb(0, 0, 0),
+    cmp_cursor: rgb(126, 42, 10),
     cmp_map: rgb(224, 228, 236),
     ex_you: rgb(12, 18, 30),
 });
@@ -1314,52 +1314,246 @@ pub fn palette_of(v: &Visuals) -> &'static ThemePalette {
     if v.dark_mode { &CLASSIC_DARK } else { &CLASSIC_LIGHT }
 }
 
-/// Build an `egui::Visuals` configured for `theme`.
-pub fn visuals_for(theme: ThemeId) -> Visuals {
+/// Active highlight / selection accent preference (`SonyOrange` default, `FollowTheme`, or `Custom`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum HighlightSpec {
+    #[default]
+    SonyOrange,
+    FollowTheme,
+    Custom([u8; 3]),
+}
+
+/// Resolved selection and focus accent tokens derived from a theme palette and [`HighlightSpec`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AccentTokens {
+    pub sel_bg: Color32,
+    pub sel_fg: Color32,
+    pub focus: Color32,
+    pub a_line: Color32,
+    pub focus_tile: Color32,
+    pub focus_tile_fg: Color32,
+    pub focus_tile_cap: Color32,
+    pub focus_name: Color32,
+    pub cmp_cursor: Color32,
+}
+
+const fn accent(
+    sel: (Color32, Color32),
+    focus_pair: (Color32, Color32),
+    tile: (Color32, Color32, Color32),
+    names: (Color32, Color32),
+) -> AccentTokens {
+    AccentTokens {
+        sel_bg: sel.0,
+        sel_fg: sel.1,
+        focus: focus_pair.0,
+        a_line: focus_pair.1,
+        focus_tile: tile.0,
+        focus_tile_fg: tile.1,
+        focus_tile_cap: tile.2,
+        focus_name: names.0,
+        cmp_cursor: names.1,
+    }
+}
+
+/// Each theme's original native accent palette used when `HighlightSpec::FollowTheme` is active.
+pub const fn native_accent_for(id: ThemeId) -> AccentTokens {
+    match id {
+        ThemeId::Dark => accent((rgb(0, 92, 128), rgb(192, 222, 255)), (rgb(90, 170, 255), rgb(255, 255, 255)), (rgb(0, 92, 128), rgb(255, 255, 255), rgb(206, 232, 252)), (rgb(120, 190, 255), rgb(230, 230, 230))),
+        ThemeId::Light => accent((rgb(144, 209, 255), rgb(0, 62, 100)), (rgb(0, 98, 173), rgb(0, 0, 0)), (rgb(0, 92, 158), rgb(255, 255, 255), rgb(214, 236, 255)), (rgb(0, 82, 148), rgb(0, 0, 0))),
+        ThemeId::GitHubDark => accent((rgb(19, 68, 122), rgb(210, 234, 255)), (rgb(88, 166, 255), rgb(88, 166, 255)), (rgb(19, 68, 122), rgb(255, 255, 255), rgb(210, 234, 255)), (rgb(110, 182, 255), rgb(240, 246, 252))),
+        ThemeId::OneDark => accent((rgb(35, 84, 128), rgb(214, 234, 255)), (rgb(97, 175, 239), rgb(97, 175, 239)), (rgb(35, 84, 128), rgb(255, 255, 255), rgb(214, 234, 255)), (rgb(116, 190, 248), rgb(236, 240, 246))),
+        ThemeId::Dracula => accent((rgb(82, 58, 134), rgb(242, 234, 255)), (rgb(189, 147, 249), rgb(189, 147, 249)), (rgb(82, 58, 134), rgb(255, 255, 255), rgb(242, 234, 255)), (rgb(206, 172, 255), rgb(248, 248, 242))),
+        ThemeId::Nord => accent((rgb(52, 92, 126), rgb(232, 242, 252)), (rgb(136, 192, 208), rgb(136, 192, 208)), (rgb(52, 92, 126), rgb(255, 255, 255), rgb(232, 242, 252)), (rgb(156, 208, 224), rgb(236, 239, 244))),
+        ThemeId::TokyoNight => accent((rgb(48, 72, 128), rgb(220, 232, 255)), (rgb(122, 162, 247), rgb(122, 162, 247)), (rgb(48, 72, 128), rgb(255, 255, 255), rgb(220, 232, 255)), (rgb(148, 184, 255), rgb(236, 240, 255))),
+        ThemeId::CatppuccinMocha => accent((rgb(58, 76, 130), rgb(224, 236, 255)), (rgb(137, 180, 250), rgb(137, 180, 250)), (rgb(58, 76, 130), rgb(255, 255, 255), rgb(224, 236, 255)), (rgb(162, 198, 255), rgb(238, 242, 255))),
+        ThemeId::GruvboxDark => accent((rgb(46, 86, 94), rgb(226, 244, 236)), (rgb(250, 189, 47), rgb(250, 189, 47)), (rgb(120, 82, 18), rgb(255, 250, 238), rgb(252, 234, 188)), (rgb(250, 196, 68), rgb(251, 241, 199))),
+        ThemeId::SolarizedDark => accent((rgb(22, 90, 134), rgb(232, 246, 255)), (rgb(72, 178, 236), rgb(72, 178, 236)), (rgb(22, 90, 134), rgb(253, 246, 227), rgb(222, 242, 255)), (rgb(98, 196, 248), rgb(253, 246, 227))),
+        ThemeId::Monokai => accent((rgb(73, 72, 62), rgb(248, 248, 242)), (rgb(102, 217, 239), rgb(166, 226, 46)), (rgb(44, 98, 114), rgb(255, 255, 255), rgb(216, 244, 252)), (rgb(124, 226, 246), rgb(248, 248, 242))),
+        ThemeId::GitHubLight => accent((rgb(202, 228, 255), rgb(5, 62, 134)), (rgb(9, 105, 218), rgb(9, 105, 218)), (rgb(9, 105, 218), rgb(255, 255, 255), rgb(255, 255, 255)), (rgb(9, 86, 182), rgb(10, 14, 20))),
+        ThemeId::SolarizedLight => accent((rgb(188, 218, 230), rgb(10, 62, 98)), (rgb(22, 102, 160), rgb(0, 43, 54)), (rgb(22, 98, 152), rgb(253, 246, 227), rgb(224, 240, 252)), (rgb(16, 86, 136), rgb(0, 43, 54))),
+        ThemeId::CatppuccinLatte => accent((rgb(174, 204, 248), rgb(14, 56, 132)), (rgb(24, 84, 198), rgb(24, 84, 198)), (rgb(24, 84, 198), rgb(255, 255, 255), rgb(226, 236, 255)), (rgb(18, 70, 170), rgb(28, 30, 46))),
+        ThemeId::GruvboxLight => accent((rgb(180, 210, 194), rgb(10, 72, 82)), (rgb(7, 102, 120), rgb(29, 32, 33)), (rgb(7, 94, 112), rgb(254, 248, 228), rgb(216, 240, 236)), (rgb(7, 88, 104), rgb(29, 32, 33))),
+        ThemeId::HighContrastDark => accent((rgb(16, 78, 138), rgb(255, 255, 255)), (rgb(116, 208, 255), rgb(255, 255, 255)), (rgb(16, 78, 138), rgb(255, 255, 255), rgb(230, 244, 255)), (rgb(148, 222, 255), rgb(255, 255, 255))),
+        ThemeId::HighContrastLight => accent((rgb(180, 216, 255), rgb(0, 36, 90)), (rgb(0, 64, 148), rgb(0, 0, 0)), (rgb(0, 56, 132), rgb(255, 255, 255), rgb(226, 240, 255)), (rgb(0, 52, 124), rgb(0, 0, 0))),
+    }
+}
+
+/// Derive WCAG-compliant highlight tokens from a user-chosen sRGB color on `p`.
+pub fn custom_accent_for(p: &ThemePalette, rgb_in: [u8; 3]) -> AccentTokens {
+    let base = Color32::from_rgb(rgb_in[0], rgb_in[1], rgb_in[2]);
+    let text_min = if p.high_contrast { 7.0 } else { 4.5 };
+    let non_text_min = if p.high_contrast { 4.5 } else { 3.0 };
+    let boxed_bg = mix(p.panel, p.text, if p.dark { 0.065 } else { 0.045 });
+    let pull_focus = if p.dark { Color32::WHITE } else { Color32::BLACK };
+    let mut focus = base;
+    for step in 0..=24 {
+        let cand = mix(base, pull_focus, (step as f32) / 24.0);
+        if contrast(cand, p.panel) >= non_text_min
+            && contrast(cand, p.card) >= non_text_min
+            && contrast(cand, p.field) >= non_text_min
+            && contrast(cand, p.a_bg) >= non_text_min
+        {
+            focus = cand;
+            break;
+        }
+    }
+    let (mut sel_bg, sel_fg) = if p.dark {
+        let mut bg = mix(base, Color32::BLACK, 0.35);
+        for step in 0..=16 {
+            let cand = mix(base, Color32::BLACK, (0.35 + (step as f32) * 0.04).min(0.95));
+            bg = cand;
+            if contrast(Color32::WHITE, cand) >= text_min {
+                break;
+            }
+        }
+        (bg, contrast_ink(bg))
+    } else {
+        let mut bg = mix(base, Color32::WHITE, 0.60);
+        for step in 0..=16 {
+            let cand = mix(base, Color32::WHITE, (0.60 + (step as f32) * 0.025).min(0.95));
+            bg = cand;
+            if contrast(Color32::BLACK, cand) >= text_min {
+                break;
+            }
+        }
+        (bg, contrast_ink(bg))
+    };
+    if contrast(sel_fg, sel_bg) < text_min {
+        sel_bg = if p.dark { mix(base, Color32::BLACK, 0.85) } else { mix(base, Color32::WHITE, 0.88) };
+    }
+    let mut focus_tile = mix(base, Color32::BLACK, 0.35);
+    for step in 0..=16 {
+        let cand = mix(base, Color32::BLACK, (0.35 + (step as f32) * 0.04).min(0.95));
+        focus_tile = cand;
+        if contrast(Color32::WHITE, cand) >= text_min {
+            break;
+        }
+    }
+    let focus_tile_fg = Color32::WHITE;
+    let cap_cand = mix(Color32::WHITE, base, 0.12);
+    let focus_tile_cap = if contrast(cap_cand, focus_tile) >= text_min { cap_cand } else { Color32::WHITE };
+    let mut focus_name = base;
+    for step in 0..=24 {
+        let cand = mix(base, p.strong, (step as f32) / 24.0);
+        if contrast(cand, p.panel) >= text_min
+            && contrast(cand, p.stripe) >= text_min
+            && contrast(cand, p.card) >= text_min
+            && contrast(cand, boxed_bg) >= text_min
+        {
+            focus_name = cand;
+            break;
+        }
+    }
+    let a_line = if contrast(focus, p.a_bg) >= 3.0 { focus } else { p.a_fg };
+    AccentTokens { sel_bg, sel_fg, focus, a_line, focus_tile, focus_tile_fg, focus_tile_cap, focus_name, cmp_cursor: focus_name }
+}
+
+/// Resolve highlight tokens for `(theme, spec)`.
+pub fn accent_for(theme: ThemeId, spec: HighlightSpec) -> AccentTokens {
     let p = theme.palette();
+    match spec {
+        HighlightSpec::SonyOrange => accent((p.sel_bg, p.sel_fg), (p.focus, p.a_line), (p.focus_tile, p.focus_tile_fg, p.focus_tile_cap), (p.focus_name, p.cmp_cursor)),
+        HighlightSpec::FollowTheme => native_accent_for(theme),
+        HighlightSpec::Custom(rgb_in) => custom_accent_for(p, rgb_in),
+    }
+}
+
+fn theme_id_of(v: &Visuals) -> ThemeId {
+    for id in ThemeId::ALL {
+        let p = id.palette();
+        if p.panel == v.panel_fill && p.dark == v.dark_mode && p.field == v.extreme_bg_color {
+            return *id;
+        }
+    }
+    if v.dark_mode { ThemeId::Dark } else { ThemeId::Light }
+}
+
+fn encode_highlight(spec: HighlightSpec) -> Color32 {
+    match spec {
+        HighlightSpec::SonyOrange => Color32::from_rgba_unmultiplied(0, 0, 0, 255),
+        HighlightSpec::FollowTheme => Color32::from_rgba_unmultiplied(1, 0, 0, 254),
+        HighlightSpec::Custom([r, g, b]) => Color32::from_rgba_unmultiplied(r, g, b, 253),
+    }
+}
+
+fn decode_highlight(v: &Visuals) -> HighlightSpec {
+    let [r, g, b, a] = v.code_bg_color.to_srgba_unmultiplied();
+    match a {
+        254 if r == 1 && g == 0 && b == 0 => HighlightSpec::FollowTheme,
+        253 => HighlightSpec::Custom([r, g, b]),
+        _ => HighlightSpec::SonyOrange,
+    }
+}
+
+/// Active highlight tokens decoded purely from `v` (no global state).
+pub fn accent_of(v: &Visuals) -> AccentTokens {
+    accent_for(theme_id_of(v), decode_highlight(v))
+}
+
+/// Build an `egui::Visuals` configured for `theme` and `spec` with crisp `2 px` Sony-camera corners.
+pub fn visuals_for_highlight(theme: ThemeId, spec: HighlightSpec) -> Visuals {
+    let p = theme.palette();
+    let ac = accent_for(theme, spec);
     let mut v = if p.dark { Visuals::dark() } else { Visuals::light() };
     let border_w = if p.high_contrast { 1.75_f32 } else { 1.0_f32 };
+    let r2 = eframe::egui::CornerRadius::same(2);
     v.dark_mode = p.dark;
     v.override_text_color = None;
     v.panel_fill = p.panel;
     v.window_fill = p.panel;
     v.faint_bg_color = p.stripe;
     v.extreme_bg_color = p.field;
+    v.code_bg_color = encode_highlight(spec);
+    v.window_corner_radius = r2;
+    v.menu_corner_radius = r2;
     v.hyperlink_color = p.link;
     v.warn_fg_color = p.caution;
     v.error_fg_color = p.bad;
     v.window_stroke = Stroke::new(if p.high_contrast { 1.5_f32 } else { 1.0_f32 }, p.win_line);
-    v.selection.bg_fill = p.sel_bg;
-    v.selection.stroke = Stroke::new(if p.high_contrast { 1.5_f32 } else { 1.0_f32 }, p.sel_fg);
-    v.text_cursor.stroke = Stroke::new(2.0_f32, p.focus);
+    v.selection.bg_fill = ac.sel_bg;
+    v.selection.stroke = Stroke::new(if p.high_contrast { 1.5_f32 } else { 1.0_f32 }, ac.sel_fg);
+    v.text_cursor.stroke = Stroke::new(2.0_f32, ac.focus);
 
     v.widgets.noninteractive.bg_fill = p.panel;
     v.widgets.noninteractive.weak_bg_fill = p.panel;
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.sep);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text);
+    v.widgets.noninteractive.corner_radius = r2;
 
     v.widgets.inactive.bg_fill = p.w_bg;
     v.widgets.inactive.weak_bg_fill = p.w_bg;
     v.widgets.inactive.bg_stroke = Stroke::new(border_w, p.check_line);
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.w_fg);
+    v.widgets.inactive.corner_radius = r2;
 
     v.widgets.hovered.bg_fill = p.h_bg;
     v.widgets.hovered.weak_bg_fill = p.h_bg;
     v.widgets.hovered.bg_stroke = Stroke::new(border_w, p.h_line);
     v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, p.h_fg);
     v.widgets.hovered.expansion = 0.5;
+    v.widgets.hovered.corner_radius = r2;
 
-    v.widgets.active.bg_fill = p.a_bg;
-    v.widgets.active.weak_bg_fill = p.a_bg;
-    v.widgets.active.bg_stroke = Stroke::new(border_w, p.a_line);
+    let act_bg = mix(p.a_bg, ac.sel_bg, 0.35);
+    v.widgets.active.bg_fill = act_bg;
+    v.widgets.active.weak_bg_fill = act_bg;
+    v.widgets.active.bg_stroke = Stroke::new(1.75_f32.max(border_w), ac.focus);
     v.widgets.active.fg_stroke = Stroke::new(1.5_f32, p.a_fg);
     v.widgets.active.expansion = -0.5;
+    v.widgets.active.corner_radius = r2;
 
     v.widgets.open.bg_fill = p.h_bg;
     v.widgets.open.weak_bg_fill = p.h_bg;
     v.widgets.open.bg_stroke = Stroke::new(border_w, p.h_line);
     v.widgets.open.fg_stroke = Stroke::new(1.0_f32, p.strong);
+    v.widgets.open.corner_radius = r2;
     v
+}
+
+/// Build an `egui::Visuals` configured for `theme` using the default `SonyOrange` highlight.
+#[cfg(test)]
+pub fn visuals_for(theme: ThemeId) -> Visuals {
+    visuals_for_highlight(theme, HighlightSpec::SonyOrange)
 }
 
 /// Blend `a` toward `b` by `t` in `0.0..=1.0`, rounded per channel.
@@ -1426,6 +1620,43 @@ pub fn chosen(v: &Visuals) -> Color32 { v.selection.bg_fill }
 /// Foreground text colour paired with [`chosen`].
 pub fn chosen_text(v: &Visuals) -> Color32 { v.selection.stroke.color }
 
+/// Neutral grey breadcrumb selection background for inactive panes so only the focused pane/popup glows with accent.
+pub fn neutral_muted_bg(p: &ThemePalette) -> Color32 {
+    mix(p.panel, p.text, if p.dark {
+        if p.high_contrast { 0.22 } else { 0.16 }
+    } else if p.high_contrast {
+        0.18
+    } else {
+        0.13
+    })
+}
+
+/// Dimmed neutral selection fill for inactive panes so the breadcrumb trail stays visible without competing accents.
+pub fn muted_chosen(v: &Visuals) -> Color32 {
+    neutral_muted_bg(palette_of(v))
+}
+
+/// Foreground text colour paired with [`muted_chosen`].
+pub fn muted_chosen_text(v: &Visuals) -> Color32 { palette_of(v).strong }
+
+/// Accent colour for active pane bars, focus rings, and non-fill selection outlines on `panel`/`card`.
+pub fn focus(v: &Visuals) -> Color32 { accent_of(v).focus }
+
+/// Background fill for the focused `Main` page tile.
+pub fn focus_tile(v: &Visuals) -> Color32 { accent_of(v).focus_tile }
+
+/// Primary value text colour on the focused `Main` page tile.
+pub fn focus_tile_fg(v: &Visuals) -> Color32 { accent_of(v).focus_tile_fg }
+
+/// Caption and badge text colour on the focused `Main` page tile.
+pub fn focus_tile_cap(v: &Visuals) -> Color32 { accent_of(v).focus_tile_cap }
+
+/// Highlight text colour for a row linked to the focused `Main` tile.
+pub fn focus_name(v: &Visuals) -> Color32 { accent_of(v).focus_name }
+
+/// Compare matrix cursor row accent colour.
+pub fn cmp_cursor(v: &Visuals) -> Color32 { accent_of(v).cmp_cursor }
+
 /// Pull an accent `c` toward high-contrast ink until it clears WCAG AA (or AAA in High Contrast) on `panel` and `card`.
 pub fn readable(v: &Visuals, c: Color32) -> Color32 {
     let p = palette_of(v);
@@ -1484,6 +1715,7 @@ pub fn web_themes_css() -> &'static str {
         for id in ThemeId::ALL {
             let p = id.palette();
             let boxed_c = mix(p.panel, p.text, if p.dark { 0.065 } else { 0.045 });
+            let sel_muted_c = neutral_muted_bg(p);
             let on_edit_c = contrast_ink(p.edit);
             let cmp_diff_c = hex_color(p.differs);
             let cmp_edited_c = hex_color(p.cmp_edited);
@@ -1510,6 +1742,8 @@ pub fn web_themes_css() -> &'static str {
                 ("sel", hex_color(p.sel_bg)),
                 ("sel-bg", hex_color(p.sel_bg)),
                 ("sel-fg", hex_color(p.sel_fg)),
+                ("sel-muted-bg", hex_color(sel_muted_c)),
+                ("sel-muted-fg", hex_color(p.strong)),
                 ("focus", hex_color(p.focus)),
                 ("field", hex_color(p.field)),
                 ("stripe", hex_color(p.stripe)),
@@ -1590,6 +1824,29 @@ pub fn web_themes_js() -> &'static str {
             );
         }
         out.push_str("];\nconst THEME_MAP = Object.fromEntries(THEMES.map(t => [t.id, t]));\n");
+        out.push_str("const THEME_NATIVE_ACCENTS = {\n");
+        for id in ThemeId::ALL {
+            let p = id.palette();
+            let ac = native_accent_for(*id);
+            let sel_muted = neutral_muted_bg(p);
+            let _ = writeln!(
+                out,
+                "  {:?}: {{ selBg: {:?}, selFg: {:?}, selMutedBg: {:?}, selMutedFg: {:?}, focus: {:?}, aLine: {:?}, focusTile: {:?}, focusTileFg: {:?}, focusTileCap: {:?}, focusName: {:?}, cmpCursor: {:?} }},",
+                id.slug(),
+                hex_color(ac.sel_bg),
+                hex_color(ac.sel_fg),
+                hex_color(sel_muted),
+                hex_color(p.strong),
+                hex_color(ac.focus),
+                hex_color(ac.a_line),
+                hex_color(ac.focus_tile),
+                hex_color(ac.focus_tile_fg),
+                hex_color(ac.focus_tile_cap),
+                hex_color(ac.focus_name),
+                hex_color(ac.cmp_cursor),
+            );
+        }
+        out.push_str("};\n");
         out
     })
 }
@@ -1614,7 +1871,7 @@ mod tests {
 
             // Simulate menu_view row selection override: palette_of must stay stable.
             let mut mutated = v.clone();
-            mutated.selection.bg_fill = boxed(&v);
+            mutated.selection.bg_fill = muted_chosen(&v);
             assert_eq!(palette_of(&mutated).panel, p.panel, "palette_of shifted on selection override for {name}");
 
             let text_min = if p.high_contrast { 7.0 } else { 4.5 };
@@ -1654,6 +1911,8 @@ mod tests {
             check(contrast(p.sel_fg, p.sel_bg) >= text_min, format!("{name}: sel_fg on sel_bg = {:.2}", contrast(p.sel_fg, p.sel_bg)));
             check(contrast(p.sel_fg, p.panel) >= text_min, format!("{name}: sel_fg on panel = {:.2}", contrast(p.sel_fg, p.panel)));
             check(contrast(p.sel_fg, p.card) >= text_min, format!("{name}: sel_fg on card = {:.2}", contrast(p.sel_fg, p.card)));
+            check(contrast(muted_chosen_text(&v), muted_chosen(&v)) >= text_min, format!("{name}: muted_chosen_text on muted_chosen = {:.2}", contrast(muted_chosen_text(&v), muted_chosen(&v))));
+            check(contrast(muted_chosen(&v), p.panel) >= 1.15, format!("{name}: muted_chosen vs panel = {:.2}", contrast(muted_chosen(&v), p.panel)));
 
             // Semantic foregrounds against primary surfaces
             let semantics = [
@@ -1785,5 +2044,66 @@ mod tests {
             assert!(js.contains(&format!("\"{}\"", id.slug())), "themes.js missing slug {}", id.slug());
         }
         assert_eq!(ThemeId::ALL.len(), 17);
+    }
+
+    #[test]
+    fn all_themes_use_sony_orange_selection() {
+        for id in ThemeId::ALL {
+            let p = id.palette();
+            let v = visuals_for(*id);
+            let muted = muted_chosen(&v);
+            assert!(
+                p.sel_bg.r() > p.sel_bg.b(),
+                "{}: sel_bg {:?} should be warm Sony orange",
+                id.slug(),
+                p.sel_bg
+            );
+            assert!(
+                p.focus.r() > p.focus.b(),
+                "{}: focus {:?} should be warm Sony orange",
+                id.slug(),
+                p.focus
+            );
+            assert!(
+                muted == neutral_muted_bg(p) && muted != p.sel_bg,
+                "{}: muted_chosen {:?} should equal neutral_muted_bg and differ from sel_bg {:?}",
+                id.slug(),
+                muted,
+                p.sel_bg
+            );
+            assert!(
+                p.cmp_cursor.r() > p.cmp_cursor.b(),
+                "{}: cmp_cursor {:?} should be warm Sony orange",
+                id.slug(),
+                p.cmp_cursor
+            );
+            assert_eq!(v.widgets.inactive.corner_radius, eframe::egui::CornerRadius::same(2));
+            assert_eq!(v.window_corner_radius, eframe::egui::CornerRadius::same(2));
+            assert_eq!(v.menu_corner_radius, eframe::egui::CornerRadius::same(2));
+        }
+    }
+
+    #[test]
+    fn highlight_modes_follow_theme_and_custom_meet_wcag_across_all_17_themes() {
+        let customs = [[242, 118, 46], [255, 238, 0], [0, 17, 51], [16, 185, 129], [168, 85, 247]];
+        for id in ThemeId::ALL {
+            let p = id.palette();
+            let text_min = if p.high_contrast { 7.0 } else { 4.5 };
+            let non_text_min = if p.high_contrast { 4.5 } else { 3.0 };
+            for spec in std::iter::once(HighlightSpec::FollowTheme).chain(customs.into_iter().map(HighlightSpec::Custom)) {
+                let v = visuals_for_highlight(*id, spec);
+                let ac = accent_of(&v);
+                assert_eq!(v.selection.bg_fill, ac.sel_bg);
+                assert_eq!(focus(&v), ac.focus);
+                assert_eq!(focus_tile(&v), ac.focus_tile);
+                assert!(contrast(ac.sel_fg, ac.sel_bg) >= text_min, "{:?}/{:?}: sel contrast", id, spec);
+                assert!(contrast(ac.focus_tile_fg, ac.focus_tile) >= text_min, "{:?}/{:?}: tile fg contrast", id, spec);
+                assert!(contrast(ac.focus_tile_cap, ac.focus_tile) >= text_min, "{:?}/{:?}: tile cap contrast", id, spec);
+                assert!(contrast(ac.focus, p.panel) >= non_text_min, "{:?}/{:?}: focus on panel", id, spec);
+                assert!(contrast(ac.focus, p.card) >= non_text_min, "{:?}/{:?}: focus on card", id, spec);
+                assert!(contrast(ac.focus, p.field) >= non_text_min, "{:?}/{:?}: focus on field", id, spec);
+            }
+        }
+        assert!(web_themes_js().contains("const THEME_NATIVE_ACCENTS = {"));
     }
 }

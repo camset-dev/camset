@@ -25,7 +25,7 @@ fn is_on_label(lbl: &str) -> bool {
     low == "on" || low == "ticked" || low == "iso on" || low == "valid" || low == "enable"
 }
 
-fn toggle_on_off_pair(s: &Setting) -> Option<(i64, i64)> {
+pub(crate) fn toggle_on_off_pair(s: &Setting) -> Option<(i64, i64)> {
     if s.values.len() != 2 {
         return None;
     }
@@ -244,7 +244,7 @@ impl App {
                     egui::Frame::new()
                         .fill(tone::boxed(&v))
                         .stroke(v.widgets.noninteractive.bg_stroke)
-                        .corner_radius(4.0)
+                        .corner_radius(2.0)
                         .inner_margin(egui::Margin::symmetric(8, 3))
                         .show(ui, |ui| {
                             let rt = RichText::new(formatted.as_str()).monospace().strong();
@@ -276,8 +276,8 @@ impl App {
 
                         egui::Frame::new()
                             .fill(tone::boxed(&v))
-                            .stroke(if sel { v.selection.stroke } else { v.widgets.noninteractive.bg_stroke })
-                            .corner_radius(3.0)
+                            .stroke(if sel { egui::Stroke::new(1.5_f32, tone::focus(&v)) } else { v.widgets.noninteractive.bg_stroke })
+                            .corner_radius(2.0)
                             .inner_margin(egui::Margin::symmetric(5, 3))
                             .show(ui, |ui| {
                                 ui.vertical(|ui| {
@@ -703,7 +703,7 @@ impl App {
                         egui::Frame::new()
                             .fill(tone::boxed(&v))
                             .stroke(v.widgets.noninteractive.bg_stroke)
-                            .corner_radius(4.0)
+                            .corner_radius(2.0)
                             .inner_margin(egui::Margin::symmetric(7, 3))
                             .show(ui, |ui| {
                                 let mut rt = RichText::new(span_txt).small().strong();
@@ -883,7 +883,7 @@ impl App {
                 egui::Frame::new()
                     .fill(tone::boxed(&v))
                     .stroke(v.widgets.noninteractive.bg_stroke)
-                    .corner_radius(4.0)
+                    .corner_radius(2.0)
                     .inner_margin(egui::Margin::symmetric(8, 5))
                     .show(ui, |ui| {
                         let has_ss_row = block.ss_toggle.is_some() || block.ss_min.is_some() || block.ss_max.is_some();
@@ -899,23 +899,23 @@ impl App {
                                 }
                                 if let Some(min_ri) = block.ss_min {
                                     let min_s = &active_rows[min_ri][0];
-                                    if ui.selectable_label(current == Some(min_ri), RichText::new("Min:").small().color(tone::weak(&v)))
-                                        .on_hover_text(&min_s.name)
-                                        .clicked()
-                                    {
+                                    let lbl_rt = if ss_off { RichText::new("Min:").small().weak() } else { RichText::new("Min:").small().color(tone::weak(&v)) };
+                                    if !ss_off && ui.selectable_label(current == Some(min_ri), lbl_rt.clone()).on_hover_text(&min_s.name).clicked() {
                                         *ctx.pick_item = Some((min_s.name.clone(), min_s.key.clone()));
                                         self.focus = Focus::Items;
+                                    } else if ss_off {
+                                        ui.label(lbl_rt).on_hover_text("Enable Shutter Speed Range to edit");
                                     }
                                     self.draw_panel_choice_cell_styled(ui, ("rf_ss_min", min_ri, 0), min_ri, foreign || ss_off, foreign || ss_off, ctx);
                                 }
                                 if let Some(max_ri) = block.ss_max {
                                     let max_s = &active_rows[max_ri][0];
-                                    if ui.selectable_label(current == Some(max_ri), RichText::new("Max:").small().color(tone::weak(&v)))
-                                        .on_hover_text(&max_s.name)
-                                        .clicked()
-                                    {
+                                    let lbl_rt = if ss_off { RichText::new("Max:").small().weak() } else { RichText::new("Max:").small().color(tone::weak(&v)) };
+                                    if !ss_off && ui.selectable_label(current == Some(max_ri), lbl_rt.clone()).on_hover_text(&max_s.name).clicked() {
                                         *ctx.pick_item = Some((max_s.name.clone(), max_s.key.clone()));
                                         self.focus = Focus::Items;
+                                    } else if ss_off {
+                                        ui.label(lbl_rt).on_hover_text("Enable Shutter Speed Range to edit");
                                     }
                                     self.draw_panel_choice_cell_styled(ui, ("rf_ss_max", max_ri, 1), max_ri, foreign || ss_off, foreign || ss_off, ctx);
                                 }
@@ -935,36 +935,38 @@ impl App {
                                 }
                                 if let Some(f_ri) = block.flash_iso {
                                     let fs = &active_rows[f_ri][0];
-                                    if ui.selectable_label(current == Some(f_ri), RichText::new("Value:").small().color(tone::weak(&v)))
-                                        .on_hover_text(&fs.name)
-                                        .clicked()
-                                    {
+                                    let lbl_rt = if iso_off { RichText::new("Value:").small().weak() } else { RichText::new("Value:").small().color(tone::weak(&v)) };
+                                    if !iso_off && ui.selectable_label(current == Some(f_ri), lbl_rt.clone()).on_hover_text(&fs.name).clicked() {
                                         *ctx.pick_item = Some((fs.name.clone(), fs.key.clone()));
                                         self.focus = Focus::Items;
+                                    } else if iso_off {
+                                        ui.label(lbl_rt).on_hover_text("Enable ISO to edit");
                                     }
                                     self.draw_panel_choice_cell_styled(ui, ("rf_iso", f_ri, 0), f_ri, foreign || iso_off, foreign || iso_off, ctx);
                                 }
                                 if let Some(min_ri) = block.iso_min {
                                     let min_s = &active_rows[min_ri][0];
-                                    if ui.selectable_label(current == Some(min_ri), RichText::new("AUTO Min:").small().color(tone::weak(&v)))
-                                        .on_hover_text(&min_s.name)
-                                        .clicked()
-                                    {
+                                    let off_range = iso_off || !iso_is_auto;
+                                    let lbl_rt = if off_range { RichText::new("AUTO Min:").small().weak() } else { RichText::new("AUTO Min:").small().color(tone::weak(&v)) };
+                                    if !off_range && ui.selectable_label(current == Some(min_ri), lbl_rt.clone()).on_hover_text(&min_s.name).clicked() {
                                         *ctx.pick_item = Some((min_s.name.clone(), min_s.key.clone()));
                                         self.focus = Focus::Items;
+                                    } else if off_range {
+                                        ui.label(lbl_rt).on_hover_text("Enable ISO and select ISO AUTO to edit");
                                     }
-                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso_min", min_ri, 1), min_ri, foreign || iso_off || !iso_is_auto, foreign || iso_off || !iso_is_auto, ctx);
+                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso_min", min_ri, 1), min_ri, foreign || off_range, foreign || off_range, ctx);
                                 }
                                 if let Some(max_ri) = block.iso_max {
                                     let max_s = &active_rows[max_ri][0];
-                                    if ui.selectable_label(current == Some(max_ri), RichText::new("Max:").small().color(tone::weak(&v)))
-                                        .on_hover_text(&max_s.name)
-                                        .clicked()
-                                    {
+                                    let off_range = iso_off || !iso_is_auto;
+                                    let lbl_rt = if off_range { RichText::new("Max:").small().weak() } else { RichText::new("Max:").small().color(tone::weak(&v)) };
+                                    if !off_range && ui.selectable_label(current == Some(max_ri), lbl_rt.clone()).on_hover_text(&max_s.name).clicked() {
                                         *ctx.pick_item = Some((max_s.name.clone(), max_s.key.clone()));
                                         self.focus = Focus::Items;
+                                    } else if off_range {
+                                        ui.label(lbl_rt).on_hover_text("Enable ISO and select ISO AUTO to edit");
                                     }
-                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso_max", max_ri, 2), max_ri, foreign || iso_off || !iso_is_auto, foreign || iso_off || !iso_is_auto, ctx);
+                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso_max", max_ri, 2), max_ri, foreign || off_range, foreign || off_range, ctx);
                                 }
                             });
                         }
@@ -1032,7 +1034,15 @@ impl App {
             if edited {
                 rt = rt.color(tone::edit(&v));
             }
-            let mut resp = ui.add_enabled(can, egui::Checkbox::new(&mut chk, rt)).on_hover_text(&s.name);
+            let mut resp = egui::Frame::new()
+                .fill(if sel { v.selection.bg_fill } else { egui::Color32::TRANSPARENT })
+                .corner_radius(2.0)
+                .inner_margin(egui::Margin::symmetric(4, 1))
+                .show(ui, |ui| {
+                    let rt = if sel { rt.color(tone::chosen_text(&v)) } else { rt };
+                    ui.add_enabled(can, egui::Checkbox::new(&mut chk, rt)).on_hover_text(&s.name)
+                })
+                .inner;
             if let Some(tip) = lock_tip.as_deref() {
                 resp = resp.on_disabled_hover_text(tip);
             }

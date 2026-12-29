@@ -236,29 +236,31 @@ function groupRows(g, where) {
       .map((m) => drawRow({ ...byKey.get(m.key), depth: m.depth }));
     const shortTitles = shortHoldTitles(holdOrder);
     const setHold = (row, body, undo) => act("set", { target: rowTarget(row), key: row.key, ...body }, null, { undo });
-    const renderCellControl = (val, titleLbl, slObj) => {
+    const renderCellControl = (val, titleLbl, slObj, disabledOverride = false) => {
       if (slObj) {
         const curV = slObj.value;
         if (Array.isArray(val.options) && val.options.length >= 2) {
-          const sel = el("select", { "aria-label": titleLbl, disabled: !val.editable, "data-ctl": "value",
+          const off = !val.editable || disabledOverride;
+          const sel = el("select", { "aria-label": titleLbl, disabled: off, "data-ctl": "value",
             onchange: () => setHold(val, { index: slObj.index, value: Number(sel.value) }, () => { sel.value = String(curV); }) }, ...optionList(val, val.options));
           sel.value = String(curV);
-          return el("span", { class: "combo narrow" + (val.editable ? "" : " off") }, sel);
+          return el("span", { class: "combo narrow" + (off ? " off" : "") }, sel);
         }
         if (typeof val.lo === "number" && typeof val.hi === "number") {
-          const numEl = numberInput({ ...val, value: curV }, titleLbl, (v) => setHold(val, { index: slObj.index, value: v }, () => { numEl.value = shownNumber(val, curV); }));
+          const numEl = numberInput({ ...val, value: curV, editable: val.editable && !disabledOverride }, titleLbl, (v) => setHold(val, { index: slObj.index, value: v }, () => { numEl.value = shownNumber(val, curV); }));
           return el("div", { class: "drag" }, numEl);
         }
         return el("span", { class: "shown" }, slObj.value_label || "—");
       }
       if (val.kind === "choice") {
-        const sel = el("select", { "aria-label": titleLbl, disabled: !val.editable, "data-ctl": "value",
+        const off = !val.editable || disabledOverride;
+        const sel = el("select", { "aria-label": titleLbl, disabled: off, "data-ctl": "value",
           onchange: () => setHold(val, { value: Number(sel.value) }, () => { sel.value = String(val.value); }) }, ...optionList(val, val.options));
         sel.value = String(val.value);
-        return el("span", { class: "combo narrow" + (val.editable ? "" : " off") }, sel);
+        return el("span", { class: "combo narrow" + (off ? " off" : "") }, sel);
       }
       if (val.kind === "range") {
-        const numEl = numberInput(val, titleLbl, (v) => setHold(val, { value: v }, () => { numEl.value = shownNumber(val, val.value); }));
+        const numEl = numberInput({ ...val, editable: val.editable && !disabledOverride }, titleLbl, (v) => setHold(val, { value: v }, () => { numEl.value = shownNumber(val, val.value); }));
         return el("div", { class: "drag" }, numEl);
       }
       return el("span", { class: "shown" }, val.label);
@@ -290,7 +292,7 @@ function groupRows(g, where) {
             onclick: () => { xp.holdSubOpen.set(subKey, !anySubOpen); redraw(); },
           }, `${anySubOpen ? "⏷" : "⏵"} ${displayName}`))
         : el("td", {}, displayName);
-      tbodyRows.push(el("tr", {}, nameTd, ...holdOrder.map((h) => {
+      tbodyRows.push(el("tr", { "data-nav-stop": "row", "data-nav-id": `hold:${param}` }, nameTd, ...holdOrder.map((h) => {
         const cell = byHoldParam.get(`${h}\u0000${param}`);
         if (!cell) return el("td", { class: "weak" }, "—");
         const { reg, regSlot, val } = cell;
@@ -303,7 +305,7 @@ function groupRows(g, where) {
           title: "Include this setting when recalling this Custom Hold",
           disabled: !reg.editable, onchange: () => setHold(reg, regSlot ? { index: regSlot.index, value: box.checked ? regV : unregV } : { value: box.checked ? regV : unregV }, () => { box.checked = checked; }) });
         box.checked = checked;
-        const ctl = val ? renderCellControl(val, `${h}: ${displayName}`, null) : null;
+        const ctl = val ? renderCellControl(val, `${h}: ${displayName}`, null, !checked) : null;
         const regChanged = !!(regSlot ? regSlot.changed : reg.changed);
         const changed = !!(regChanged || (val && val.changed));
         const revBtn = changed ? el("button", { class: "small", title: "Revert hold setting", onclick: async () => {
@@ -316,7 +318,7 @@ function groupRows(g, where) {
       visSubs.forEach((sub, si) => {
         if (!openStates[si]) return;
         const revRowClass = sub.revealMatch ? " focus" : "";
-        tbodyRows.push(el("tr", { class: "hold-sub-row" + revRowClass, "data-parent": displayName },
+        tbodyRows.push(el("tr", { class: "hold-sub-row" + revRowClass, "data-parent": displayName, "data-nav-stop": "row", "data-nav-id": `holdsub:${param}:${sub.label}` },
           el("td", { class: "hold-sub-name small weak" }, `↳ ${sub.label}`),
           ...holdOrder.map((h, hi) => {
             const sl = sub.slots[hi];
@@ -332,7 +334,7 @@ function groupRows(g, where) {
             const parentChecked = !!(pPair && (parentRegSlot ? parentRegSlot.value : parentReg.value) === pPair[0]);
             const parentMatches = !!(parentCell && parentCell.val && holdTriggerMatches(sub.trigger, parentCell.val.label || ""));
             const off = !parentChecked || (!parentMatches && sub.trigger !== "expert_always");
-            const ctl = renderCellControl(r, `${h}: ${sub.label}`, slObj);
+            const ctl = renderCellControl(r, `${h}: ${sub.label}`, slObj, off);
             let revBtn = null;
             if (cellChanged && r.editable) {
               if (slObj && slObj.original !== null && slObj.original !== undefined) {
@@ -354,7 +356,7 @@ function groupRows(g, where) {
     const extraBlock = extraNodes.length ? [el("details", { class: "hold-extra", "data-depth": String(headDepth + 1) },
       el("summary", { class: "small weak" }, `Additional companion settings (${extraNodes.length})`),
       el("div", { class: "grid" }, ...extraNodes))] : [];
-    return { endIdx, nodes: [el("div", { class: "hold-matrix-wrap", "data-depth": String(headDepth + 1) }, tbl), ...extraBlock] };
+    return { endIdx, summary: { text: `${holdOrder.length} holds · ${tbodyRows.length} settings`, active: false }, nodes: [el("div", { class: "hold-matrix-wrap", "data-depth": String(headDepth + 1) }, tbl), ...extraBlock] };
   };
 
   // --- Fn Menu 2x6 Grid + Custom Key/Dial Camera Surface Map (Operation Customize Option A) ---
@@ -559,6 +561,8 @@ function groupRows(g, where) {
               class: "fn-tile" + (curRow.changed ? " changed" : "") + (curRow.key === xp.reveal ? " focus" : ""),
               type: "button",
               "data-key": curRow.key,
+              "data-nav-stop": "cell",
+              "data-nav-id": `fn:${curRow.key}`,
               "data-row": String(rIdx),
               "data-slot": String(si),
               title: `${curRow.name}\nCurrent: ${curRow.label}\nClick to choose function`,
@@ -602,6 +606,12 @@ function groupRows(g, where) {
                 target = rowBtns.reduce((best, cand) =>
                   !best || Math.abs(Number(cand.dataset.slot) - curSlot) < Math.abs(Number(best.dataset.slot) - curSlot) ? cand : best, null);
               }
+              if (!target && typeof webStepFromStop === "function" && webStepFromStop(b, e.key === "ArrowDown" ? 1 : -1)) {
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+              }
+              if (!target) return;
             } else return;
             e.preventDefault();
             e.stopPropagation();
@@ -622,7 +632,7 @@ function groupRows(g, where) {
     }
     wrap.append(gridEl);
     renderGrid(activeIdx);
-    return { endIdx, headLabel, nodes: [wrap, ...drawExtraLines(extraLines)] };
+    return { endIdx, headLabel, summary: { text: fnGroups.length >= 2 ? `${fnGroups.length} sets · 12 slots` : "12 slots", active: false }, nodes: [wrap, ...drawExtraLines(extraLines)] };
   };
 
   const SURFACES = ["Rear", "D-Pad", "Top", "Front", "Lens", "Dials"];
@@ -748,7 +758,7 @@ function groupRows(g, where) {
       el("div", { class: "small weak" }, "Temporary dial assignments toggled by a custom key; shared across Still, Movie, and S&Q."),
       el("div", { class: "scrollx" }, el("table", { class: "egrid mydial-tbl" },
         el("thead", {}, el("tr", {}, el("th", {}, "Dial / Wheel"), el("th", {}, "My Dial 1"), el("th", {}, "My Dial 2"), el("th", {}, "My Dial 3"))),
-        el("tbody", {}, ...dialRows.map((dr) => el("tr", {},
+        el("tbody", {}, ...dialRows.map((dr) => el("tr", { "data-nav-stop": "row", "data-nav-id": `mydial:${dr.dialName}` },
           el("th", { scope: "row" }, dr.dialName),
           ...dr.slots.map((sl) => el("td", {}, sl ? makePickCell(sl) : el("span", { class: "weak" }, "—")))))))));
     return { endIdx, summary: { text: "Shared across Still & Movie", active: false }, nodes: [wrap, ...drawExtraLines(extraLines)] };
@@ -840,14 +850,14 @@ function groupRows(g, where) {
       }
     }
     const wrap = el("div", { class: "dial-wheel-wrap", "data-depth": String(headDepth + 1), style: { "--depth": String(headDepth + 1) } },
-      el("div", { class: "dial-wheel-head" }, ...headControls),
+      el("div", { class: "dial-wheel-head", ...(separateRow ? { "data-nav-stop": "row", "data-nav-id": `dialsep:${separateRow.key}` } : {}) }, ...headControls),
       panelIsMovie ? el("div", { class: "small weak" }, 'Movie dial slots set to "Follow Custom" inherit your Stills dial assignment until customized here.') : null,
       el("div", { class: "scrollx" }, el("table", { class: "egrid dial-wheel-tbl" },
         el("thead", {}, el("tr", {},
           el("th", {}, "Dial / Wheel"),
           el("th", {}, hasOtherCol ? (panelIsMovie ? "Movie / S&Q M" : "M Mode") : (panelIsMovie ? "Movie / S&Q Dial" : "Assigned Function")),
           hasOtherCol ? el("th", {}, "Other Modes (P / A / S)") : null)),
-        el("tbody", {}, ...dialRows.map((dr) => el("tr", {},
+        el("tbody", {}, ...dialRows.map((dr) => el("tr", { "data-nav-stop": "row", "data-nav-id": `dial:${modeLabel}:${dr.dialLabel}` },
           el("th", { scope: "row" }, dr.dialLabel),
           el("td", {}, dr.mRow ? makePickCell(dr.mRow, { followHint: panelIsMovie }) : el("span", { class: "weak" }, "—")),
           hasOtherCol ? el("td", {}, dr.otherRow ? makePickCell(dr.otherRow, { followHint: panelIsMovie, dimmed: !separated }) : el("span", { class: "weak" }, "—")) : null))))));
@@ -872,7 +882,7 @@ function groupRows(g, where) {
       el("div", { class: "small weak" }, "Lens focus/zoom presets stored on the camera body (read-only in settings files)."),
       el("div", { class: "scrollx" }, el("table", { class: "egrid preset-tbl" },
         el("thead", {}, el("tr", {}, ...["Slot", "Status", "Lens", "Serial", "Focal length", "Focus pos.", "Zoom pos."].map((h) => el("th", {}, h)))),
-        el("tbody", {}, ...slots.map((sl) => el("tr", {},
+        el("tbody", {}, ...slots.map((sl) => el("tr", { "data-nav-stop": "row", "data-nav-id": `pfz:${sl.slot}` },
           el("td", {}, el("strong", {}, `Preset ${sl.slot}`)),
           el("td", { class: sl.registered ? "strong" : "weak" }, sl.status),
           el("td", {}, sl.lens),
@@ -935,14 +945,14 @@ function groupRows(g, where) {
     }
     return cnt ? "★".repeat(cnt) : null;
   };
-  const makeStarBar = (starItems, dimmed = false) => el("div", { class: "star-bar" },
+  const makeStarBar = (starItems, dimmed = false, disabledOverride = false) => el("div", { class: "star-bar" },
     ...starItems.map((it) => {
       const r = it.row;
       const active = r.value === it.onVal;
       const btn = el("button", {
         type: "button",
         class: "small star-pill" + (active ? " on" : "") + (dimmed ? " dim" : "") + (r.changed ? " changed" : ""),
-        disabled: !r.editable,
+        disabled: !r.editable || disabledOverride,
         "aria-pressed": String(active),
         title: (!r.editable && r.locked) ? r.locked : ((typeof settingHoverHelp === "function" ? settingHoverHelp(r) : r.help) || r.name),
         "data-key": r.key,
@@ -969,9 +979,12 @@ function groupRows(g, where) {
     }
     if (items.length < 4) return null;
     const onCnt = items.filter((it) => it.row.value === it.onVal).length;
+    const starBar = makeStarBar(items, false);
+    starBar.setAttribute("data-nav-stop", "row");
+    starBar.setAttribute("data-nav-id", `stars:${head}`);
     const wrap = el("div", { class: "star-wrap", "data-depth": String(headDepth + 1), style: { "--depth": String(headDepth + 1) } },
       head === "Copy" ? el("div", { class: "fal-cap" }, "Target Img (Rating)") : null,
-      makeStarBar(items, false));
+      starBar);
     return { endIdx, summary: { text: `${onCnt} of ${items.length} active`, active: onCnt > 0 }, nodes: [wrap, ...drawExtraLines(extraLines)] };
   };
   const cleanChecklistLabel = (head, rawName) => {
@@ -1034,9 +1047,15 @@ function groupRows(g, where) {
     }
     if (items.length < minItems) return null;
     const onCnt = items.filter((it) => it.row.value === it.onVal).length;
+    const chkNodes = items.map((it) => {
+      const node = makeCheckboxEl(it.row, it.short, it.onVal, it.offVal);
+      node.setAttribute("data-nav-stop", "row");
+      node.setAttribute("data-nav-id", `chk:${it.row.key}`);
+      return node;
+    });
     const wrap = el("div", { class: "fal-wrap", "data-depth": String(headDepth + 1), style: { "--depth": String(headDepth + 1) } },
       caption ? el("div", { class: "small weak" }, caption) : null,
-      el("div", { class: "fal-grid" }, ...items.map((it) => makeCheckboxEl(it.row, it.short, it.onVal, it.offVal))));
+      el("div", { class: "fal-grid" }, ...chkNodes));
     return { endIdx, summary: { text: `${onCnt} of ${items.length} ${summaryWord}`, active: false }, nodes: [wrap, ...drawExtraLines(extraLines)] };
   };
   const timeoutPair = (r) => {
@@ -1136,14 +1155,14 @@ function groupRows(g, where) {
       const isChecked = e.row.value === e.pair[0];
       const lockLast = (scopeOnCnt.get(e.scope) || 0) <= 1 ? guardMsg : null;
       const right = el("div", { class: "disp-extras" + (isChecked ? "" : " dim") },
-        e.timeoutRow ? compactSelect(e.timeoutRow, false) : null,
+        e.timeoutRow ? compactSelect(e.timeoutRow, !isChecked, !isChecked) : null,
         ...e.customToggles.map((ct) => makeCheckboxEl(ct.row, ct.part, ct.pair[0], ct.pair[1], null, !isChecked)));
-      return el("tr", {},
+      return el("tr", { "data-nav-stop": "row", "data-nav-id": `disp:${e.row.key}` },
         el("td", {}, makeCheckboxEl(e.row, e.label, e.pair[0], e.pair[1], lockLast, false)),
         el("td", {}, (e.timeoutRow || e.customToggles.length) ? right : ""));
     })));
     const wrap = el("div", { class: "disp-wrap", "data-depth": String(headDepth + 1), style: { "--depth": String(headDepth + 1) } },
-      ...activeSelectors.map((s) => el("div", { class: "disp-act" }, el("span", { class: "small strong" }, multiScope ? s.name : "Active screen:"), compactSelect(s, false))),
+      ...activeSelectors.map((s) => el("div", { class: "disp-act", "data-nav-stop": "row", "data-nav-id": `dispact:${s.key}` }, el("span", { class: "small strong" }, multiScope ? s.name : "Active screen:"), compactSelect(s, false))),
       el("div", { class: "scrollx" }, tbl));
     return { endIdx, summary: { text: `${onCnt} of ${entries.length} screens`, active: false }, nodes: [wrap, ...drawExtraLines(extraLines)] };
   };
@@ -1236,12 +1255,12 @@ function groupRows(g, where) {
       const enabledCrit = en ? (en.row.value === en.pair[0]) : true;
       const left = en ? makeCheckboxEl(en.row, c.label, en.pair[0], en.pair[1]) : el("span", {}, c.label);
       let right = "";
-      if (c.stars.length) right = makeStarBar(c.stars, !enabledCrit);
-      else if (c.valRows.length) right = el("div", { class: "pfc-ctl" + (enabledCrit ? "" : " dim") }, ...c.valRows.map((vr) => compactSelect(vr, false)));
+      if (c.stars.length) right = makeStarBar(c.stars, !enabledCrit, !enabledCrit);
+      else if (c.valRows.length) right = el("div", { class: "pfc-ctl" + (enabledCrit ? "" : " dim") }, ...c.valRows.map((vr) => compactSelect(vr, !enabledCrit, !enabledCrit)));
       else if (c.arr) right = el("span", { class: "small weak", "data-key": c.arr.key, title: "Camera-selected card dates/folders" }, "Selected on camera card");
-      return el("tr", {}, el("td", {}, left), el("td", {}, right));
+      return el("tr", { "data-nav-stop": "row", "data-nav-id": `pfc:${c.key}` }, el("td", {}, left), el("td", {}, right));
     });
-    if (customKeyStars.length) trs.push(el("tr", {}, el("td", { class: "small weak" }, "Custom Key Rating Set"), el("td", {}, makeStarBar(customKeyStars, false))));
+    if (customKeyStars.length) trs.push(el("tr", { "data-nav-stop": "row", "data-nav-id": "pfc:ckstars" }, el("td", { class: "small weak" }, "Custom Key Rating Set"), el("td", {}, makeStarBar(customKeyStars, false))));
     const shownFlags = showHidden ? [...internalFlags, ...extraRows] : [...internalFlags, ...extraRows].filter((r) => r.changed);
     const flagsTitle = showHidden ? `Hidden / internal filter records (${shownFlags.length})` : `Additional edited filter records (${shownFlags.length})`;
     const wrap = el("div", { class: "pfc-wrap", "data-depth": String(headDepth + 1), style: { "--depth": String(headDepth + 1) } },
@@ -1371,7 +1390,8 @@ function groupRows(g, where) {
     if (rmRow) {
       const rmLines = typeof rowDetail === "function" ? rowDetail(rmRow) : [];
       const rmTitle = typeof settingHoverHelp === "function" ? settingHoverHelp(rmRow) : rmRow.name;
-      const pickRmDetail = () => {
+      const pickRmDetail = (fromEl) => {
+        if (fromEl && fromEl.closest && fromEl.closest("#detail .d-custom-panel")) return false;
         if (typeof isWebDetailActive === "function" && isWebDetailActive() && typeof selectWebDetailRow === "function") {
           selectWebDetailRow(null, rmRow);
           return true;
@@ -1383,7 +1403,7 @@ function groupRows(g, where) {
         rmLabelNode = el("span", { class: "name dt small" + (xp.detail.has(rmRow.key) ? " open" : ""), title: rmTitle || "Click for details about Recording Media options" }, "Recording Media:");
         rmLabelNode.setAttribute("aria-expanded", String(xp.detail.has(rmRow.key)));
         pressable(rmLabelNode, () => {
-          if (pickRmDetail()) return;
+          if (pickRmDetail(rmLabelNode)) return;
           const on = !xp.detail.has(rmRow.key);
           if (on) xp.detail.add(rmRow.key); else xp.detail.delete(rmRow.key);
           rmDetailBox.hidden = !on;
@@ -1396,8 +1416,8 @@ function groupRows(g, where) {
       rmSelectNode = compactSelect(rmRow, false);
       const selEl = rmSelectNode.querySelector && rmSelectNode.querySelector("select");
       if (selEl) {
-        selEl.addEventListener("focus", () => { pickRmDetail(); });
-        selEl.addEventListener("click", () => { pickRmDetail(); });
+        selEl.addEventListener("focus", () => { pickRmDetail(selEl); });
+        selEl.addEventListener("click", () => { pickRmDetail(selEl); });
       }
     }
     const topBarKids = [
@@ -1407,7 +1427,7 @@ function groupRows(g, where) {
         el("input", { type: "checkbox", checked: showAll, onchange: (e) => { if (e.target.checked) xp.iqAll.add(fk); else xp.iqAll.delete(fk); redraw(); } }),
         hasDualSlots ? " All columns" : " Show JPEG & HEIF") : null,
     ].filter(Boolean);
-    const topBar = topBarKids.length ? el("div", { class: "iq-bar" }, ...topBarKids) : null;
+    const topBar = topBarKids.length ? el("div", { class: "iq-bar", ...((rmRow || showToggle) ? { "data-nav-stop": "row", "data-nav-id": `iqbar:${fk}` } : {}) }, ...topBarKids) : null;
     const tbl = el("table", { class: "egrid iq-tbl" },
       el("thead", {}, el("tr", {}, el("th", {}, "Parameter"), ...cols.map(([, hdr]) => el("th", {}, hdr)))),
       el("tbody", {}, ...visRows.map((mr) => {
@@ -1415,16 +1435,29 @@ function groupRows(g, where) {
         const isRawRow = low.includes("raw");
         const isJhRow = low.includes("quality") || low.includes("image size");
         const firstR = cols.map(([ck]) => mr[ck]).find(Boolean);
-        return el("tr", {},
+        const presentCols = cols.filter(([ck]) => !!mr[ck]);
+        const rowGated = presentCols.length > 0 && presentCols.every(([, , gCol]) => (isRawRow && !gCol.raw) || (isJhRow && !gCol.jh));
+        return el("tr", { "data-nav-stop": "row", "data-nav-id": `iq:${mr.label}`, ...(rowGated ? { "data-gated": "1" } : {}) },
           el("th", { title: firstR ? firstR.name : mr.label }, mr.label),
           ...cols.map(([ck, , gCol]) => {
             const cellRow = mr[ck];
             if (!cellRow) return el("td", { class: "weak" }, "—");
             const dim = (isRawRow && !gCol.raw) || (isJhRow && !gCol.jh);
             return el("td", { class: dim ? "iq-dim" : undefined, title: dim ? `${cellRow.name}\nInactive for current File Format` : cellRow.name },
-              compactSelect(cellRow, false));
+              compactSelect(cellRow, dim, dim));
           }));
-      })));
+      }),
+      hasDualSlots && g.rec_media_link
+        ? el("tr", { "data-nav-stop": "row", "data-nav-id": "iq:rec_media_settings" },
+            el("th", {}, "Rec. Media Settings"),
+            el("td", { colspan: String(cols.length) },
+              el("button", {
+                type: "button",
+                class: "small iq-cross-link",
+                title: "Open Shooting › Media › Rec. Media Settings",
+                onclick: () => openCrossMenuLink(g.rec_media_link),
+              }, "Rec. Media Settings ›")))
+        : null));
     const summaryText = isSort
       ? `Sort · 1: ${(fmtRow && fmtRow.s1 && stripRawLabel(fmtRow.s1.label)) || "—"} · 2: ${(fmtRow && fmtRow.s2 && stripRawLabel(fmtRow.s2.label)) || "—"}`
       : ((fmtRow && fmtRow.std && stripRawLabel(fmtRow.std.label)) || "—");
@@ -1484,9 +1517,32 @@ function groupRows(g, where) {
       endIdx += 1;
     }
     if (matrixRows.length < 3) return null;
+    const makeCustomMdRow = (headLine, label, summary, nodes, changed, foldKey) => {
+      const sumText = (summary && summary.text) ? summary.text : "Configure";
+      const row = el("div", {
+        class: "row custom-md-row" + (changed ? " changed" : ""),
+        "data-depth": String(headLine.depth || 0),
+        "data-md-key": foldKey,
+        tabindex: "-1",
+        style: { "--depth": String(headLine.depth || 0) },
+        title: `${label}: ${sumText} (select or press → to edit in the right pane)`,
+      },
+      el("div", { class: "name" }, el("strong", {}, (changed ? "✏ " : "") + label)),
+      el("div", { class: "ctl head-summary" + (summary && summary.active ? " active" : "") + (changed ? " changed" : "") }, `${sumText}  ›`));
+      row._customPanel = { key: foldKey, label, tab: where, group: g.name, summary, nodes, changed };
+      row.addEventListener("click", () => {
+        if (typeof selectWebCustomPanelRow === "function") selectWebCustomPanelRow(row, row._customPanel);
+        if (typeof setWebPaneFocus === "function") setWebPaneFocus("central");
+      });
+      return row;
+    };
     const synHead = { head: "Image Quality Settings", depth: 0, path: ["Image Quality Settings"], at: [] };
     const fk = rowFoldKey(where, g.name, synHead);
     const built = buildImageQualityCard(matrixRows, [], endIdx, 0, fk, false);
+    if (typeof isWebDetailActive === "function" && isWebDetailActive() && cleanMode && !view.only) {
+      const iqChanged = matrixRows.some((mr) => mr.std && mr.std.changed) || !!(g.recording_media && g.recording_media.changed);
+      return { endIdx, nodes: [makeCustomMdRow(synHead, "Image Quality Settings", built.summary, built.nodes, iqChanged, fk)] };
+    }
     return { endIdx, nodes: [rowHead(synHead, g, where, built.summary), ...built.nodes] };
   };
   const drawCodecSettingsBlock = (startIdx) => {
@@ -1598,10 +1654,11 @@ function groupRows(g, where) {
     const hasTagged = entries.some((e) => e.codec);
     const hiddenCnt = entries.length - visEntries.length;
 
-    const topBar = el("div", { class: "codec-bar" },
+    const hasCodecChk = !!(hasTagged && (hiddenCnt > 0 || showAll));
+    const topBar = el("div", { class: "codec-bar", ...(hasCodecChk ? { "data-nav-stop": "row", "data-nav-id": `codecbar:${fk}` } : {}) },
       el("span", { class: "mode-badge" }, `Active format: ${activeCodec}`),
       speedBadge ? el("span", { class: "sq-speed-pill" }, speedBadge) : null,
-      (hasTagged && (hiddenCnt > 0 || showAll))
+      hasCodecChk
         ? el("label", { class: "check small" },
           el("input", { type: "checkbox", checked: showAll, onchange: (e) => { if (e.target.checked) xp.codecAll.add(fk); else xp.codecAll.delete(fk); redraw(); } }),
           " All codecs")
@@ -1617,7 +1674,7 @@ function groupRows(g, where) {
       ? el("table", { class: "egrid codec-tbl" }, el("tbody", {}, ...visEntries.map((e) => {
         const r = e.row;
         const lbl = showAll ? r.name : shortCodecLabel(e);
-        return el("tr", { "data-key": r.key },
+        return el("tr", { "data-key": r.key, "data-nav-stop": "row", "data-nav-id": `codec:${r.key}` },
           el("th", { class: r.changed ? "changed" : undefined, title: r.name }, lbl + (r.changed ? " ✏" : "")),
           el("td", {}, compactSelect(r, false)));
       })))
@@ -1729,7 +1786,7 @@ function groupRows(g, where) {
       } else {
         ctlEl = el("span", { class: "tcub-ro-byte" }, isUb ? (val & 0xFF).toString(16).toUpperCase().padStart(2, "0") : String(val).padStart(2, "0"));
       }
-      return el("div", { class: "tcub-cell" + (r.changed ? " changed" : ""), "data-key": r.key, title: r.name },
+      return el("div", { class: "tcub-cell" + (r.changed ? " changed" : ""), "data-key": r.key, "data-nav-stop": "cell", "data-nav-id": `tcub:${r.key}`, title: r.name },
         el("span", { class: "tcub-lbl" + (r.changed ? " changed" : "") }, lbl + (r.changed ? " ✏" : "")),
         ctlEl);
     }));
@@ -1749,7 +1806,7 @@ function groupRows(g, where) {
     const roNote = isUb && !allEditable
       ? el("span", { class: "small weak" }, "Hex bytes (read-only until proved on camera)")
       : null;
-    const headBar = el("div", { class: "tcub-head" },
+    const headBar = el("div", { class: "tcub-head", "data-nav-stop": "row", "data-nav-id": `tcubhead:${head}` },
       el("span", { class: "tcub-display" + (anyChanged ? " changed" : "") }, formatted + (anyChanged ? " ✏" : "")),
       fmtTag,
       resetBtn,
@@ -1869,7 +1926,7 @@ function groupRows(g, where) {
       } else {
         tdNode = el("span", { class: "small weak" }, r.label || "—");
       }
-      return el("tr", { class: "iv-row" + (dimmed ? " dim" : ""), "data-key": r.key }, th, el("td", {}, tdNode));
+      return el("tr", { class: "iv-row" + (dimmed ? " dim" : ""), "data-key": r.key, "data-nav-stop": "row", "data-nav-id": `iv:${r.key}` }, th, el("td", {}, tdNode));
     });
     const wrap = el("div", { class: "iv-wrap", "data-depth": String(headLine.depth + 1), style: { "--depth": String(headLine.depth + 1) } },
       el("table", { class: "egrid iv-tbl" }, el("tbody", {}, ...tblRows)),
@@ -1927,21 +1984,21 @@ function groupRows(g, where) {
     };
     const rowsEl = [];
     if (ssToggle || ssMin || ssMax) {
-      rowsEl.push(el("div", { class: "rflash-row" },
+      rowsEl.push(el("div", { class: "rflash-row", "data-nav-stop": "row", "data-nav-id": "rflash:ss" },
         ssToggle ? makeToggleChk(ssToggle, "Shutter Speed Range") : el("span", { class: "small strong" }, "Shutter Speed Range"),
         ssMin ? el("span", { class: "small weak" }, "Min:") : null,
-        ssMin ? compactSelect(ssMin, false, ssOff) : null,
+        ssMin ? compactSelect(ssMin, ssOff, ssOff) : null,
         ssMax ? el("span", { class: "small weak" }, "Max:") : null,
-        ssMax ? compactSelect(ssMax, false, ssOff) : null));
+        ssMax ? compactSelect(ssMax, ssOff, ssOff) : null));
     }
     if (isoToggle || flashIso || isoMin || isoMax) {
-      rowsEl.push(el("div", { class: "rflash-row" },
+      rowsEl.push(el("div", { class: "rflash-row", "data-nav-stop": "row", "data-nav-id": "rflash:iso" },
         isoToggle ? makeToggleChk(isoToggle, "ISO") : el("span", { class: "small strong" }, "ISO"),
-        flashIso ? compactSelect(flashIso, false, isoOff) : null,
+        flashIso ? compactSelect(flashIso, isoOff, isoOff) : null,
         isoMin ? el("span", { class: "small weak" }, "AUTO Min:") : null,
-        isoMin ? compactSelect(isoMin, !isoAuto, isoOff || !isoAuto) : null,
+        isoMin ? compactSelect(isoMin, isoOff || !isoAuto, isoOff || !isoAuto) : null,
         isoMax ? el("span", { class: "small weak" }, "Max:") : null,
-        isoMax ? compactSelect(isoMax, !isoAuto, isoOff || !isoAuto) : null));
+        isoMax ? compactSelect(isoMax, isoOff || !isoAuto, isoOff || !isoAuto) : null));
     }
     if (!rowsEl.length) return null;
     if (state && state.file && state.file.editable
@@ -2097,7 +2154,7 @@ function groupRows(g, where) {
           onchange: () => setSetting(r, { value: box.checked ? it.allowVal : it.restrictVal }),
         });
         box.checked = checked;
-        return el("div", { class: "fal-item" + (r.changed ? " changed" : ""), "data-key": r.key },
+        return el("div", { class: "fal-item" + (r.changed ? " changed" : ""), "data-key": r.key, "data-nav-stop": "row", "data-nav-id": `fal:${r.key}` },
           el("label", { class: "check", title: (!r.editable && r.locked) ? r.locked : ((typeof settingHoverHelp === "function" ? settingHoverHelp(r) : r.help) || r.name) }, box, " " + it.short + (r.changed ? " ✏" : "")),
           r.changed ? el("button", { class: "small", type: "button", title: "Revert", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "↺") : null);
       }));
@@ -2229,6 +2286,8 @@ function groupRows(g, where) {
         const item = el("button", {
           class: "ck-list-row" + (r.changed ? " changed" : "") + (r.key === xp.reveal ? " focus" : ""),
           type: "button",
+          "data-nav-stop": "cell",
+          "data-nav-id": `ck:${r.key}`,
           title: `${r.name}\nCurrent: ${r.label}\nClick to choose function`,
           onclick: () => openRowChoiceOrPicker(item._row || r, item),
         },
@@ -2260,7 +2319,7 @@ function groupRows(g, where) {
     }
     panel.append(listWrap);
     renderSurface(activeSurf);
-    return { endIdx, nodes: [panel, ...drawExtraLines(extraLines)] };
+    return { endIdx, summary: { text: `${controls.length} controls`, active: false }, nodes: [panel, ...drawExtraLines(extraLines)] };
   };
   const out = [];
   const skipZebraKeys = new Set();
@@ -2337,7 +2396,7 @@ function groupRows(g, where) {
             el("th", { scope: "col" }, "Control"),
             el("th", { scope: "col" }, "Surface"),
             ...crossMat.modes.map((m) => el("th", { scope: "col" }, m)))),
-          el("tbody", {}, ...shownRows.map((entry) => el("tr", { class: entry.differs ? "diff" : "" },
+          el("tbody", {}, ...shownRows.map((entry) => el("tr", { class: entry.differs ? "diff" : "", "data-nav-stop": "row", "data-nav-id": `ckmat:${entry.surface}:${entry.short}` },
             el("th", { scope: "row" }, entry.short),
             el("td", { class: "small weak" }, entry.surface),
             ...entry.cells.map((r) => {
@@ -2442,13 +2501,8 @@ function groupRows(g, where) {
           rowNode._setFolded = setFolded;
         }
         out.push(rowNode);
-        if (cleanMode && !view.only && l.fold_id && curRow && Array.isArray(curRow.orientations) && curRow.orientations.length
+        if (cleanMode && !view.only && !showHidden && l.fold_id && curRow && Array.isArray(curRow.orientations) && curRow.orientations.length
           && /^af area registration/i.test(curRow.name || "")) {
-          const d = (l.depth || 0) + 1;
-          const inlineBox = el("div", { class: "af-orient-inline", "data-depth": String(d), style: { "--depth": String(d) } },
-            drawOrientationTable(curRow.orientations, curRow.switch_vh_note || null, (k) => byKey.get(k), true, curRow.switch_vh_switches_area !== false));
-          if (xp.rowFolds.has(rowNode.dataset.fold)) inlineBox.hidden = true;
-          out.push(inlineBox);
           const orientKeys = new Set();
           for (const o of curRow.orientations) {
             if (o.h_key) orientKeys.add(o.h_key);
@@ -2507,9 +2561,9 @@ function groupRows(g, where) {
         }
       }
       if (!selectors || !starCount) return null;
-      const mkRow = (lbl, r) => el("tr", {}, el("th", { class: r.changed ? "changed" : "" }, lbl + (r.changed ? " ✏" : "")), el("td", {}, compactSelect(r, false)));
+      const mkRow = (lbl, r) => el("tr", { "data-nav-stop": "row", "data-nav-id": `copy:${r.key}` }, el("th", { class: r.changed ? "changed" : "" }, lbl + (r.changed ? " ✏" : "")), el("td", {}, compactSelect(r, false)));
       const trows = entries.map((e) => (e.kind === "stars"
-        ? el("tr", {}, el("th", {}, "Target Img (Rating)"), el("td", {}, makeStarBar(e.items, false)))
+        ? el("tr", { "data-nav-stop": "row", "data-nav-id": "copy:stars" }, el("th", {}, "Target Img (Rating)"), el("td", {}, makeStarBar(e.items, false)))
         : mkRow(e.label, e.row)));
       const wrap = el("div", { class: "pfc-wrap", "data-depth": String(headLine.depth + 1), style: { "--depth": String(headLine.depth + 1) } },
         el("table", { class: "egrid pfc-tbl" }, el("tbody", {}, ...trows)));
@@ -2533,18 +2587,101 @@ function groupRows(g, where) {
       if (!setupR || !manualR) return null;
       const setupLbl = stripRawLabel(setupR.label || "");
       const isMan = setupLbl.toLowerCase() === "manual";
-      const trows = [el("tr", {}, el("th", { class: setupR.changed ? "changed" : "" }, "Brightness Setup" + (setupR.changed ? " ✏" : "")), el("td", {}, compactSelect(setupR, false)))];
+      const trows = [el("tr", { "data-nav-stop": "row", "data-nav-id": `bright:${setupR.key}` }, el("th", { class: setupR.changed ? "changed" : "" }, "Brightness Setup" + (setupR.changed ? " ✏" : "")), el("td", {}, compactSelect(setupR, false)))];
       if (isMan || manualR.changed) {
-        trows.push(el("tr", {}, el("th", { class: manualR.changed ? "changed" : "" }, "Manual Brightness" + (manualR.changed ? " ✏" : "")), el("td", {}, compactSelect(manualR, false))));
+        trows.push(el("tr", { "data-nav-stop": "row", "data-nav-id": `bright:${manualR.key}` }, el("th", { class: manualR.changed ? "changed" : "" }, "Manual Brightness" + (manualR.changed ? " ✏" : "")), el("td", {}, compactSelect(manualR, false))));
       }
       const wrap = el("div", { class: "bright-wrap", "data-depth": String(headLine.depth + 1), style: { "--depth": String(headLine.depth + 1) } },
         el("table", { class: "egrid" }, el("tbody", {}, ...trows)));
       const sumText = isMan ? `Manual · ${stripRawLabel(manualR.label || "")}` : setupLbl;
       return { endIdx, summary: { text: sumText, active: isMan }, nodes: [wrap] };
     };
+    const drawRecMediaBlock = (startIdx) => {
+      const headLine = lines[startIdx];
+      if (!headLine || String(headLine.head || "").trim() !== "Rec. Media Settings" || (headLine.depth || 0) !== 0) return null;
+      let endIdx = endOfHeading(startIdx);
+      while (lines[endIdx] && "head" in lines[endIdx] && (lines[endIdx].depth || 0) === 0 && String(lines[endIdx].head || "").trim() === "Rec. Media Settings") {
+        endIdx = endOfHeading(endIdx);
+      }
+      const isRmStill = (r) => (Array.isArray(r.options) && r.options.some(([, l]) => stripRawLabel(l) === "Sort Recording"))
+        || (String(r.name || "").startsWith("Recording Media") && !/movie|#1/i.test(String(r.full_name || r.name || "")));
+      const isRmMovie = (r) => /movie|#1/i.test(String(r.full_name || r.name || "")) || /^Recording Media$/i.test(String(r.name || "").trim());
+      const rmRank = (r) => {
+        if (isRmStill(r)) return 0;
+        if (isRmMovie(r)) return 1;
+        if (/auto switch/i.test(String(r.name || ""))) return 2;
+        return 3;
+      };
+      const seenKeys = new Set();
+      const rmRows = [];
+      for (const m of lines.slice(startIdx + 1, endIdx)) {
+        if (!("key" in m) || hiddenInternal(m.key) || seenKeys.has(m.key)) continue;
+        const r = byKey.get(m.key);
+        if (!r) continue;
+        seenKeys.add(m.key);
+        rmRows.push(r);
+      }
+      if (!rmRows.length) return null;
+      rmRows.sort((a, b) => rmRank(a) - rmRank(b));
+      const rmCnt = rmRows.filter((r) => /^Recording Media/i.test(String(r.name || ""))).length;
+      const trows = rmRows.map((r) => {
+        const isRm = /^Recording Media/i.test(String(r.name || ""));
+        const lbl = isRm && rmCnt >= 2
+          ? (isRmStill(r) ? "Recording Media (Still)" : "Recording Media (Movie)")
+          : (isRm ? "Recording Media" : String(r.name || "").replace(/\s*\([^)]+\)\s*$/, ""));
+        return el("tr", { "data-nav-stop": "row", "data-nav-id": `rm:${r.key}` },
+          el("th", { class: r.changed ? "changed" : "", title: r.full_name || r.name }, (r.changed ? "✏ " : "") + lbl),
+          el("td", {}, compactSelect(r, false)));
+      });
+      if (g.image_quality_link) {
+        trows.push(el("tr", { "data-nav-stop": "row", "data-nav-id": "rm:image_quality_settings" },
+          el("th", {}, "Image Quality Settings"),
+          el("td", {}, el("button", {
+            type: "button",
+            class: "small rm-cross-link",
+            title: "Open Shooting › Image Quality/Rec › Image Quality Settings",
+            onclick: () => openCrossMenuLink(g.image_quality_link),
+          }, "Image Quality Settings ›"))));
+      }
+      const stillR = rmRows.find(isRmStill) || rmRows[0];
+      const movieR = rmRows.find((r) => !isRmStill(r) && isRmMovie(r));
+      const stillTxt = stripRawLabel(stillR.label || "") || "—";
+      const isSort = stillTxt === "Sort Recording";
+      const sumText = (movieR && stripRawLabel(movieR.label || "") !== stillTxt)
+        ? `Still: ${stillTxt} · Movie: ${stripRawLabel(movieR.label || "") || "—"}`
+        : stillTxt;
+      const wrap = el("div", { class: "rm-wrap", "data-depth": String((headLine.depth || 0) + 1), style: { "--depth": String((headLine.depth || 0) + 1) } },
+        el("table", { class: "egrid rm-tbl" }, el("tbody", {}, ...trows)));
+      return { endIdx, summary: { text: sumText, active: isSort }, nodes: [wrap] };
+    };
     const m = (cleanMode && !view.only)
-        ? (drawHoldMatrix(i) || drawFnMenuGrid(i) || drawMyDialGrid(i) || drawDialWheelPanel(i) || drawImageQualityBlock(i) || drawCodecSettingsBlock(i) || drawCustomKeyPanel(i) || drawPresetFocusZoom(i) || drawFocusAreaLimit(i) || drawCopyBlock(i) || drawStarRatingBlock(i) || drawChecklistBlock(i) || drawDispScreenBlock(i) || drawPlaybackFilterBlock(i) || drawTimeCodeUserBitBlock(i) || drawIntervalBulbBlock(i) || drawRegFlashBlock(i) || drawZebraCustomBlock(i) || drawFilePreviewBlock(i) || drawBrightnessBlock(i))
+        ? (drawHoldMatrix(i) || drawFnMenuGrid(i) || drawMyDialGrid(i) || drawDialWheelPanel(i) || drawImageQualityBlock(i) || drawRecMediaBlock(i) || drawCodecSettingsBlock(i) || drawCustomKeyPanel(i) || drawPresetFocusZoom(i) || drawFocusAreaLimit(i) || drawCopyBlock(i) || drawStarRatingBlock(i) || drawChecklistBlock(i) || drawDispScreenBlock(i) || drawPlaybackFilterBlock(i) || drawTimeCodeUserBitBlock(i) || drawIntervalBulbBlock(i) || drawRegFlashBlock(i) || drawZebraCustomBlock(i) || drawFilePreviewBlock(i) || drawBrightnessBlock(i))
         : null;
+      if (m && typeof isWebDetailActive === "function" && isWebDetailActive()) {
+        const mdLabel = (m.headLabel || l.head);
+        const fk = rowFoldKey(where, g.name, l);
+        const blockChanged = lines.slice(i, m.endIdx).some((x) => "key" in x && byKey.get(x.key)?.changed)
+          || (String(mdLabel).trim() === "Image Quality Settings" && !!(g.recording_media && g.recording_media.changed));
+        const sumText = (m.summary && m.summary.text) ? m.summary.text : "Configure";
+        const mdRow = el("div", {
+          class: "row custom-md-row" + (blockChanged ? " changed" : ""),
+          "data-depth": String(l.depth || 0),
+          "data-md-key": fk,
+          tabindex: "-1",
+          style: { "--depth": String(l.depth || 0) },
+          title: `${mdLabel}: ${sumText} (select or press → to edit in the right pane)`,
+        },
+        el("div", { class: "name" }, el("strong", {}, (blockChanged ? "✏ " : "") + mdLabel)),
+        el("div", { class: "ctl head-summary" + (m.summary && m.summary.active ? " active" : "") + (blockChanged ? " changed" : "") }, `${sumText}  ›`));
+        mdRow._customPanel = { key: fk, label: mdLabel, tab: where, group: g.name, guide: l.guide || null, summary: m.summary, nodes: m.nodes, changed: blockChanged };
+        mdRow.addEventListener("click", () => {
+          if (typeof selectWebCustomPanelRow === "function") selectWebCustomPanelRow(mdRow, mdRow._customPanel);
+          if (typeof setWebPaneFocus === "function") setWebPaneFocus("central");
+        });
+        out.push(mdRow);
+        skipUntil = m.endIdx;
+        return;
+      }
       out.push(rowHead(m && m.headLabel ? { ...l, head: m.headLabel } : l, g, where, m && m.summary));
       if (m) {
         out.push(...m.nodes);

@@ -263,6 +263,7 @@ impl App {
         let (mut open, mut discard) = (false, false);
         let dismiss = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         egui::Window::new("Recovered edits").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            modal_window_scope(ui, "recovered", None, |ui| {
             ui.label(format!("The editor closed with {n} unsaved {} to {}.", if n == 1 { "edit" } else { "edits" }, f.name()));
             ui.label(RichText::new(format!("They were kept {when}. Opening them shows the file with the edits, not saved yet.")).color(tone::weak(ui.visuals())));
             if let Some(d) = &detail {
@@ -273,7 +274,11 @@ impl App {
                 if ui.button("Open the recovered edits").on_hover_text("Open the file with these edits on it, not saved yet: save them with Save As…").clicked() { open = true; }
                 if ui.button("Discard").on_hover_text("Throw these edits away. The file they were made to is not changed.").clicked() { discard = true; }
             });
+            });
         });
+        if open || discard || dismiss {
+            clear_modal_open_marker(ctx, "recovered");
+        }
         if open || discard {
             self.answer_recovered(open);
         } else if dismiss {

@@ -33,6 +33,75 @@ pub(crate) struct ImageQualityBlock {
     pub(crate) extra_lines: Vec<usize>,
 }
 
+pub(crate) struct RecMediaBlock {
+    pub(crate) row_indices: Vec<usize>,
+    pub(crate) expert_rows: Vec<usize>,
+}
+
+fn is_rec_media_still(s: &Setting) -> bool {
+    s.values.iter().any(|(_, l)| l == "Sort Recording")
+        || s.row_words(1) == Some("Still")
+        || (s.name.starts_with("Recording Media") && !s.name.contains("Movie") && !s.name.ends_with("#1"))
+}
+
+fn is_rec_media_movie(s: &Setting) -> bool {
+    s.name.contains("Movie")
+        || s.name.ends_with("#1")
+        || s.row_words(1) == Some("Movie")
+        || s.row.last().map(String::as_str) == Some("Recording Media")
+}
+
+fn rec_media_rank(s: &Setting) -> u8 {
+    if is_rec_media_still(s) {
+        0
+    } else if is_rec_media_movie(s) {
+        1
+    } else if s.name.to_ascii_lowercase().contains("auto switch")
+        || s.row.last().is_some_and(|l| l.to_ascii_lowercase().contains("auto switch"))
+    {
+        2
+    } else {
+        3
+    }
+}
+
+pub(crate) fn rec_media_block(
+    lines: &[Line],
+    rows: &[Vec<Setting>],
+    start_li: usize,
+) -> Option<(usize, RecMediaBlock)> {
+    let Line::Heading { label, depth: 0, .. } = lines.get(start_li)? else {
+        return None;
+    };
+    if label != "Rec. Media Settings" {
+        return None;
+    }
+    let mut end_li = heading_span(lines, start_li)?;
+    while matches!(lines.get(end_li), Some(Line::Heading { label, depth: 0, .. }) if label == "Rec. Media Settings") {
+        end_li = heading_span(lines, end_li)?;
+    }
+    let mut row_indices = Vec::new();
+    let mut expert_rows = Vec::new();
+    for line in lines.iter().take(end_li).skip(start_li + 1) {
+        let Line::Row { index, .. } = line else { continue };
+        let s = &rows[*index][0];
+        if App::expert_only(s) {
+            if !expert_rows.contains(index) {
+                expert_rows.push(*index);
+            }
+            continue;
+        }
+        if !row_indices.contains(index) {
+            row_indices.push(*index);
+        }
+    }
+    if row_indices.is_empty() {
+        return None;
+    }
+    row_indices.sort_by_key(|&ri| rec_media_rank(&rows[ri][0]));
+    Some((end_li, RecMediaBlock { row_indices, expert_rows }))
+}
+
 fn parse_plain_iq_name(def_name: &str, s: &Setting) -> Option<(String, IqCol)> {
     let canon = match def_name.trim().to_ascii_lowercase().as_str() {
         "file format" => {
@@ -798,6 +867,9 @@ impl App {
                             if !rm_tip.is_empty() {
                                 lbl_resp = lbl_resp.on_hover_text(&rm_tip);
                             }
+                            if rm_sel && ctx.moved {
+                                lbl_resp.scroll_to_me(None);
+                            }
                             if lbl_resp.clicked() {
                                 *ctx.pick_item = Some((rm.name.clone(), rm.key.clone()));
                                 self.focus = Focus::Items;
@@ -833,7 +905,7 @@ impl App {
                                 }
                                 cb_clicked = cb.response.clicked();
                             });
-                            if cb_clicked || next_rm != cur_rm {
+                            if !tab.starts_with("__detail") && (cb_clicked || next_rm != cur_rm) {
                                 *ctx.pick_item = Some((rm.name.clone(), rm.key.clone()));
                             }
                             if next_rm != cur_rm {
@@ -933,6 +1005,19 @@ impl App {
                             }
                             ui.end_row();
                         }
+                        if block.has_dual_slots && block.rec_media.is_some() {
+                            ui.label(RichText::new("Rec. Media Settings").small());
+                            if ui.small_button("Rec. Media Settings ›")
+                                .on_hover_text("Open Shooting › Media › Rec. Media Settings")
+                                .clicked()
+                            {
+                                self.pending_cross_jump = Some(PendingCrossJump::RecMediaSettings);
+                            }
+                            for _ in 1..cols.len() {
+                                ui.label("");
+                            }
+                            ui.end_row();
+                        }
                     });
 
                 if self.expert_hidden_settings() && !block.expert_rows.is_empty() {
@@ -945,6 +1030,107 @@ impl App {
                 for &li in &block.extra_lines {
                     if let Line::Row { index, .. } = lines[li] {
                         self.draw_compact_row_line(ui, ("iq_ext", index), index, ctx);
+                    }
+                }
+            });
+    }
+
+    pub(crate) fn rec_media_summary(&self, block: &RecMediaBlock, active_rows: &[Vec<Setting>]) -> Option<(String, bool)> {
+        let still_ri = block.row_indices.iter().copied().find(|&ri| is_rec_media_still(&active_rows[ri][0]));
+        let movie_ri = block.row_indices.iter().copied().find(|&ri| !is_rec_media_still(&active_rows[ri][0]) && is_rec_media_movie(&active_rows[ri][0]));
+        let val_of = |ri: usize| -> String {
+            let s = &active_rows[ri][0];
+            let v = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
+            Self::describe(s, v)
+        };
+        let still_txt = val_of(still_ri.or(block.row_indices.first().copied())?);
+        let is_sort = still_txt == "Sort Recording";
+        if let Some(mri) = movie_ri {
+            let movie_txt = val_of(mri);
+            if movie_txt != still_txt {
+                return Some((format!("Still: {still_txt} · Movie: {movie_txt}"), is_sort));
+            }
+        }
+        Some((still_txt, is_sort))
+    }
+
+    pub(crate) fn menu_rec_media_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        heading: HeadingSpec<'_>,
+        block: &RecMediaBlock,
+        ctx: &mut MenuPanelCtx<'_>,
+    ) {
+        let HeadingSpec { depth, path, at, .. } = heading;
+        let summary = self.rec_media_summary(block, ctx.active_rows);
+        let summary_ref = summary.as_ref().map(|(t, a)| (t.as_str(), *a));
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, summary_ref, ctx) {
+            return;
+        }
+        let fold_id = menu_rows::fold_id(path, at);
+        let indent = INDENT * (depth + 1) as f32;
+        let rm_cnt = block.row_indices.iter().filter(|&&ri| {
+            let s = &ctx.active_rows[ri][0];
+            s.name.starts_with("Recording Media") || s.row.last().map(String::as_str) == Some("Recording Media")
+        }).count();
+        egui::Frame::new()
+            .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 2, bottom: 4 })
+            .show(ui, |ui| {
+                egui::Grid::new(("rec_media_grid", ctx.tab, ctx.gname, &fold_id, self.target))
+                    .striped(true)
+                    .num_columns(2)
+                    .spacing([14.0, 4.0])
+                    .show(ui, |ui| {
+                        for &ri in &block.row_indices {
+                            let (s_name, s_key, lbl, edited) = {
+                                let s = &ctx.active_rows[ri][0];
+                                let is_rm = s.name.starts_with("Recording Media") || s.row.last().map(String::as_str) == Some("Recording Media");
+                                let lbl = if is_rm && rm_cnt >= 2 {
+                                    if is_rec_media_still(s) {
+                                        "Recording Media (Still)".to_string()
+                                    } else {
+                                        "Recording Media (Movie)".to_string()
+                                    }
+                                } else if is_rm {
+                                    "Recording Media".to_string()
+                                } else {
+                                    s.row.last().filter(|l| *l != "Rec. Media Settings").cloned().unwrap_or_else(|| self.setting_title(s))
+                                };
+                                let edited = ctx.active_rows[ri].iter().any(|l| self.changed(l));
+                                (s.name.clone(), s.key.clone(), lbl, edited)
+                            };
+                            let mut rt = RichText::new(if edited { format!("{EDIT_MARK} {lbl}") } else { lbl }).small();
+                            if edited {
+                                rt = rt.color(tone::edit(ui.visuals())).strong();
+                            }
+                            let sel = ctx.current == Some(ri);
+                            let lbl_r = ui.selectable_label(sel, rt).on_hover_text(&s_name);
+                            if lbl_r.clicked() {
+                                *ctx.pick_item = Some((s_name, s_key));
+                                self.focus = Focus::Items;
+                            }
+                            if sel && ctx.moved {
+                                lbl_r.scroll_to_me(None);
+                            }
+                            self.draw_compact_iq_cell(ui, ("rm_c", ri, 0), ri, ctx.foreign, ctx);
+                            ui.end_row();
+                        }
+                        if self.has_rec_media_iq_link() {
+                            ui.label(RichText::new("Image Quality Settings").small());
+                            if ui.small_button("Image Quality Settings ›")
+                                .on_hover_text("Open Shooting › Image Quality/Rec › Image Quality Settings")
+                                .clicked()
+                            {
+                                self.pending_cross_jump = Some(PendingCrossJump::ImageQualitySettings);
+                            }
+                            ui.end_row();
+                        }
+                    });
+                if self.expert_hidden_settings() && !block.expert_rows.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("Expert mode copies").small().weak());
+                    for &ri in &block.expert_rows {
+                        self.draw_compact_row_line(ui, ("rm_exp", ri), ri, ctx);
                     }
                 }
             });
@@ -982,7 +1168,7 @@ impl App {
                     egui::Frame::new()
                         .fill(tone::boxed(&v))
                         .stroke(v.widgets.noninteractive.bg_stroke)
-                        .corner_radius(4.0)
+                        .corner_radius(2.0)
                         .inner_margin(egui::Margin::symmetric(6, 2))
                         .show(ui, |ui| {
                             ui.label(RichText::new(format!("Active format: {codec}")).small().strong());
@@ -990,8 +1176,8 @@ impl App {
                     if let Some(ref sp) = speed_badge {
                         egui::Frame::new()
                             .fill(tone::mix(tone::boxed(&v), v.selection.bg_fill, 0.25))
-                            .stroke(egui::Stroke::new(1.0_f32, v.selection.stroke.color.gamma_multiply(0.75)))
-                            .corner_radius(4.0)
+                            .stroke(egui::Stroke::new(1.0_f32, tone::focus(&v).gamma_multiply(0.75)))
+                            .corner_radius(2.0)
                             .inner_margin(egui::Margin::symmetric(7, 2))
                             .show(ui, |ui| {
                                 ui.label(RichText::new(sp).small().strong().color(v.strong_text_color()));
@@ -1076,8 +1262,12 @@ impl App {
         let row = &active_rows[row_idx];
         let s = &row[0];
         let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
-        let can_edit = editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
-        let lock_tip = self.inline_lock_hover(s, editable);
+        let can_edit = !dimmed && editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+        let lock_tip = if dimmed && editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none() {
+            Some(format!("{}\nInactive for current File Format", s.name))
+        } else {
+            self.inline_lock_hover(s, editable)
+        };
         let edited = row.iter().any(|l| self.changed(l));
         let v = ui.visuals().clone();
         let cur_lbl = Self::describe(s, cur);
@@ -1168,6 +1358,154 @@ impl App {
                     && o.values.iter().any(|(_, l)| l == "Slot 2")
             })
         })
+    }
+
+    pub(crate) fn find_dual_slot_iq_lead(&self) -> Option<&Setting> {
+        if !self.schema_has_dual_slot_iq() || self.find_stills_recording_media().is_none() {
+            return None;
+        }
+        self.schema.settings.iter().find(|s| {
+            s.placed()
+                && !Self::expert_only(s)
+                && s.row.first().map(String::as_str) == Some("Image Quality Settings")
+        })
+    }
+
+    pub(crate) fn has_rec_media_iq_link(&self) -> bool {
+        self.find_dual_slot_iq_lead().is_some()
+    }
+
+    pub(crate) fn apply_pending_cross_jump(&mut self) {
+        let Some(jump) = self.pending_cross_jump.take() else { return };
+        match jump {
+            PendingCrossJump::ImageQualitySettings => {
+                let Some(iq_lead) = self.find_dual_slot_iq_lead().cloned() else { return };
+                self.nav_record_before_change();
+                let prev_track = self.nav_tracking;
+                self.nav_tracking = false;
+                self.switch_menu_for(&iq_lead);
+                let iq_tab = self.entry_here(&iq_lead);
+                let iq_grp = self.group_here(&iq_lead);
+                let iq_fid = self.tab_groups(&iq_tab)
+                    .into_iter()
+                    .find(|(n, fam, _)| !*fam && n == &iq_grp)
+                    .and_then(|(_, _, rows)| {
+                        let lines = self.cached_view_lines(&iq_tab, &iq_grp, &rows);
+                        lines.iter().find_map(|l| match l {
+                            Line::Heading { label, path, at, .. } if label == "Image Quality Settings" => {
+                                Some(menu_rows::fold_id(path, at))
+                            }
+                            _ => None,
+                        })
+                    });
+                if matches!(self.view, View::All) {
+                    let sub_pfx = format!("{iq_grp}\0");
+                    self.all_closed.remove(&(iq_tab.clone(), String::new()));
+                    self.all_closed.remove(&(iq_tab.clone(), iq_grp.clone()));
+                    self.all_closed.retain(|(t, gsub)| !(t == &iq_tab && gsub.starts_with(&sub_pfx)));
+                    self.all_head = None;
+                    self.item_no_record = None;
+                    if self.camera_layout() && !self.prefs.flat_list && self.search.trim().is_empty() && !self.only_changed {
+                        if let Some(fid) = iq_fid {
+                            self.select(None, Some(iq_grp), None);
+                            self.item_head = Some(fid);
+                        } else {
+                            self.select(None, Some(iq_grp), Some((&iq_lead.name, &iq_lead.key)));
+                        }
+                    } else {
+                        self.select(None, Some(iq_grp), Some((&iq_lead.name, &iq_lead.key)));
+                    }
+                    self.all_scroll_to = true;
+                    self.focus = Focus::Items;
+                } else {
+                    if !self.search.is_empty() {
+                        self.search.clear();
+                    }
+                    if let Some(ref fid) = iq_fid {
+                        self.folded.remove(&Self::fold_key(&iq_tab, &iq_grp, fid));
+                    }
+                    if self.camera_layout() && !self.prefs.flat_list && !self.only_changed {
+                        if let Some(fid) = iq_fid {
+                            self.select(Some(View::Tab(iq_tab)), Some(iq_grp), None);
+                            self.item_head = Some(fid);
+                        } else {
+                            self.select(Some(View::Tab(iq_tab)), Some(iq_grp), Some((&iq_lead.name, &iq_lead.key)));
+                        }
+                    } else {
+                        self.select(Some(View::Tab(iq_tab)), Some(iq_grp), Some((&iq_lead.name, &iq_lead.key)));
+                    }
+                    self.focus = Focus::Items;
+                }
+                self.nav_tracking = prev_track;
+            }
+            PendingCrossJump::RecMediaSettings => {
+                let Some(rm_lead) = self.find_stills_recording_media().cloned() else { return };
+                self.nav_record_before_change();
+                let prev_track = self.nav_tracking;
+                self.nav_tracking = false;
+                let (menu, rm_tab, rm_grp) = self.jump_place(&rm_lead, self.target, self.menu_shown().as_deref());
+                let shown = match &menu {
+                    Some(m) => self.listed_record(&rm_lead, self.target, m),
+                    None => rm_lead.clone(),
+                };
+                if let Some(ref m) = menu {
+                    if self.menu_shown().as_deref() != Some(m.as_str()) {
+                        self.set_menu(m);
+                    }
+                }
+                let rm_fid = self.tab_groups(&rm_tab)
+                    .into_iter()
+                    .find(|(n, fam, _)| !*fam && n == &rm_grp)
+                    .and_then(|(_, _, rows)| {
+                        let lines = self.cached_view_lines(&rm_tab, &rm_grp, &rows);
+                        lines.iter().find_map(|l| match l {
+                            Line::Heading { label, path, at, .. } if label == "Rec. Media Settings" => {
+                                Some(menu_rows::fold_id(path, at))
+                            }
+                            _ => None,
+                        })
+                    });
+                if matches!(self.view, View::All) {
+                    let sub_pfx = format!("{rm_grp}\0");
+                    self.all_closed.remove(&(rm_tab.clone(), String::new()));
+                    self.all_closed.remove(&(rm_tab.clone(), rm_grp.clone()));
+                    self.all_closed.retain(|(t, gsub)| !(t == &rm_tab && gsub.starts_with(&sub_pfx)));
+                    self.all_head = None;
+                    self.item_no_record = None;
+                    if self.camera_layout() && !self.prefs.flat_list && self.search.trim().is_empty() && !self.only_changed {
+                        if let Some(fid) = rm_fid {
+                            self.select(None, Some(rm_grp), None);
+                            self.item_head = Some(fid);
+                        } else {
+                            self.select(None, Some(rm_grp), Some((&shown.name, &shown.key)));
+                        }
+                    } else {
+                        self.select(None, Some(rm_grp), Some((&shown.name, &shown.key)));
+                    }
+                    self.all_scroll_to = true;
+                    self.focus = Focus::Items;
+                } else {
+                    if !self.search.is_empty() {
+                        self.search.clear();
+                    }
+                    if let Some(ref fid) = rm_fid {
+                        self.folded.remove(&Self::fold_key(&rm_tab, &rm_grp, fid));
+                    }
+                    if self.camera_layout() && !self.prefs.flat_list && !self.only_changed {
+                        if let Some(fid) = rm_fid {
+                            self.select(Some(View::Tab(rm_tab)), Some(rm_grp), None);
+                            self.item_head = Some(fid);
+                        } else {
+                            self.select(Some(View::Tab(rm_tab)), Some(rm_grp), Some((&shown.name, &shown.key)));
+                        }
+                    } else {
+                        self.select(Some(View::Tab(rm_tab)), Some(rm_grp), Some((&shown.name, &shown.key)));
+                    }
+                    self.focus = Focus::Items;
+                }
+                self.nav_tracking = prev_track;
+            }
+        }
     }
 
     pub(crate) fn schema_has_dual_slot_iq(&self) -> bool {

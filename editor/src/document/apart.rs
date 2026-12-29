@@ -438,6 +438,7 @@ impl App {
         let blocked = p.ask.blocked.clone();
         let mut answer: Option<Option<bool>> = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)).then_some(None);
         egui::Window::new(title).collapsible(false).resizable(false).default_width(560.0).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            modal_window_scope(ui, "untick", None, |ui| {
             ui.add(egui::Label::new(words).wrap());
             ui.add_space(8.0);
             ui.horizontal(|ui| {
@@ -452,8 +453,10 @@ impl App {
                     answer = Some(None);
                 }
             });
+            });
         });
         if let Some(a) = answer {
+            clear_modal_open_marker(ctx, "untick");
             self.answer_untick(a);
         }
     }

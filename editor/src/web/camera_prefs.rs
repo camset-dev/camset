@@ -229,7 +229,7 @@ impl App {
             "matrix_only_diff": p.matrix_only_diff, "all_memory_cols": p.all_memory_cols, "backup_on_save": p.backup_on_save,
             "reopen_last": p.reopen_last, "definitions_dir": shown_path(&self.defs.user_dir),
             "prefs_path": "the editor's settings folder",
-            "theme": p.theme(), "light": p.light, "font": p.font(), "zoom": p.clean_zoom(), "density": p.density,
+            "theme": p.theme(), "light": p.light, "highlight_mode": p.clean_highlight_mode().slug(), "highlight_color": p.highlight_hex(), "font": p.font(), "zoom": p.clean_zoom(), "density": p.density,
             "web_at_start": p.web_at_start, "web_local_only": eff_local, "web_port": eff_port,
             "web_allow_ftp": p.web_allow_ftp || self.web_cli.as_ref().is_some_and(|c| c.allow_ftp),
             "web_tls": eff_tls,
@@ -250,7 +250,7 @@ impl App {
             "web_tls_summary": self.web.as_ref().and_then(|w| w.tls_summary.clone()),
             "web_error": self.web_error,
             "page_sets": WEB_EDITABLE_PREFS,
-            "desktop": ["theme", "light", "font", "zoom", "density"],
+            "desktop": ["theme", "light", "highlight_mode", "highlight_color", "font", "zoom", "density"],
         });
         out["expert_mode_copies"] = json!(p.expert_mode_copies);
         out["expert_all_memories"] = json!(p.expert_all_memories);

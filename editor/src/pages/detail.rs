@@ -99,11 +99,11 @@ pub(crate) struct OrientGridCtx<'a> {
 }
 
 #[derive(Clone, Copy)]
-struct CompactNavOpts {
-    editable: bool,
-    combo_width: f32,
-    key_activate: bool,
-    key_val_step: i32,
+pub(crate) struct CompactNavOpts {
+    pub(crate) editable: bool,
+    pub(crate) combo_width: f32,
+    pub(crate) key_activate: bool,
+    pub(crate) key_val_step: i32,
 }
 
 struct DetailAccessCtx<'a> {
@@ -183,7 +183,7 @@ pub(crate) fn paint_range_gauge(
     let accent = if edited {
         tone::edit(v)
     } else if editable {
-        v.selection.stroke.color
+        tone::focus(v)
     } else {
         tone::weak(v)
     };
@@ -590,7 +590,7 @@ impl App {
             egui::Frame::new()
                 .fill(tone::raised(&v))
                 .stroke(egui::Stroke::new(1.0_f32, chip_color.gamma_multiply(0.4)))
-                .corner_radius(4.0)
+                .corner_radius(2.0)
                 .inner_margin(egui::Margin::symmetric(6, 2))
                 .show(ui, |ui| {
                     ui.label(RichText::new(&badge.short).small().color(chip_color))
@@ -622,12 +622,7 @@ impl App {
         ui.add_space(4.0);
     }
 
-    /// A one-line editor for a setting (dropdown, number box or plain value).
-    pub(crate) fn compact_editor(&self, ui: &mut egui::Ui, s: &Setting, editable: bool, actions: &mut Vec<Action>) {
-        self.compact_editor_in(ui, self.target, s, editable, actions);
-    }
-
-    /// A one-line editor for a setting in the set `target` (`compact_editor`), as the My Menu page edits the live
+    /// A one-line editor for a setting in the set `target`, as the My Menu page edits the live
     /// settings whatever set is being edited.
     pub(crate) fn compact_editor_in(&self, ui: &mut egui::Ui, target: usize, s: &Setting, editable: bool, actions: &mut Vec<Action>) {
         self.compact_editor_width(ui, target, s, editable, 220.0, actions);
@@ -637,7 +632,7 @@ impl App {
         self.compact_editor_nav(ui, target, s, CompactNavOpts { editable, combo_width, key_activate: false, key_val_step: 0 }, actions);
     }
 
-    fn compact_editor_nav(
+    pub(crate) fn compact_editor_nav(
         &self,
         ui: &mut egui::Ui,
         target: usize,
@@ -652,7 +647,7 @@ impl App {
         // keeps in more than one record says what changing it changes (`copy_note`), on hover too
         let locked = self.locked_why(s, target);
         let note = self.copy_note(s, target);
-        let can_edit = editable && s.scalar && cur.is_some() && self.shape_ok_in(s, target) && locked.is_none();
+        let can_edit = editable && self.effective_scalar_in(s, target) && cur.is_some() && self.shape_ok_in(s, target) && locked.is_none();
         let mut chosen = cur;
         let r = ui.horizontal(|ui| {
             ui.add_enabled_ui(can_edit, |ui| {
@@ -688,7 +683,7 @@ impl App {
                         }
                     }
                     chosen = Some(snap_to_step(v, lo, hi, step));
-                } else if s.scalar && s.values.len() >= 2 {
+                } else if self.effective_scalar_in(s, target) && s.values.len() >= 2 {
                     let offered = self.offered_values(s, target);
                     let eff_cur = cur.and_then(|v| clamped_scale_floor(s, v).map(|(fv, _)| fv)).or(cur);
                     if can_edit && key_val_step != 0 && !offered.is_empty() {
@@ -697,12 +692,19 @@ impl App {
                             chosen = Some(offered[ni].0);
                         }
                     }
+                    let combo_id = ui.make_persistent_id(("main", s.key.as_str(), target, combo_width as u32));
+                    let pop_id = combo_id.with("popup");
+                    let take_kbd = ui.data_mut(|d| d.get_temp::<bool>(pop_id.with("kbd_focus")).unwrap_or(false));
                     let mut combo_chosen = eff_cur;
                     let r = egui::ComboBox::from_id_salt(("main", s.key.as_str(), target, combo_width as u32)).width(combo_width)
                         .selected_text(Self::describe(s, eff_cur))
                         .show_ui(ui, |ui| {
                             full_width_combo_menu(ui, |ui| {
-                                for &(v, ref label) in &offered {
+                                let focus_at = combo_chosen
+                                    .and_then(|c| offered.iter().position(|(v, _)| *v == c))
+                                    .unwrap_or(0);
+                                let mut focused_one = false;
+                                for (idx, &(v, ref label)) in offered.iter().enumerate() {
                                     let grey = self.option_grey(s, v, target, self.menu_shown().as_deref());
                                     let shown = match &grey {
                                         Some(_) => format!("{label} (greyed)"),
@@ -714,9 +716,17 @@ impl App {
                                         RichText::new(shown)
                                     };
                                     let resp = ui.selectable_value(&mut combo_chosen, Some(v), text);
+                                    if take_kbd && !focused_one && idx == focus_at {
+                                        resp.request_focus();
+                                        resp.scroll_to_me(Some(egui::Align::Center));
+                                        focused_one = true;
+                                    }
                                     if let Some((why, _)) = grey {
                                         resp.on_hover_text(why);
                                     }
+                                }
+                                if take_kbd {
+                                    ui.data_mut(|d| d.insert_temp(pop_id.with("kbd_focus"), false));
                                 }
                             });
                         });
@@ -724,12 +734,14 @@ impl App {
                         chosen = combo_chosen;
                     }
                     if can_edit && key_activate {
-                        ui.memory_mut(|m| m.open_popup(r.response.id.with("popup")));
+                        let open_id = r.response.id.with("popup");
+                        ui.memory_mut(|m| m.open_popup(open_id));
+                        ui.data_mut(|d| d.insert_temp(open_id.with("kbd_focus"), true));
                     }
                     let r = named(r.response, &s.name);
                     if let Some(why) = self.unnamed_why(s, cur) { r.on_hover_text(why); }
                 } else {
-                    let shown = if !s.scalar && s.index.is_none() && cur.is_none() {
+                    let shown = if !self.effective_scalar_in(s, target) && s.index.is_none() && cur.is_none() {
                         Self::describe_in_set(&doc.edited, target, s)
                     } else {
                         Self::describe(s, cur)
@@ -971,9 +983,15 @@ impl App {
     /// sticky `Photographer guide` box (`Brief | Detailed | Off` + `Affects:` badge), and Expert mapping note.
     /// Returns `Some(mode)` when the user clicks one of the sticky guide tabs.
     fn detail_heading_ui(&self, ui: &mut egui::Ui, tab: &str, group: &str, s: &Setting, compact_help: bool) -> Option<AiHelpMode> {
+        self.detail_heading_inner_ui(ui, tab, group, s, compact_help, true)
+    }
+
+    fn detail_heading_inner_ui(&self, ui: &mut egui::Ui, tab: &str, group: &str, s: &Setting, compact_help: bool, show_title: bool) -> Option<AiHelpMode> {
         ui.label(RichText::new(format!("{tab} > {group}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
         // the setting's full name, where a camera menu titles its row as the camera draws it ("SteadyShot")
-        ui.heading(Self::humanize_flat_name(&self.full_name(s)));
+        if show_title {
+            ui.heading(Self::humanize_flat_name(&self.full_name(s)));
+        }
         if let Some(role) = self.image_quality_role_note(s) {
             ui.label(RichText::new(role).small().color(tone::note(ui.visuals())));
         }
@@ -982,81 +1000,16 @@ impl App {
             let lbl = if compact_help { RichText::new(cam_help).small() } else { RichText::new(cam_help) };
             ui.label(lbl).on_hover_text(self.help_hover(true, &self.schema.help_src));
         }
-        // Layer 2: Separated AI-assisted Photographer guide with sticky underline mini-tabs.
+        // Layer 2: Separated AI-assisted Photographer guide with non-focusable pointer mini-tabs.
         let mut clicked_mode = None;
         if s.has_ai_help() {
             ui.add_space(4.0);
-            let mode = self.prefs.clean_ai_help_mode();
-            let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
-            let active_col = ui.visuals().selection.stroke.color;
-            let weak_col = tone::weak(ui.visuals());
-            let strong_col = ui.visuals().strong_text_color();
-            let faint = ui.visuals().faint_bg_color;
             let brief = s.ai_brief();
             let guide = s.guide.as_str();
             let affects = s.affects.as_str();
-            egui::Frame::NONE
-                .fill(faint)
-                .stroke(stroke)
-                .corner_radius(4.0)
-                .inner_margin(egui::Margin::symmetric(8, 6))
-                .show(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        ui.label(RichText::new("Photographer guide (AI)").small().strong().color(weak_col))
-                            .on_hover_text("Camset's AI-assisted photography guide (separate from the camera's own guide)");
-                        if mode != AiHelpMode::Off && !affects.is_empty() {
-                            egui::Frame::NONE
-                                .fill(ui.visuals().window_fill())
-                                .stroke(stroke)
-                                .corner_radius(3.0)
-                                .inner_margin(egui::Margin::symmetric(5, 1))
-                                .show(ui, |ui| {
-                                    ui.label(RichText::new(format!("Affects: {affects}")).small().color(weak_col));
-                                });
-                        }
-                        for (m, label, tip) in [
-                            (AiHelpMode::Brief, "Brief", "Show concise 1-sentence summary"),
-                            (AiHelpMode::Detailed, "Detailed", "Show summary plus full photographer tips"),
-                            (AiHelpMode::Off, "Off", "Hide AI photographer guide (keeps real camera help)"),
-                        ] {
-                            let is_on = mode == m;
-                            let txt = RichText::new(label)
-                                .small()
-                                .color(if is_on { strong_col } else { weak_col });
-                            let resp = ui.add(egui::SelectableLabel::new(is_on, txt)).on_hover_text(tip);
-                            if is_on {
-                                ui.painter().hline(
-                                    resp.rect.x_range(),
-                                    resp.rect.bottom() - 1.0,
-                                    egui::Stroke::new(2.0_f32, active_col),
-                                );
-                            }
-                            if resp.clicked() {
-                                clicked_mode = Some(m);
-                            }
-                        }
-                    });
-                    if mode != AiHelpMode::Off {
-                        ui.add_space(3.0);
-                        ui.separator();
-                        ui.add_space(2.0);
-                        let lead = if !brief.is_empty() { brief } else { guide };
-                        if !lead.is_empty() {
-                            let lbl = if compact_help { RichText::new(lead).small() } else { RichText::new(lead) };
-                            ui.add(egui::Label::new(lbl).wrap()).on_hover_text(self.help_hover(false, ""));
-                        }
-                        if mode == AiHelpMode::Detailed && !guide.is_empty() && !brief.is_empty() {
-                            ui.add_space(4.0);
-                            let tip_lbl = if compact_help {
-                                RichText::new(guide).small()
-                            } else {
-                                RichText::new(guide)
-                            };
-                            ui.add(egui::Label::new(tip_lbl).wrap()).on_hover_text("Extended photographer tip (Camset AI-assisted guide)");
-                        }
-                    }
-                });
+            let brief_hover = self.help_hover(false, "");
+            let (lead, det) = if !brief.is_empty() { (brief, guide) } else { (guide, "") };
+            clicked_mode = self.photographer_guide_box_ui(ui, affects, lead, det, compact_help, Some(&brief_hover));
         }
         // the note is the mapping team's words: Expert mode only
         if self.expert_tech_details() && !s.note.is_empty() {
@@ -1141,7 +1094,7 @@ impl App {
                 }
             };
             if framed {
-                egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(4.0).show(ui, |ui| draw(ui, actions));
+                egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(2.0).show(ui, |ui| draw(ui, actions));
                 ui.add_space(8.0);
             } else {
                 draw(ui, actions);
@@ -1166,7 +1119,7 @@ impl App {
                 }
             };
             if framed {
-                egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(4.0).show(ui, |ui| draw(ui, actions));
+                egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(2.0).show(ui, |ui| draw(ui, actions));
                 ui.add_space(8.0);
             } else {
                 draw(ui, actions);

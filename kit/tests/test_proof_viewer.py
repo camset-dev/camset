@@ -1221,7 +1221,7 @@ def data_scripts(text: str) -> dict:
                     for r in val["records"].values():
                         if not isinstance(r, dict):
                             continue
-                        for fld in ("help", "guide", "affects", "g", "note"):
+                        for fld in vp._POOL_RECORD_FIELDS:
                             if isinstance(r.get(fld), int) and not isinstance(r.get(fld), bool):
                                 r[fld] = strs[r[fld]]
                         for o in r.get("oh") or []:
@@ -2073,7 +2073,8 @@ def test_the_viewer_starts_on_the_first_camera_with_its_sample_and_the_editors_m
     assert first["open"] == "Open your settings file…" and first["privacy"] == "read in this browser, never sent anywhere"
     golden = json.loads((ROOT / "editor" / "tests" / "data" / f"menu_{A1}.json").read_text(encoding="utf-8"))
     entries = golden["menus"][0]["entries"] if "menus" in golden else golden["entries"]          # the first camera menu's
-    assert first["tabs"][0].startswith("All settings") and first["tabs"][1].startswith("Main") and first["tabs"][2].startswith("My Menu")
+    assert first["tabs"][0].startswith("Main") and first["tabs"][1].startswith("My Menu")
+    assert first["tabs"][-2].startswith("All settings") and first["tabs"][-1].startswith("Memories ")
     got_entries = [t.split("(")[0] for t in first["tabs"] if not t.startswith(("All settings(", "Main(", "My Menu(", "Memories "))]
     assert got_entries == [e["entry"] for e in entries]
     assert first["expert"] == "false" and first["expert_text"].startswith("Show hidden (+")
@@ -2688,7 +2689,7 @@ def test_a_value_opens_on_its_one_confirmation_screen():
             ".filter((k) => k !== null && k !== undefined && k !== false) });\n"
             + 'const label = (r, v) => { if (v === null || v === undefined) return ""; const x = r.vals.find((p) => p[0] === v); return x ? x[1] : String(v); };\n'
             + "".join(page_line(n) for n in ("known", "BAR_DOT", "PICS", "HOW"))
-            + "".join(page_function(n) for n in ("proofShots", "proofLost", "listSeen", "galleryParts", "byValue",
+            + "".join(page_function(n) for n in ("pvThumbImg", "proofShots", "proofLost", "listSeen", "galleryParts", "byValue",
                                                  "proofSets", "stepWords", "gallery")) + GALLERY)
     r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
@@ -3987,7 +3988,7 @@ def test_gallery_reference_chips_and_option_strip():
         'const shownVal = () => 1;\n'
         'const opened = []; const big = (seq, i) => opened.push({ len: seq.length, i, src: seq[i].src });\n'
         + "".join(page_line(n) for n in ("known", "BAR_DOT", "PICS", "HOW"))
-        + "".join(page_function(n) for n in ("proofShots", "proofLost", "listSeen", "galleryParts", "byValue",
+        + "".join(page_function(n) for n in ("pvThumbImg", "proofShots", "proofLost", "listSeen", "galleryParts", "byValue",
                                              "proofSets", "stepWords", "gallery", "optionStrip"))
         + """
 const r = {
@@ -4265,7 +4266,520 @@ console.log(JSON.stringify({ iqSlot1, iqSort, movieS4, movieHd, movieSi }));
     assert "XAVC S-I 4K" in got["movieSi"][2]
 
 
+def test_sony_orange_selection_and_enter_key_in_proof_viewer():
+    html = (ROOT / "kit" / "tools" / "proof_viewer.html").read_text(encoding="utf-8")
+    assert "--sel: #aa3c14; --sel-ink: #ffffff; --sel-muted: #323438; --sel-muted-ink: #ffffff; --focus: #f2762e;" in html
+    assert "--sel: #ffceb0; --sel-ink: #7a2408; --sel-muted: #e0e3e8; --sel-muted-ink: #000000; --focus: #b03812;" in html
+    assert ".cols .col.pane-focused { border-top-color: var(--focus); }" in html
+    assert "background: var(--sel-muted); color: var(--sel-muted-ink);" in html
+    assert ".pv-scope button[aria-pressed=\"true\"] { background: var(--sel-muted); color: var(--strong); border-color: var(--rule); box-shadow: inset 0 -2px 0 var(--focus); }" in html
+    assert ".chips button[aria-pressed=\"true\"] { background: var(--sel-muted); color: var(--strong); border-color: var(--rule); box-shadow: inset 0 -2px 0 var(--focus); }" in html
+    assert '["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter"]' in html
+    assert 'if (e.key === "Enter")' in html
 
+
+def test_proof_viewer_parity_css_rules():
+    html = (ROOT / "kit" / "tools" / "proof_viewer.html").read_text(encoding="utf-8")
+    assert ".item.off[aria-current=\"true\"] .nm, .item.off[aria-current=\"true\"] .vl { color: var(--sel-ink); }" in html
+    assert "#pv-rail-ctx button:focus, #pv-rail-ctx button:focus-visible { background: var(--sel); color: var(--sel-ink); outline: none; }" in html
+    assert "header.top button:focus, header.top select:focus, header.top .button:focus { background: var(--sel); color: var(--sel-ink);" in html
+    assert "@media (min-width: 1100px)" in html
+    assert "body.tabs-compact.tabs-flyout-open:not(.groups-compact) .cols" in html
+    assert "body.groups-compact.groups-flyout-open:not(.tabs-compact) .cols" in html
+    assert "body.tabs-compact.tabs-flyout-open.groups-compact.groups-flyout-open .cols" in html
+    push_block = html[html.index("@media (min-width: 1100px)"):html.index("/* compact and medium (under 760)")]
+    assert "position: relative;" in push_block
+    assert "transform: none;" in push_block
+    assert "box-shadow: none;" in push_block
+
+
+@needs_node
+def test_proof_viewer_keyboard_parity_hidden_tab_fold_menus_ctx(three_menu_page):
+    """Keyboard parity: hidden Proof options ignored on Guide/Tech tabs, foldable Enter toggles once, #menus arrows
+    switch menus without scrolling #ilist, #pv-rail-ctx supports ArrowDown/Tab/Escape focus restore, .rtabs and
+    #pv-guide-tabs switch with ArrowLeft/ArrowRight, and proof thumbnails are keyboard-focusable."""
+    script = """
+const recDm = DATA.records["global:0x0001"];
+if (recDm && Array.isArray(recDm.ev)) {
+  recDm.ev.push({
+    v: 0, how: "proof", run: "kit2_pass2", label: "Single Shooting",
+    frames: [["../kit2_pass2/shots/0001_chosen.png", "after OK"], ["../kit2_pass2/shots/0001_menu.png", "option lit"]],
+  });
+}
+const group = [...$("glist").querySelectorAll("button")].find((b) => b.textContent.includes("Drive Mode"));
+if (group) group.click();
+const row = [...$("ilist").querySelectorAll(".item")].find((e) => e.textContent.includes("Drive Mode") && !e.textContent.includes("Limit"));
+if (row) row.click();
+
+// Thumbnail keyboard attrs
+const thumbs = [...$("dbody").querySelectorAll(".proof-stage img")];
+const thumbAttrsOk = thumbs.length > 0 && thumbs.every((im) => im.getAttribute("tabindex") === "0" && im.getAttribute("role") === "button");
+
+// .rtabs ArrowRight switches Proof -> Guide -> Technical -> Proof
+const rtabs = [...$("dbody").querySelectorAll(".rtabs button[role='tab']")];
+const panes = [...$("dbody").querySelectorAll(".rtab-pane")];
+rtabs[0].focus();
+rtabs[0].dispatchEvent({ type: "keydown", key: "ArrowRight", bubbles: true, cancelable: true });
+const afterRtabRight = {
+  guideSelected: rtabs[1].getAttribute("aria-selected"),
+  proofHidden: panes[0].hidden,
+  guideHidden: panes[1].hidden,
+};
+
+// Hidden Proof .opts li.has must NOT be walked or clicked when Guide tab is active
+const optItems = [...panes[0].querySelectorAll(".opts li.has")];
+let hiddenOptClicks = 0;
+for (const li of optItems) li.addEventListener("click", () => { hiddenOptClicks++; });
+$("detail").dispatchEvent({ type: "keydown", key: "ArrowDown", bubbles: true, cancelable: true });
+if (optItems[0]) optItems[0].dispatchEvent({ type: "keydown", key: "Enter", bubbles: true, cancelable: true });
+// Switch to Technical and repeat
+rtabs[1].dispatchEvent({ type: "keydown", key: "ArrowRight", bubbles: true, cancelable: true });
+const techSelected = rtabs[2].getAttribute("aria-selected");
+$("detail").dispatchEvent({ type: "keydown", key: "ArrowDown", bubbles: true, cancelable: true });
+$("detail").dispatchEvent({ type: "keydown", key: "ArrowUp", bubbles: true, cancelable: true });
+if (optItems[0]) optItems[0].dispatchEvent({ type: "keydown", key: "Enter", bubbles: true, cancelable: true });
+
+// Foldable .item Enter toggles once (unfolds, does not double-toggle shut) and refocuses item
+let foldResult = null;
+for (const gb of [...$("glist").querySelectorAll("button")]) {
+  gb.click();
+  const foldEl = [...$("ilist").querySelectorAll(".item.foldable")][0];
+  if (foldEl) {
+    const fid = foldEl.getAttribute("data-id");
+    const lineObj = currentLines.find((x) => x.id === fid);
+    const wasOpen = !!(lineObj && lineObj.open);
+    foldEl.focus();
+    foldEl.dispatchEvent({ type: "keydown", key: "Enter", bubbles: true, cancelable: true });
+    const afterLine = currentLines.find((x) => x.id === fid);
+    const isOpen = !!(afterLine && afterLine.open);
+    const activeId = document.activeElement && document.activeElement.getAttribute("data-id");
+    foldResult = { fid, wasOpen, isOpen, activeId };
+    break;
+  }
+}
+
+// #menus ArrowRight switches menu without moving #ilist selection
+const itemBeforeMenuArrow = state.item;
+const menuBtns = [...$("menus").querySelectorAll("button")];
+const menuBefore = menuBtns.find((b) => b.getAttribute("aria-pressed") === "true")?.textContent;
+if (menuBtns[0]) {
+  menuBtns[0].focus();
+  menuBtns[0].dispatchEvent({ type: "keydown", key: "ArrowRight", bubbles: true, cancelable: true });
+}
+const menuAfter = [...$("menus").querySelectorAll("button")].find((b) => b.getAttribute("aria-pressed") === "true")?.textContent;
+const itemAfterMenuArrow = state.item;
+const sameMenuSwitched = menuBefore !== menuAfter;
+
+// #pv-guide-tabs ArrowLeft / ArrowRight switching (page_harness does not populate static HTML children)
+const gHost = $("pv-guide-tabs");
+if (!gHost.querySelectorAll("button[data-hmode]").length) {
+  for (const mode of ["brief", "detailed", "off"]) {
+    gHost.append(el("button", { type: "button", role: "tab", "data-hmode": mode, "aria-selected": String(mode === "detailed") }, mode));
+  }
+  syncPvGuideTabs();
+}
+const gTabs = [...gHost.querySelectorAll("button[data-hmode]")];
+const gBefore = gTabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
+if (gTabs[gBefore]) {
+  gTabs[gBefore].focus();
+  gTabs[gBefore].dispatchEvent({ type: "keydown", key: "ArrowLeft", bubbles: true, cancelable: true });
+}
+const gAfterLeft = gTabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
+
+// #pv-rail-ctx ArrowDown, Tab trap, and Escape focus restore
+const colBtn = $("rail-collapse");
+colBtn.focus();
+colBtn.dispatchEvent({ type: "contextmenu", bubbles: true, cancelable: true });
+const ctx = document.querySelector("#pv-rail-ctx");
+const ctxBtns = ctx ? [...ctx.querySelectorAll("button")] : [];
+const ctxInitIdx = ctxBtns.indexOf(document.activeElement);
+if (ctxBtns[ctxInitIdx]) {
+  ctxBtns[ctxInitIdx].dispatchEvent({ type: "keydown", key: "ArrowDown", bubbles: true, cancelable: true });
+}
+const ctxAfterDownIdx = ctxBtns.indexOf(document.activeElement);
+if (ctxBtns[ctxAfterDownIdx]) {
+  ctxBtns[ctxAfterDownIdx].dispatchEvent({ type: "keydown", key: "Tab", bubbles: true, cancelable: true });
+}
+const ctxAfterTabIdx = ctxBtns.indexOf(document.activeElement);
+const tabStayedInCtx = !!(ctx && ctx.contains(document.activeElement));
+if (ctxBtns[ctxAfterTabIdx]) {
+  ctxBtns[ctxAfterTabIdx].dispatchEvent({ type: "keydown", key: "Escape", bubbles: true, cancelable: true });
+}
+const ctxClosedOnEsc = !document.querySelector("#pv-rail-ctx");
+const ctxRestoredFocus = document.activeElement === colBtn;
+
+// Regression: .cell-pop dismisses on contextmenu and never swallows Escape while #pv-rail-ctx is open
+const clippedNm = el("span", { class: "nm", "data-full": "Full long name" }, "Short");
+const clippedItem = el("div", { class: "item" }, clippedNm);
+Object.defineProperty(clippedNm, "scrollWidth", { value: 240, configurable: true });
+Object.defineProperty(clippedNm, "clientWidth", { value: 80, configurable: true });
+$("ilist").append(clippedItem);
+const fireCapture = (type, ev) => {
+  let stopped = false;
+  const e = { target: ev.target || colBtn, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { stopped = true; }, ...ev };
+  for (const f of document.listeners[type] || []) {
+    f(e);
+    if (stopped) break;
+  }
+  return stopped;
+};
+fireCapture("pointerover", { target: clippedNm });
+const popOpenedBeforeCtx = !!document.querySelector(".cell-pop");
+fireCapture("contextmenu", { target: colBtn, bubbles: true, cancelable: true });
+const popClosedByCtxMenu = !document.querySelector(".cell-pop");
+colBtn.focus();
+colBtn.dispatchEvent({ type: "contextmenu", bubbles: true, cancelable: true });
+const ctx2 = document.querySelector("#pv-rail-ctx");
+const ctx2Btn = ctx2 ? ctx2.querySelector("button") : null;
+// Even if .cell-pop opens while #pv-rail-ctx is already visible, Escape must close both and restore focus
+fireCapture("pointerover", { target: clippedNm });
+const popOpenedWithCtx = !!document.querySelector(".cell-pop");
+const escStoppedByPop = fireCapture("keydown", { key: "Escape", target: ctx2Btn || colBtn, bubbles: true, cancelable: true });
+if (!escStoppedByPop && ctx2Btn) {
+  ctx2Btn.dispatchEvent({ type: "keydown", key: "Escape", bubbles: true, cancelable: true });
+}
+const popClosedOnEscWithCtx = !document.querySelector(".cell-pop");
+const ctx2ClosedOnEsc = !document.querySelector("#pv-rail-ctx");
+const ctx2RestoredFocus = document.activeElement === colBtn;
+
+console.log(JSON.stringify({
+  thumbAttrsOk,
+  afterRtabRight,
+  techSelected,
+  hiddenOptClicks,
+  foldResult,
+  menuBefore,
+  menuAfter,
+  sameMenuSwitched,
+  itemBeforeMenuArrow,
+  itemAfterMenuArrow,
+  gBefore,
+  gAfterLeft,
+  ctxOpen: !!ctx,
+  ctxInitIdx,
+  ctxAfterDownIdx,
+  ctxAfterTabIdx,
+  tabStayedInCtx,
+  ctxClosedOnEsc,
+  ctxRestoredFocus,
+  popOpenedBeforeCtx,
+  popClosedByCtxMenu,
+  popOpenedWithCtx,
+  escStoppedByPop,
+  popClosedOnEscWithCtx,
+  ctx2ClosedOnEsc,
+  ctx2RestoredFocus,
+}));
+"""
+    got = page_run(three_menu_page, script)
+    assert not got.get("failed"), got.get("failed")
+    assert got["thumbAttrsOk"] is True
+    assert got["afterRtabRight"] == {"guideSelected": "true", "proofHidden": True, "guideHidden": False}
+    assert got["techSelected"] == "true"
+    assert got["hiddenOptClicks"] == 0
+    assert got["foldResult"] is not None, "expected at least one foldable .item in three_menu_page"
+    assert got["foldResult"]["isOpen"] != got["foldResult"]["wasOpen"], f"foldable item double-toggled: {got['foldResult']}"
+    assert got["foldResult"]["activeId"] == got["foldResult"]["fid"]
+    assert got["sameMenuSwitched"] is True, f"menu did not switch on ArrowRight: {got['menuBefore']} -> {got['menuAfter']}"
+    assert got["gBefore"] == 1 and got["gAfterLeft"] == 0
+    assert got["ctxOpen"] is True and got["ctxInitIdx"] >= 0
+    assert got["ctxAfterDownIdx"] == (got["ctxInitIdx"] + 1) % 3
+    assert got["ctxAfterTabIdx"] == (got["ctxAfterDownIdx"] + 1) % 3
+    assert got["tabStayedInCtx"] is True
+    assert got["ctxClosedOnEsc"] is True and got["ctxRestoredFocus"] is True
+    assert got["popOpenedBeforeCtx"] is True and got["popClosedByCtxMenu"] is True
+    assert got["popOpenedWithCtx"] is True and got["escStoppedByPop"] is False
+    assert got["popClosedOnEscWithCtx"] is True and got["ctx2ClosedOnEsc"] is True and got["ctx2RestoredFocus"] is True
+
+
+def test_highlight_modes_cross_tab_group_wrap_and_2px_corners(three_menu_page):
+    """Proof viewer supports Orange / Theme / Custom highlight modes, cross-tab 1..N group wraparound,
+    and crisp 2px Sony-camera corners."""
+    html = (ROOT / "kit" / "tools" / "proof_viewer.html").read_text(encoding="utf-8")
+    assert 'id="pv-highlight"' in html
+    assert 'id="pv-hi-color"' in html
+    assert "function pvApplyHighlight()" in html
+    assert "border-radius: 2px" in html or "border-radius:2px" in html
+    assert "pvGrpWheelAccum" in html and "pvStepGroups" in html
+
+    script = """
+const sel = $("pv-highlight");
+const clr = $("pv-hi-color");
+const rootStyle = document.documentElement.style;
+pvSetTheme("dark");
+sel.value = "orange"; sel.dispatchEvent({ type: "change" });
+const orangeRemoved = !rootStyle.getPropertyValue("--sel");
+const orangePickerHidden = clr.hidden;
+sel.value = "theme"; sel.dispatchEvent({ type: "change" });
+const themeSel = rootStyle.getPropertyValue("--sel");
+const themeFocus = rootStyle.getPropertyValue("--focus");
+clr.value = "#2ea043"; clr.dispatchEvent({ type: "input" });
+const customSel = rootStyle.getPropertyValue("--sel");
+const customPickerVisible = !clr.hidden;
+sel.value = "orange"; sel.dispatchEvent({ type: "change" });
+
+// Cross-tab 1..N wraparound: ensure at least 2 numbered camera tabs exist (three_menu_page ships only Shooting).
+let camTabs = DATA.menu.filter((t) => tabVisible(t) && !t.kind && !t.special && groupsOf(t).some((g) => g.num !== null));
+if (camTabs.length < 2 && camTabs.length === 1) {
+  const clone = JSON.parse(JSON.stringify(camTabs[0]));
+  clone.tab = "Exposure/Color";
+  clone.groups = [clone.groups[0]];
+  DATA.menu.push(clone);
+  camTabs = DATA.menu.filter((t) => tabVisible(t) && !t.kind && !t.special && groupsOf(t).some((g) => g.num !== null));
+}
+const t0 = camTabs[0], t1 = camTabs[1];
+const g0 = groupsOf(t0).filter((g) => g.n > 0);
+const g1 = groupsOf(t1).filter((g) => g.n > 0);
+state.tab = t0.tab;
+state.group = g0[g0.length - 1].id;
+state.q = "";
+draw();
+$("groups").dispatchEvent({ type: "keydown", key: "ArrowDown", bubbles: true, cancelable: true });
+const wrappedForward = { tab: state.tab, group: state.group, wantTab: t1.tab, wantGroup: g1[0].id };
+$("groups").dispatchEvent({ type: "keydown", key: "ArrowUp", bubbles: true, cancelable: true });
+const wrappedBack = { tab: state.tab, group: state.group, wantTab: t0.tab, wantGroup: g0[g0.length - 1].id };
+// Middle-pane (#items) cross-group and cross-tab wraparound.
+state.tab = t0.tab;
+state.group = g0[0].id;
+state.item = null;
+state.q = "";
+draw();
+const firstItems0 = [...$("ilist").querySelectorAll(".item")];
+const fireItemKey = (key) => {
+  for (const f of document.listeners.keydown || []) f({ key, target: $("ilist"), bubbles: true, cancelable: true, preventDefault() {}, stopPropagation() {} });
+};
+fireItemKey("ArrowUp");
+const itemsWrapBack = {
+  tab: state.tab,
+  group: state.group,
+  item: state.item,
+  wantTab: t1.tab,
+  wantGroup: g1[g1.length - 1].id,
+  focused: $("items").classList.contains("pane-focused"),
+};
+const t1LastItems = [...$("ilist").querySelectorAll(".item")];
+itemsWrapBack.isLastItem = t1LastItems.length > 0 && state.item === t1LastItems[t1LastItems.length - 1].getAttribute("data-id");
+fireItemKey("ArrowDown");
+const itemsWrapFwd = {
+  tab: state.tab,
+  group: state.group,
+  item: state.item,
+  wantTab: t0.tab,
+  wantGroup: g0[0].id,
+  focused: $("items").classList.contains("pane-focused"),
+  isFirstItem: firstItems0.length > 0 && state.item === firstItems0[0].getAttribute("data-id"),
+};
+let midGroupCheck = null;
+if (g0.length >= 2) {
+  const g0Items = [...$("ilist").querySelectorAll(".item")];
+  for (let s = 0; s < g0Items.length; s++) fireItemKey("ArrowDown");
+  const g1Items = [...$("ilist").querySelectorAll(".item")];
+  const afterDown = {
+    group: state.group,
+    wantGroup: g0[1].id,
+    isFirst: g1Items.length > 0 && state.item === g1Items[0].getAttribute("data-id"),
+    focused: $("items").classList.contains("pane-focused"),
+  };
+  fireItemKey("ArrowUp");
+  const afterUp = {
+    group: state.group,
+    wantGroup: g0[0].id,
+    isLast: g0Items.length > 0 && state.item === g0Items[g0Items.length - 1].getAttribute("data-id"),
+    focused: $("items").classList.contains("pane-focused"),
+  };
+  midGroupCheck = { afterDown, afterUp };
+}
+// All settings 3-pane continuous outline (hides #groups), expanded by default, wraparound, and distinct sliders/ftp SVGs.
+const allTabEntry = $("tabs").querySelectorAll("button").find((b) => b.textContent.startsWith("All settings"));
+let allSettingsCheck = null;
+if (allTabEntry) {
+  allTabEntry.click();
+  const noGroups = document.body.classList.contains("no-groups") && $("groups").hidden;
+  const allRows = [...$("ilist").querySelectorAll(".item")];
+  const hasTabHead = allRows.some((r) => r.classList.contains("all-tab-head"));
+  const hasGrpHead = allRows.some((r) => r.classList.contains("all-grp-head"));
+  const firstId = allRows[0] && allRows[0].getAttribute("data-id");
+  const lastId = allRows[allRows.length - 1] && allRows[allRows.length - 1].getAttribute("data-id");
+  state.item = firstId;
+  draw();
+  fireItemKey("ArrowUp");
+  const wrappedToLast = state.item === lastId;
+  fireItemKey("ArrowDown");
+  const wrappedToFirst = state.item === firstId;
+  allSettingsCheck = { noGroups, hasTabHead, hasGrpHead, wrappedToLast, wrappedToFirst, count: allRows.length };
+}
+const svgTags = (kind) => {
+  const svg = pvRailIconNode(kind).querySelector("svg");
+  return svg ? [...(svg.children || [])].map((c) => String(c.tagName || c.tag || "").toLowerCase()) : [];
+};
+const slidersTags = svgTags("sliders");
+const ftpTags = svgTags("ftp");
+const editsTags = svgTags("edits");
+const recordsTags = svgTags("records");
+const iconDistinct = {
+  slidersNotRecords: slidersTags.join(",") !== recordsTags.join(",") && slidersTags.includes("circle"),
+  ftpFolderUp: ftpTags.includes("polygon") && ftpTags.includes("rect") && ftpTags.includes("path"),
+  editsNotRecords: editsTags.join(",") !== recordsTags.join(",") && editsTags.includes("polygon"),
+};
+console.log(JSON.stringify({ orangeRemoved, orangePickerHidden, themeSel, themeFocus, customSel, customPickerVisible, wrappedForward, wrappedBack, itemsWrapBack, itemsWrapFwd, midGroupCheck, allSettingsCheck, iconDistinct }));
+"""
+    got = page_run(three_menu_page, script)
+    assert not got.get("failed"), got.get("failed")
+    assert got["orangeRemoved"] is True and got["orangePickerHidden"] is True
+    assert got["themeSel"] == "#005c80" and got["themeFocus"] == "#5aaaff"
+    assert got["customSel"].startswith("#") and got["customSel"] != got["themeSel"]
+    assert got["customPickerVisible"] is True
+    assert got["wrappedForward"]["tab"] == got["wrappedForward"]["wantTab"]
+    assert got["wrappedForward"]["group"] == got["wrappedForward"]["wantGroup"]
+    assert got["wrappedBack"]["tab"] == got["wrappedBack"]["wantTab"]
+    assert got["wrappedBack"]["group"] == got["wrappedBack"]["wantGroup"]
+    assert got["itemsWrapBack"]["tab"] == got["itemsWrapBack"]["wantTab"]
+    assert got["itemsWrapBack"]["group"] == got["itemsWrapBack"]["wantGroup"]
+    assert got["itemsWrapBack"]["isLastItem"] is True and got["itemsWrapBack"]["focused"] is True
+    assert got["itemsWrapFwd"]["tab"] == got["itemsWrapFwd"]["wantTab"]
+    assert got["itemsWrapFwd"]["group"] == got["itemsWrapFwd"]["wantGroup"]
+    assert got["itemsWrapFwd"]["isFirstItem"] is True and got["itemsWrapFwd"]["focused"] is True
+    if got["midGroupCheck"] is not None:
+        assert got["midGroupCheck"]["afterDown"]["group"] == got["midGroupCheck"]["afterDown"]["wantGroup"]
+        assert got["midGroupCheck"]["afterDown"]["isFirst"] is True and got["midGroupCheck"]["afterDown"]["focused"] is True
+        assert got["midGroupCheck"]["afterUp"]["group"] == got["midGroupCheck"]["afterUp"]["wantGroup"]
+        assert got["midGroupCheck"]["afterUp"]["isLast"] is True and got["midGroupCheck"]["afterUp"]["focused"] is True
+    if got["allSettingsCheck"] is not None:
+        ac = got["allSettingsCheck"]
+        assert ac["noGroups"] is True and ac["hasTabHead"] is True and ac["hasGrpHead"] is True
+        assert ac["wrappedToLast"] is True and ac["wrappedToFirst"] is True
+    assert got["iconDistinct"] == {"slidersNotRecords": True, "ftpFolderUp": True, "editsNotRecords": True}
+
+
+@needs_node
+def test_rec_media_and_image_quality_links_across_all_16_definitions(clone, monkeypatch, capsys):
+    """Every shipped dual-slot camera has both Rec. Media Settings and Image Quality Settings (11 dual, 5 single),
+    and clicking `.pv-cross-link` jumps bidirectionally in Still, Movie (switching menu to Still), and All settings."""
+    defs_dir = ROOT / "editor" / "definitions"
+    dual_count = 0
+    single_count = 0
+    for path in sorted(defs_dir.glob("*.json")):
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        got = pv.menu(doc, pv.records(doc, {}), Path("/tmp"))
+        sets = pv.menu_blocks(got) or [{"name": "", "tabs": got}]
+        labels = {x.get("l") for b in sets for x, _ in pv.menu_nodes(b["tabs"])}
+        has_iq = "Image Quality Settings" in labels
+        has_rm = "Rec. Media Settings" in labels
+        assert has_iq == has_rm, f"{path.name}: has_iq={has_iq} != has_rm={has_rm}"
+        if has_iq:
+            dual_count += 1
+        else:
+            single_count += 1
+    assert dual_count == 11 and single_count == 5
+
+    mapped_camera(clone / "runs" / A1, a_key(clone))
+    monkeypatch.setenv("CAMSET_CAMERA", A1)
+    build(monkeypatch, capsys, "--values", str(SAMPLE))
+    page = (clone / "runs" / A1 / "_viewer" / "index.html").resolve()
+    script = """
+// 1. Still: Shooting > Media > Rec. Media Settings -> Image Quality Settings -> Rec. Media Settings
+const rmT = pvFindMenuNodeTarget("Rec. Media Settings");
+const iqT = pvFindMenuNodeTarget("Image Quality Settings");
+state.tab = rmT.tabName;
+state.group = rmT.groupId;
+state.item = rmT.nodeId;
+draw();
+const rmMidCount = $("ilist").querySelectorAll(".pv-cross-link").length;
+const rmDetBtn = [...$("dbody").querySelectorAll("ul.reclist .pv-cross-link")].find((b) => b.textContent.includes("Image Quality Settings"));
+if (rmDetBtn) rmDetBtn.click();
+const afterJumpIq = { menu: MENU_NOW, tab: state.tab, group: state.group, item: state.item };
+const iqMidCount = $("ilist").querySelectorAll(".pv-cross-link").length;
+const iqDetBtn = [...$("dbody").querySelectorAll("ul.reclist .pv-cross-link")].find((b) => b.textContent.includes("Rec. Media Settings"));
+if (iqDetBtn) iqDetBtn.click();
+const afterJumpRm = { menu: MENU_NOW, tab: state.tab, group: state.group, item: state.item };
+
+// 2. Movie: jumping from Rec. Media Settings switches MENU_NOW to Still
+setMenu("Movie");
+const rmMovieT = pvFindMenuNodeTarget("Rec. Media Settings");
+state.tab = rmMovieT.tabName;
+state.group = rmMovieT.groupId;
+state.item = rmMovieT.nodeId;
+draw();
+const rmMovieBtn = [...$("dbody").querySelectorAll("ul.reclist .pv-cross-link")].find((b) => b.textContent.includes("Image Quality Settings"));
+if (rmMovieBtn) rmMovieBtn.click();
+const afterMovieJump = { menu: MENU_NOW, tab: state.tab, group: state.group, item: state.item };
+
+// 3. All settings: jumping stays in All settings
+const allTab = (DATA.menu || []).find((t) => t.kind === "all_settings");
+let allCheck = null;
+if (allTab) {
+  state.tab = allTab.tab;
+  state.group = null;
+  const rmAll = pvFindMenuNodeTarget("Rec. Media Settings");
+  state.item = rmAll.nodeId;
+  draw();
+  const btn = [...$("dbody").querySelectorAll("ul.reclist .pv-cross-link")].find((b) => b.textContent.includes("Image Quality Settings"));
+  if (btn) btn.click();
+  const curTab = (DATA.menu || []).find((t) => t.tab === state.tab);
+  allCheck = { stayInAll: Boolean(curTab && curTab.kind === "all_settings"), onIq: state.item === pvFindMenuNodeTarget("Image Quality Settings").nodeId };
+}
+
+console.log(JSON.stringify({
+  rmMidCount,
+  iqMidCount,
+  hasRmDetBtn: Boolean(rmDetBtn),
+  hasIqDetBtn: Boolean(iqDetBtn),
+  afterJumpIq,
+  afterJumpRm,
+  afterMovieJump,
+  allCheck,
+  wantIqId: iqT.nodeId,
+  wantRmId: rmT.nodeId,
+  wantIqGrp: iqT.groupId,
+  wantRmGrp: rmT.groupId,
+}));
+"""
+    got = page_run(page, script)
+    assert not got.get("failed"), got.get("failed")
+    assert got["rmMidCount"] == 0 and got["iqMidCount"] == 0
+    assert got["hasRmDetBtn"] is True and got["hasIqDetBtn"] is True
+    assert got["afterJumpIq"]["menu"] == "Still" and got["afterJumpIq"]["group"] == got["wantIqGrp"] and got["afterJumpIq"]["item"] == got["wantIqId"]
+    assert got["afterJumpRm"]["menu"] == "Still" and got["afterJumpRm"]["group"] == got["wantRmGrp"] and got["afterJumpRm"]["item"] == got["wantRmId"]
+    assert got["afterMovieJump"]["menu"] == "Still" and got["afterMovieJump"]["group"] == got["wantIqGrp"]
+    if got["allCheck"] is not None:
+        assert got["allCheck"]["stayInAll"] is True and got["allCheck"]["onIq"] is True
+
+
+@needs_node
+def test_proof_viewer_divider_double_click_autofits_items_width(three_menu_page):
+    """Double-clicking `.csplit[data-mcol="3"]` fits `--mw3` to the widest items row instead of clearing it."""
+    html = three_menu_page.read_text(encoding="utf-8")
+    start = html.index('<script type="module">') + len('<script type="module">')
+    run = Path(tempfile.mkdtemp(prefix="node_", dir=three_menu_page.parent))
+    inline = "".join(m.group(1) for m in re.finditer(r"<script>\n(.*?)</script>", html, re.S))
+    (run / "index.html").write_text(html, encoding="utf-8")
+    setup = (
+        'const _sp3 = document.createElement("div"); '
+        '_sp3.className = "split csplit"; _sp3.dataset.mcol = "3"; '
+        'document.getElementById("cols").append(_sp3);\n'
+    )
+    look = """
+const sp = document.querySelector('#cols .csplit[data-mcol="3"]');
+const autoFitW = pvAutoFitItemsWidthPx();
+sp.dispatchEvent({ type: "dblclick" });
+const mw3 = $("cols").style.getPropertyValue("--mw3");
+console.log(JSON.stringify({ fit: autoFitW, mw3, hasSplit: Boolean(sp) }));
+"""
+    (run / "app.js").write_text(
+        "const STORAGE = true, DATA_SCRIPTS = {}, OPEN = [];\n" + VIEWER_PREFIX + inline
+        + "globalThis.__run = (async () => { try {\n" + setup + html[start:html.rindex("</script>")]
+        + "\n" + look + "\n} catch (e) { console.log(JSON.stringify({ failed: String(e && e.message) })); } })();\n",
+        encoding="utf-8",
+    )
+    (run / "test.js").write_text("__run", encoding="utf-8")
+    r = subprocess.run(["node", str(ROOT / "kit" / "tests" / "page_harness.js"), str(run / "app.js"), str(run / "test.js")],
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert not got.get("failed"), got.get("failed")
+    assert got["hasSplit"] is True
+    assert 280 <= got["fit"] <= 560, got
+    assert got["mw3"].endswith("px") and int(got["mw3"][:-2]) >= 220, got
 
 
 

@@ -6,20 +6,11 @@ impl App {
         let mut actions = Vec::new();
         let groups = self.tab_groups_shared(tab);
         if groups.is_empty() {
-            let mut set_flat = None;
-            let mut drew_switch = false;
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tab).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
-                drew_switch = self.layout_switch_in_header(ui, &mut set_flat);
             });
-            if !drew_switch {
-                ui.horizontal_wrapped(|ui| self.layout_switch_ltr(ui, &mut set_flat));
-            }
             ui.separator();
             ui.label("No settings match.");
-            if let Some(flat) = set_flat {
-                self.set_flat_list(flat);
-            }
             return actions;
         }
         // keep the selection valid after a tab switch, a search or a filter
@@ -39,7 +30,7 @@ impl App {
         if self.sub_view.is_some()
             && no_modal
             && !typing(ui.ctx())
-            && !ui.ctx().memory(|m| m.any_popup_open())
+            && !self.any_popup_or_menu_open(ui.ctx())
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             self.nav_record_before_change();
@@ -114,9 +105,26 @@ impl App {
         } else {
             None
         };
+        let scroll_items = ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::new("items_scroll_focus")).unwrap_or(false));
         let moved = if in_table {
             self.items_has_grid_row.set(false);
-            false
+            if *family && active_fam_table.is_none()
+                && self.focus == Focus::Items
+                && !self.modal_open()
+                && !self.any_popup_or_menu_open(ui.ctx())
+                && !typing(ui.ctx())
+                && ui.ctx().memory(|m| m.focused().is_none())
+                && !ui.input(|i| i.modifiers.alt || i.modifiers.command || i.modifiers.ctrl)
+            {
+                let (up, down) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown)));
+                if up || down {
+                    self.step_items_group_or_wrap(ui.ctx(), tab, if down { 1 } else { -1 })
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
         } else {
             self.menu_step_items_nav(ui, ItemsNavCtx {
                 tab,
@@ -132,7 +140,7 @@ impl App {
                 lines: &lines,
                 items: &items,
             })
-        };
+        } || scroll_items;
         let current = if in_table { None } else { Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref()) };
         let active_line: Option<usize> = current.and_then(|c| {
             let matches_c = |li: usize| {
@@ -178,21 +186,34 @@ impl App {
         } else {
             // column 4: the selected item
             let outer_clip = ui.clip_rect();
-            let detail_focused = self.focus == Focus::Detail;
-            let detail_id = egui::Id::new("detail");
+            let detail_focused = self.workspace_pane_focused(ui.ctx(), Focus::Detail);
             let mut detail_card_pick: Option<(String, String)> = None;
-            let (detail_def_w, detail_min_w, detail_max_w) = detail_panel_bounds(ui.available_width(), self.prefs.detail_width);
+            let (detail_id, detail_def_w, detail_min_w, detail_max_w) =
+                self.prepare_detail_panel_bounds(ui.ctx(), ui.available_width());
             let detail_resp = egui::SidePanel::right(detail_id)
                 .resizable(true)
                 .default_width(detail_def_w)
                 .min_width(detail_min_w)
                 .max_width(detail_max_w)
                 .show_inside(ui, |ui| {
+                    let panel_inner_w = ui.available_width().max(1.0);
+                    ui.set_max_width(panel_inner_w);
                     let drill_owner = active_sub_opt.is_none() && self.camera_layout();
                     if let Some(cur) = current.filter(|&i| drill_owner && !self.drill_pages(&active_rows[i][0]).is_empty()) {
                         self.hybrid_detail_panel(ui, crate::pages::detail::DetailTarget { tab, group: gname, linked: &active_rows[cur], group_rows: Some(active_rows), editable }, &mut actions);
                     } else if let Some(row) = current.map(|i| &active_rows[i]) {
-                        self.detail_panel(ui, tab, gname, row, editable, &mut actions);
+                        self.detail_panel_with_context(
+                            ui,
+                            crate::pages::detail::DetailTarget {
+                                tab,
+                                group: gname,
+                                linked: row,
+                                group_rows: Some(active_rows),
+                                editable,
+                            },
+                            &mut actions,
+                            Some(&mut detail_card_pick),
+                        );
                     } else if let Some(rm) = rec_media_iq.as_ref().filter(|rm| self.item_key.as_deref() == Some(rm.key.as_str())) {
                         let mut rm_linked: Vec<Setting> = self.settings_in(self.target, None).filter(|x| x.links_with(rm)).cloned().collect();
                         if rm_linked.is_empty() {
@@ -213,34 +234,50 @@ impl App {
                     } else {
                         self.detail_nav.detail_sub_kind.set(DetailSubKind::None);
                         Self::with_pane_focus(ui, detail_focused, |ui| {
-                            if let Some((ref label, _, _)) = self.item_no_record {
-                                self.no_record_detail_ui(ui, tab, gname, label, &mut open_ftp_view);
+                            if let Some(label) = self.item_no_record.as_ref().map(|(l, _, _)| l.clone()) {
+                                self.no_record_detail_ui(ui, tab, gname, &label, &mut open_ftp_view);
                             } else if let Some(label) = self.item_head.as_ref().and_then(|p| {
-                                lines.iter().enumerate().find_map(|(li, l)| match l {
-                                    Line::Heading { label, path, at, .. } if menu_rows::fold_id(path, at) == *p => Some(label.clone()),
-                                    Line::Row { index, depth: 0 } if clean_mode && crate::pages::image_quality::single_slot_image_quality_block(&lines, active_rows, &def_names, li).is_some() => {
-                                        let id = menu_rows::fold_id(&["Image Quality Settings".into()], &active_rows[*index][0].row_at);
-                                        (id == *p).then(|| "Image Quality Settings".to_string())
+                                lines.iter().enumerate().find_map(|(li, l)| {
+                                    if clean_mode && !only_changed {
+                                        if let Some(e) = detect_custom_entry(&lines, active_rows, &def_names, rec_media_iq.as_ref(), li) {
+                                            if menu_rows::fold_id(&e.path, &e.at) == *p {
+                                                return Some(e.label);
+                                            }
+                                        }
                                     }
-                                    _ => None,
+                                    match l {
+                                        Line::Heading { label, path, at, .. } if menu_rows::fold_id(path, at) == *p => Some(label.clone()),
+                                        _ => None,
+                                    }
                                 })
                             }) {
-                                self.heading_detail_ui(ui, tab, gname, &label, rec_media_iq.as_ref(), &mut detail_card_pick);
+                                self.heading_detail_ui(ui, HeadingDetailCtx {
+                                    tab,
+                                    gname,
+                                    label: &label,
+                                    active_rows,
+                                    lines: &lines,
+                                    def_names: &def_names,
+                                    rec_media_iq: rec_media_iq.as_ref(),
+                                    editable,
+                                    foreign,
+                                    clean_mode,
+                                    only_changed,
+                                    actions: &mut actions,
+                                });
                             }
                         });
                     }
                 });
-            if ui.ctx().read_response(detail_id.with("__resize")).is_some_and(|r| r.dragged() || r.drag_stopped()) {
-                let w = detail_resp.response.rect.width().round();
-                if w >= detail_min_w.floor() && self.prefs.detail_width != Some(w) {
-                    self.prefs.detail_width = Some(w);
-                    self.window_changed = Some(std::time::Instant::now());
-                }
-            }
+            self.detail_nav.detail_panel_rect.set(Some(detail_resp.response.rect));
+            self.sync_detail_panel_after_show(ui.ctx(), detail_id, detail_resp.response.rect.width(), detail_min_w);
             if let Some((f, sub)) = self.detail_nav.detail_next_focus.take() {
                 self.focus = f;
                 self.item_strip = None;
                 self.detail_nav.detail_pane_sub.set(sub);
+                if matches!(f, Focus::Items | Focus::Detail) {
+                    self.dismiss_rail_flyouts();
+                }
                 if f != Focus::Detail {
                     self.detail_nav.detail_cursor.set(None);
                     self.detail_nav.detail_sub_cursor.set(None);
@@ -250,25 +287,39 @@ impl App {
             let mut pick_item = None;
             let mut pick_line: Option<usize> = None;
             let mut pick_norec: Option<(String, usize, i64)> = None;
+            let mut pick_head: Option<Vec<String>> = None;
             let mut fold = None;
             let mut also_toggle = None;
-            let mut set_flat = None;
             let mut fold_every = None;
             let mut next_sub: Option<Option<GroupSubView>> = None;
-            let items_focused = self.focus == Focus::Items;
+            let items_focused = self.workspace_pane_focused(ui.ctx(), Focus::Items);
             egui::CentralPanel::default().show_inside(ui, |ui| {
                 ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
                 Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
-                let has_folds = lines.iter().enumerate().any(|(li, l)| {
-                    matches!(l, Line::Heading { .. })
-                        || matches!(l, Line::Row { .. } if menu_rows::own_row_fold_id(&lines, active_rows, li).is_some())
-                        || matches!(l, Line::Screen { .. })
-                        || (clean_mode
-                            && !only_changed
-                            && matches!(l, Line::Row { depth: 0, .. } if crate::pages::image_quality::single_slot_image_quality_block(&lines, active_rows, &def_names, li).is_some()))
-                });
-                let mut drew_switch = false;
+                let has_folds = {
+                    let mut scan_li = 0usize;
+                    let mut found = false;
+                    while scan_li < lines.len() {
+                        if clean_mode && !only_changed {
+                            if let Some(e) = detect_custom_entry(&lines, active_rows, &def_names, rec_media_iq.as_ref(), scan_li) {
+                                scan_li = e.block.end_li().max(scan_li + 1);
+                                continue;
+                            }
+                        }
+                        let l = &lines[scan_li];
+                        let is_foldable = matches!(l, Line::Heading { .. })
+                            || matches!(l, Line::Row { .. } if menu_rows::own_row_fold_id(&lines, active_rows, scan_li).is_some()
+                                && (!clean_mode || self.own_row_has_visible_clean_children(&lines, active_rows, scan_li)))
+                            || matches!(l, Line::Screen { .. } if !clean_mode || self.expert_hidden_settings());
+                        if is_foldable {
+                            found = true;
+                            break;
+                        }
+                        scan_li += 1;
+                    }
+                    found
+                };
                 if let Some((own_key, own_name, chosen_opt, drill_opts, dp_idx)) = &active_sub_opt {
                     ui.horizontal(|ui| {
                         self.edit_nav_history_btns(ui);
@@ -299,11 +350,7 @@ impl App {
                             // Clear stale `item_key` from previous option so `pick_row` picks the matching parameter in `next_opt`.
                             self.item_key = None;
                         }
-                        drew_switch = self.layout_switch_in_header(ui, &mut set_flat);
                     });
-                    if !drew_switch {
-                        ui.horizontal_wrapped(|ui| self.layout_switch_ltr(ui, &mut set_flat));
-                    }
                     let active_fam = &drill_opts[*dp_idx].family_title;
                     ui.horizontal_wrapped(|ui| {
                         if ui.small_button("Compare all in table")
@@ -333,11 +380,7 @@ impl App {
                             if ui.small_button("Collapse all").on_hover_text(format!("Fold every row of the camera's menu here that holds others ({})", keys(&KEY_COLLAPSE_ALL))).clicked() { fold_every = Some(true); }
                             if ui.small_button("Expand all").on_hover_text(format!("Show every row of the camera's menu here ({})", keys(&KEY_EXPAND_ALL))).clicked() { fold_every = Some(false); }
                         }
-                        drew_switch = self.layout_switch_in_header(ui, &mut set_flat);
                     });
-                    if !drew_switch {
-                        ui.horizontal_wrapped(|ui| self.layout_switch_ltr(ui, &mut set_flat));
-                    }
                 }
                 ui.separator();
                 let has_memory_opener = lines.iter().any(|l| match l {
@@ -351,7 +394,7 @@ impl App {
                     let slots: Vec<String> = self.dial_sets().iter().map(|&s| self.schema.camera.short_name(s)).collect();
                     let banner = format!("{reg_menu} ({}) holds {} settings per slot.", slots.join(", "), self.memory_rows().len());
                     egui::Frame::new()
-                        .corner_radius(6.0)
+                        .corner_radius(2.0)
                         .inner_margin(egui::Margin::symmetric(10, 6))
                         .fill(ui.visuals().faint_bg_color)
                         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
@@ -382,7 +425,7 @@ impl App {
                         ui.label(RichText::new("View:").small().color(tone::weak(ui.visuals())));
                         let r0 = ui.selectable_label(!cross_active, "By section");
                         if view_strip_idx == Some(0) {
-                            ui.painter().rect_stroke(r0.rect, 3.0_f32, egui::Stroke::new(1.5_f32, ui.visuals().selection.stroke.color), egui::StrokeKind::Inside);
+                            ui.painter().rect_stroke(r0.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
                             if moved { r0.scroll_to_me(None); }
                         }
                         if r0.clicked() {
@@ -400,7 +443,7 @@ impl App {
                         let r1 = ui.selectable_label(cross_active, cmp_lbl)
                             .on_hover_text("Compare each button and dial side by side across shooting modes");
                         if view_strip_idx == Some(1) {
-                            ui.painter().rect_stroke(r1.rect, 3.0_f32, egui::Stroke::new(1.5_f32, ui.visuals().selection.stroke.color), egui::StrokeKind::Inside);
+                            ui.painter().rect_stroke(r1.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
                             if moved { r1.scroll_to_me(None); }
                         }
                         if r1.clicked() {
@@ -414,9 +457,14 @@ impl App {
                     ui.add_space(4.0);
                 }
                 let hidden_clean: Vec<bool> = (0..active_rows.len()).map(|index| {
-                    clean_mode
-                        && !self.expert_hidden_settings()
-                        && self.is_internal_mode_row(&active_rows[index][0], self.target)
+                    if !clean_mode || self.expert_hidden_settings() {
+                        return false;
+                    }
+                    let s0 = &active_rows[index][0];
+                    if Self::is_af_registration_stored_data_row(s0) {
+                        return true;
+                    }
+                    self.is_internal_mode_row(s0, self.target)
                         && Some(index) != current
                         && !active_rows[index].iter().any(|l| self.changed(l))
                 }).collect();
@@ -460,6 +508,31 @@ impl App {
                         };
                         custom_cache.borrow_mut().insert(pos, val);
                     };
+                    let custom_edited_map: std::collections::HashMap<usize, bool> = if clean_mode && !only_changed {
+                        let mut m = std::collections::HashMap::new();
+                        for (pos_i, it) in items.iter().enumerate() {
+                            if let Item::Line(li) = it {
+                                if let Some(entry) = detect_custom_entry(&lines, active_rows, &def_names, rec_media_iq.as_ref(), *li) {
+                                    let end_li = entry.block.end_li();
+                                    let ed = lines.get((*li + 1)..end_li.min(lines.len())).is_some_and(|slice| {
+                                        slice.iter().any(|l| match l {
+                                            Line::Row { index, .. } | Line::Screen { index, .. } => {
+                                                active_rows.get(*index).is_some_and(|r| r.iter().any(|s| self.changed(s)))
+                                            }
+                                            _ => false,
+                                        })
+                                    }) || (0..active_rows.len()).any(|ri| {
+                                        entry.block.contains_row(ri) && active_rows[ri].iter().any(|s| self.changed(s))
+                                    }) || (matches!(entry.block, CustomBlock::ImageQuality(..))
+                                        && rec_media_iq.as_ref().is_some_and(|rm| self.changed(rm)));
+                                    m.insert(pos_i, ed);
+                                }
+                            }
+                        }
+                        m
+                    } else {
+                        std::collections::HashMap::new()
+                    };
                     let custom_end_li = |pos: usize| -> Option<usize> {
                         ensure_custom(pos);
                         custom_cache.borrow().get(&pos)?.as_ref().map(|e| e.block.end_li())
@@ -488,6 +561,18 @@ impl App {
                         let mut scan = from_pos;
                         while scan < to_pos {
                             if let Some(end_li) = custom_end_li(scan) {
+                                if let Some(Some(entry)) = custom_cache.borrow().get(&scan) {
+                                    let prefix = if custom_edited_map.get(&scan).copied().unwrap_or(false) {
+                                        format!("{EDIT_MARK} {}", entry.label)
+                                    } else {
+                                        entry.label.clone()
+                                    };
+                                    let w = ROW_INDENT * entry.depth as f32
+                                        + ui.fonts(|f| f.layout_no_wrap(prefix, btn_font.clone(), Color32::WHITE).size().x)
+                                        + btn_pad_x
+                                        + 4.0;
+                                    min_w = min_w.max(w);
+                                }
                                 scan += 1;
                                 while scan < to_pos {
                                     if let Some(Item::Line(next_li)) = items.get(scan) {
@@ -495,10 +580,6 @@ impl App {
                                     }
                                     break;
                                 }
-                                continue;
-                            }
-                            if matches!(items[scan], Item::Orientations(..)) {
-                                scan += 1;
                                 continue;
                             }
                             match &items[scan] {
@@ -520,7 +601,8 @@ impl App {
                                     }
                                     Line::Row { index, depth } | Line::Screen { index, depth } if !hidden_clean[*index] => {
                                         let is_scr = matches!(lines[*li], Line::Screen { .. });
-                                        let caret_has = is_scr || menu_rows::own_row_fold_id(&lines, active_rows, *li).is_some();
+                                        let caret_has = (is_scr && (!clean_mode || self.expert_hidden_settings()))
+                                            || menu_rows::own_row_fold_id(&lines, active_rows, *li).is_some_and(|_| !heading_all_hidden(*li, *depth));
                                         let s = &active_rows[*index][0];
                                         let title = if is_scr {
                                             menu_rows::with_words(s.row.last().map(String::as_str).unwrap_or(s.name.as_str()), s.row_words(s.row.len().saturating_sub(1)))
@@ -555,48 +637,6 @@ impl App {
                     let mut drew_mem_reg_row = false;
                     let mut pos = 0;
                     while pos < items.len() {
-                        if let Some(entry) = custom_take(pos) {
-                            let mut panel_ctx = MenuPanelCtx {
-                                tab, gname, active_rows, current, active_line, moved, editable, foreign,
-                                actions: &mut actions, fold: &mut fold, pick_item: &mut pick_item,
-                                pick_line: &mut pick_line, pick_norec: &mut pick_norec,
-                            };
-                            let end_li = self.render_custom_entry_ui(ui, entry, &lines, &mut panel_ctx);
-                            pos += 1;
-                            while let Some(Item::Line(next_li)) = items.get(pos) {
-                                if *next_li < end_li { pos += 1; } else { break; }
-                            }
-                            continue;
-                        }
-                        if let Item::Orientations(row_label, depth, master_idx) = &items[pos] {
-                            let orient_rows = self.collect_orientation_rows(row_label, self.target, false);
-                            if !orient_rows.is_empty() {
-                                if let Some(doc) = &self.doc {
-                                    let indent = ROW_INDENT * *depth as f32;
-                                    let focus_key = current.map(|i| active_rows[i][0].key.as_str());
-                                    ui.add_space(2.0);
-                                    egui::Frame::new()
-                                        .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 0, bottom: 4 })
-                                        .show(ui, |ui| {
-                                            self.orientation_grid_ui(
-                                                ui,
-                                                doc,
-                                                crate::pages::detail::OrientGridCtx {
-                                                    salt: (row_label.as_str(), *master_idx),
-                                                    rows: &orient_rows,
-                                                    focus_key,
-                                                    editable,
-                                                    show_vh_note: matches!(row_label.as_str(), "Focus Area" | "AF Area Registration"),
-                                                },
-                                                &mut actions,
-                                                &mut pick_item,
-                                            );
-                                        });
-                                }
-                            }
-                            pos += 1;
-                            continue;
-                        }
                         if matches!(items[pos], Item::Line(li) if matches!(lines[li], Line::More)) {
                             ui.add_space(6.0);
                             ui.label(RichText::new(menu_rows::MORE).strong().color(tone::weak(ui.visuals())))
@@ -606,8 +646,6 @@ impl App {
                         }
                         let mut end_pos = pos + 1;
                         while end_pos < items.len()
-                            && custom_end_li(end_pos).is_none()
-                            && !matches!(items[end_pos], Item::Orientations(..))
                             && !matches!(items[end_pos], Item::Line(li) if matches!(lines[li], Line::More))
                         {
                             end_pos += 1;
@@ -616,7 +654,29 @@ impl App {
                         let col1_min_w = if in_more { more_col1_w } else { primary_col1_w };
                         let col1_cap = if in_more { more_col1_cap } else { primary_col1_w.max(more_col1_cap) };
                         egui::Grid::new(("items", tab, gname, self.target, pos)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-                            for item in &items[pos..end_pos] {
+                            let mut scan = pos;
+                            while scan < end_pos {
+                            if let Some(entry) = custom_take(scan) {
+                                let edited = custom_edited_map.get(&scan).copied().unwrap_or(false);
+                                let mut panel_ctx = MenuPanelCtx {
+                                    tab, gname, active_rows, current, active_line, moved, editable, foreign,
+                                    actions: &mut actions, fold: &mut fold, pick_item: &mut pick_item,
+                                    pick_line: &mut pick_line, pick_norec: &mut pick_norec,
+                                    pick_head: &mut pick_head,
+                                    summary_row: Some(SummaryRowSpec { col1_min_w, col1_cap, row_h, edited }),
+                                };
+                                let end_li = self.render_custom_entry_ui(ui, entry, &lines, &mut panel_ctx);
+                                scan += 1;
+                                while scan < end_pos {
+                                    if let Some(Item::Line(next_li)) = items.get(scan) {
+                                        if *next_li < end_li { scan += 1; continue; }
+                                    }
+                                    break;
+                                }
+                                continue;
+                            }
+                            let item = &items[scan];
+                            scan += 1;
                             // a screen's line draws its master's row (the rail's selection edits that record: its
                             // detail panel is the master's own edit path), and a screen's members draw as rows under it;
                             // an own row of the camera's menu with records under it draws its folding caret (`caret`)
@@ -713,7 +773,7 @@ impl App {
                                             ui.end_row();
                                             continue;
                                         }
-                                        Line::Row { index, depth } => (*index, *depth, false, menu_rows::own_row_fold_id(&lines, active_rows, *li), Some(*li)),
+                                        Line::Row { index, depth } => (*index, *depth, false, menu_rows::own_row_fold_id(&lines, active_rows, *li).filter(|_| !heading_all_hidden(*li, *depth)), Some(*li)),
                                         Line::Screen { index, depth } => (*index, *depth, true, None, Some(*li)),
                                     }
                                 }
@@ -754,7 +814,6 @@ impl App {
                                     ui.end_row();
                                     continue;
                                 }
-                                Item::Orientations(..) => continue,
                                 Item::Member(index, depth) => (*index, *depth, false, None, None),
                             };
                             if hidden_clean[index] {
@@ -785,7 +844,10 @@ impl App {
                                 (Some(li), Some(al)) => li == al,
                                 _ => true,
                             };
-                            let edited = row.iter().any(|l| self.changed(l));
+                            let is_af_reg_master = active_rows[index][0].row.first().map(String::as_str) == Some("AF Area Registration")
+                                && active_rows[index][0].name.eq_ignore_ascii_case("AF Area Registration");
+                            let edited = row.iter().any(|l| self.changed(l))
+                                || (clean_mode && !self.expert_hidden_settings() && is_af_reg_master && self.af_registration_companion_changed(self.target));
                             // greyed on the camera as the menu shown stands for it (`grey`): dimmed, or as usual with
                             // the words beside it
                             let grey = self.grey(s, self.target, self.menu_shown().as_deref());
@@ -807,7 +869,11 @@ impl App {
                             let mut value = RichText::new(if edited { format!("{EDIT_MARK} {shown_val}") } else { shown_val });
                             if foreign && !selected { value = value.weak(); }
                             if edited {
-                                let c = tone::edit(ui.visuals());
+                                let c = if selected {
+                                    tone::chosen_text(ui.visuals())
+                                } else {
+                                    tone::edit(ui.visuals())
+                                };
                                 name = name.color(c).strong();
                                 value = value.color(c).strong();
                             } else if inactive {
@@ -834,7 +900,7 @@ impl App {
                                     if depth > 0 {
                                         ui.add_space(ROW_INDENT * depth as f32);
                                     }
-                                    if is_screen {
+                                    if is_screen && (!clean_mode || self.expert_hidden_settings()) {
                                         let sc_key = fold_key(&Self::screen_id(s));
                                         let open = self.folded.contains(&sc_key);
                                         let c = ui.add_sized(
@@ -995,12 +1061,18 @@ impl App {
                 self.select(None, self.group.clone(), None);
                 self.item_no_record = Some(norec);
             }
+            if let Some(h) = pick_head {
+                self.select(None, self.group.clone(), None);
+                self.item_head = Some(h);
+                self.focus = Focus::Items;
+            }
             if open_ftp_view {
                 self.item_strip = None;
                 self.items_has_grid_row.set(false);
                 self.view = View::Ftp;
                 self.focus = Focus::Tabs;
             }
+            self.apply_pending_cross_jump();
             if let Some(path) = fold {
                 let fold_ids = self.heading_fold_ids(&lines, active_rows, &path);
                 let keys: Vec<String> = fold_ids.iter().map(|fid| fold_key(fid)).collect();
@@ -1044,9 +1116,6 @@ impl App {
                     self.folded.insert(key);
                 }
                 self.remember_folds();
-            }
-            if let Some(flat) = set_flat {
-                self.set_flat_list(flat);
             }
             if let Some(collapse) = fold_every {
                 self.fold_all(collapse);
@@ -1213,6 +1282,14 @@ impl App {
                         for sub in Self::resolve_group_sub_sections(&g.group, &lead_refs).into_iter().flatten() {
                             self.all_closed.insert((g.tab.clone(), format!("{}\0{sub}", g.group)));
                         }
+                        if self.camera_layout() {
+                            let lines = self.cached_view_lines(&g.tab, &g.group, &g.group_rows);
+                            for l in lines.iter() {
+                                if let Line::Heading { path, at, .. } = l {
+                                    self.all_closed.insert((g.tab.clone(), format!("{}\0{}", g.group, menu_rows::fold_id(path, at).join("/"))));
+                                }
+                            }
+                        }
                     }
                     if self.all_head.is_none() {
                         let active_tab = groups.iter().find(|g| {
@@ -1241,8 +1318,11 @@ impl App {
     pub(crate) fn all_settings_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
         enum AllDisplayItem {
             TabHead { tab: String, count: usize, edited: usize },
-            GroupHead { tab: String, group: String, count: usize, edited: usize },
-            SubHead { tab: String, group: String, sub: String, count: usize, edited: usize },
+            GroupHead { tab: String, group: String, num: Option<usize>, count: usize, edited: usize },
+            SubHead { tab: String, group: String, sub: String, sub_key: String, depth: usize, count: usize, edited: usize },
+            Custom { gi: usize, fold_id: Vec<String>, label: String, edited: bool, start_li: usize, end_li: usize },
+            GroupRow { gi: usize, row_idx: usize, line_idx: usize, depth: usize },
+            NoRecord { gi: usize, label: String, depth: usize, at: i64 },
             Row { gi: usize, ri: usize, in_sub: bool },
         }
 
@@ -1250,6 +1330,9 @@ impl App {
         let groups = self.all_edit_groups_shared();
         let group_has_edit: Vec<bool> = groups.iter().map(|g| g.group_rows.iter().flatten().any(|s| self.changed(s))).collect();
         let camera_layout = self.camera_layout();
+        let camera_md_mode = camera_layout && self.search.trim().is_empty() && !self.only_changed;
+        let rec_media_iq = if camera_md_mode { self.cached_rec_media_iq() } else { None };
+        let hide_clean = camera_md_mode && !self.expert_hidden_settings();
         let row_edited: Vec<Vec<bool>> = groups
             .iter()
             .enumerate()
@@ -1282,22 +1365,173 @@ impl App {
             entry.0 += g.rows.len();
             entry.1 += e_cnt;
         }
+        let group_def_names: Vec<Vec<String>> = if camera_md_mode {
+            groups
+                .iter()
+                .map(|g| g.group_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let group_lines_cache: Vec<Option<std::rc::Rc<Vec<Line>>>> = if camera_md_mode {
+            groups
+                .iter()
+                .map(|g| Some(self.cached_view_lines(&g.tab, &g.group, &g.group_rows)))
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         let mut display = Vec::new();
         let mut last_tab = String::new();
+        let mut grp_num_in_tab = 0usize;
         for (gi, g) in groups.iter().enumerate() {
             if g.tab != last_tab {
                 let (tc, te) = tab_tally.get(&g.tab).copied().unwrap_or_default();
                 display.push(AllDisplayItem::TabHead { tab: g.tab.clone(), count: tc, edited: te });
                 last_tab = g.tab.clone();
+                grp_num_in_tab = 0;
             }
+            let is_cam_tab = camera_layout && self.schema.tabs.iter().any(|t| t == &g.tab);
+            let g_num = if is_cam_tab {
+                grp_num_in_tab += 1;
+                Some(grp_num_in_tab)
+            } else {
+                None
+            };
             if self.all_closed.contains(&(g.tab.clone(), String::new())) {
                 continue;
             }
             let gc = g.rows.len();
             let ge = row_edited[gi].iter().filter(|&&e| e).count();
-            display.push(AllDisplayItem::GroupHead { tab: g.tab.clone(), group: g.group.clone(), count: gc, edited: ge });
+            display.push(AllDisplayItem::GroupHead { tab: g.tab.clone(), group: g.group.clone(), num: g_num, count: gc, edited: ge });
             if self.all_closed.contains(&(g.tab.clone(), g.group.clone())) {
+                continue;
+            }
+            if camera_md_mode {
+                let lines = group_lines_cache[gi].as_ref().unwrap();
+                let def_names = &group_def_names[gi];
+                let row_clean_hidden = |ri: usize| -> bool {
+                    if !hide_clean {
+                        return false;
+                    }
+                    let s0 = &g.group_rows[ri][0];
+                    Self::is_af_registration_stored_data_row(s0)
+                        || (self.is_internal_mode_row(s0, self.target)
+                            && self.item_key.as_deref() != Some(s0.key.as_str())
+                            && !g.group_rows[ri].iter().any(|l| self.changed(l)))
+                };
+                let mut closed_depths: Vec<usize> = Vec::new();
+                let mut li = 0usize;
+                while li < lines.len() {
+                    let cur_depth = match &lines[li] {
+                        Line::Heading { depth, .. }
+                        | Line::NoRecord { depth, .. }
+                        | Line::Row { depth, .. }
+                        | Line::Screen { depth, .. } => *depth,
+                        Line::More | Line::Mode(_) => 0,
+                    };
+                    while let Some(&cd) = closed_depths.last() {
+                        if matches!(lines[li], Line::More | Line::Mode(_)) || cur_depth <= cd {
+                            closed_depths.pop();
+                        } else {
+                            break;
+                        }
+                    }
+                    if !closed_depths.is_empty() {
+                        li += 1;
+                        continue;
+                    }
+                    if let Some(entry) = detect_custom_entry(lines, &g.group_rows, def_names, rec_media_iq.as_ref(), li) {
+                        let end_li = entry.block.end_li();
+                        let ed = lines.get((li + 1)..end_li.min(lines.len())).is_some_and(|slice| {
+                            slice.iter().any(|l| match l {
+                                Line::Row { index, .. } | Line::Screen { index, .. } => {
+                                    g.group_rows.get(*index).is_some_and(|r| r.iter().any(|s| self.changed(s)))
+                                }
+                                _ => false,
+                            })
+                        }) || (0..g.group_rows.len()).any(|ri| {
+                            entry.block.contains_row(ri) && g.group_rows[ri].iter().any(|s| self.changed(s))
+                        }) || (matches!(entry.block, CustomBlock::ImageQuality(..))
+                            && rec_media_iq.as_ref().is_some_and(|rm| self.changed(rm)));
+                        display.push(AllDisplayItem::Custom {
+                            gi,
+                            fold_id: menu_rows::fold_id(&entry.path, &entry.at),
+                            label: entry.label,
+                            edited: ed,
+                            start_li: li,
+                            end_li,
+                        });
+                        li = end_li.max(li + 1);
+                        continue;
+                    }
+                    match &lines[li] {
+                        Line::Heading { label, path, at, depth, .. } => {
+                            let mut sub_count = 0usize;
+                            let mut sub_edited = 0usize;
+                            for nl in &lines[(li + 1)..] {
+                                match nl {
+                                    Line::More | Line::Mode(_) => break,
+                                    Line::Heading { depth: d, .. } | Line::NoRecord { depth: d, .. } | Line::Row { depth: d, .. } | Line::Screen { depth: d, .. } if *d <= *depth => break,
+                                    Line::Row { index, .. } => {
+                                        if !row_clean_hidden(*index) {
+                                            sub_count += 1;
+                                            if g.group_rows[*index].iter().any(|s| self.changed(s)) {
+                                                sub_edited += 1;
+                                            }
+                                        }
+                                    }
+                                    Line::Screen { index, .. } => {
+                                        sub_count += 1;
+                                        if g.group_rows[*index].iter().any(|s| self.changed(s)) {
+                                            sub_edited += 1;
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            if sub_count > 0 {
+                                let sub_key = menu_rows::fold_id(path, at).join("/");
+                                let is_closed = self.all_closed.contains(&(g.tab.clone(), format!("{}\0{sub_key}", g.group)));
+                                display.push(AllDisplayItem::SubHead {
+                                    tab: g.tab.clone(),
+                                    group: g.group.clone(),
+                                    sub: label.clone(),
+                                    sub_key,
+                                    depth: *depth,
+                                    count: sub_count,
+                                    edited: sub_edited,
+                                });
+                                if is_closed {
+                                    closed_depths.push(*depth);
+                                }
+                            } else if hide_clean {
+                                closed_depths.push(*depth);
+                            }
+                        }
+                        Line::Row { index, depth } | Line::Screen { index, depth } => {
+                            if !row_clean_hidden(*index) {
+                                display.push(AllDisplayItem::GroupRow {
+                                    gi,
+                                    row_idx: *index,
+                                    line_idx: li,
+                                    depth: *depth,
+                                });
+                            }
+                        }
+                        Line::NoRecord { label, depth, at } if self.prefs.show_no_record && !self.is_memory_register_label(label) => {
+                            display.push(AllDisplayItem::NoRecord {
+                                gi,
+                                label: label.clone(),
+                                depth: *depth,
+                                at: *at,
+                            });
+                        }
+                        _ => {}
+                    }
+                    li += 1;
+                }
                 continue;
             }
             let lead_refs: Vec<&Setting> = g.rows.iter().map(|r| &r[0]).collect();
@@ -1319,6 +1553,8 @@ impl App {
                             tab: g.tab.clone(),
                             group: g.group.clone(),
                             sub: sub.to_string(),
+                            sub_key: sub.to_string(),
+                            depth: 0,
                             count: sc,
                             edited: se,
                         });
@@ -1335,28 +1571,115 @@ impl App {
             }
         }
 
-        let find_sel = |all_head: &Option<(String, String)>, item_key: &Option<String>, item: &Option<String>, group: &Option<String>| -> Option<usize> {
-            display.iter().position(|it| match (it, all_head) {
-                (AllDisplayItem::TabHead { tab, .. }, Some((ht, hg))) => hg.is_empty() && tab == ht,
-                (AllDisplayItem::GroupHead { tab, group: gg, .. }, Some((ht, hg))) => tab == ht && gg == hg,
-                (AllDisplayItem::SubHead { tab, group: gg, sub, .. }, Some((ht, hg))) => tab == ht && format!("{gg}\0{sub}") == *hg,
-                (AllDisplayItem::Row { gi, ri, .. }, None) => {
-                    let g = &groups[*gi];
-                    let s = &g.rows[*ri][0];
-                    item_key.as_deref().is_some_and(|k| s.key == k)
-                        || (item_key.is_none() && group.as_ref() == Some(&g.group) && item.as_ref() == Some(&s.name))
+        let custom_owns_key = |gi: usize, start_li: usize, end_li: usize, key: &str| -> bool {
+            let g = &groups[gi];
+            let Some(lines) = group_lines_cache.get(gi).and_then(|o| o.as_ref()) else {
+                return false;
+            };
+            let in_slice = lines.get((start_li + 1)..end_li.min(lines.len())).is_some_and(|sl| {
+                sl.iter().any(|l| match l {
+                    Line::Row { index, .. } | Line::Screen { index, .. } => {
+                        g.group_rows.get(*index).is_some_and(|r| r.iter().any(|s| s.key == key))
+                    }
+                    _ => false,
+                })
+            });
+            if in_slice {
+                return true;
+            }
+            if let Some(entry) = detect_custom_entry(lines, &g.group_rows, &group_def_names[gi], rec_media_iq.as_ref(), start_li) {
+                if (0..g.group_rows.len()).any(|ri| entry.block.contains_row(ri) && g.group_rows[ri].iter().any(|s| s.key == key)) {
+                    return true;
                 }
-                _ => false,
-            })
+                if matches!(entry.block, CustomBlock::ImageQuality(..)) && rec_media_iq.as_ref().is_some_and(|rm| rm.key == key) {
+                    return true;
+                }
+            }
+            false
+        };
+
+        let find_sel = |all_head: &Option<(String, String)>,
+                        item_head: &Option<Vec<String>>,
+                        item_no_record: &Option<(String, usize, i64)>,
+                        item_key: &Option<String>,
+                        item: &Option<String>,
+                        group: &Option<String>|
+         -> Option<usize> {
+            if all_head.is_some() {
+                return display.iter().position(|it| match (it, all_head) {
+                    (AllDisplayItem::TabHead { tab, .. }, Some((ht, hg))) => hg.is_empty() && tab == ht,
+                    (AllDisplayItem::GroupHead { tab, group: gg, .. }, Some((ht, hg))) => tab == ht && gg == hg,
+                    (AllDisplayItem::SubHead { tab, group: gg, sub_key, .. }, Some((ht, hg))) => tab == ht && format!("{gg}\0{sub_key}") == *hg,
+                    _ => false,
+                });
+            }
+            if let Some(ih) = item_head.as_ref() {
+                if let Some(pos) = display.iter().position(|it| {
+                    matches!(it, AllDisplayItem::Custom { gi, fold_id, .. } if fold_id == ih && group.as_ref().is_none_or(|gn| gn == &groups[*gi].group))
+                }) {
+                    return Some(pos);
+                }
+            }
+            if let Some((nl, nd, na)) = item_no_record.as_ref() {
+                if let Some(pos) = display.iter().position(|it| {
+                    matches!(it, AllDisplayItem::NoRecord { gi, label, depth, at } if label == nl && depth == nd && at == na && group.as_ref().is_none_or(|gn| gn == &groups[*gi].group))
+                }) {
+                    return Some(pos);
+                }
+            }
+            let row_match = |it: &AllDisplayItem, match_grp: bool| -> bool {
+                match it {
+                    AllDisplayItem::GroupRow { gi, row_idx, .. } => {
+                        let g = &groups[*gi];
+                        let s = &g.group_rows[*row_idx][0];
+                        (!match_grp || group.as_ref() == Some(&g.group))
+                            && (item_key.as_deref().is_some_and(|k| s.key == k)
+                                || (item_key.is_none() && group.as_ref() == Some(&g.group) && item.as_ref() == Some(&s.name)))
+                    }
+                    AllDisplayItem::Row { gi, ri, .. } => {
+                        let g = &groups[*gi];
+                        let s = &g.rows[*ri][0];
+                        (!match_grp || group.as_ref() == Some(&g.group))
+                            && (item_key.as_deref().is_some_and(|k| s.key == k)
+                                || (item_key.is_none() && group.as_ref() == Some(&g.group) && item.as_ref() == Some(&s.name)))
+                    }
+                    _ => false,
+                }
+            };
+            if let Some(pos) = display.iter().position(|it| row_match(it, true)) {
+                return Some(pos);
+            }
+            if let Some(pos) = display.iter().position(|it| row_match(it, false)) {
+                return Some(pos);
+            }
+            if camera_md_mode {
+                if let Some(k) = item_key.as_deref() {
+                    if let Some(pos) = display.iter().position(|it| match it {
+                        AllDisplayItem::Custom { gi, start_li, end_li, .. } => {
+                            group.as_ref().is_none_or(|gn| gn == &groups[*gi].group) && custom_owns_key(*gi, *start_li, *end_li, k)
+                        }
+                        _ => false,
+                    }) {
+                        return Some(pos);
+                    }
+                    return display.iter().position(|it| match it {
+                        AllDisplayItem::Custom { gi, start_li, end_li, .. } => custom_owns_key(*gi, *start_li, *end_li, k),
+                        _ => false,
+                    });
+                }
+            }
+            None
         };
 
         let mut scroll_to = std::mem::take(&mut self.all_scroll_to);
         if self.all_nav_y != 0 && !display.is_empty() {
             let step = std::mem::take(&mut self.all_nav_y);
-            let cur_pos = find_sel(&self.all_head, &self.item_key, &self.item, &self.group);
+            let cur_pos = find_sel(&self.all_head, &self.item_head, &self.item_no_record, &self.item_key, &self.item, &self.group);
             let to = match step {
                 i32::MIN => 0,
                 i32::MAX => display.len() - 1,
+                1 if cur_pos == Some(display.len() - 1) => 0,
+                -1 if cur_pos == Some(0) => display.len() - 1,
                 d => match cur_pos {
                     Some(p) => (p as i64 + d as i64).clamp(0, (display.len() - 1) as i64) as usize,
                     None => if d < 0 { display.len() - 1 } else { 0 },
@@ -1367,19 +1690,48 @@ impl App {
                     self.all_head = Some((tab.clone(), String::new()));
                     self.item = None;
                     self.item_key = None;
+                    self.item_head = None;
+                    self.item_no_record = None;
                 }
                 AllDisplayItem::GroupHead { tab, group, .. } => {
                     self.all_head = Some((tab.clone(), group.clone()));
                     self.item = None;
                     self.item_key = None;
+                    self.item_head = None;
+                    self.item_no_record = None;
                 }
-                AllDisplayItem::SubHead { tab, group, sub, .. } => {
-                    self.all_head = Some((tab.clone(), format!("{group}\0{sub}")));
+                AllDisplayItem::SubHead { tab, group, sub_key, .. } => {
+                    self.all_head = Some((tab.clone(), format!("{group}\0{sub_key}")));
                     self.item = None;
                     self.item_key = None;
+                    self.item_head = None;
+                    self.item_no_record = None;
+                }
+                AllDisplayItem::Custom { gi, fold_id, .. } => {
+                    self.all_head = None;
+                    self.item_no_record = None;
+                    self.select(None, Some(groups[*gi].group.clone()), None);
+                    self.item_head = Some(fold_id.clone());
+                }
+                AllDisplayItem::NoRecord { gi, label, depth, at } => {
+                    self.all_head = None;
+                    self.item_head = None;
+                    self.select(None, Some(groups[*gi].group.clone()), None);
+                    self.item_no_record = Some((label.clone(), *depth, *at));
+                }
+                AllDisplayItem::GroupRow { gi, row_idx, line_idx, .. } => {
+                    self.all_head = None;
+                    self.item_head = None;
+                    self.item_no_record = None;
+                    let g = &groups[*gi];
+                    let s = &g.group_rows[*row_idx][0];
+                    self.select(None, Some(g.group.clone()), Some((&s.name, &s.key)));
+                    self.item_line = Some(*line_idx);
                 }
                 AllDisplayItem::Row { gi, ri, .. } => {
                     self.all_head = None;
+                    self.item_head = None;
+                    self.item_no_record = None;
                     let g = &groups[*gi];
                     let s = &g.rows[*ri][0];
                     self.select(None, Some(g.group.clone()), Some((&s.name, &s.key)));
@@ -1388,89 +1740,192 @@ impl App {
             scroll_to = true;
         }
 
-        if !display.is_empty() && find_sel(&self.all_head, &self.item_key, &self.item, &self.group).is_none() {
-            if let Some(AllDisplayItem::Row { gi, ri, .. }) = display.iter().find(|it| matches!(it, AllDisplayItem::Row { .. })) {
-                self.all_head = None;
-                let g = &groups[*gi];
-                let s = &g.rows[*ri][0];
-                self.select(None, Some(g.group.clone()), Some((&s.name, &s.key)));
+        if !display.is_empty() && find_sel(&self.all_head, &self.item_head, &self.item_no_record, &self.item_key, &self.item, &self.group).is_none() {
+            if let Some(first_row) = display.iter().find(|it| matches!(it, AllDisplayItem::GroupRow { .. } | AllDisplayItem::Row { .. } | AllDisplayItem::Custom { .. })) {
+                match first_row {
+                    AllDisplayItem::Custom { gi, fold_id, .. } => {
+                        self.all_head = None;
+                        self.item_no_record = None;
+                        self.select(None, Some(groups[*gi].group.clone()), None);
+                        self.item_head = Some(fold_id.clone());
+                    }
+                    AllDisplayItem::GroupRow { gi, row_idx, line_idx, .. } => {
+                        self.all_head = None;
+                        self.item_head = None;
+                        self.item_no_record = None;
+                        let g = &groups[*gi];
+                        let s = &g.group_rows[*row_idx][0];
+                        self.select(None, Some(g.group.clone()), Some((&s.name, &s.key)));
+                        self.item_line = Some(*line_idx);
+                    }
+                    AllDisplayItem::Row { gi, ri, .. } => {
+                        self.all_head = None;
+                        self.item_head = None;
+                        self.item_no_record = None;
+                        let g = &groups[*gi];
+                        let s = &g.rows[*ri][0];
+                        self.select(None, Some(g.group.clone()), Some((&s.name, &s.key)));
+                    }
+                    _ => unreachable!(),
+                }
             } else if let Some(first) = display.first() {
                 let hk = match first {
                     AllDisplayItem::TabHead { tab, .. } => (tab.clone(), String::new()),
                     AllDisplayItem::GroupHead { tab, group, .. } => (tab.clone(), group.clone()),
-                    AllDisplayItem::SubHead { tab, group, sub, .. } => (tab.clone(), format!("{group}\0{sub}")),
-                    AllDisplayItem::Row { .. } => unreachable!(),
+                    AllDisplayItem::SubHead { tab, group, sub_key, .. } => (tab.clone(), format!("{group}\0{sub_key}")),
+                    AllDisplayItem::NoRecord { gi, label, depth, at } => {
+                        self.all_head = None;
+                        self.item_head = None;
+                        self.select(None, Some(groups[*gi].group.clone()), None);
+                        self.item_no_record = Some((label.clone(), *depth, *at));
+                        (String::new(), String::new())
+                    }
+                    _ => unreachable!(),
                 };
-                self.all_head = Some(hk);
-                self.item = None;
-                self.item_key = None;
+                if !hk.0.is_empty() {
+                    self.all_head = Some(hk);
+                    self.item = None;
+                    self.item_key = None;
+                    self.item_head = None;
+                    self.item_no_record = None;
+                }
             }
         } else if display.is_empty() {
             self.all_head = None;
         }
 
-        let selected_idx = find_sel(&self.all_head, &self.item_key, &self.item, &self.group);
+        let selected_idx = find_sel(&self.all_head, &self.item_head, &self.item_no_record, &self.item_key, &self.item, &self.group);
+        if let Some(AllDisplayItem::Custom { gi, fold_id, .. }) = selected_idx.and_then(|idx| display.get(idx)) {
+            if self.all_head.is_none() && (self.item_head.as_ref() != Some(fold_id) || self.group.as_deref() != Some(groups[*gi].group.as_str())) {
+                self.item_head = Some(fold_id.clone());
+                self.group = Some(groups[*gi].group.clone());
+            }
+        }
         let editable = self.editable();
         let foreign = self.foreign_a().is_some();
-        let detail_focused = self.focus == Focus::Detail;
+        let detail_focused = self.workspace_pane_focused(ui.ctx(), Focus::Detail);
         let outer_clip = ui.clip_rect();
-        let detail_id = egui::Id::new("detail");
-        let (detail_def_w, detail_min_w, detail_max_w) = detail_panel_bounds(ui.available_width(), self.prefs.detail_width);
+        let (detail_id, detail_def_w, detail_min_w, detail_max_w) =
+            self.prepare_detail_panel_bounds(ui.ctx(), ui.available_width());
         let mut detail_pick: Option<(String, String, String, String)> = None;
+        let mut open_ftp_view = false;
         let detail_resp = egui::SidePanel::right(detail_id)
             .resizable(true)
             .default_width(detail_def_w)
             .min_width(detail_min_w)
             .max_width(detail_max_w)
             .show_inside(ui, |ui| {
+                let panel_inner_w = ui.available_width().max(1.0);
+                ui.set_max_width(panel_inner_w);
                 ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
-                if let Some(AllDisplayItem::Row { gi, ri, .. }) = selected_idx.and_then(|idx| display.get(idx)) {
-                    let g = &groups[*gi];
-                    let row = &g.rows[*ri];
-                    if camera_layout && !self.drill_pages(&row[0]).is_empty() {
-                        self.hybrid_detail_panel(ui, crate::pages::detail::DetailTarget { tab: &g.tab, group: &g.group, linked: row, group_rows: Some(&g.group_rows), editable }, &mut actions);
-                    } else {
-                        let mut card_pick = None;
-                        self.detail_panel_with_context(ui, crate::pages::detail::DetailTarget { tab: &g.tab, group: &g.group, linked: row, group_rows: Some(&g.group_rows), editable }, &mut actions, Some(&mut card_pick));
-                        if let Some((pname, pkey)) = card_pick {
-                            let is_iq_rm = g.rows.iter().any(|r| {
-                                r[0].row.first().map(String::as_str) == Some("Image Quality Settings")
-                            }) && self.cached_rec_media_iq().is_some_and(|rm| rm.key == pkey);
-                            let (ptab, pgrp) = if is_iq_rm {
-                                (g.tab.clone(), g.group.clone())
-                            } else {
-                                self.schema
-                                    .settings
-                                    .iter()
-                                    .find(|s| s.key == pkey)
-                                    .map(|s| (s.tab.clone(), s.group.clone()))
-                                    .unwrap_or_else(|| (g.tab.clone(), g.group.clone()))
-                            };
-                            detail_pick = Some((ptab, pgrp, pname, pkey));
+                match selected_idx.and_then(|idx| display.get(idx)) {
+                    Some(AllDisplayItem::Custom { gi, label, .. }) => {
+                        let g = &groups[*gi];
+                        let lines = group_lines_cache[*gi].as_ref().unwrap();
+                        let def_names = &group_def_names[*gi];
+                        Self::with_pane_focus(ui, detail_focused, |ui| {
+                            self.heading_detail_ui(ui, HeadingDetailCtx {
+                                tab: &g.tab,
+                                gname: &g.group,
+                                label,
+                                active_rows: &g.group_rows,
+                                lines,
+                                def_names,
+                                rec_media_iq: rec_media_iq.as_ref(),
+                                editable,
+                                foreign,
+                                clean_mode: true,
+                                only_changed: self.only_changed,
+                                actions: &mut actions,
+                            });
+                        });
+                    }
+                    Some(AllDisplayItem::NoRecord { gi, label, .. }) => {
+                        let g = &groups[*gi];
+                        self.detail_nav.detail_sub_kind.set(DetailSubKind::None);
+                        Self::with_pane_focus(ui, detail_focused, |ui| {
+                            self.no_record_detail_ui(ui, &g.tab, &g.group, label, &mut open_ftp_view);
+                        });
+                    }
+                    Some(AllDisplayItem::GroupRow { gi, row_idx, .. }) => {
+                        let g = &groups[*gi];
+                        let row = &g.group_rows[*row_idx];
+                        if camera_layout && !self.drill_pages(&row[0]).is_empty() {
+                            self.hybrid_detail_panel(ui, crate::pages::detail::DetailTarget { tab: &g.tab, group: &g.group, linked: row, group_rows: Some(&g.group_rows), editable }, &mut actions);
+                        } else {
+                            let mut card_pick = None;
+                            self.detail_panel_with_context(ui, crate::pages::detail::DetailTarget { tab: &g.tab, group: &g.group, linked: row, group_rows: Some(&g.group_rows), editable }, &mut actions, Some(&mut card_pick));
+                            if let Some((pname, pkey)) = card_pick {
+                                let is_iq_rm = g.group_rows.iter().any(|r| {
+                                    r[0].row.first().map(String::as_str) == Some("Image Quality Settings")
+                                }) && self.cached_rec_media_iq().is_some_and(|rm| rm.key == pkey);
+                                let (ptab, pgrp) = if is_iq_rm {
+                                    (g.tab.clone(), g.group.clone())
+                                } else {
+                                    self.schema
+                                        .settings
+                                        .iter()
+                                        .find(|s| s.key == pkey)
+                                        .map(|s| (s.tab.clone(), s.group.clone()))
+                                        .unwrap_or_else(|| (g.tab.clone(), g.group.clone()))
+                                };
+                                detail_pick = Some((ptab, pgrp, pname, pkey));
+                            }
                         }
                     }
-                } else {
-                    self.detail_nav.detail_sub_kind.set(DetailSubKind::None);
-                    Self::with_pane_focus(ui, detail_focused, |ui| {
-                        if let Some((tab, grp)) = &self.all_head {
-                            let title = if grp.is_empty() {
-                                tab.as_str()
-                            } else {
-                                grp.split_once('\0').map_or(grp.as_str(), |(_, sub)| sub)
-                            };
-                            ui.heading(title);
-                            ui.label("A heading in All settings. Enter or Space folds or expands it, Left folds it and Right expands it; Up and Down move through the rows.");
+                    Some(AllDisplayItem::Row { gi, ri, .. }) => {
+                        let g = &groups[*gi];
+                        let row = &g.rows[*ri];
+                        if camera_layout && !self.drill_pages(&row[0]).is_empty() {
+                            self.hybrid_detail_panel(ui, crate::pages::detail::DetailTarget { tab: &g.tab, group: &g.group, linked: row, group_rows: Some(&g.group_rows), editable }, &mut actions);
+                        } else {
+                            let mut card_pick = None;
+                            self.detail_panel_with_context(ui, crate::pages::detail::DetailTarget { tab: &g.tab, group: &g.group, linked: row, group_rows: Some(&g.group_rows), editable }, &mut actions, Some(&mut card_pick));
+                            if let Some((pname, pkey)) = card_pick {
+                                let is_iq_rm = g.rows.iter().any(|r| {
+                                    r[0].row.first().map(String::as_str) == Some("Image Quality Settings")
+                                }) && self.cached_rec_media_iq().is_some_and(|rm| rm.key == pkey);
+                                let (ptab, pgrp) = if is_iq_rm {
+                                    (g.tab.clone(), g.group.clone())
+                                } else {
+                                    self.schema
+                                        .settings
+                                        .iter()
+                                        .find(|s| s.key == pkey)
+                                        .map(|s| (s.tab.clone(), s.group.clone()))
+                                        .unwrap_or_else(|| (g.tab.clone(), g.group.clone()))
+                                };
+                                detail_pick = Some((ptab, pgrp, pname, pkey));
+                            }
                         }
-                    });
+                    }
+                    _ => {
+                        self.detail_nav.detail_sub_kind.set(DetailSubKind::None);
+                        Self::with_pane_focus(ui, detail_focused, |ui| {
+                            if let Some((tab, grp)) = &self.all_head {
+                                let title = if grp.is_empty() {
+                                    tab.as_str()
+                                } else {
+                                    grp.split_once('\0').map_or(grp.as_str(), |(_, sub)| {
+                                        display.iter().find_map(|it| match it {
+                                            AllDisplayItem::SubHead { tab: st, group: sg, sub: lbl, sub_key, .. }
+                                                if st == tab && format!("{sg}\0{sub_key}") == *grp =>
+                                            {
+                                                Some(lbl.as_str())
+                                            }
+                                            _ => None,
+                                        }).unwrap_or(sub)
+                                    })
+                                };
+                                ui.heading(title);
+                                ui.label("A heading in All settings. Enter or Space folds or expands it, Left folds it and Right expands it; Up and Down move through the rows.");
+                            }
+                        });
+                    }
                 }
             });
-        if ui.ctx().read_response(detail_id.with("__resize")).is_some_and(|r| r.dragged() || r.drag_stopped()) {
-            let w = detail_resp.response.rect.width().round();
-            if w >= detail_min_w.floor() && self.prefs.detail_width != Some(w) {
-                self.prefs.detail_width = Some(w);
-                self.window_changed = Some(std::time::Instant::now());
-            }
-        }
+        self.detail_nav.detail_panel_rect.set(Some(detail_resp.response.rect));
+        self.sync_detail_panel_after_show(ui.ctx(), detail_id, detail_resp.response.rect.width(), detail_min_w);
         if let Some((f, sub)) = self.detail_nav.detail_next_focus.take() {
             self.focus = f;
             self.item_strip = None;
@@ -1481,22 +1936,22 @@ impl App {
             }
         }
 
-        let mut set_flat: Option<bool> = None;
         let mut fold_every: Option<bool> = None;
         let mut toggle_head: Option<(String, String)> = None;
-        let mut pick_row: Option<(String, String, String)> = None;
+        let mut pick_row: Option<(String, String, String, Option<usize>)> = None;
+        let mut pick_custom: Option<(String, Vec<String>)> = None;
+        let mut pick_norec: Option<(String, String, usize, i64)> = None;
         let mut queue_drill: Option<(String, String, String)> = None;
         let items_focused = self.focus == Focus::Items;
         let head_stroke = egui::Stroke::new(
             1.5_f32,
-            if items_focused { ui.visuals().selection.stroke.color } else { tone::weak(ui.visuals()) },
+            if items_focused { tone::focus(ui.visuals()) } else { tone::weak(ui.visuals()) },
         );
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
             ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
             Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
-                let mut drew_switch = false;
                 ui.horizontal(|ui| {
                     self.edit_nav_history_btns(ui);
                     ui.label(RichText::new(ALL_SETTINGS).strong());
@@ -1511,11 +1966,7 @@ impl App {
                             fold_every = Some(false);
                         }
                     }
-                    drew_switch = self.layout_switch_in_header(ui, &mut set_flat);
                 });
-                if !drew_switch {
-                    ui.horizontal_wrapped(|ui| self.layout_switch_ltr(ui, &mut set_flat));
-                }
                 ui.separator();
 
                 if display.is_empty() {
@@ -1545,203 +1996,407 @@ impl App {
                         for idx in range {
                             let is_sel = selected_idx == Some(idx);
                             let need_scroll = scroll_to && is_sel;
-                            match &display[idx] {
-                                AllDisplayItem::TabHead { tab, count, edited } => {
-                                    let closed = self.all_closed.contains(&(tab.clone(), String::new()));
-                                    let key = (tab.clone(), String::new());
-                                    let r = ui.allocate_ui_with_layout(
-                                        egui::vec2(ui.available_width(), row_h),
-                                        egui::Layout::left_to_right(egui::Align::Center),
-                                        |ui| {
-                                            let chev = if closed { "⏵" } else { "⏷" };
-                                            let head = RichText::new(format!("{chev} {tab}"))
-                                                .strong()
-                                                .size(15.0)
-                                                .color(tab_ink(ui.visuals(), &self.schema.camera, tab));
-                                            let lbl = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
-                                                .on_hover_text("Click to fold or expand this tab");
-                                            ui.label(RichText::new(format!("({count})")).small().color(tone::weak(ui.visuals())));
-                                            if *edited > 0 {
-                                                Self::badge(ui, edited.to_string(), "settings edited in this tab");
-                                            }
-                                            lbl
-                                        },
-                                    );
-                                    if need_scroll {
-                                        r.response.scroll_to_me(None);
-                                    }
-                                    if is_sel {
-                                        ui.painter().rect_stroke(r.response.rect, 3.0_f32, head_stroke, egui::StrokeKind::Inside);
-                                    }
-                                    if r.inner.clicked() {
-                                        toggle_head = Some(key);
-                                    }
-                                }
-                                AllDisplayItem::GroupHead { tab, group, count, edited } => {
-                                    let closed = self.all_closed.contains(&(tab.clone(), group.clone()));
-                                    let key = (tab.clone(), group.clone());
-                                    let r = ui.allocate_ui_with_layout(
-                                        egui::vec2(ui.available_width(), row_h),
-                                        egui::Layout::left_to_right(egui::Align::Center),
-                                        |ui| {
-                                            ui.add_space(12.0);
-                                            let chev = if closed { "⏵" } else { "⏷" };
-                                            let head = RichText::new(format!("{chev} {group}"))
-                                                .strong()
-                                                .color(tab_ink(ui.visuals(), &self.schema.camera, tab));
-                                            let lbl = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
-                                                .on_hover_text("Click to fold or expand this group");
-                                            ui.label(RichText::new(format!("({count})")).small().color(tone::weak(ui.visuals())));
-                                            if *edited > 0 {
-                                                Self::badge(ui, edited.to_string(), "settings edited in this group");
-                                            }
-                                            lbl
-                                        },
-                                    );
-                                    if need_scroll {
-                                        r.response.scroll_to_me(None);
-                                    }
-                                    if is_sel {
-                                        ui.painter().rect_stroke(r.response.rect, 3.0_f32, head_stroke, egui::StrokeKind::Inside);
-                                    }
-                                    if r.inner.clicked() {
-                                        toggle_head = Some(key);
-                                    }
-                                }
-                                AllDisplayItem::SubHead { tab, group, sub, count, edited } => {
-                                    let key = (tab.clone(), format!("{group}\0{sub}"));
-                                    let closed = self.all_closed.contains(&key);
-                                    let r = ui.allocate_ui_with_layout(
-                                        egui::vec2(ui.available_width(), row_h),
-                                        egui::Layout::left_to_right(egui::Align::Center),
-                                        |ui| {
-                                            ui.add_space(22.0);
-                                            let chev = if closed { "⏵" } else { "⏷" };
-                                            let head = RichText::new(format!("{chev} {sub}"))
-                                                .strong()
-                                                .color(tab_ink(ui.visuals(), &self.schema.camera, tab));
-                                            let lbl = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
-                                                .on_hover_text("Click to fold or expand this section");
-                                            ui.label(RichText::new(format!("({count})")).small().color(tone::weak(ui.visuals())));
-                                            if *edited > 0 {
-                                                Self::badge(ui, edited.to_string(), "settings edited in this section");
-                                            }
-                                            lbl
-                                        },
-                                    );
-                                    if need_scroll {
-                                        r.response.scroll_to_me(None);
-                                    }
-                                    if is_sel {
-                                        ui.painter().rect_stroke(r.response.rect, 3.0_f32, head_stroke, egui::StrokeKind::Inside);
-                                    }
-                                    if r.inner.clicked() {
-                                        toggle_head = Some(key);
-                                    }
-                                }
-                                AllDisplayItem::Row { gi, ri, in_sub } => {
-                                    let g = &groups[*gi];
-                                    let row = &g.rows[*ri];
-                                    let s = &row[0];
-                                    let direct_edit = row.iter().any(|l| self.changed(l));
-                                    let edited = direct_edit || row_edited[*gi][*ri];
-                                    let grey = self.grey(s, self.target, target_menu.as_deref());
-                                    let inactive = grey.dim;
-                                    let mut name = RichText::new(self.flat_setting_title(&g.group, s));
-                                    let val_str = self.row_value(s);
-                                    let mut value = RichText::new(if direct_edit {
-                                        format!("{EDIT_MARK} {val_str}")
-                                    } else {
-                                        val_str.clone()
-                                    });
-                                    if foreign && !is_sel {
-                                        value = value.weak();
-                                    }
-                                    if edited {
-                                        let c = tone::edit(ui.visuals());
-                                        name = name.color(c).strong();
-                                        value = value.color(c).strong();
-                                    } else if inactive {
+                            ui.push_id(("all_item", idx), |ui| {
+                                match &display[idx] {
+                                    AllDisplayItem::TabHead { tab, count, edited } => {
+                                        let closed = self.all_closed.contains(&(tab.clone(), String::new()));
+                                        let key = (tab.clone(), String::new());
+                                        let r = ui.allocate_ui_with_layout(
+                                            egui::vec2(ui.available_width(), row_h),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                let chev = if closed { "⏵" } else { "⏷" };
+                                                let head = RichText::new(format!("{chev} {tab}"))
+                                                    .strong()
+                                                    .size(15.0)
+                                                    .color(tab_ink(ui.visuals(), &self.schema.camera, tab));
+                                                let lbl = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
+                                                    .on_hover_text("Click to fold or expand this tab");
+                                                ui.label(RichText::new(format!("({count})")).small().color(tone::weak(ui.visuals())));
+                                                if *edited > 0 {
+                                                    Self::badge(ui, edited.to_string(), "settings edited in this tab");
+                                                }
+                                                lbl
+                                            },
+                                        );
+                                        if need_scroll {
+                                            r.response.scroll_to_me(None);
+                                        }
                                         if is_sel {
-                                            let c = tone::chosen_text(ui.visuals());
-                                            name = name.color(c);
-                                            value = value.color(c);
+                                            ui.painter().rect_stroke(r.response.rect, 2.0_f32, head_stroke, egui::StrokeKind::Inside);
+                                        }
+                                        if r.inner.clicked() {
+                                            toggle_head = Some(key);
+                                        }
+                                    }
+                                    AllDisplayItem::GroupHead { tab, group, num, count, edited } => {
+                                        let closed = self.all_closed.contains(&(tab.clone(), group.clone()));
+                                        let key = (tab.clone(), group.clone());
+                                        let r = ui.allocate_ui_with_layout(
+                                            egui::vec2(ui.available_width(), row_h),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.add_space(12.0);
+                                                let chev = if closed { "⏵" } else { "⏷" };
+                                                let tc = tab_ink(ui.visuals(), &self.schema.camera, tab);
+                                                if let Some(n) = num {
+                                                    let badge_bg = tone::mix(ui.visuals().panel_fill, tc, if ui.visuals().dark_mode { 0.24 } else { 0.16 });
+                                                    let badge_bd = tone::mix(ui.visuals().panel_fill, tc, if ui.visuals().dark_mode { 0.42 } else { 0.28 });
+                                                    let (br, _) = ui.allocate_exact_size(egui::vec2(22.0, 18.0), egui::Sense::hover());
+                                                    ui.painter().rect(br, 2.0_f32, badge_bg, egui::Stroke::new(1.0_f32, badge_bd), egui::StrokeKind::Inside);
+                                                    ui.painter().text(br.center(), egui::Align2::CENTER_CENTER, n.to_string(), egui::FontId::proportional(11.0), ui.visuals().text_color());
+                                                }
+                                                let head = RichText::new(format!("{chev} {group}"))
+                                                    .strong()
+                                                    .color(tc);
+                                                let lbl = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
+                                                    .on_hover_text("Click to fold or expand this group");
+                                                ui.label(RichText::new(format!("({count})")).small().color(tone::weak(ui.visuals())));
+                                                if *edited > 0 {
+                                                    Self::badge(ui, edited.to_string(), "settings edited in this group");
+                                                }
+                                                lbl
+                                            },
+                                        );
+                                        if need_scroll {
+                                            r.response.scroll_to_me(None);
+                                        }
+                                        if is_sel {
+                                            ui.painter().rect_stroke(r.response.rect, 2.0_f32, head_stroke, egui::StrokeKind::Inside);
+                                        }
+                                        if r.inner.clicked() {
+                                            toggle_head = Some(key);
+                                        }
+                                    }
+                                    AllDisplayItem::SubHead { tab, group, sub, sub_key, depth, count, edited } => {
+                                        let key = (tab.clone(), format!("{group}\0{sub_key}"));
+                                        let closed = self.all_closed.contains(&key);
+                                        let r = ui.allocate_ui_with_layout(
+                                            egui::vec2(ui.available_width(), row_h),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.add_space(22.0 + *depth as f32 * 12.0);
+                                                let chev = if closed { "⏵" } else { "⏷" };
+                                                let head = RichText::new(format!("{chev} {sub}"))
+                                                    .strong()
+                                                    .color(tab_ink(ui.visuals(), &self.schema.camera, tab));
+                                                let lbl = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
+                                                    .on_hover_text("Click to fold or expand this section");
+                                                ui.label(RichText::new(format!("({count})")).small().color(tone::weak(ui.visuals())));
+                                                if *edited > 0 {
+                                                    Self::badge(ui, edited.to_string(), "settings edited in this section");
+                                                }
+                                                lbl
+                                            },
+                                        );
+                                        if need_scroll {
+                                            r.response.scroll_to_me(None);
+                                        }
+                                        if is_sel {
+                                            ui.painter().rect_stroke(r.response.rect, 2.0_f32, head_stroke, egui::StrokeKind::Inside);
+                                        }
+                                        if r.inner.clicked() {
+                                            toggle_head = Some(key);
+                                        }
+                                    }
+                                    AllDisplayItem::Custom { gi, fold_id, edited, start_li, .. } => {
+                                        let g = &groups[*gi];
+                                        let lines = group_lines_cache[*gi].as_ref().unwrap();
+                                        let def_names = &group_def_names[*gi];
+                                        if let Some(entry) = detect_custom_entry(lines, &g.group_rows, def_names, rec_media_iq.as_ref(), *start_li) {
+                                            let saved_head = if !is_sel { self.item_head.take() } else { None };
+                                            let mut dummy_fold = None;
+                                            let mut dummy_pick_item = None;
+                                            let mut dummy_pick_line = None;
+                                            let mut dummy_pick_norec = None;
+                                            let mut picked_head = None;
+                                            let mut dummy_actions = Vec::new();
+                                            let entry_depth = entry.depth;
+                                            ui.allocate_ui_with_layout(
+                                                egui::vec2(ui.available_width(), row_h),
+                                                egui::Layout::left_to_right(egui::Align::Center),
+                                                |ui| {
+                                                    ui.add_space(24.0 + entry_depth as f32 * 12.0);
+                                                    let avail = ui.available_width();
+                                                    let name_w = (avail * 0.54).clamp(110.0, (avail - 90.0).max(110.0));
+                                                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                                                    let mut panel_ctx = MenuPanelCtx {
+                                                        tab: &g.tab,
+                                                        gname: &g.group,
+                                                        active_rows: &g.group_rows,
+                                                        current: None,
+                                                        active_line: None,
+                                                        moved: need_scroll,
+                                                        editable,
+                                                        foreign,
+                                                        actions: &mut dummy_actions,
+                                                        fold: &mut dummy_fold,
+                                                        pick_item: &mut dummy_pick_item,
+                                                        pick_line: &mut dummy_pick_line,
+                                                        pick_norec: &mut dummy_pick_norec,
+                                                        pick_head: &mut picked_head,
+                                                        summary_row: Some(SummaryRowSpec {
+                                                            col1_min_w: name_w,
+                                                            col1_cap: name_w,
+                                                            row_h,
+                                                            edited: *edited,
+                                                        }),
+                                                    };
+                                                    let mut zero_depth_entry = entry;
+                                                    zero_depth_entry.depth = 0;
+                                                    egui::Grid::new(("all_custom", idx)).num_columns(2).spacing([8.0, 0.0]).show(ui, |ui| {
+                                                        let _ = self.render_custom_entry_ui(ui, zero_depth_entry, lines, &mut panel_ctx);
+                                                    });
+                                                },
+                                            );
+                                            if !is_sel {
+                                                self.item_head = saved_head;
+                                            }
+                                            if picked_head.is_some() {
+                                                pick_custom = Some((g.group.clone(), fold_id.clone()));
+                                            }
+                                        }
+                                    }
+                                    AllDisplayItem::NoRecord { gi, label, depth, at } => {
+                                        let g = &groups[*gi];
+                                        let row_resp = ui.allocate_ui_with_layout(
+                                            egui::vec2(ui.available_width(), row_h),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.add_space(24.0 + *depth as f32 * 12.0);
+                                                let avail = ui.available_width();
+                                                let name_w = (avail * 0.54).clamp(110.0, (avail - 90.0).max(110.0));
+                                                let r1 = ui.allocate_ui_with_layout(
+                                                    egui::vec2(name_w, row_h),
+                                                    egui::Layout::left_to_right(egui::Align::Center),
+                                                    |ui| {
+                                                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                                                        ui.selectable_label(
+                                                            is_sel,
+                                                            RichText::new(label).color(if is_sel { tone::chosen_text(ui.visuals()) } else { tone::weak(ui.visuals()) }),
+                                                        ).on_hover_text(menu_rows::NO_RECORD_HOVER)
+                                                    },
+                                                ).inner;
+                                                ui.label(RichText::new(menu_rows::CAMERA_ONLY).small().color(tone::weak(ui.visuals())))
+                                                    .on_hover_text(menu_rows::NO_RECORD_HOVER);
+                                                r1.clicked()
+                                            },
+                                        );
+                                        if need_scroll {
+                                            row_resp.response.scroll_to_me(None);
+                                        }
+                                        if row_resp.inner {
+                                            pick_norec = Some((g.group.clone(), label.clone(), *depth, *at));
+                                        }
+                                    }
+                                    AllDisplayItem::GroupRow { gi, row_idx, line_idx, depth } => {
+                                        let g = &groups[*gi];
+                                        let row = &g.group_rows[*row_idx];
+                                        let s = &row[0];
+                                        let direct_edit = row.iter().any(|l| self.changed(l));
+                                        let grey = self.grey(s, self.target, target_menu.as_deref());
+                                        let inactive = grey.dim;
+                                        let mut name = RichText::new(self.setting_title(s));
+                                        let val_str = self.row_value(s);
+                                        let mut value = RichText::new(if direct_edit {
+                                            format!("{EDIT_MARK} {val_str}")
                                         } else {
-                                            name = name.weak();
+                                            val_str.clone()
+                                        });
+                                        if foreign && !is_sel {
                                             value = value.weak();
                                         }
-                                    }
-                                    let tip = {
-                                        let mut parts = vec![format!("{} › {} › {}", g.tab, g.group, s.name), format!("Value: {val_str}")];
-                                        if let Some(p) = menu_rows::place_words(s) {
-                                            parts.push(p);
-                                        }
-                                        let help_tip = self.setting_hover_help(s);
-                                        if !help_tip.is_empty() {
-                                            parts.push(help_tip);
-                                        }
-                                        parts.join("\n")
-                                    };
-                                    let drill = if camera_layout { self.drill_pages(s) } else { Vec::new() };
-                                    let mut drill_clicked = false;
-                                    let row_resp = ui.allocate_ui_with_layout(
-                                        egui::vec2(ui.available_width(), row_h),
-                                        egui::Layout::left_to_right(egui::Align::Center),
-                                        |ui| {
-                                            ui.add_space(if *in_sub { 34.0 } else { 24.0 });
-                                            let avail = ui.available_width();
-                                            let drill_w = if drill.is_empty() { 0.0 } else { 42.0 };
-                                            let name_w = ((avail - drill_w) * 0.54).clamp(110.0, (avail - 90.0 - drill_w).max(110.0));
-                                            let r1 = ui.allocate_ui_with_layout(
-                                                egui::vec2(name_w, row_h),
-                                                egui::Layout::left_to_right(egui::Align::Center),
-                                                |ui| {
-                                                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                                                    ui.selectable_label(is_sel, name).on_hover_text(&tip)
-                                                },
-                                            ).inner;
-                                            let val_w = (ui.available_width() - drill_w).max(40.0);
-                                            let r2 = ui.allocate_ui_with_layout(
-                                                egui::vec2(val_w, row_h),
-                                                egui::Layout::left_to_right(egui::Align::Center),
-                                                |ui| {
-                                                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                                                    ui.selectable_label(is_sel, value).on_hover_text(&tip)
-                                                },
-                                            ).inner;
-                                            if !drill.is_empty() {
-                                                let target_dp = drill.iter().find(|d| d.option == val_str).unwrap_or(&drill[0]);
-                                                let edited_sum: usize = drill.iter().map(|d| d.edited).sum();
-                                                let btn_lbl = if edited_sum > 0 { format!("› ({edited_sum})") } else { "›".to_string() };
-                                                if ui.small_button(btn_lbl)
-                                                    .on_hover_text(format!("Edit {} parameters ({} settings)", target_dp.option, target_dp.count))
-                                                    .clicked()
-                                                {
-                                                    drill_clicked = true;
-                                                }
+                                        if direct_edit {
+                                            let c = if is_sel {
+                                                tone::chosen_text(ui.visuals())
+                                            } else {
+                                                tone::edit(ui.visuals())
+                                            };
+                                            name = name.color(c).strong();
+                                            value = value.color(c).strong();
+                                        } else if inactive {
+                                            if is_sel {
+                                                let c = tone::chosen_text(ui.visuals());
+                                                name = name.color(c);
+                                                value = value.color(c);
+                                            } else {
+                                                name = name.weak();
+                                                value = value.weak();
                                             }
-                                            r1.clicked() || r2.clicked()
-                                        },
-                                    );
-                                    if need_scroll {
-                                        row_resp.response.scroll_to_me(None);
+                                        }
+                                        let tip = {
+                                            let mut parts = vec![format!("{} › {} › {}", g.tab, g.group, s.name), format!("Value: {val_str}")];
+                                            if let Some(p) = menu_rows::place_words(s) {
+                                                parts.push(p);
+                                            }
+                                            let help_tip = self.setting_hover_help(s);
+                                            if !help_tip.is_empty() {
+                                                parts.push(help_tip);
+                                            }
+                                            parts.join("\n")
+                                        };
+                                        let drill = if camera_layout { self.drill_pages(s) } else { Vec::new() };
+                                        let mut drill_clicked = false;
+                                        let row_resp = ui.allocate_ui_with_layout(
+                                            egui::vec2(ui.available_width(), row_h),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.add_space(24.0 + *depth as f32 * 12.0);
+                                                let avail = ui.available_width();
+                                                let drill_w = if drill.is_empty() { 0.0 } else { 42.0 };
+                                                let name_w = ((avail - drill_w) * 0.54).clamp(110.0, (avail - 90.0 - drill_w).max(110.0));
+                                                let r1 = ui.allocate_ui_with_layout(
+                                                    egui::vec2(name_w, row_h),
+                                                    egui::Layout::left_to_right(egui::Align::Center),
+                                                    |ui| {
+                                                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                                                        ui.selectable_label(is_sel, name).on_hover_text(&tip)
+                                                    },
+                                                ).inner;
+                                                let val_w = (ui.available_width() - drill_w).max(40.0);
+                                                let r2 = ui.allocate_ui_with_layout(
+                                                    egui::vec2(val_w, row_h),
+                                                    egui::Layout::left_to_right(egui::Align::Center),
+                                                    |ui| {
+                                                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                                                        ui.selectable_label(is_sel, value).on_hover_text(&tip)
+                                                    },
+                                                ).inner;
+                                                if !drill.is_empty() {
+                                                    let target_dp = drill.iter().find(|d| d.option == val_str).unwrap_or(&drill[0]);
+                                                    let edited_sum: usize = drill.iter().map(|d| d.edited).sum();
+                                                    let btn_lbl = if edited_sum > 0 { format!("› ({edited_sum})") } else { "›".to_string() };
+                                                    if ui.small_button(btn_lbl)
+                                                        .on_hover_text(format!("Edit {} parameters ({} settings)", target_dp.option, target_dp.count))
+                                                        .clicked()
+                                                    {
+                                                        drill_clicked = true;
+                                                    }
+                                                }
+                                                r1.clicked() || r2.clicked()
+                                            },
+                                        );
+                                        if need_scroll {
+                                            row_resp.response.scroll_to_me(None);
+                                        }
+                                        if drill_clicked {
+                                            let target_opt = drill.iter().find(|d| d.option == val_str).unwrap_or(&drill[0]).option.clone();
+                                            queue_drill = Some((s.key.clone(), s.name.clone(), target_opt));
+                                            pick_row = Some((g.group.clone(), s.name.clone(), s.key.clone(), Some(*line_idx)));
+                                        } else if row_resp.inner {
+                                            pick_row = Some((g.group.clone(), s.name.clone(), s.key.clone(), Some(*line_idx)));
+                                        }
                                     }
-                                    if drill_clicked {
-                                        let target_opt = drill.iter().find(|d| d.option == val_str).unwrap_or(&drill[0]).option.clone();
-                                        queue_drill = Some((s.key.clone(), s.name.clone(), target_opt));
-                                        pick_row = Some((g.group.clone(), s.name.clone(), s.key.clone()));
-                                    } else if row_resp.inner {
-                                        pick_row = Some((g.group.clone(), s.name.clone(), s.key.clone()));
+                                    AllDisplayItem::Row { gi, ri, in_sub } => {
+                                        let g = &groups[*gi];
+                                        let row = &g.rows[*ri];
+                                        let s = &row[0];
+                                        let direct_edit = row.iter().any(|l| self.changed(l));
+                                        let edited = direct_edit || row_edited[*gi][*ri];
+                                        let grey = self.grey(s, self.target, target_menu.as_deref());
+                                        let inactive = grey.dim;
+                                        let mut name = RichText::new(self.flat_setting_title(&g.group, s));
+                                        let val_str = self.row_value(s);
+                                        let mut value = RichText::new(if direct_edit {
+                                            format!("{EDIT_MARK} {val_str}")
+                                        } else {
+                                            val_str.clone()
+                                        });
+                                        if foreign && !is_sel {
+                                            value = value.weak();
+                                        }
+                                        if edited {
+                                            let c = if is_sel {
+                                                tone::chosen_text(ui.visuals())
+                                            } else {
+                                                tone::edit(ui.visuals())
+                                            };
+                                            name = name.color(c).strong();
+                                            value = value.color(c).strong();
+                                        } else if inactive {
+                                            if is_sel {
+                                                let c = tone::chosen_text(ui.visuals());
+                                                name = name.color(c);
+                                                value = value.color(c);
+                                            } else {
+                                                name = name.weak();
+                                                value = value.weak();
+                                            }
+                                        }
+                                        let tip = {
+                                            let mut parts = vec![format!("{} › {} › {}", g.tab, g.group, s.name), format!("Value: {val_str}")];
+                                            if let Some(p) = menu_rows::place_words(s) {
+                                                parts.push(p);
+                                            }
+                                            let help_tip = self.setting_hover_help(s);
+                                            if !help_tip.is_empty() {
+                                                parts.push(help_tip);
+                                            }
+                                            parts.join("\n")
+                                        };
+                                        let drill = if camera_layout { self.drill_pages(s) } else { Vec::new() };
+                                        let mut drill_clicked = false;
+                                        let row_resp = ui.allocate_ui_with_layout(
+                                            egui::vec2(ui.available_width(), row_h),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.add_space(if *in_sub { 34.0 } else { 24.0 });
+                                                let avail = ui.available_width();
+                                                let drill_w = if drill.is_empty() { 0.0 } else { 42.0 };
+                                                let name_w = ((avail - drill_w) * 0.54).clamp(110.0, (avail - 90.0 - drill_w).max(110.0));
+                                                let r1 = ui.allocate_ui_with_layout(
+                                                    egui::vec2(name_w, row_h),
+                                                    egui::Layout::left_to_right(egui::Align::Center),
+                                                    |ui| {
+                                                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                                                        ui.selectable_label(is_sel, name).on_hover_text(&tip)
+                                                    },
+                                                ).inner;
+                                                let val_w = (ui.available_width() - drill_w).max(40.0);
+                                                let r2 = ui.allocate_ui_with_layout(
+                                                    egui::vec2(val_w, row_h),
+                                                    egui::Layout::left_to_right(egui::Align::Center),
+                                                    |ui| {
+                                                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                                                        ui.selectable_label(is_sel, value).on_hover_text(&tip)
+                                                    },
+                                                ).inner;
+                                                if !drill.is_empty() {
+                                                    let target_dp = drill.iter().find(|d| d.option == val_str).unwrap_or(&drill[0]);
+                                                    let edited_sum: usize = drill.iter().map(|d| d.edited).sum();
+                                                    let btn_lbl = if edited_sum > 0 { format!("› ({edited_sum})") } else { "›".to_string() };
+                                                    if ui.small_button(btn_lbl)
+                                                        .on_hover_text(format!("Edit {} parameters ({} settings)", target_dp.option, target_dp.count))
+                                                        .clicked()
+                                                    {
+                                                        drill_clicked = true;
+                                                    }
+                                                }
+                                                r1.clicked() || r2.clicked()
+                                            },
+                                        );
+                                        if need_scroll {
+                                            row_resp.response.scroll_to_me(None);
+                                        }
+                                        if drill_clicked {
+                                            let target_opt = drill.iter().find(|d| d.option == val_str).unwrap_or(&drill[0]).option.clone();
+                                            queue_drill = Some((s.key.clone(), s.name.clone(), target_opt));
+                                            pick_row = Some((g.group.clone(), s.name.clone(), s.key.clone(), None));
+                                        } else if row_resp.inner {
+                                            pick_row = Some((g.group.clone(), s.name.clone(), s.key.clone(), None));
+                                        }
                                     }
                                 }
-                            }
+                            });
                         }
                     });
             });
         });
 
-        if let Some(flat) = set_flat {
-            self.set_flat_list(flat);
+        if open_ftp_view {
+            self.nav_record_before_change();
+            self.view = View::Ftp;
+            self.focus = Focus::Tabs;
         }
         if let Some(collapse) = fold_every {
             self.fold_all(collapse);
@@ -1753,12 +2408,33 @@ impl App {
             self.all_head = Some(key);
             self.item = None;
             self.item_key = None;
+            self.item_head = None;
+            self.item_no_record = None;
             self.focus = Focus::Items;
         }
-        if let Some((grp, name, key)) = pick_row {
+        if let Some((grp, fold_id)) = pick_custom {
             self.nav_record_before_change();
             self.all_head = None;
+            self.item_no_record = None;
+            self.select(None, Some(grp), None);
+            self.item_head = Some(fold_id);
+            self.focus = Focus::Items;
+        }
+        if let Some((grp, label, depth, at)) = pick_norec {
+            self.nav_record_before_change();
+            self.all_head = None;
+            self.item_head = None;
+            self.select(None, Some(grp), None);
+            self.item_no_record = Some((label, depth, at));
+            self.focus = Focus::Items;
+        }
+        if let Some((grp, name, key, line_opt)) = pick_row {
+            self.nav_record_before_change();
+            self.all_head = None;
+            self.item_head = None;
+            self.item_no_record = None;
             self.select(None, Some(grp), Some((&name, &key)));
+            self.item_line = line_opt;
             self.focus = Focus::Items;
         }
         if let Some((tab_name, grp, name, key)) = detail_pick {
@@ -1768,9 +2444,12 @@ impl App {
             self.all_closed.retain(|(t, gsub)| !(t == &tab_name && gsub.starts_with(&sub_pfx)));
             self.nav_record_before_change();
             self.all_head = None;
+            self.item_head = None;
+            self.item_no_record = None;
             self.select(None, Some(grp), Some((&name, &key)));
             self.all_scroll_to = true;
         }
+        self.apply_pending_cross_jump();
         if let Some(d) = queue_drill {
             *self.open_drill.borrow_mut() = Some(d);
         }

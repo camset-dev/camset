@@ -100,6 +100,7 @@ impl App {
     /// Floating window walking standalone users through verifying tools, supplying Sony's SDK zip, and building `camset_probe`.
     pub(crate) fn sdk_setup_window(&mut self, ctx: &egui::Context) {
         if !self.link_ui.show_sdk_setup {
+            clear_modal_open_marker(ctx, "sdk_setup");
             return;
         }
         let mut shown = true;
@@ -154,6 +155,7 @@ impl App {
             [460.0, 300.0],
         )
         .show(ctx, |ui| {
+            modal_window_scope(ui, "sdk_setup", None, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.add(egui::Label::new(
                 RichText::new("Build camset_probe locally on this computer using Sony's free Camera Remote SDK. Nothing of Sony's SDK is bundled with Camset Editor; the unpacked SDK and built helper stay in your local Camset settings folder.")
@@ -275,7 +277,7 @@ impl App {
                         SdkBuildOutcome::Ok { probe_path, note } => {
                             let ok_c = tone::ok(ui.visuals());
                             egui::Frame::new()
-                                .corner_radius(4.0)
+                                .corner_radius(2.0)
                                 .inner_margin(egui::Margin::same(8))
                                 .fill(tone::raised(ui.visuals()))
                                 .stroke(egui::Stroke::new(1.0_f32, ok_c.gamma_multiply(0.5)))
@@ -294,7 +296,7 @@ impl App {
                         SdkBuildOutcome::Err(msg) => {
                             let bad_c = tone::bad(ui.visuals());
                             egui::Frame::new()
-                                .corner_radius(4.0)
+                                .corner_radius(2.0)
                                 .inner_margin(egui::Margin::same(8))
                                 .fill(tone::raised(ui.visuals()))
                                 .stroke(egui::Stroke::new(1.0_f32, bad_c.gamma_multiply(0.5)))
@@ -323,6 +325,7 @@ impl App {
                         });
                     });
                 }
+            });
             });
             });
         });

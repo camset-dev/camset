@@ -10,6 +10,7 @@ pub(crate) mod detail;
 pub(crate) mod compare_view;
 pub(crate) mod expert;
 pub(crate) mod ftp;
+pub(crate) mod guides;
 pub(crate) mod image_quality;
 pub(crate) mod main_page;
 pub(crate) mod memories;

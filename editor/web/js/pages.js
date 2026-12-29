@@ -36,8 +36,9 @@ async function memPickCell(r, section, colName, td) {
   if (was && was.key === r.key && was.col[0] === "a" && was.col[1] === section) return;
   const rect = td ? td.getBoundingClientRect() : { left: 8, bottom: 80 };
   const box = el("div", { class: "cmp-picker", role: "dialog", "aria-label": `${r.name}, ${colName}` });
+  if (typeof wireCmpPickerTrap === "function") wireCmpPickerTrap(box);
   document.body.append(box);
-  cmp.pick = { box, key: r.key, mainKey: r.key, col: ["a", section], colId: `a:${section}`, mem: true, name: colName, x: rect.left, y: rect.bottom + 2, keys: keyboardFocus(), from: td, focused: false };
+  cmp.pick = { box, key: r.key, mainKey: r.key, col: ["a", section], colId: `a:${section}`, mem: true, name: colName, x: rect.left, y: rect.bottom + 2, keys: true, from: td, focused: false };
   placeAt(box, cmp.pick.x, cmp.pick.y);
   memView.kept = r.key;
   await cmpPickRefresh();
@@ -606,6 +607,14 @@ function showMyMenuPopup(label, kids, x, y, from) {
     pop._keysWired = true;
     pop.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); hideMyMenu(true); return; }
+      if (e.key === "Tab") {
+        const all = [...pop.querySelectorAll(FOCUSABLE)].filter((x) => !x.hidden && (!x.getClientRects || x.getClientRects().length > 0));
+        if (!all.length) { e.preventDefault(); return; }
+        const i = all.indexOf(document.activeElement);
+        if (e.shiftKey && i <= 0) { e.preventDefault(); all[all.length - 1].focus(); }
+        else if (!e.shiftKey && (i === all.length - 1 || i < 0)) { e.preventDefault(); all[0].focus(); }
+        return;
+      }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         const opts = [...pop.querySelectorAll("button:not(:disabled)")];
         if (!opts.length) return;
@@ -622,6 +631,7 @@ function showMyMenuPopup(label, kids, x, y, from) {
   placeAt(pop, x, y);
   myMenuFrom = from || null;
   myMenuAt = { x, y };
+  if (typeof syncWebPopupOpenClass === "function") syncWebPopupOpenClass();
 }
 
 /** The My Menu pop-up closed; `focusBack`: the focus goes back where it was opened from (Escape, a choice). */
@@ -631,6 +641,7 @@ function hideMyMenu(focusBack) {
   pop.hidden = true;
   if (focusBack && myMenuFrom && document.contains(myMenuFrom)) myMenuFrom.focus({ preventScroll: true });
   myMenuFrom = null;
+  if (typeof syncWebPopupOpenClass === "function") syncWebPopupOpenClass();
 }
 
 // --- the Expert pages: Unmapped records and the Record map; a search filters them, as in the window ---

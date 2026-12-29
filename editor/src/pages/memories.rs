@@ -738,7 +738,7 @@ impl App {
                     egui::Frame::new()
                         .fill(tone::mix(v.panel_fill, tone::raised(&v), 0.5))
                         .stroke(v.widgets.noninteractive.bg_stroke)
-                        .corner_radius(6.0)
+                        .corner_radius(2.0)
                         .inner_margin(egui::Margin::symmetric(10, 6))
                         .show(ui, |ui| {
                             ui.vertical(|ui| {
@@ -750,7 +750,7 @@ impl App {
                                         egui::Frame::new()
                                             .fill(tone::boxed(&v))
                                             .stroke(v.widgets.noninteractive.bg_stroke)
-                                            .corner_radius(3.0)
+                                            .corner_radius(2.0)
                                             .inner_margin(egui::Margin::symmetric(5, 1))
                                             .show(ui, |ui| {
                                                 let col = if sm.edited { tone::edit(&v) } else { v.strong_text_color() };
@@ -810,9 +810,9 @@ impl App {
                                 tone::raised(&v)
                             };
                             let stroke = if is_selected {
-                                egui::Stroke::new(1.5_f32, v.selection.stroke.color)
+                                egui::Stroke::new(1.5_f32, tone::focus(&v))
                             } else if hovered {
-                                egui::Stroke::new(1.2_f32, tone::mix(v.widgets.hovered.bg_stroke.color, v.selection.stroke.color, 0.5))
+                                egui::Stroke::new(1.2_f32, tone::mix(v.widgets.hovered.bg_stroke.color, tone::focus(&v), 0.5))
                             } else if card.edited_count > 0 {
                                 egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.65))
                             } else {
@@ -821,7 +821,7 @@ impl App {
                             egui::Frame::new()
                                 .fill(fill)
                                 .stroke(stroke)
-                                .corner_radius(6.0)
+                                .corner_radius(2.0)
                                 .inner_margin(egui::Margin::symmetric(10, 8))
                                 .show(ui, |ui| {
                                     ui.vertical(|ui| {
@@ -833,13 +833,13 @@ impl App {
                                             ui.horizontal_wrapped(|ui| {
                                                 ui.add(egui::Label::new(RichText::new(&card.name).strong()).selectable(false));
                                                 if is_selected {
-                                                    ui.label(RichText::new("● Selected").small().color(v.selection.stroke.color).strong());
+                                                    ui.label(RichText::new("● Selected").small().color(tone::focus(&v)).strong());
                                                 }
                                                 if card.empty {
                                                     egui::Frame::new()
                                                         .fill(tone::boxed(&v))
                                                         .stroke(egui::Stroke::new(1.0_f32, v.widgets.noninteractive.bg_stroke.color))
-                                                        .corner_radius(3.0)
+                                                        .corner_radius(2.0)
                                                         .inner_margin(egui::Margin::symmetric(5, 1))
                                                         .show(ui, |ui| {
                                                             ui.label(RichText::new("Not set up on camera").small().color(tone::weak(&v)));
@@ -870,7 +870,7 @@ impl App {
                                                 egui::Frame::new()
                                                     .fill(hero_fill)
                                                     .stroke(v.widgets.noninteractive.bg_stroke)
-                                                    .corner_radius(4.0)
+                                                    .corner_radius(2.0)
                                                     .inner_margin(egui::Margin::symmetric(6, 4))
                                                     .show(ui, |ui| {
                                                         ui.vertical(|ui| {
@@ -881,21 +881,21 @@ impl App {
                                                                     let box_stroke = if sm.edited {
                                                                         egui::Stroke::new(1.0_f32, tone::edit(&v))
                                                                     } else if sm.differs {
-                                                                        egui::Stroke::new(1.0_f32, v.selection.stroke.color)
+                                                                        egui::Stroke::new(1.0_f32, tone::focus(&v))
                                                                     } else {
                                                                         v.widgets.noninteractive.bg_stroke
                                                                     };
                                                                     let code_col = if sm.edited {
                                                                         tone::edit(&v)
                                                                     } else if is_selected {
-                                                                        v.selection.stroke.color
+                                                                        tone::focus(&v)
                                                                     } else {
                                                                         v.strong_text_color()
                                                                     };
                                                                     egui::Frame::new()
                                                                         .fill(tone::boxed(&v))
                                                                         .stroke(box_stroke)
-                                                                        .corner_radius(3.0)
+                                                                        .corner_radius(2.0)
                                                                         .inner_margin(egui::Margin::symmetric(5, 1))
                                                                         .show(ui, |ui| {
                                                                             ui.add(egui::Label::new(RichText::new(&sm.caption).strong().color(code_col)).selectable(false))
@@ -1140,7 +1140,8 @@ impl App {
         if editable && !rows.is_empty() && data_sections.len() >= 2 {
             ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(view_w);
-                ui.menu_button(format!("Copy shown rows ({}) ▾", rows.len()), |ui| {
+                focused_menu_button(ui, format!("Copy shown rows ({}) ▾", rows.len()), |ui| {
+                    let menu_id = ui.layer_id().id;
                     ui.set_min_width(220.0);
                     for &from_sec in data_sections {
                         for &to_sec in data_sections {
@@ -1148,7 +1149,9 @@ impl App {
                                 continue;
                             }
                             let (fnm, tnm) = (self.schema.camera.target_name(from_sec), self.schema.camera.target_name(to_sec));
-                            if ui.button(format!("{fnm} → {tnm}")).clicked() {
+                            let br = ui.button(format!("{fnm} → {tnm}"));
+                            crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
+                            if br.clicked() {
                                 let copied = self.copy_group_rows(&rows, Col::a(from_sec), Col::a(to_sec), actions);
                                 let mut msg = format!("{copied} row(s) copied from {fnm} into {tnm}");
                                 if let Some(rem) = self.empty_dest_reminder(Col::a(to_sec)) {
@@ -1209,6 +1212,7 @@ impl App {
         let mut focus_now: Option<String> = None;
         let mut open_edit: Option<(Setting, usize)> = None;
         let mut mem_kept_next: Option<String> = None;
+        let mut clicked_row: Option<(usize, String)> = None;
         let mut last_group = String::new();
         let vis_row_count = rows.iter().filter(|(tab, group, _)| !self.cmp_mem.mem_closed.contains(&format!("{tab} > {group}"))).count();
         let mem_cursor_id = egui::Id::new(("mem_row_cursor", data_sections.to_vec()));
@@ -1219,7 +1223,7 @@ impl App {
         };
         let mut mem_enter = false;
         let active_pick_now = self.cmp_mem.cmp_picker_id.get();
-        if vis_row_count > 0 && self.focus == Focus::Items && !typing(ui.ctx()) && !self.modal_open() && active_pick_now.is_none() {
+        if vis_row_count > 0 && self.focus == Focus::Items && !typing(ui.ctx()) && !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) && active_pick_now.is_none() {
             let (up, down, enter) = ui.ctx().input(|i| (
                 i.key_pressed(egui::Key::ArrowUp),
                 i.key_pressed(egui::Key::ArrowDown),
@@ -1307,7 +1311,8 @@ impl App {
                                 if editable && shown_data_cols.len() >= 2 {
                                     let grp_rows = by_group.get(&(tab.as_str(), group.as_str())).map(Vec::as_slice).unwrap_or(&[]);
                                     tr.col(|ui| {
-                                        ui.menu_button("Copy group ▾", |ui| {
+                                        focused_menu_button(ui, "Copy group ▾", |ui| {
+                                            let menu_id = ui.layer_id().id;
                                             ui.set_min_width(210.0);
                                             for &from_sec in &shown_data_cols {
                                                 for &to_sec in &shown_data_cols {
@@ -1315,7 +1320,9 @@ impl App {
                                                         continue;
                                                     }
                                                     let (fnm, tnm) = (self.schema.camera.target_name(from_sec), self.schema.camera.target_name(to_sec));
-                                                    if ui.button(format!("{fnm} → {tnm}")).clicked() {
+                                                    let br = ui.button(format!("{fnm} → {tnm}"));
+                                                    crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
+                                                    if br.clicked() {
                                                         let copied = self.copy_group_rows(grp_rows, Col::a(from_sec), Col::a(to_sec), &mut actions);
                                                         let mut msg = format!("{copied} row(s) in {group} copied from {fnm} into {tnm}");
                                                         if let Some(rem) = self.empty_dest_reminder(Col::a(to_sec)) {
@@ -1341,9 +1348,9 @@ impl App {
                         }
                         let cur_vis = vis_row_idx;
                         vis_row_idx += 1;
-                        let is_mem_cur = self.focus == Focus::Items && cur_vis == mem_cursor;
+                        let is_mem_cur = cur_vis == mem_cursor;
                         let s = &linked[0];
-                        if is_mem_cur && mem_enter {
+                        if self.focus == Focus::Items && is_mem_cur && mem_enter {
                             let into = shown_data_cols.iter().copied().find(|&sec| kept_in(s, sec)).unwrap_or(0);
                             open_edit = Some((s.clone(), into));
                         }
@@ -1364,10 +1371,16 @@ impl App {
                             tr.col(|ui| {
                                 ui.scope(|ui| {
                                     ui.set_width(ui.max_rect().width());
-                                    let r = ui.add(egui::Label::new(RichText::new(self.flat_setting_title(group, s))).truncate().selectable(false).sense(egui::Sense::click()))
+                                    let name_rt = if is_mem_cur {
+                                        RichText::new(self.flat_setting_title(group, s)).strong().color(tone::chosen_text(ui.visuals()))
+                                    } else {
+                                        RichText::new(self.flat_setting_title(group, s))
+                                    };
+                                    let r = ui.add(egui::Label::new(name_rt).truncate().selectable(false).sense(egui::Sense::click()))
                                         .on_hover_text("Click to open this setting in Edit")
                                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                                     if r.clicked() {
+                                        clicked_row = Some((cur_vis, s.key.clone()));
                                         let into = shown_data_cols.iter().copied().find(|&sec| kept_in(s, sec)).unwrap_or(0);
                                         open_edit = Some((s.clone(), into));
                                     }
@@ -1393,15 +1406,18 @@ impl App {
                                         let pick_id = Self::picker_id(s, c);
 
                                         tr.col(|ui| {
-                                            let shown_rt = if !stored {
-                                                RichText::new(cell_text).weak()
-                                            } else if is_inactive {
-                                                RichText::new(cell_text).color(tone::weak(ui.visuals()))
+                                            let shown_rt = if !stored || is_inactive {
+                                                RichText::new(cell_text).color(if is_mem_cur { tone::chosen_text(ui.visuals()) } else { tone::weak(ui.visuals()) })
+                                            } else if is_mem_cur && !differs && !is_edited {
+                                                RichText::new(cell_text).color(tone::chosen_text(ui.visuals()))
                                             } else {
                                                 RichText::new(cell_text)
                                             };
                                             let w = ui.max_rect().width().max(40.0);
                                             let mut resp = Self::value_cell_w(ui, shown_rt, differs, is_edited, Some(w)).interact(egui::Sense::click());
+                                            if resp.clicked() {
+                                                clicked_row = Some((cur_vis, s.key.clone()));
+                                            }
                                             if !stored { return; }
                                             if let Some(ref iw) = inactive_why { resp = resp.on_hover_text(iw); }
                                             if let Some(w_txt) = self.unnamed_why(s, v) { resp = resp.on_hover_text(w_txt); }
@@ -1429,7 +1445,7 @@ impl App {
                                                     .map(Col::a)
                                                     .collect()
                                             };
-                                            resp.context_menu(|ui| {
+                                            focused_context_menu(&resp, |ui| {
                                                 if changeable && ui.button("Change…").on_hover_text("Choose another value here").clicked() {
                                                     ui.data_mut(|d| d.insert_temp(pick_id.with("pending"), true));
                                                     ui.ctx().request_repaint();
@@ -1509,6 +1525,11 @@ impl App {
                 });
         });
 
+        if let Some((row_i, key)) = clicked_row {
+            self.focus = Focus::Items;
+            mem_kept_next = Some(key);
+            ui.ctx().data_mut(|d| d.insert_temp(mem_cursor_id, row_i));
+        }
         if let Some(k) = mem_kept_next {
             self.cmp_mem.mem_kept = Some(k);
         }
@@ -1628,7 +1649,7 @@ impl App {
         let full = text.text().to_string();
         let shown = if edited { RichText::new(format!("{EDIT_MARK} {full}")).color(tone::edit(&v)) } else { text };
         let mut clipped = false;
-        let r = egui::Frame::new().fill(fill).stroke(stroke).inner_margin(egui::Margin::symmetric(4, 1)).corner_radius(3.0)
+        let r = egui::Frame::new().fill(fill).stroke(stroke).inner_margin(egui::Margin::symmetric(4, 1)).corner_radius(2.0)
             .show(ui, |ui| {
                 match width { Some(w) => ui.set_width(w), None => ui.set_max_width(300.0) }
                 let plain_len_text = if edited { format!("{EDIT_MARK} {full}") } else { full.clone() };

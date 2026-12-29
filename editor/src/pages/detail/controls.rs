@@ -53,8 +53,7 @@ impl App {
         let shown_vals: Vec<(i64, String)> = s.values.iter().filter(|(v, _)| shown(*v)).cloned().collect();
         let offered_total = shown_vals.len();
         let in_edit_detail = self.mode == Mode::Edit && !ui.ctx().memory(|m| m.any_popup_open());
-        let in_cmp_popup = self.mode == Mode::Compare
-            && self.cmp_mem.cmp_picker_id.get().is_some_and(|id| ui.ctx().memory(|m| m.is_popup_open(id)));
+        let in_cmp_popup = self.cmp_mem.cmp_picker_id.get().is_some_and(|id| ui.ctx().memory(|m| m.is_popup_open(id)));
         let use_categorized = (in_edit_detail || in_cmp_popup) && Self::is_categorized_picker(s, offered_total);
         let cats = if use_categorized { self.option_categories(&shown_vals) } else { Vec::new() };
         let use_categorized = use_categorized && cats.len() >= 2;
@@ -64,7 +63,7 @@ impl App {
         } else {
             None
         };
-        let cat_focused = in_edit_detail && self.focus == Focus::Detail && !self.detail_nav.detail_pane_sub.get() && use_categorized;
+        let cat_focused = in_edit_detail && self.workspace_pane_focused(ui.ctx(), Focus::Detail) && !self.detail_nav.detail_pane_sub.get() && use_categorized;
         if cat_focused {
             let total_cats = 1 + cats.len();
             let cur_cat = cat_sel.as_ref().and_then(|c| cats.iter().position(|(x, _)| x == c)).map_or(0, |i| i + 1);
@@ -188,8 +187,7 @@ impl App {
                 }
             }
         }
-        let in_cmp_picker = self.mode == Mode::Compare
-            && self.cmp_mem.cmp_picker_id.get().is_some_and(|id| ui.ctx().memory(|m| m.is_popup_open(id)))
+        let in_cmp_picker = self.cmp_mem.cmp_picker_id.get().is_some_and(|id| ui.ctx().memory(|m| m.is_popup_open(id)))
             && !typing(ui.ctx());
         let opts_pane_focused = in_edit_detail
             && self.focus == Focus::Detail
@@ -200,7 +198,7 @@ impl App {
             let step = self.detail_nav.detail_key_step.replace(0);
             if !use_categorized
                 && in_edit_detail
-                && self.detail_nav.detail_sub_kind.get() == DetailSubKind::SubChoices
+                && matches!(self.detail_nav.detail_sub_kind.get(), DetailSubKind::SubChoices | DetailSubKind::Orientations)
                 && step > 0
                 && base + 1 >= vis_count
             {
@@ -239,7 +237,7 @@ impl App {
             let shown = if opt_grey.is_some() { format!("{named} (greyed)") } else { named };
             let mut text = RichText::new(if self.show_raw { format!("{shown}  [{v}]") } else { shown });
             if Some(v) == cur {
-                text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color });
+                text = text.strong().color(ui.visuals().selection.stroke.color);
             } else if refused {
                 text = text.color(tone::caution(ui.visuals()));
             } else if opt_grey.is_some() || limit_blocked.is_some() || !seen {
@@ -306,7 +304,7 @@ impl App {
             };
             let is_cursor = Some(opt_idx) == cursor_pos;
             if is_cursor {
-                ui.painter().rect_stroke(resp.rect.expand(2.0), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(resp.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
                 if scroll_cursor {
                     resp.scroll_to_me(None);
                 }
@@ -395,7 +393,7 @@ impl App {
                 let resp = ui.add_enabled(can_edit, egui::SelectableLabel::new(here, text)).on_hover_text(hover);
                 let is_cursor = Some(idx) == cursor_pos;
                 if is_cursor {
-                    ui.painter().rect_stroke(resp.rect.expand(2.0), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
+                    ui.painter().rect_stroke(resp.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
                     if scroll_cursor {
                         resp.scroll_to_me(None);
                     }
@@ -445,7 +443,7 @@ impl App {
                         ui.set_width(126.0);
                         let all_r = ui.selectable_label(cat_sel.is_none(), format!("All ({offered_total})"));
                         if cat_focused && cat_sel.is_none() {
-                            ui.painter().rect_stroke(all_r.rect, 3.0_f32, egui::Stroke::new(1.0_f32, ui.visuals().selection.stroke.color), egui::StrokeKind::Inside);
+                            ui.painter().rect_stroke(all_r.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
                         }
                         if all_r.clicked() {
                             next_cat = None;
@@ -462,7 +460,7 @@ impl App {
                             let selected = cat_sel.as_deref() == Some(cat.as_str());
                             let r = ui.selectable_label(selected, lbl);
                             if cat_focused && selected {
-                                ui.painter().rect_stroke(r.rect, 3.0_f32, egui::Stroke::new(1.0_f32, ui.visuals().selection.stroke.color), egui::StrokeKind::Inside);
+                                ui.painter().rect_stroke(r.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
                             }
                             if r.clicked() {
                                 next_cat = Some(cat.clone());
@@ -658,9 +656,9 @@ impl App {
             let (sv, so) = (doc.value(self.target, sub.slot()), doc.original_value(self.target, sub.slot()));
             let focused = self.sub_focus.as_ref() == Some(&sub.key);
             let key_selected = key_cursor == Some(idx);
-            let mut frame = egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(4.0);
+            let mut frame = egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(2.0);
             if focused || key_selected {
-                frame = frame.stroke(egui::Stroke::new(1.5_f32, ui.visuals().selection.stroke.color));
+                frame = frame.stroke(egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())));
             }
             let r = frame.show(ui, |ui| {
                 let sub_lbl = sub.name
@@ -1204,48 +1202,179 @@ impl App {
                 }
             }
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if show_vh_note {
-                if let Some(sw) = self.switch_vh_af_setting(self.target) {
-                    let sw_cur = doc.value(self.target, sw.slot());
-                    let sw_edit = editable && self.locked_why(sw, self.target).is_none();
-                    let sw_opts = self.offered_values(sw, self.target);
-                    if sw_edit && sw_opts.len() >= 2 {
-                        let mut next_sw = sw_cur;
-                        ui.label(RichText::new("Switch V/H AF Area:").small().color(tone::weak(ui.visuals())));
-                        egui::ComboBox::from_id_salt(("orient_sw_vh", salt.0, salt.1, self.target))
-                            .width(155.0)
-                            .selected_text(Self::describe(sw, sw_cur))
-                            .show_ui(ui, |ui| {
-                                full_width_combo_menu(ui, |ui| {
-                                    for (ov, ol) in sw_opts {
-                                        ui.selectable_value(&mut next_sw, Some(ov), ol);
-                                    }
-                                });
-                            });
-                        if next_sw != sw_cur {
-                            if let Some(nv) = next_sw {
-                                actions.push(Action::Set(self.target, sw.slot(), nv));
-                            }
-                        }
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum OrientStopKind {
+            SwitchVh,
+            SyncBtn,
+            Cell { row_idx: usize, col_idx: usize },
+        }
+        let sw_info = if show_vh_note {
+            self.switch_vh_af_setting(self.target).and_then(|sw| {
+                let sw_cur = doc.value(self.target, sw.slot());
+                let sw_edit = editable && self.locked_why(sw, self.target).is_none();
+                let sw_opts = self.offered_values(sw, self.target);
+                (sw_edit && sw_opts.len() >= 2).then_some((sw, sw_cur, sw_opts))
+            })
+        } else {
+            None
+        };
+        let mut stops: Vec<(OrientStopKind, usize, usize)> = Vec::new();
+        if sw_info.is_some() {
+            stops.push((OrientStopKind::SwitchVh, 0, 0));
+        }
+        if editable && can_sync_vh {
+            stops.push((OrientStopKind::SyncBtn, 0, 1));
+        }
+        for (row_idx, (_, cols)) in rows.iter().enumerate() {
+            for (col_idx, cell) in cols.iter().enumerate() {
+                let dim_vert = col_idx >= 1 && !switches_area;
+                if let Some(x) = cell {
+                    let cell_edit = editable && !dim_vert && self.locked_why(x, self.target).is_none();
+                    if cell_edit && self.offered_values(x, self.target).len() >= 2 {
+                        stops.push((OrientStopKind::Cell { row_idx, col_idx }, 1 + row_idx, col_idx));
                     }
                 }
             }
-            if editable
-                && ui.add_enabled(can_sync_vh, egui::Button::new("Copy Horizontal to Grip Up & Down").small())
+        }
+        let stop_idx_of = |k: OrientStopKind| stops.iter().position(|(sk, _, _)| *sk == k);
+        let in_detail_orient = salt.0 == "detail"
+            && self.mode == Mode::Edit
+            && self.focus == Focus::Detail
+            && self.detail_nav.detail_sub_kind.get() == DetailSubKind::Orientations;
+        let bot_focused = in_detail_orient
+            && self.detail_nav.detail_pane_sub.get()
+            && !ui.ctx().memory(|m| m.any_popup_open());
+        let (mut active_stop, mut key_act, mut key_val, mut do_scroll) = (None, false, 0, false);
+        if bot_focused {
+            let dy = self.detail_nav.detail_key_step.replace(0);
+            let dx = self.detail_nav.detail_key_x.replace(0);
+            key_act = self.detail_nav.detail_key_activate.replace(false);
+            key_val = self.detail_nav.detail_key_val_step.replace(0);
+            do_scroll = self.detail_nav.detail_sub_scroll.replace(false);
+            if stops.is_empty() {
+                if dy < 0 || dx < 0 {
+                    self.detail_nav.detail_next_focus.set(Some((Focus::Detail, false)));
+                    self.detail_nav.detail_scroll_cursor.set(true);
+                }
+            } else {
+                let mut cur = self.detail_nav.detail_sub_cursor.get().unwrap_or(0).min(stops.len() - 1);
+                let (cur_rg, cur_col) = (stops[cur].1, stops[cur].2);
+                if dy < 0 {
+                    if let Some(prev_rg) = stops.iter().filter(|(_, rg, _)| *rg < cur_rg).map(|(_, rg, _)| *rg).max() {
+                        if let Some((ni, _)) = stops.iter().enumerate()
+                            .filter(|(_, (_, rg, _))| *rg == prev_rg)
+                            .min_by_key(|(_, (_, _, c))| c.abs_diff(cur_col))
+                        {
+                            cur = ni;
+                        }
+                    } else {
+                        self.detail_nav.detail_next_focus.set(Some((Focus::Detail, false)));
+                        self.detail_nav.detail_scroll_cursor.set(true);
+                    }
+                } else if dy > 0 {
+                    if let Some(next_rg) = stops.iter().filter(|(_, rg, _)| *rg > cur_rg).map(|(_, rg, _)| *rg).min() {
+                        if let Some((ni, _)) = stops.iter().enumerate()
+                            .filter(|(_, (_, rg, _))| *rg == next_rg)
+                            .min_by_key(|(_, (_, _, c))| c.abs_diff(cur_col))
+                        {
+                            cur = ni;
+                        }
+                    }
+                } else if dx < 0 {
+                    if cur > 0 && stops[cur - 1].1 == cur_rg {
+                        cur -= 1;
+                    } else {
+                        self.detail_nav.detail_next_focus.set(Some((Focus::Detail, false)));
+                        self.detail_nav.detail_scroll_cursor.set(true);
+                    }
+                } else if dx > 0 && cur + 1 < stops.len() && stops[cur + 1].1 == cur_rg {
+                    cur += 1;
+                }
+                self.detail_nav.detail_sub_cursor.set(Some(cur));
+                active_stop = Some(cur);
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if let Some((sw, sw_cur, sw_opts)) = sw_info {
+                let mut next_sw = sw_cur;
+                let si = stop_idx_of(OrientStopKind::SwitchVh);
+                let is_active = si.is_some() && active_stop == si;
+                ui.label(RichText::new("Switch V/H AF Area:").small().color(tone::weak(ui.visuals())));
+                let cb_resp = egui::ComboBox::from_id_salt(("orient_sw_vh", salt.0, salt.1, self.target))
+                    .width(155.0)
+                    .selected_text(Self::describe(sw, sw_cur))
+                    .show_ui(ui, |ui| {
+                        full_width_combo_menu(ui, |ui| {
+                            for (ov, ol) in &sw_opts {
+                                ui.selectable_value(&mut next_sw, Some(*ov), ol.as_str());
+                            }
+                        });
+                    }).response;
+                if cb_resp.clicked() && salt.0 == "detail" {
+                    if let Some(idx) = si {
+                        self.detail_nav.detail_sub_cursor.set(Some(idx));
+                        self.detail_nav.detail_next_focus.set(Some((Focus::Detail, true)));
+                    }
+                }
+                if is_active {
+                    paint_focus_ring(ui, &cb_resp);
+                    if do_scroll {
+                        cb_resp.scroll_to_me(Some(egui::Align::Center));
+                        do_scroll = false;
+                    }
+                    if key_act {
+                        ui.memory_mut(|m| m.open_popup(cb_resp.id.with("popup")));
+                        key_act = false;
+                    } else if key_val != 0 {
+                        let cur_pos = sw_cur.and_then(|c| sw_opts.iter().position(|(ov, _)| *ov == c)).unwrap_or(0);
+                        if let Some(ni) = crate::window::keys::step_in(sw_opts.len(), cur_pos, key_val) {
+                            next_sw = Some(sw_opts[ni].0);
+                        }
+                        key_val = 0;
+                    }
+                }
+                if next_sw != sw_cur {
+                    if let Some(nv) = next_sw {
+                        actions.push(Action::Set(self.target, sw.slot(), nv));
+                    }
+                }
+            }
+            if editable {
+                let si = stop_idx_of(OrientStopKind::SyncBtn);
+                let is_active = si.is_some() && active_stop == si;
+                let btn = ui.add_enabled(can_sync_vh, egui::Button::new("Copy Horizontal to Grip Up & Down").small())
                     .on_hover_text("Copy each row's Horizontal value into Vertical (Grip Up) and Vertical (Grip Down) in one undoable step")
-                    .on_disabled_hover_text("Grip Up and Grip Down already match Horizontal")
-                    .clicked()
-            {
-                actions.extend(sync_actions);
+                    .on_disabled_hover_text("Grip Up and Grip Down already match Horizontal");
+                if btn.clicked() && salt.0 == "detail" {
+                    if let Some(idx) = si {
+                        self.detail_nav.detail_sub_cursor.set(Some(idx));
+                        self.detail_nav.detail_next_focus.set(Some((Focus::Detail, true)));
+                    }
+                }
+                if is_active {
+                    paint_focus_ring(ui, &btn);
+                    if do_scroll {
+                        btn.scroll_to_me(Some(egui::Align::Center));
+                        do_scroll = false;
+                    }
+                }
+                if btn.clicked() || (can_sync_vh && is_active && key_act) {
+                    actions.extend(sync_actions);
+                    if is_active {
+                        key_act = false;
+                    }
+                }
             }
         });
         let vert_unused_tip = "Stored in file, but unused on the camera until Switch V/H AF Area is set to AF Point + AF Area";
+        let avail = ui.available_width().max(300.0);
+        let label_w = 108.0_f32.min((avail * 0.24).max(84.0));
+        let cb_w = ((avail - label_w - 24.0) / 3.0).clamp(92.0, 140.0);
         egui::ScrollArea::horizontal().id_salt(("orient_scroll", salt.0, salt.1, self.target)).show(ui, |ui| {
             egui::Grid::new(("orient_grid", salt.0, salt.1, self.target))
                 .striped(true)
-                .spacing([12.0, 4.0])
+                .spacing([8.0, 4.0])
                 .show(ui, |ui| {
                     for (hi, h) in ["Setting", "Horizontal", "Vertical (Grip Up)", "Vertical (Grip Down)"].into_iter().enumerate() {
                         if hi >= 2 && !switches_area {
@@ -1255,9 +1384,16 @@ impl App {
                         }
                     }
                     ui.end_row();
-                    for (base, cols) in rows {
+                    for (row_idx, (base, cols)) in rows.iter().enumerate() {
                         let is_cur_row = focus_key.is_some_and(|fk| cols.iter().flatten().any(|x| x.key == fk));
-                        ui.label(if is_cur_row { RichText::new(base).strong() } else { RichText::new(base) });
+                        let short_base = base
+                            .strip_prefix("Registered AF area: ")
+                            .unwrap_or(base.as_str())
+                            .strip_suffix(" start area")
+                            .unwrap_or_else(|| base.strip_prefix("Registered AF area: ").unwrap_or(base.as_str()));
+                        let lbl_rt = if is_cur_row { RichText::new(short_base).strong() } else { RichText::new(short_base) };
+                        ui.add_sized([label_w, ui.spacing().interact_size.y], egui::Label::new(lbl_rt).wrap())
+                            .on_hover_text(base);
                         for (col_idx, cell) in cols.iter().enumerate() {
                             let dim_vert = col_idx >= 1 && !switches_area;
                             match cell {
@@ -1265,10 +1401,18 @@ impl App {
                                     let v = doc.value(self.target, x.slot());
                                     let txt = Self::describe(x, v);
                                     let edited = self.changed(x);
-                                    let cell_edit = editable && self.locked_why(x, self.target).is_none();
-                                    let offered = if cell_edit { self.offered_values(x, self.target) } else { Vec::new() };
-                                    if cell_edit && offered.len() >= 2 {
+                                    let cell_edit = editable && !dim_vert && self.locked_why(x, self.target).is_none();
+                                    let offered = if cell_edit || dim_vert { self.offered_values(x, self.target) } else { Vec::new() };
+                                    if offered.len() >= 2 && (cell_edit || dim_vert) {
                                         let mut chosen = v;
+                                        let mut opts = offered.clone();
+                                        if let Some(cv) = v {
+                                            if !opts.iter().any(|(ov, _)| *ov == cv) {
+                                                opts.push((cv, Self::describe(x, Some(cv))));
+                                            }
+                                        }
+                                        let si = cell_edit.then(|| stop_idx_of(OrientStopKind::Cell { row_idx, col_idx })).flatten();
+                                        let is_active = si.is_some() && active_stop == si;
                                         let cb_txt = if edited {
                                             RichText::new(format!("{EDIT_MARK} {txt}")).color(tone::edit(ui.visuals())).strong()
                                         } else if dim_vert {
@@ -1276,29 +1420,53 @@ impl App {
                                         } else {
                                             RichText::new(&txt)
                                         };
-                                        let resp = egui::ComboBox::from_id_salt(("orient_cb", salt.0, x.key.as_str(), col_idx, self.target))
-                                            .width(142.0)
-                                            .selected_text(cb_txt)
-                                            .show_ui(ui, |ui| {
-                                                full_width_combo_menu(ui, |ui| {
-                                                    let mut opts = offered.clone();
-                                                    if let Some(cv) = v {
-                                                        if !opts.iter().any(|(ov, _)| *ov == cv) {
-                                                            opts.push((cv, Self::describe(x, Some(cv))));
-                                                        }
-                                                    }
-                                                    for (ov, label) in opts {
-                                                        let disp = if self.show_raw { format!("{label}  [{ov}]") } else { label };
-                                                        ui.selectable_value(&mut chosen, Some(ov), disp);
-                                                    }
-                                                });
-                                            }).response;
+                                        let resp = ui.horizontal(|ui| {
+                                            ui.add_enabled_ui(cell_edit, |ui| {
+                                                let r = egui::ComboBox::from_id_salt(("orient_cb", salt.0, x.key.as_str(), col_idx, self.target))
+                                                    .width(cb_w)
+                                                    .selected_text(cb_txt)
+                                                    .show_ui(ui, |ui| {
+                                                        full_width_combo_menu(ui, |ui| {
+                                                            for (ov, label) in &opts {
+                                                                let disp = if self.show_raw { format!("{label}  [{ov}]") } else { label.clone() };
+                                                                ui.selectable_value(&mut chosen, Some(*ov), disp);
+                                                            }
+                                                        });
+                                                    }).response;
+                                                if is_active {
+                                                    paint_focus_ring(ui, &r);
+                                                }
+                                                r
+                                            }).inner
+                                        }).inner;
+                                        if resp.clicked() && salt.0 == "detail" {
+                                            if let Some(idx) = si {
+                                                self.detail_nav.detail_sub_cursor.set(Some(idx));
+                                                self.detail_nav.detail_next_focus.set(Some((Focus::Detail, true)));
+                                            }
+                                        }
+                                        if is_active {
+                                            if do_scroll {
+                                                resp.scroll_to_me(Some(egui::Align::Center));
+                                                do_scroll = false;
+                                            }
+                                            if key_act {
+                                                ui.memory_mut(|m| m.open_popup(resp.id.with("popup")));
+                                                key_act = false;
+                                            } else if cell_edit && key_val != 0 && !opts.is_empty() {
+                                                let cur_pos = v.and_then(|cv| opts.iter().position(|(ov, _)| *ov == cv)).unwrap_or(0);
+                                                if let Some(ni) = crate::window::keys::step_in(opts.len(), cur_pos, key_val) {
+                                                    chosen = Some(opts[ni].0);
+                                                }
+                                                key_val = 0;
+                                            }
+                                        }
                                         if dim_vert {
-                                            resp.on_hover_text(format!("{}\n\n{vert_unused_tip}", x.name));
+                                            resp.on_disabled_hover_text(format!("{}\n\n{vert_unused_tip}", x.name));
                                         } else {
                                             resp.on_hover_text(&x.name);
                                         }
-                                        if chosen != v {
+                                        if cell_edit && chosen != v {
                                             if let Some(nv) = chosen {
                                                 actions.push(Action::Set(self.target, x.slot(), nv));
                                                 if col_idx == 0 && !switches_area {
@@ -1356,10 +1524,23 @@ impl App {
             "Focus Area by camera orientation"
         };
         let mut ignored_pick = None;
+        let open_override = if self.focus == Focus::Detail || self.view == View::All {
+            if self.mode == Mode::Edit
+                && self.focus == Focus::Detail
+                && self.detail_nav.detail_sub_kind.get() == DetailSubKind::Orientations
+                && self.detail_nav.detail_pane_sub.get()
+            {
+                Some(true)
+            } else {
+                self.detail_nav.inline_fold_cmd.get()
+            }
+        } else {
+            None
+        };
         egui::CollapsingHeader::new(RichText::new(hdr).strong())
             .id_salt(("af_orient_hdr", s.key.as_str(), self.target))
             .default_open(default_open)
-            .open(if self.focus == Focus::Detail || self.view == View::All { self.detail_nav.inline_fold_cmd.get() } else { None })
+            .open(open_override)
             .show(ui, |ui| {
                 self.orientation_grid_ui(
                     ui,
@@ -1623,7 +1804,7 @@ impl App {
                     && group.iter().filter(|o| o.links_with(k)).all(|l| self.shape_ok(l))
             });
 
-            let frame = egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(4.0);
+            let frame = egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(2.0);
             let card_w = 276.0_f32.min(ui.available_width().max(228.0));
             let base_coord = if has_ab {
                 format!("({}, {})", format_wb_offset(ab_val, 'B', 'A', ab_hi), format_wb_offset(gm_val, 'M', 'G', gm_hi))

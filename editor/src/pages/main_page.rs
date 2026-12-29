@@ -16,12 +16,83 @@ const ON_CAMERA_HOVER: &str = "The live settings in the file do not hold this va
 
 pub(crate) type ResolvedMainTile = (Vec<(Setting, Option<String>)>, Option<(String, String)>);
 
+/// One rendered row inside the `"All Main settings"` grid below the `Main` tiles, shared between layout and keyboard navigation.
+pub(crate) enum MainBottomRow {
+    Fraction { caption: String, settings: Vec<Setting> },
+    Setting { caption: String, label: String, setting: Box<Setting> },
+    MrRecall { caption: String, info: ShootModeMainInfo },
+}
+
+impl MainBottomRow {
+    pub(crate) fn caption(&self) -> &str {
+        match self {
+            Self::Fraction { caption, .. }
+            | Self::Setting { caption, .. }
+            | Self::MrRecall { caption, .. } => caption.as_str(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ShootModeDialLock {
+    pub(crate) locked_by_dial: bool,
+    pub(crate) setup_dial_setting: Option<Setting>,
+    pub(crate) setup_dial_label: Option<String>,
+    pub(crate) menu_override_active: bool,
+}
+
 impl App {
+    /// Detect whether Stills Live `Shoot Mode` is controlled by the physical Mode Dial or overridden to `Set with Menu`.
+    pub(crate) fn shoot_mode_dial_state(&self, doc: &Doc, s: &Setting, target: usize) -> Option<ShootModeDialLock> {
+        if target != 0 || s.area != "global" {
+            return None;
+        }
+        let is_stills_shoot_mode = (s.row.first().map(String::as_str) == Some("Shoot Mode")
+            || s.name == "Exposure mode (P/A/S/M)"
+            || s.name.starts_with("Shoot Mode Dial"))
+            && (s.row_menus.is_empty() || !s.row_menus.iter().all(|m| m == "Movie" || m == "S&Q"));
+        if !is_stills_shoot_mode || (s.scalar && self.schema.camera.dial().is_empty()) {
+            return None;
+        }
+        let setup_dial_setting = self
+            .schema
+            .settings
+            .iter()
+            .find(|x| x.area == "global" && x.name.eq_ignore_ascii_case("Shooting Mode Dial"))
+            .cloned();
+        let setup_dial_label = setup_dial_setting
+            .as_ref()
+            .map(|ds| Self::describe(ds, doc.value(0, ds.slot())));
+        let menu_override_active = setup_dial_label
+            .as_deref()
+            .is_some_and(|l| l.eq_ignore_ascii_case("Set with Menu"));
+        let locked_by_dial = !s.scalar && !menu_override_active;
+        (locked_by_dial || setup_dial_setting.is_some()).then_some(ShootModeDialLock {
+            locked_by_dial,
+            setup_dial_setting,
+            setup_dial_label,
+            menu_override_active,
+        })
+    }
+
+    /// True when `s` is editable as a scalar choice/number in `target`, including Stills Live `Shoot Mode`
+    /// once `Shooting Mode Dial` in Setup is set to `Set with Menu`.
+    pub(crate) fn effective_scalar_in(&self, s: &Setting, target: usize) -> bool {
+        s.scalar
+            || (s.count == 1
+                && matches!(s.size, 1 | 2 | 4 | 8)
+                && s.values.len() >= 2
+                && self.doc.as_ref().is_some_and(|doc| {
+                    self.shoot_mode_dial_state(doc, s, target)
+                        .is_some_and(|st| st.menu_override_active)
+                }))
+    }
+
     /// Whether a tile showing setting `s` alone changes it in place in set `target`, the window's tile and the page's
     /// alike (with editing on): a number with its range or two named values or more, held by the file in the shape it
     /// was mapped in, and not view only outside Expert mode (`locked_why`).
     pub(crate) fn tile_changes_in_place(&self, s: &Setting, target: usize) -> bool {
-        s.scalar && self.doc.as_ref().is_some_and(|d| d.value(target, s.slot()).is_some()) && self.shape_ok_in(s, target)
+        self.effective_scalar_in(s, target) && self.doc.as_ref().is_some_and(|d| d.value(target, s.slot()).is_some()) && self.shape_ok_in(s, target)
             && !self.locked(s, target) && (self.edit_range(s).is_some() || s.values.len() >= 2)
     }
 
@@ -33,36 +104,83 @@ impl App {
             || (self.mode == Mode::Compare && self.doc.is_none() && self.compare.is_none() && self.base.is_none())
     }
 
+    /// Return `(n_cards, n_recent, n_samples)` navigation stops currently visible on the welcome screen.
+    pub(crate) fn welcome_counts(&self) -> (usize, usize, usize) {
+        let n_cards = 2 + usize::from(!self.defs.samples().is_empty());
+        let n_recent = self.prefs.recent.len();
+        let n_samples = if self.show_samples && !self.defs.samples().is_empty() {
+            let (v, m, d) = self.sample_groups_by_tier();
+            v.len() + m.len() + d.len()
+        } else {
+            0
+        };
+        (n_cards, n_recent, n_samples)
+    }
+
     /// One large clickable card of the welcome screen; true when clicked.
-    fn welcome_card(ui: &mut egui::Ui, title: &str, sub: &str, active: bool) -> bool {
+    fn welcome_card(ui: &mut egui::Ui, title: &str, sub: &str, active: bool, kbd_focused: bool) -> egui::Response {
         let id = ui.id().with(("welcome_card", title));
         let hovered = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-        // a little darker under the pointer or when expanded, and its quiet line still readable on it
-        let fill = if active || hovered { tone::boxed(ui.visuals()) } else { tone::raised(ui.visuals()) };
-        let stroke = if active { egui::Stroke::new(1.5_f32, ui.visuals().selection.stroke.color) } else { egui::Stroke::NONE };
-        let resp = egui::Frame::new().fill(fill).stroke(stroke).corner_radius(6).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
+        let v = ui.visuals().clone();
+        // Sony-orange selection when keyboard-focused; slightly shaded when hovered or expanded.
+        let fill = if kbd_focused {
+            tone::focus_tile(&v)
+        } else if active || hovered {
+            tone::boxed(&v)
+        } else {
+            tone::raised(&v)
+        };
+        let stroke = if kbd_focused || active {
+            egui::Stroke::new(1.5_f32, tone::focus(&v))
+        } else {
+            egui::Stroke::NONE
+        };
+        let title_col = if kbd_focused { tone::focus_tile_fg(&v) } else { v.strong_text_color() };
+        let sub_col = if kbd_focused { tone::focus_tile_cap(&v) } else { tone::weak(&v) };
+        let resp = egui::Frame::new().fill(fill).stroke(stroke).corner_radius(2).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
             ui.set_min_size(egui::vec2(260.0, 120.0));
             ui.set_max_width(260.0);
             ui.vertical(|ui| {
-                ui.add(egui::Label::new(RichText::new(title).size(20.0).strong()).selectable(false));
+                ui.add(egui::Label::new(RichText::new(title).size(20.0).strong().color(title_col)).selectable(false));
                 ui.add_space(8.0);
-                ui.add(egui::Label::new(RichText::new(sub).color(tone::weak(ui.visuals()))).selectable(false).wrap());
+                ui.add(egui::Label::new(RichText::new(sub).color(sub_col)).selectable(false).wrap());
             });
         }).response.interact(egui::Sense::click());
         // named by its words, without the symbol in front
         let resp = as_button(resp, title.trim_start_matches(|c: char| !c.is_alphanumeric()));
         ui.ctx().data_mut(|d| d.insert_temp(id, resp.hovered()));
         if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
-        resp.clicked()
+        resp
     }
 
     /// The Recent files column rendered below the welcome cards.
-    fn draw_welcome_recent_ui(&self, ui: &mut egui::Ui, pick_recent: &mut Option<String>) {
+    fn draw_welcome_recent_ui(
+        &self,
+        ui: &mut egui::Ui,
+        focused_idx: Option<usize>,
+        activate: bool,
+        want_scroll: bool,
+        pick_recent: &mut Option<String>,
+    ) {
         ui.label(RichText::new("Recent files").strong());
         ui.add_space(4.0);
-        for r in &self.prefs.recent {
+        for (i, r) in self.prefs.recent.iter().enumerate() {
             let name = Path::new(r).file_name().unwrap_or_default().to_string_lossy().to_string();
-            if as_link(ui.link(&name).on_hover_text(r), &name).clicked() { *pick_recent = Some(r.clone()); }
+            let is_foc = focused_idx == Some(i);
+            let resp = if is_foc {
+                as_link(
+                    ui.selectable_label(true, RichText::new(&name).strong().color(tone::chosen_text(ui.visuals()))).on_hover_text(r),
+                    &name,
+                )
+            } else {
+                as_link(ui.link(&name).on_hover_text(r), &name)
+            };
+            if is_foc && want_scroll {
+                resp.scroll_to_me(Some(egui::Align::Center));
+            }
+            if resp.clicked() || (is_foc && activate) {
+                *pick_recent = Some(r.clone());
+            }
         }
     }
 
@@ -134,7 +252,14 @@ impl App {
 
     /// Inline Sample cameras column rendered below the welcome cards (and to the right of Recent files when present),
     /// styled like Recent files as a clean borderless list of clickable links.
-    fn draw_welcome_samples_ui(&self, ui: &mut egui::Ui, pick: &mut Option<(String, String)>) {
+    fn draw_welcome_samples_ui(
+        &self,
+        ui: &mut egui::Ui,
+        focused_idx: Option<usize>,
+        activate: bool,
+        want_scroll: bool,
+        pick: &mut Option<(String, String)>,
+    ) {
         ui.label(RichText::new("Sample cameras").strong());
         ui.add(egui::Label::new(RichText::new("Verified and partly verified samples edit right away; Draft samples open view-only until unlocked with \"Edit draft anyway…\".").small().color(tone::weak(ui.visuals()))).wrap());
         ui.add_space(4.0);
@@ -157,6 +282,7 @@ impl App {
             ),
         ];
         let mut drawn_any = false;
+        let mut s_idx = 0usize;
         for (heading, entries, fixed_hover) in tiers {
             if entries.is_empty() { continue; }
             if drawn_any { ui.add_space(8.0); }
@@ -167,15 +293,39 @@ impl App {
                 let hover = fixed_hover.map(str::to_string).unwrap_or_else(|| {
                     format!("Open scrubbed sample for {} firmware {} (never load a sample file onto a real camera)", entry.words, entry.firmware)
                 });
-                if as_link(ui.link(&label).on_hover_text(hover), &label).clicked() {
+                let is_foc = focused_idx == Some(s_idx);
+                let resp = if is_foc {
+                    as_link(
+                        ui.selectable_label(true, RichText::new(&label).strong().color(tone::chosen_text(ui.visuals()))).on_hover_text(hover),
+                        &label,
+                    )
+                } else {
+                    as_link(ui.link(&label).on_hover_text(hover), &label)
+                };
+                if is_foc && want_scroll {
+                    resp.scroll_to_me(Some(egui::Align::Center));
+                }
+                if resp.clicked() || (is_foc && activate) {
                     *pick = Some((entry.model.clone(), entry.firmware.clone()));
                 }
+                s_idx += 1;
             }
         }
     }
 
     /// What the window shows before any file is open: the three ways in, the supported models, recent files.
     pub(crate) fn welcome_view(&mut self, ui: &mut egui::Ui) {
+        let (n_cards, n_recent, n_samples) = self.welcome_counts();
+        let total = n_cards + n_recent + n_samples;
+        if total > 0 && self.welcome_idx >= total {
+            self.welcome_idx = total - 1;
+        }
+        let w_idx = self.welcome_idx;
+        let w_activate = self.welcome_activate.replace(false);
+        let want_scroll = ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("welcome_scroll_focus")).unwrap_or(false));
+        let rec_foc = (w_idx >= n_cards && w_idx < n_cards + n_recent).then(|| w_idx - n_cards);
+        let samp_foc = (w_idx >= n_cards + n_recent).then(|| w_idx - (n_cards + n_recent));
+
         ui.add_space(40.0);
         egui::Frame::new().inner_margin(egui::Margin::symmetric(40, 0)).show(ui, |ui| {
             ui.heading(RichText::new("Camset Editor").size(30.0).strong());
@@ -184,6 +334,7 @@ impl App {
             ui.add_space(24.0);
             let (mut read, mut open, mut sample) = (false, false, false);
             let helper = self.have_helper();
+            let has_samples = !self.defs.samples().is_empty();
             let multi_samples = self.defs.samples().len() > 1;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
@@ -191,13 +342,35 @@ impl App {
                 // the camera the read goes to, when the editor knows it: "Studio a1 II over the network"
                 let read_sub = if helper { self.read_sub() } else { "Reading the camera needs an extra program you set up once. Click to see how.".to_string() };
                 let open_sub = self.open_hint();
+                let mut card_i = 0usize;
                 // without the camera link program, files come first: that is what works
-                if helper { read = Self::welcome_card(ui, "⬇ Read from camera", &read_sub, false); }
-                open = Self::welcome_card(ui, "📂 Open a settings file", &open_sub, false);
-                if !helper { read = Self::welcome_card(ui, "⬇ Read from camera", &read_sub, false); }
+                if helper {
+                    let is_foc = w_idx == card_i;
+                    let r = Self::welcome_card(ui, "⬇ Read from camera", &read_sub, false, is_foc);
+                    if is_foc && want_scroll { r.scroll_to_me(Some(egui::Align::Center)); }
+                    if r.clicked() || (is_foc && w_activate) { read = true; self.welcome_idx = card_i; }
+                    card_i += 1;
+                }
+                {
+                    let is_foc = w_idx == card_i;
+                    let r = Self::welcome_card(ui, "📂 Open a settings file", &open_sub, false, is_foc);
+                    if is_foc && want_scroll { r.scroll_to_me(Some(egui::Align::Center)); }
+                    if r.clicked() || (is_foc && w_activate) { open = true; self.welcome_idx = card_i; }
+                    card_i += 1;
+                }
+                if !helper {
+                    let is_foc = w_idx == card_i;
+                    let r = Self::welcome_card(ui, "⬇ Read from camera", &read_sub, false, is_foc);
+                    if is_foc && want_scroll { r.scroll_to_me(Some(egui::Align::Center)); }
+                    if r.clicked() || (is_foc && w_activate) { read = true; self.welcome_idx = card_i; }
+                    card_i += 1;
+                }
                 // offered when a definition names a sample that is there (`camera.sample`)
-                if !self.defs.samples().is_empty() {
-                    sample = Self::welcome_card(ui, "✨ Explore a sample", "Look around with a sample camera, no setup needed.", self.show_samples && multi_samples);
+                if has_samples {
+                    let is_foc = w_idx == card_i;
+                    let r = Self::welcome_card(ui, "✨ Explore a sample", "Look around with a sample camera, no setup needed.", self.show_samples && multi_samples, is_foc);
+                    if is_foc && want_scroll { r.scroll_to_me(Some(egui::Align::Center)); }
+                    if r.clicked() || (is_foc && w_activate) { sample = true; self.welcome_idx = card_i; }
                 }
             });
             if read {
@@ -211,8 +384,15 @@ impl App {
             if sample {
                 if multi_samples {
                     self.show_samples = !self.show_samples;
+                    if self.show_samples {
+                        self.welcome_idx = n_cards + n_recent;
+                    }
                 } else {
                     self.open_sample();
+                    if self.view == View::Main && self.doc.is_some() {
+                        self.focus = crate::window::keys::Focus::Items;
+                        self.ensure_single_pane_selection();
+                    }
                 }
             }
             ui.add_space(20.0);
@@ -224,7 +404,7 @@ impl App {
                     .on_hover_text(format!("Looked in:\n{}", looked.join("\n")));
             }
             let has_recent = !self.prefs.recent.is_empty();
-            let show_samples = self.show_samples && !self.defs.samples().is_empty();
+            let show_samples = self.show_samples && has_samples;
             let mut pick_recent: Option<String> = None;
             let mut pick_sample: Option<(String, String)> = None;
             if has_recent && show_samples {
@@ -235,32 +415,40 @@ impl App {
                         ui.vertical(|ui| {
                             ui.set_min_width(180.0);
                             ui.set_max_width(280.0);
-                            self.draw_welcome_recent_ui(ui, &mut pick_recent);
+                            self.draw_welcome_recent_ui(ui, rec_foc, w_activate, want_scroll, &mut pick_recent);
                         });
                         ui.vertical(|ui| {
-                            self.draw_welcome_samples_ui(ui, &mut pick_sample);
+                            self.draw_welcome_samples_ui(ui, samp_foc, w_activate, want_scroll, &mut pick_sample);
                         });
                     });
                 } else {
-                    self.draw_welcome_recent_ui(ui, &mut pick_recent);
+                    self.draw_welcome_recent_ui(ui, rec_foc, w_activate, want_scroll, &mut pick_recent);
                     ui.add_space(20.0);
-                    self.draw_welcome_samples_ui(ui, &mut pick_sample);
+                    self.draw_welcome_samples_ui(ui, samp_foc, w_activate, want_scroll, &mut pick_sample);
                 }
             } else if has_recent {
                 ui.add_space(24.0);
-                self.draw_welcome_recent_ui(ui, &mut pick_recent);
+                self.draw_welcome_recent_ui(ui, rec_foc, w_activate, want_scroll, &mut pick_recent);
             } else if show_samples {
                 ui.add_space(24.0);
-                self.draw_welcome_samples_ui(ui, &mut pick_sample);
+                self.draw_welcome_samples_ui(ui, samp_foc, w_activate, want_scroll, &mut pick_sample);
             }
             ui.add_space(32.0);
             if let Some(r) = pick_recent {
                 self.show_samples = false;
                 self.open(PathBuf::from(r));
+                if self.view == View::Main && self.doc.is_some() {
+                    self.focus = crate::window::keys::Focus::Items;
+                    self.ensure_single_pane_selection();
+                }
             }
             if let Some((m, fw)) = pick_sample {
                 self.show_samples = false;
                 self.open_sample_camera(&m, &fw);
+                if self.view == View::Main && self.doc.is_some() {
+                    self.focus = crate::window::keys::Focus::Items;
+                    self.ensure_single_pane_selection();
+                }
             }
         });
     }
@@ -304,6 +492,7 @@ impl App {
             [400.0, 280.0],
         )
         .show(ctx, |ui| {
+            modal_window_scope(ui, "samples", None, |ui| {
             ui.add(egui::Label::new(
                 RichText::new("Open a bundled scrubbed camera file to explore the editor without connecting a camera. Never load a sample file onto a real camera.")
                     .small()
@@ -313,9 +502,13 @@ impl App {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 self.draw_sample_tiers_ui(ui, "samples", &mut pick);
             });
+            });
         });
         self.record_sub_window_rect("samples", resp.as_ref());
-        if !shown { self.show_samples = false; }
+        if !shown {
+            clear_modal_open_marker(ctx, "samples");
+            self.show_samples = false;
+        }
         if let Some((m, fw)) = pick {
             self.show_samples = false;
             self.open_sample_camera(&m, &fw);
@@ -693,6 +886,26 @@ impl App {
         match &self.view {
             View::Main => {
                 let tiles = self.main_active_tiles();
+                if let Some(r_idx) = self.main_row_idx {
+                    let (at, _) = self.main_tile_choices();
+                    let tile_set_name = self
+                        .schema
+                        .camera
+                        .main_tiles
+                        .as_ref()
+                        .and_then(|t| t.0.get(at).or_else(|| t.0.first()))
+                        .map(|s| s.name.as_str());
+                    let n_rows = self
+                        .doc
+                        .as_ref()
+                        .map(|doc| self.main_bottom_rows(doc, self.target, tile_set_name, &tiles).len())
+                        .unwrap_or(0);
+                    if n_rows == 0 {
+                        self.main_row_idx = None;
+                    } else if r_idx >= n_rows {
+                        self.main_row_idx = Some(n_rows - 1);
+                    }
+                }
                 if !tiles.is_empty() && !tiles.iter().any(|t| self.main_focus.as_deref() == Some(t.caption.as_str())) {
                     self.main_focus = Some(tiles[0].caption.clone());
                 }
@@ -702,6 +915,55 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Build the ordered list of rows shown in `"All Main settings"` below the `Main` tile grid.
+    pub(crate) fn main_bottom_rows(
+        &self,
+        doc: &Doc,
+        target: usize,
+        tile_set_name: Option<&str>,
+        tiles: &[Tile],
+    ) -> Vec<MainBottomRow> {
+        let mut rows = Vec::new();
+        for tile in tiles {
+            let caption = tile.caption.as_str();
+            let (resolved, _) = self.main_tile_resolved(doc, target, tile_set_name, tile);
+            let ss: Vec<Setting> = resolved.iter().map(|(s, _)| s.clone()).collect();
+            if !self.expert_tech_details() && !self.prefs.flat_list && tile.kind == TileKind::Fraction && !ss.is_empty() {
+                rows.push(MainBottomRow::Fraction {
+                    caption: caption.to_string(),
+                    settings: ss,
+                });
+                continue;
+            }
+            let multi = resolved.len() > 1;
+            for (s, custom_lbl) in resolved {
+                let label = if let Some(lbl) = custom_lbl {
+                    lbl
+                } else if multi {
+                    let n = s.name.trim_start_matches(&format!("{caption}: ")).replace(&format!(" ({caption})"), "");
+                    if n.to_lowercase().starts_with(&caption.to_lowercase()) { n } else { format!("{caption} – {n}") }
+                } else {
+                    caption.to_string()
+                };
+                rows.push(MainBottomRow::Setting {
+                    caption: caption.to_string(),
+                    label,
+                    setting: Box::new(s),
+                });
+            }
+            if is_shoot_mode_tile(tile) {
+                let info = self.shoot_mode_tile_info(doc, target, tile_set_name, tile);
+                if !info.mr_slots.is_empty() {
+                    rows.push(MainBottomRow::MrRecall {
+                        caption: caption.to_string(),
+                        info,
+                    });
+                }
+            }
+        }
+        rows
     }
 
     pub(crate) fn main_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
@@ -724,6 +986,10 @@ impl App {
                         self.main_set = chosen;
                     }
                 }
+            }
+            if self.doc.is_some() {
+                ui.add_space(12.0);
+                ui.label(RichText::new("Enter change · −/+ step · ↓ all rows").small().color(tone::weak(ui.visuals())));
             }
         });
         ui.add_space(6.0);
@@ -751,6 +1017,7 @@ impl App {
         let target = self.target;
         let mut pick_target: Option<usize> = None;
         let mut open_memories_bank: Option<String> = None;
+        let mut open_setup_setting: Option<Setting> = None;
         let foreign = self.foreign_model(&doc.edited).is_some();
         // tiles: grouped into camera sub-pages (Main1 / Main2) with explicit 4-column rows honoring col_span.
         // Outer width of a 1-column tile is 150 (inner) + 20 (horizontal margin) = 170; gap between tiles is 6.
@@ -759,8 +1026,37 @@ impl App {
         const MARGIN_X: f32 = 10.0;
         const GAP: f32 = 6.0;
         let layout = layout_main_tiles(&tiles);
-        let mut pick = None;
+        if !tiles.iter().any(|t| self.main_focus.as_deref() == Some(t.caption.as_str())) {
+            self.main_focus = Some(tiles[0].caption.clone());
+        }
+        let bottom_rows = self.main_bottom_rows(doc, target, tile_set_name.as_deref(), &tiles);
+        if let Some(r) = self.main_row_idx {
+            if bottom_rows.is_empty() {
+                self.main_row_idx = None;
+            } else if r >= bottom_rows.len() {
+                self.main_row_idx = Some(bottom_rows.len() - 1);
+            }
+        }
+        let mut pick: Option<String> = None;
+        let mut jump_to_row: Option<usize> = None;
+        let mut next_status: Option<String> = None;
         let editable_doc = self.editable();
+        let pane_active = self.focus != crate::window::keys::Focus::Tabs;
+        let open_pop_at_start = self
+            .main_popup_id
+            .get()
+            .filter(|id| ui.ctx().memory(|m| m.is_popup_open(*id)));
+        let key_activate = self.main_key_activate.replace(false);
+        let key_val_step = self.main_key_val_step.replace(0);
+        let popup_step = self.main_popup_step.replace(0);
+        let popup_activate = open_pop_at_start.is_some() && key_activate;
+        let tile_activate = open_pop_at_start.is_none() && self.main_row_idx.is_none() && key_activate;
+        let tile_val_step = if open_pop_at_start.is_none() && self.main_row_idx.is_none() { key_val_step } else { 0 };
+        let row_activate = open_pop_at_start.is_none() && self.main_row_idx.is_some() && key_activate;
+        let row_val_step = if open_pop_at_start.is_none() && self.main_row_idx.is_some() { key_val_step } else { 0 };
+        let mut clear_popup_tracking = false;
+        let mut opened_popup_id: Option<egui::Id> = None;
+        let mut seen_open_popup = false;
         for (p_idx, page) in layout.pages.iter().enumerate() {
             if p_idx > 0 {
                 ui.add_space(10.0);
@@ -795,16 +1091,41 @@ impl App {
                             _ => None,
                         };
                         let selected = self.main_focus.as_deref() == Some(caption);
+                        let lit = selected && pane_active;
                         let spoken = format!("{caption}: {text}{}", if changed { ", edited" } else { "" });
                         let v = ui.visuals().clone();
-                        let fill = if selected { tone::chosen(&v) } else { tone::raised(&v) };
-                        let ink = if selected { tone::chosen_text(&v) } else { v.text_color() };
-                        let weak = if selected { tone::chosen_text(&v) } else { tone::weak(&v) };
+                        let fill = if lit {
+                            tone::focus_tile(&v)
+                        } else if selected {
+                            tone::muted_chosen(&v)
+                        } else {
+                            tone::raised(&v)
+                        };
+                        let ink = if lit {
+                            tone::focus_tile_fg(&v)
+                        } else if selected {
+                            tone::muted_chosen_text(&v)
+                        } else {
+                            v.text_color()
+                        };
+                        let weak = if lit {
+                            tone::focus_tile_cap(&v)
+                        } else if selected {
+                            tone::mix(tone::muted_chosen(&v), tone::muted_chosen_text(&v), 0.82)
+                        } else {
+                            tone::weak(&v)
+                        };
                         // another camera's values are greyed out, as everywhere
-                        let greyed = if selected { tone::chosen_text(&v) } else { v.weak_text_color() };
+                        let greyed = if lit {
+                            tone::focus_tile_cap(&v)
+                        } else if selected {
+                            tone::mix(tone::muted_chosen(&v), tone::muted_chosen_text(&v), 0.82)
+                        } else {
+                            v.weak_text_color()
+                        };
                         let resp = egui::Frame::new()
                             .fill(fill)
-                            .corner_radius(4.0)
+                            .corner_radius(2.0)
                             .inner_margin(egui::Margin::symmetric(MARGIN_X as i8, 6))
                             .show(ui, |ui| {
                                 ui.set_min_size(egui::vec2(inner_w, 54.0));
@@ -814,7 +1135,8 @@ impl App {
                                         let mut job = egui::text::LayoutJob::default();
                                         let small = egui::TextStyle::Small.resolve(ui.style());
                                         job.append(caption, 0.0, egui::TextFormat::simple(small.clone(), weak));
-                                        job.append(&format!("  {EDIT_MARK} edited"), 0.0, egui::TextFormat::simple(small, tone::edit(&v)));
+                                        let ed_ink = if lit { tone::focus_tile_cap(&v) } else { tone::edit(&v) };
+                                        job.append(&format!("  {EDIT_MARK} edited"), 0.0, egui::TextFormat::simple(small, ed_ink));
                                         egui::Label::new(job)
                                     } else {
                                         egui::Label::new(RichText::new(caption).small().color(weak))
@@ -830,7 +1152,7 @@ impl App {
                                         18.0
                                     };
                                     let mut t = RichText::new(text).size(val_size).strong().color(if foreign { greyed } else { ink });
-                                    if changed && !selected { t = t.color(tone::edit(&v)); }
+                                    if changed && !lit { t = t.color(tone::edit(&v)); }
                                     ui.add(egui::Label::new(t).truncate());
                                 });
                             })
@@ -864,8 +1186,10 @@ impl App {
                         why.extend(settings.iter().filter_map(|s| self.unnamed_why(s, doc.value(target, s.slot()))));
                         why.extend(settings.iter().filter_map(|s| self.copy_note(s, target).map(|(w, _)| w)));
                         let resp = if why.is_empty() { resp } else { resp.on_hover_text(why.join("\n\n")) };
-                        if resp.clicked() { pick = Some(caption.to_string()); }
-                        if selected && ui.data(|d| d.get_temp::<bool>(egui::Id::new("main_scroll_focus"))).unwrap_or(false) {
+                        if resp.clicked() {
+                            pick = Some(caption.to_string());
+                        }
+                        if selected && self.main_row_idx.is_none() && ui.data(|d| d.get_temp::<bool>(egui::Id::new("main_scroll_focus"))).unwrap_or(false) {
                             resp.scroll_to_me(Some(egui::Align::Center));
                             ui.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), false));
                         }
@@ -873,20 +1197,72 @@ impl App {
                             // edit hint in the top-right corner, painted over the tile so its size stays the same
                             // a small down-pointing triangle (drawn, since the small font has no "▾" glyph)
                             let c = resp.rect.right_top() + egui::vec2(-10.0, 9.0);
+                            let tri_col = if lit { tone::focus_tile_cap(ui.visuals()) } else { tone::weak(ui.visuals()) };
                             ui.painter().add(egui::Shape::convex_polygon(
                                 vec![c + egui::vec2(-4.0, -2.0), c + egui::vec2(4.0, -2.0), c + egui::vec2(0.0, 3.0)],
-                                tone::weak(ui.visuals()), egui::Stroke::NONE));
+                                tri_col, egui::Stroke::NONE));
                             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                             let id = ui.make_persistent_id(("tile_pop", at, caption));
                             let cur = doc.value(target, s.slot());
+                            if selected && self.main_row_idx.is_none() && tile_val_step != 0 {
+                                if let Some((lo, hi)) = self.edit_range(&s) {
+                                    let step = s.step.unwrap_or(1).max(1);
+                                    if let Some(cv) = cur {
+                                        let next = (cv as i128).saturating_add((tile_val_step as i128) * (step as i128)).clamp(lo as i128, hi as i128) as i64;
+                                        let snapped = snap_to_step(next, lo, hi, step);
+                                        if snapped != cv {
+                                            actions.push(Action::Set(target, s.slot(), snapped));
+                                        }
+                                    }
+                                } else {
+                                    let offered = self.offered_values(&s, target);
+                                    if !offered.is_empty() {
+                                        let pos = cur.and_then(|c| offered.iter().position(|(x, _)| *x == c)).unwrap_or(0);
+                                        if let Some(ni) = crate::window::keys::step_in(offered.len(), pos, tile_val_step) {
+                                            let next_v = offered[ni].0;
+                                            if Some(next_v) != cur {
+                                                actions.push(Action::Set(target, s.slot(), next_v));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             if resp.clicked() {
                                 ui.memory_mut(|m| m.toggle_popup(id));
                                 if let Some(v) = cur { ui.data_mut(|d| d.insert_temp(id.with("num"), v)); }
+                                if ui.memory(|m| m.is_popup_open(id)) {
+                                    opened_popup_id = Some(id);
+                                    if self.edit_range(&s).is_some() {
+                                        ui.data_mut(|d| d.insert_temp(id.with("focus_num"), true));
+                                    } else {
+                                        let offered = self.offered_values(&s, target);
+                                        let cur_pos = cur.and_then(|cv| offered.iter().position(|(x, _)| *x == cv)).or_else(|| (!offered.is_empty()).then_some(0));
+                                        self.main_popup_cursor.set(cur_pos);
+                                    }
+                                }
+                            } else if selected && self.main_row_idx.is_none() && tile_activate {
+                                ui.memory_mut(|m| m.open_popup(id));
+                                opened_popup_id = Some(id);
+                                if let Some(v) = cur { ui.data_mut(|d| d.insert_temp(id.with("num"), v)); }
+                                if self.edit_range(&s).is_some() {
+                                    ui.data_mut(|d| d.insert_temp(id.with("focus_num"), true));
+                                } else {
+                                    let offered = self.offered_values(&s, target);
+                                    let cur_pos = cur.and_then(|cv| offered.iter().position(|(x, _)| *x == cv)).or_else(|| (!offered.is_empty()).then_some(0));
+                                    self.main_popup_cursor.set(cur_pos);
+                                }
+                            }
+                            let is_this_pop_open = ui.memory(|m| m.is_popup_open(id));
+                            let was_this_pop_open = open_pop_at_start == Some(id);
+                            if is_this_pop_open {
+                                seen_open_popup = true;
+                                self.main_popup_id.set(Some(id));
                             }
                             let mut set_to: Option<i64> = None;
                             // a number box needs clicks inside the popup, so only close it on clicks outside
                             let close = if self.edit_range(&s).is_some() { egui::PopupCloseBehavior::CloseOnClickOutside } else { egui::PopupCloseBehavior::CloseOnClick };
                             egui::popup_below_widget(ui, id, &resp, close, |ui| {
+                                ui.memory_mut(|m| m.set_modal_layer(ui.layer_id()));
                                 ui.set_min_width(220.0);
                                 ui.label(RichText::new(caption).small().color(tone::weak(ui.visuals())));
                                 // a value the camera keeps in more than one record: what a choice here changes, before it is made
@@ -897,101 +1273,332 @@ impl App {
                                 if let Some((lo, hi)) = self.edit_range(&s) {
                                     let step = s.step.unwrap_or(1).max(1);
                                     let mut v = ui.data(|d| d.get_temp::<i64>(id.with("num"))).or(cur).unwrap_or(lo);
+                                    let want_focus_num = ui.data_mut(|d| d.get_temp::<bool>(id.with("focus_num")).unwrap_or(false));
                                     ui.horizontal(|ui| {
-                                        named(ui.add(number_box(&s, &mut v, lo, hi, step)), caption);
+                                        let num_resp = named(ui.add(number_box(&s, &mut v, lo, hi, step)), caption);
+                                        if want_focus_num {
+                                            num_resp.request_focus();
+                                            ui.data_mut(|d| d.insert_temp(id.with("focus_num"), false));
+                                        }
                                         let snapped = snap_to_step(v, lo, hi, step);
-                                        if ui.button("OK").clicked() {
+                                        if ui.button("OK").clicked() || (was_this_pop_open && popup_activate) {
                                             if Some(snapped) != cur { set_to = Some(snapped); }
                                             ui.memory_mut(|m| m.close_popup());
+                                            clear_popup_tracking = true;
                                         }
                                     });
                                     ui.data_mut(|d| d.insert_temp(id.with("num"), v));
                                 } else {
+                                    let offered = self.offered_values(&s, target);
+                                    let mut cursor_idx: Option<usize> = None;
+                                    if was_this_pop_open && !offered.is_empty() {
+                                        let base = self
+                                            .main_popup_cursor
+                                            .get()
+                                            .map(|i| i.min(offered.len() - 1))
+                                            .or_else(|| cur.and_then(|cv| offered.iter().position(|(x, _)| *x == cv)))
+                                            .unwrap_or(0);
+                                        let next_ci = crate::window::keys::step_in(offered.len(), base, popup_step);
+                                        self.main_popup_cursor.set(next_ci);
+                                        cursor_idx = next_ci;
+                                    } else if is_this_pop_open && !offered.is_empty() {
+                                        cursor_idx = self.main_popup_cursor.get().map(|i| i.min(offered.len() - 1));
+                                    }
                                     egui::ScrollArea::vertical()
                                         .id_salt(("tile_pop_scroll", at, caption))
                                         .max_height(ui.spacing().combo_height)
                                         .auto_shrink([false, true])
                                         .show(ui, |ui| {
                                             ui.set_min_width(ui.available_width());
-                                            for (v, label) in self.offered_values(&s, target) {
+                                            for (opt_i, (v, label)) in offered.into_iter().enumerate() {
                                                 let grey = self.option_grey(&s, v, target, self.menu_shown().as_deref());
                                                 let shown = if grey.is_some() { format!("{label} (greyed)") } else { label };
-                                                let text = if grey.is_some() && cur != Some(v) {
+                                                let text = if grey.is_some() && cur != Some(v) && cursor_idx != Some(opt_i) {
                                                     RichText::new(shown).color(tone::weak(ui.visuals()))
                                                 } else {
                                                     RichText::new(shown)
                                                 };
-                                                let mut resp = ui.selectable_label(cur == Some(v), text);
-                                                if let Some((why, _)) = grey {
-                                                    resp = resp.on_hover_text(why);
+                                                let is_cursor = cursor_idx == Some(opt_i);
+                                                let is_saved = cur == Some(v);
+                                                let mut opt_resp = if is_cursor {
+                                                    let prev_sel = ui.visuals().selection;
+                                                    let r = ui.selectable_label(true, text);
+                                                    ui.visuals_mut().selection = prev_sel;
+                                                    r
+                                                } else if is_saved && cursor_idx.is_some() {
+                                                    let prev_sel = ui.visuals().selection;
+                                                    let bg = tone::muted_chosen(ui.visuals());
+                                                    let fg = ui.visuals().text_color();
+                                                    ui.visuals_mut().selection.bg_fill = bg;
+                                                    ui.visuals_mut().selection.stroke = egui::Stroke::new(1.0_f32, fg);
+                                                    let r = ui.selectable_label(true, text);
+                                                    ui.visuals_mut().selection = prev_sel;
+                                                    r
+                                                } else {
+                                                    ui.selectable_label(is_saved, text)
+                                                };
+                                                if is_cursor {
+                                                    ui.painter().rect_stroke(opt_resp.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
+                                                    if popup_step != 0 || opened_popup_id == Some(id) {
+                                                        opt_resp.scroll_to_me(Some(egui::Align::Center));
+                                                    }
                                                 }
-                                                if resp.clicked() && cur != Some(v) {
+                                                if let Some((why, _)) = grey {
+                                                    opt_resp = opt_resp.on_hover_text(why);
+                                                }
+                                                if opt_resp.clicked() && cur != Some(v) {
                                                     set_to = Some(v);
+                                                    clear_popup_tracking = true;
+                                                } else if was_this_pop_open && popup_activate && cursor_idx == Some(opt_i) {
+                                                    if cur != Some(v) { set_to = Some(v); }
+                                                    ui.memory_mut(|m| m.close_popup());
+                                                    clear_popup_tracking = true;
                                                 }
                                             }
                                         });
                                 }
                             });
                             if let Some(v) = set_to { actions.push(Action::Set(target, s.slot(), v)); }
+                        } else if is_shoot_mode_tile(tile) {
+                            let c = resp.rect.right_top() + egui::vec2(-10.0, 9.0);
+                            let tri_col = if lit { tone::focus_tile_cap(ui.visuals()) } else { tone::weak(ui.visuals()) };
+                            ui.painter().add(egui::Shape::convex_polygon(
+                                vec![c + egui::vec2(-4.0, -2.0), c + egui::vec2(4.0, -2.0), c + egui::vec2(0.0, 3.0)],
+                                tri_col, egui::Stroke::NONE));
+                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            let id = ui.make_persistent_id(("tile_dial_pop", at, caption));
+                            if resp.clicked() {
+                                ui.memory_mut(|m| m.toggle_popup(id));
+                                if ui.memory(|m| m.is_popup_open(id)) {
+                                    opened_popup_id = Some(id);
+                                    self.main_popup_cursor.set(Some(0));
+                                }
+                            } else if selected && self.main_row_idx.is_none() && tile_activate {
+                                ui.memory_mut(|m| m.open_popup(id));
+                                opened_popup_id = Some(id);
+                                self.main_popup_cursor.set(Some(0));
+                            }
+                            let is_this_pop_open = ui.memory(|m| m.is_popup_open(id));
+                            let was_this_pop_open = open_pop_at_start == Some(id);
+                            if is_this_pop_open {
+                                seen_open_popup = true;
+                                self.main_popup_id.set(Some(id));
+                            }
+                            let info = self.shoot_mode_tile_info(doc, target, tile_set_name.as_deref(), tile);
+                            let dial_lock = settings.first().and_then(|s| self.shoot_mode_dial_state(doc, s, target));
+                            enum DialPopAction {
+                                OpenSetup(Box<Setting>),
+                                SwitchTarget(usize),
+                                OpenMemories(String),
+                            }
+                            let mut pop_items: Vec<(String, DialPopAction)> = Vec::new();
+                            if let Some(ds) = dial_lock.as_ref().and_then(|dl| dl.setup_dial_setting.clone()) {
+                                pop_items.push(("Open Shooting Mode Dial in Setup ›".to_string(), DialPopAction::OpenSetup(Box::new(ds))));
+                            }
+                            pop_items.push((if target == 0 { "Live (current)".to_string() } else { "Live".to_string() }, DialPopAction::SwitchTarget(0)));
+                            for sl in &info.mr_slots {
+                                let lbl = match sl.registered {
+                                    Some(false) => format!("{} {} (empty)", sl.mr_code, sl.exp_badge),
+                                    _ if sl.exp_badge == "—" => sl.mr_code.clone(),
+                                    _ => format!("{} {}", sl.mr_code, sl.exp_badge),
+                                };
+                                pop_items.push((lbl, DialPopAction::SwitchTarget(sl.section)));
+                            }
+                            if self.has_memories() {
+                                pop_items.push(("Open Memories ›".to_string(), DialPopAction::OpenMemories(info.bank_label.clone())));
+                            }
+                            egui::popup_below_widget(ui, id, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                                ui.memory_mut(|m| m.set_modal_layer(ui.layer_id()));
+                                ui.set_min_width(260.0);
+                                ui.set_max_width(340.0);
+                                ui.label(RichText::new(format!("Shoot Mode — {}", info.full_mode)).small().strong());
+                                if dial_lock.as_ref().is_some_and(|dl| dl.locked_by_dial) {
+                                    ui.add(egui::Label::new(RichText::new("Controlled by the physical Mode Dial on top of the camera when loading a settings file.").small().color(tone::weak(ui.visuals()))).wrap());
+                                    if dial_lock.as_ref().and_then(|dl| dl.setup_dial_setting.as_ref()).is_some() {
+                                        ui.add(egui::Label::new(RichText::new("Set Shooting Mode Dial to 'Set with Menu' in Setup to control P/A/S/M from menus and settings files.").small().color(tone::note(ui.visuals()))).wrap());
+                                    }
+                                } else if let Some((why, _)) = settings.first().and_then(|s| self.locked_why(s, target)) {
+                                    ui.add(egui::Label::new(RichText::new(why).small().color(tone::weak(ui.visuals()))).wrap());
+                                } else {
+                                    ui.add(egui::Label::new(RichText::new("Switch to MR1–MR3 to edit the P/A/S/M mode saved in a memory slot.").small().color(tone::weak(ui.visuals()))).wrap());
+                                }
+                                ui.separator();
+                                let mut cursor_idx: Option<usize> = None;
+                                if was_this_pop_open && !pop_items.is_empty() {
+                                    let base = self.main_popup_cursor.get().map(|i| i.min(pop_items.len() - 1)).unwrap_or(0);
+                                    let next_ci = crate::window::keys::step_in(pop_items.len(), base, popup_step);
+                                    self.main_popup_cursor.set(next_ci);
+                                    cursor_idx = next_ci;
+                                } else if is_this_pop_open && !pop_items.is_empty() {
+                                    cursor_idx = self.main_popup_cursor.get().map(|i| i.min(pop_items.len() - 1));
+                                }
+                                for (opt_i, (label, act)) in pop_items.into_iter().enumerate() {
+                                    let is_cursor = cursor_idx == Some(opt_i);
+                                    let is_cur_target = matches!(act, DialPopAction::SwitchTarget(sec) if sec == target);
+                                    let opt_resp = if is_cursor {
+                                        let prev_sel = ui.visuals().selection;
+                                        let r = ui.selectable_label(true, &label);
+                                        ui.visuals_mut().selection = prev_sel;
+                                        r
+                                    } else {
+                                        ui.selectable_label(is_cur_target, &label)
+                                    };
+                                    if is_cursor {
+                                        ui.painter().rect_stroke(opt_resp.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
+                                    }
+                                    let hit = opt_resp.clicked() || (was_this_pop_open && popup_activate && cursor_idx == Some(opt_i));
+                                    if hit {
+                                        match act {
+                                            DialPopAction::OpenSetup(ds) => open_setup_setting = Some(*ds),
+                                            DialPopAction::SwitchTarget(sec) => pick_target = Some(sec),
+                                            DialPopAction::OpenMemories(bank) => open_memories_bank = Some(bank),
+                                        }
+                                        ui.memory_mut(|m| m.close_popup());
+                                        clear_popup_tracking = true;
+                                    }
+                                }
+                            });
+                        } else if selected && self.main_row_idx.is_none() && tile_activate {
+                            if let Some(first_ri) = bottom_rows.iter().position(|r| r.caption() == caption) {
+                                jump_to_row = Some(first_ri);
+                            } else if on_camera {
+                                next_status = Some(ON_CAMERA_HOVER.to_string());
+                            }
                         }
                     }
                 });
             }
         }
-        if pick.is_some() { self.main_focus = pick; }
+        if let Some(id) = opened_popup_id {
+            self.main_popup_id.set(Some(id));
+            seen_open_popup = true;
+        }
+        if clear_popup_tracking || !seen_open_popup {
+            self.main_popup_id.set(None);
+            self.main_popup_cursor.set(None);
+        }
+        if pick.is_some() {
+            self.main_focus = pick;
+            self.main_row_idx = None;
+        }
+        if let Some(ri) = jump_to_row {
+            self.main_row_idx = Some(ri);
+            self.main_mr_idx = 0;
+            ui.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), true));
+        }
+        if let Some(msg) = next_status {
+            self.status = msg;
+        }
         ui.add_space(10.0);
         ui.separator();
         ui.label(RichText::new("All Main settings").strong());
         ui.add_space(4.0);
         let editable = self.editable();
+        let want_row_scroll = ui.data(|d| d.get_temp::<bool>(egui::Id::new("main_row_scroll_focus"))).unwrap_or(false);
+        let mut clicked_row: Option<(String, usize)> = None;
+        let mut next_mr_idx: Option<usize> = None;
+        let mut row_status: Option<String> = None;
+        let mr_idx_now = self.main_mr_idx;
+        let has_memories = self.has_memories();
         egui::Grid::new(("main_rows", at, target)).striped(true).num_columns(3).spacing([18.0, 4.0]).show(ui, |ui| {
-            for tile in tiles.iter() {
-                let caption = tile.caption.as_str();
-                let (resolved, _) = self.main_tile_resolved(doc, target, tile_set_name.as_deref(), tile);
-                let ss: Vec<Setting> = resolved.iter().map(|(s, _)| s.clone()).collect();
-                if !self.expert_tech_details() && !self.prefs.flat_list && tile.kind == TileKind::Fraction && !ss.is_empty() {
-                    let edited = ss.iter().any(|s| self.changed(s));
-                    let mut name = RichText::new(if edited { format!("{EDIT_MARK} {caption}") } else { caption.to_string() });
-                    if edited { name = name.color(tone::edit(ui.visuals())); }
-                    if self.main_focus.as_deref() == Some(caption) { name = name.strong().underline(); }
-                    ui.label(name).on_hover_text(self.where_kept(&ss[0]));
-                    ui.label(self.tile_text_in_set(doc, target, tile_set_name.as_deref(), tile));
-                    if edited && ui.small_button("Revert").clicked() {
-                        actions.extend(self.revert_actions(&ss[..1], target));
-                    } else {
-                        ui.label("");
+            for (row_i, brow) in bottom_rows.iter().enumerate() {
+                let caption = brow.caption();
+                let row_focused = pane_active && self.main_row_idx == Some(row_i);
+                let tile_linked = self.main_focus.as_deref() == Some(caption);
+                match brow {
+                    MainBottomRow::Fraction { settings: ss, .. } => {
+                        let edited = ss.iter().any(|s| self.changed(s));
+                        let lbl_txt = if edited { format!("{EDIT_MARK} {caption}") } else { caption.to_string() };
+                        let r_lbl = if row_focused {
+                            ui.horizontal(|ui| {
+                                ui.selectable_label(true, RichText::new(&lbl_txt).strong().color(tone::chosen_text(ui.visuals())))
+                            }).inner
+                        } else {
+                            let mut name = RichText::new(lbl_txt);
+                            if edited {
+                                name = name.color(tone::edit(ui.visuals()));
+                            } else if tile_linked {
+                                name = name.color(tone::focus_name(ui.visuals())).strong();
+                            }
+                            ui.add(egui::Label::new(name).sense(egui::Sense::click()))
+                        }.on_hover_text(self.where_kept(&ss[0]));
+                        if row_focused && want_row_scroll {
+                            r_lbl.scroll_to_me(Some(egui::Align::Center));
+                            ui.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), false));
+                        }
+                        if r_lbl.clicked() {
+                            clicked_row = Some((caption.to_string(), row_i));
+                        }
+                        let matching_tile = tiles.iter().find(|t| t.caption == caption);
+                        let shown = matching_tile
+                            .map(|t| self.tile_text_in_set(doc, target, tile_set_name.as_deref(), t))
+                            .unwrap_or_default();
+                        ui.label(shown);
+                        if row_focused && row_activate {
+                            row_status = Some(ON_CAMERA_HOVER.to_string());
+                        }
+                        if edited && ui.small_button("Revert").clicked() {
+                            actions.extend(self.revert_actions(&ss[..1], target));
+                        } else {
+                            ui.label("");
+                        }
+                        ui.end_row();
                     }
-                    ui.end_row();
-                    continue;
-                }
-                let multi = resolved.len() > 1;
-                for (s, custom_lbl) in resolved {
-                    // several settings under one tile: show each one's own name, without repeating the tile's
-                    let label = if let Some(lbl) = custom_lbl {
-                        lbl
-                    } else if multi {
-                        let n = s.name.trim_start_matches(&format!("{caption}: ")).replace(&format!(" ({caption})"), "");
-                        if n.to_lowercase().starts_with(&caption.to_lowercase()) { n } else { format!("{caption} – {n}") }
-                    } else {
-                        caption.to_string()
-                    };
-                    let edited = self.changed(&s);
-                    let mut name = RichText::new(if edited { format!("{EDIT_MARK} {label}") } else { label });
-                    if edited { name = name.color(tone::edit(ui.visuals())); }
-                    if self.main_focus.as_deref() == Some(caption) { name = name.strong().underline(); }
-                    ui.label(name).on_hover_text(self.where_kept(&s));
-                    self.compact_editor(ui, &s, editable, &mut actions);
-                    // a fraction tile's part goes back with its other part (`revert_actions`)
-                    if self.changed(&s) && ui.small_button("Revert").clicked() {
-                        actions.extend(self.revert_actions(std::slice::from_ref(&s), target));
-                    } else {
-                        ui.label("");
+                    MainBottomRow::Setting { label, setting: s, .. } => {
+                        let edited = self.changed(s);
+                        let lbl_txt = if edited { format!("{EDIT_MARK} {label}") } else { label.clone() };
+                        let r_lbl = if row_focused {
+                            ui.horizontal(|ui| {
+                                ui.selectable_label(true, RichText::new(&lbl_txt).strong().color(tone::chosen_text(ui.visuals())))
+                            }).inner
+                        } else {
+                            let mut name = RichText::new(lbl_txt);
+                            if edited {
+                                name = name.color(tone::edit(ui.visuals()));
+                            } else if tile_linked {
+                                name = name.color(tone::focus_name(ui.visuals())).strong();
+                            }
+                            ui.add(egui::Label::new(name).sense(egui::Sense::click()))
+                        }.on_hover_text(self.where_kept(s));
+                        if row_focused && want_row_scroll {
+                            r_lbl.scroll_to_me(Some(egui::Align::Center));
+                            ui.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), false));
+                        }
+                        if r_lbl.clicked() {
+                            clicked_row = Some((caption.to_string(), row_i));
+                        }
+                        self.compact_editor_nav(
+                            ui,
+                            target,
+                            s,
+                            crate::pages::detail::CompactNavOpts {
+                                editable,
+                                combo_width: 220.0,
+                                key_activate: row_focused && row_activate,
+                                key_val_step: if row_focused { row_val_step } else { 0 },
+                            },
+                            &mut actions,
+                        );
+                        // a fraction tile's part goes back with its other part (`revert_actions`)
+                        if edited && ui.small_button("Revert").clicked() {
+                            actions.extend(self.revert_actions(std::slice::from_ref(s), target));
+                        } else if let Some(dl) = self.shoot_mode_dial_state(doc, s, target).filter(|d| d.locked_by_dial) {
+                            if let Some(ds) = dl.setup_dial_setting {
+                                if ui.small_button("Setup ›")
+                                    .on_hover_text("Controlled by the physical Mode Dial — open Shooting Mode Dial in Setup to switch to Set with Menu")
+                                    .clicked()
+                                {
+                                    open_setup_setting = Some(ds);
+                                }
+                            } else {
+                                ui.label(RichText::new("Physical dial").small().color(tone::weak(ui.visuals())));
+                            }
+                        } else {
+                            ui.label("");
+                        }
+                        ui.end_row();
                     }
-                    ui.end_row();
-                }
-                if is_shoot_mode_tile(tile) {
-                    let info = self.shoot_mode_tile_info(doc, target, tile_set_name.as_deref(), tile);
-                    if !info.mr_slots.is_empty() {
+                    MainBottomRow::MrRecall { info, .. } => {
                         let mr_title = if info.has_dedicated_banks {
                             format!("  ↳ {} MR1–MR3", info.bank_label)
                         } else if self.schema.camera.dial().is_empty() {
@@ -999,16 +1606,37 @@ impl App {
                         } else {
                             "  ↳ Dial MR1–MR3".to_string()
                         };
-                        ui.label(RichText::new(mr_title).small().color(tone::weak(ui.visuals())))
-                            .on_hover_text("Camera Memory Recall slots stored in this file (card M1–M4 presets live as separate CAMSET01–04.DAT files on the memory card). Click any slot to view or edit its Main tiles.");
+                        let r_lbl = if row_focused {
+                            ui.horizontal(|ui| {
+                                ui.selectable_label(true, RichText::new(&mr_title).small().strong().color(tone::chosen_text(ui.visuals())))
+                            }).inner
+                        } else {
+                            ui.add(egui::Label::new(RichText::new(mr_title).small().color(tone::weak(ui.visuals()))).sense(egui::Sense::click()))
+                        }.on_hover_text("Camera Memory Recall slots stored in this file (card M1–M4 presets live as separate CAMSET01–04.DAT files on the memory card). Click any slot to view or edit its Main tiles.");
+                        if row_focused && want_row_scroll {
+                            r_lbl.scroll_to_me(Some(egui::Align::Center));
+                            ui.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), false));
+                        }
+                        if r_lbl.clicked() {
+                            clicked_row = Some((caption.to_string(), row_i));
+                        }
                         ui.vertical(|ui| {
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+                                let mut pill_idx = 0usize;
                                 let live_btn = ui.selectable_label(target == 0, "Live")
                                     .on_hover_text("View and edit Live camera settings on Main");
-                                if live_btn.clicked() && target != 0 {
+                                if row_focused && mr_idx_now == pill_idx {
+                                    ui.painter().rect_stroke(live_btn.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
+                                }
+                                if (live_btn.clicked() || (row_focused && row_activate && mr_idx_now == pill_idx)) && target != 0 {
                                     pick_target = Some(0);
                                 }
+                                if live_btn.clicked() {
+                                    clicked_row = Some((caption.to_string(), row_i));
+                                    next_mr_idx = Some(pill_idx);
+                                }
+                                pill_idx += 1;
                                 for sl in &info.mr_slots {
                                     let pill = match sl.registered {
                                         Some(false) => format!("{} {} (empty)", sl.mr_code, sl.exp_badge),
@@ -1024,16 +1652,27 @@ impl App {
                                     }
                                     tip.push_str("\nClick to view or edit this memory slot on Main.");
                                     let btn = ui.selectable_label(target == sl.section, pill).on_hover_text(tip);
-                                    if btn.clicked() && target != sl.section {
+                                    if row_focused && mr_idx_now == pill_idx {
+                                        ui.painter().rect_stroke(btn.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
+                                    }
+                                    if (btn.clicked() || (row_focused && row_activate && mr_idx_now == pill_idx)) && target != sl.section {
                                         pick_target = Some(sl.section);
                                     }
+                                    if btn.clicked() {
+                                        clicked_row = Some((caption.to_string(), row_i));
+                                        next_mr_idx = Some(pill_idx);
+                                    }
+                                    pill_idx += 1;
                                 }
-                                if self.has_memories()
-                                    && ui.small_button("Memories ›")
-                                        .on_hover_text("Compare and copy Live and MR1–MR3 memory slots side by side")
-                                        .clicked()
-                                {
-                                    open_memories_bank = Some(info.bank_label.clone());
+                                if has_memories {
+                                    let mem_btn = ui.small_button("Memories ›")
+                                        .on_hover_text("Compare and copy Live and MR1–MR3 memory slots side by side");
+                                    if row_focused && mr_idx_now == pill_idx {
+                                        ui.painter().rect_stroke(mem_btn.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
+                                    }
+                                    if mem_btn.clicked() || (row_focused && row_activate && mr_idx_now == pill_idx) {
+                                        open_memories_bank = Some(info.bank_label.clone());
+                                    }
                                 }
                             });
                             let sub_line = if let Some(cur_sl) = info.mr_slots.iter().find(|sl| sl.section == target) {
@@ -1058,6 +1697,17 @@ impl App {
                 }
             }
         });
+        if let Some((cap, ri)) = clicked_row {
+            self.main_focus = Some(cap);
+            self.main_row_idx = Some(ri);
+            self.focus = crate::window::keys::Focus::Items;
+        }
+        if let Some(mi) = next_mr_idx {
+            self.main_mr_idx = mi;
+        }
+        if let Some(msg) = row_status {
+            self.status = msg;
+        }
         if let Some(next_target) = pick_target {
             self.target = next_target;
         }
@@ -1068,6 +1718,10 @@ impl App {
                 self.cmp_mem.mem_bank = crate::pages::memories::MemBank::Dial;
             }
             self.view = View::Memories;
+        }
+        if let Some(ds) = open_setup_setting {
+            self.nav_record_before_change();
+            self.go_to(&ds);
         }
         actions
     }

@@ -787,6 +787,7 @@ impl App {
         let v = ctx.style().visuals.clone();
         let color = if r.ok { tone::ok(&v) } else { tone::bad(&v) };
         egui::Window::new("Camera link").collapsible(false).resizable(true).default_width(620.0).default_pos(Self::centered_window_pos(ctx, 620.0, 300.0)).constrain_to(ctx.screen_rect()).show(ctx, |ui| {
+            modal_window_scope(ui, "camera_report", None, |ui| {
             ui.label(RichText::new(&r.title).size(18.0).strong().color(color));
             ui.add_space(6.0);
             for (text, warn) in &r.lines {
@@ -820,8 +821,12 @@ impl App {
                         .on_hover_text(format!("Write the camera's settings read at {at}, just before the last write; the camera restarts")).clicked() { do_put_back = true; }
                 }
             });
+            });
         });
-        if close || do_retry || do_connect || do_usb || do_put_back { self.link_ui.camera_report = None; }
+        if close || do_retry || do_connect || do_usb || do_put_back {
+            clear_modal_open_marker(ctx, "camera_report");
+            self.link_ui.camera_report = None;
+        }
         if do_put_back { self.put_camera_back(); }
         if do_retry {
             if let Some((kind, upload)) = retry { let _ = self.retry_job(kind, upload); }

@@ -798,7 +798,7 @@ impl App {
                                 tr.col(|ui| {
                                     let short: String = if v.chars().count() > 28 { format!("{}…", v.chars().take(28).collect::<String>()) } else { v.clone() };
                                     let fill = if i > 0 && *d { diff_fill } else { Color32::TRANSPARENT };
-                                    let resp = egui::Frame::new().fill(fill).inner_margin(egui::Margin::symmetric(4, 1)).corner_radius(3.0)
+                                    let resp = egui::Frame::new().fill(fill).inner_margin(egui::Margin::symmetric(4, 1)).corner_radius(2.0)
                                         .show(ui, |ui| { ui.label(RichText::new(short).monospace()); }).response;
                                     if v.chars().count() > 28 { resp.on_hover_text(v.clone()); }
                                 });
@@ -831,7 +831,7 @@ impl App {
                 egui::Frame::new()
                     .fill(tone::boxed(v))
                     .stroke(stroke)
-                    .corner_radius(3.0)
+                    .corner_radius(2.0)
                     .inner_margin(egui::Margin::symmetric(5, 1))
                     .show(ui, |ui| {
                         ui.label(RichText::new("Not set up").small().color(tone::weak(ui.visuals())));
@@ -889,7 +889,7 @@ impl App {
             ui.painter().rect(rect, 4.0, fill, stroke, egui::StrokeKind::Inside);
         } else {
             let border = v.widgets.noninteractive.bg_stroke.color.gamma_multiply(0.45);
-            ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, 2.0, egui::Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
         }
         let color = if active { dest_color } else { tone::weak(v) };
         ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(13.0), color);
@@ -1633,7 +1633,8 @@ impl App {
         shown: &[&Row],
         actions: &mut Vec<Action>,
     ) {
-        ui.menu_button("Copy all ▾", |ui| {
+        focused_menu_button(ui, "Copy all ▾", |ui| {
+            let menu_id = ui.layer_id().id;
             ui.set_min_width(260.0);
             let has_cross_file = cols.iter().any(|a| cols.iter().enumerate().any(|(ti, b)| editable_cols[ti] && a.src != b.src));
             for from in cols {
@@ -1643,7 +1644,9 @@ impl App {
                     }
                     let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
                     let lbl = format!("Copy shown rows ({}): {fnm} → {tnm}", shown.len());
-                    if ui.button(lbl).clicked() {
+                    let br = ui.button(lbl);
+                    crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
+                    if br.clicked() {
                         let copied_n = self.copy_group_rows(shown, *from, *to, actions);
                         let mut msg = format!("{copied_n} row(s) copied from {fnm} into {tnm}");
                         if let Some(rem) = self.empty_dest_reminder(*to) {
@@ -1909,8 +1912,9 @@ impl App {
         });
         if self.cmp_mem.diff_step != 0 { ui.ctx().request_repaint(); }
         let matrix_focused = self.focus != Focus::Tabs;
-        let cursor_color = if matrix_focused { ui.visuals().strong_text_color() } else { tone::weak(ui.visuals()) };
-        let head_stroke = egui::Stroke::new(1.5_f32, if matrix_focused { ui.visuals().selection.stroke.color } else { tone::weak(ui.visuals()) });
+        let cursor_color = if matrix_focused { tone::cmp_cursor(ui.visuals()) } else { tone::weak(ui.visuals()) };
+        let sel_fg = tone::chosen_text(ui.visuals());
+        let head_stroke = egui::Stroke::new(1.5_f32, if matrix_focused { tone::focus(ui.visuals()) } else { tone::weak(ui.visuals()) });
         let soft_scroll = self.cmp_mem.cmp_scroll_soft;
         if let Some(i) = self.cmp_mem.scroll_to_row {
             if let Some((t, g, _)) = shown.get(i).copied() {
@@ -2010,13 +2014,13 @@ impl App {
                                 if drag.drag_started() && cols.len() >= 2 {
                                     drag_start = Some(i);
                                 }
-                                drag.context_menu(|ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, has_copy_all, &mut actions));
-                                ui.menu_button("▾", |ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, has_copy_all, &mut actions)).response
+                                focused_context_menu(&drag, |ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, has_copy_all, &mut actions));
+                                focused_menu_button(ui, "▾", |ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, has_copy_all, &mut actions)).response
                                     .on_hover_text("Column actions: make baseline, move left/right, copy column, or remove");
                             });
                             ui.label(RichText::new(head).small().color(tone::weak(ui.visuals())));
                         }).response;
-                        r.context_menu(|ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, has_copy_all, &mut actions));
+                        focused_context_menu(&r, |ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, has_copy_all, &mut actions));
                     });
                 }
             })
@@ -2068,7 +2072,8 @@ impl App {
                                         ui.label(RichText::new(format!("{n} settings · {d} differ")).small().color(tone::weak(ui.visuals())));
                                         let tab_rows = by_tab.get(tab.as_str()).map(Vec::as_slice).unwrap_or(&[]);
                                         if has_copy_all && !tab_rows.is_empty() {
-                                            ui.menu_button("Copy tab ▾", |ui| {
+                                            focused_menu_button(ui, "Copy tab ▾", |ui| {
+                                                let menu_id = ui.layer_id().id;
                                                 ui.set_min_width(220.0);
                                                 for from in &cols {
                                                     for (ti, to) in cols.iter().enumerate() {
@@ -2079,17 +2084,23 @@ impl App {
                                                         if tab == self.schema.camera.text.my_menu_name()
                                                             && from.src != to.src && from.section == 0 && to.section == 0 && self.has_mymenu_page()
                                                         {
-                                                            if ui.button(format!("Copy entire {tab}: {fnm} → {tnm}")).clicked() {
+                                                            let br = ui.button(format!("Copy entire {tab}: {fnm} → {tnm}"));
+                                                            crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
+                                                            if br.clicked() {
                                                                 let mm_acts = self.copy_whole_mymenu(*from, *to);
                                                                 let cnt = mm_acts.len();
                                                                 actions.extend(mm_acts);
                                                                 self.status = format!("{tab} updated ({cnt} place(s) changed from {fnm} into {tnm})");
                                                                 ui.close_menu();
                                                             }
-                                                        } else if ui.button(format!("{fnm} → {tnm}")).clicked() {
-                                                            let copied = self.copy_group_rows(tab_rows, *from, *to, &mut actions);
-                                                            self.status = format!("{copied} row(s) in {tab} copied from {fnm} into {tnm}");
-                                                            ui.close_menu();
+                                                        } else {
+                                                            let br = ui.button(format!("{fnm} → {tnm}"));
+                                                            crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
+                                                            if br.clicked() {
+                                                                let copied = self.copy_group_rows(tab_rows, *from, *to, &mut actions);
+                                                                self.status = format!("{copied} row(s) in {tab} copied from {fnm} into {tnm}");
+                                                                ui.close_menu();
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -2103,7 +2114,7 @@ impl App {
                                 if let Some(hr) = head_rect {
                                     let ui = body.ui_mut();
                                     let row = egui::Rect::from_min_max(egui::pos2(hr.left() - 4.0, hr.top() - 2.0), egui::pos2(ui.max_rect().right(), hr.bottom() + 2.0));
-                                    ui.painter().rect_stroke(row, 3.0, head_stroke, egui::StrokeKind::Outside);
+                                    ui.painter().rect_stroke(row, 2.0, head_stroke, egui::StrokeKind::Outside);
                                 }
                             }
                             last_group = (tab.clone(), String::new());
@@ -2138,7 +2149,8 @@ impl App {
                                     ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), group_h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                         ui.label(RichText::new(format!("{n} · {d} differ")).small().color(tone::weak(ui.visuals())));
                                         if has_copy_all && !grp_rows.is_empty() {
-                                            ui.menu_button("Copy group ▾", |ui| {
+                                            focused_menu_button(ui, "Copy group ▾", |ui| {
+                                                let menu_id = ui.layer_id().id;
                                                 ui.set_min_width(220.0);
                                                 for from in &cols {
                                                     for (ti, to) in cols.iter().enumerate() {
@@ -2146,7 +2158,9 @@ impl App {
                                                             continue;
                                                         }
                                                         let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
-                                                        if ui.button(format!("{fnm} → {tnm}")).clicked() {
+                                                        let br = ui.button(format!("{fnm} → {tnm}"));
+                                                        crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
+                                                        if br.clicked() {
                                                             let copied = self.copy_group_rows(grp_rows, *from, *to, &mut actions);
                                                             self.status = format!("{copied} row(s) in {group} copied from {fnm} into {tnm}");
                                                             ui.close_menu();
@@ -2163,7 +2177,7 @@ impl App {
                                 if let Some(hr) = head_rect {
                                     let ui = body.ui_mut();
                                     let row = egui::Rect::from_min_max(egui::pos2(hr.left() - 4.0, hr.top() - 2.0), egui::pos2(ui.max_rect().right(), hr.bottom() + 2.0));
-                                    ui.painter().rect_stroke(row, 3.0, head_stroke, egui::StrokeKind::Outside);
+                                    ui.painter().rect_stroke(row, 2.0, head_stroke, egui::StrokeKind::Outside);
                                 }
                             }
                             last_group.1 = group.clone();
@@ -2201,7 +2215,8 @@ impl App {
                                             ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), group_h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                                 ui.label(RichText::new(format!("{sn} · {sd} differ")).small().color(tone::weak(ui.visuals())));
                                                 if has_copy_all && !sub_rows.is_empty() {
-                                                    ui.menu_button("Copy section ▾", |ui| {
+                                                    focused_menu_button(ui, "Copy section ▾", |ui| {
+                                                        let menu_id = ui.layer_id().id;
                                                         ui.set_min_width(220.0);
                                                         for from in &cols {
                                                             for (ti, to) in cols.iter().enumerate() {
@@ -2209,7 +2224,9 @@ impl App {
                                                                     continue;
                                                                 }
                                                                 let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
-                                                                if ui.button(format!("{fnm} → {tnm}")).clicked() {
+                                                                let br = ui.button(format!("{fnm} → {tnm}"));
+                                                                crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
+                                                                if br.clicked() {
                                                                     let copied = self.copy_group_rows(sub_rows, *from, *to, &mut actions);
                                                                     self.status = format!("{copied} row(s) in {sub} copied from {fnm} into {tnm}");
                                                                     ui.close_menu();
@@ -2226,7 +2243,7 @@ impl App {
                                         if let Some(hr) = head_rect {
                                             let ui = body.ui_mut();
                                             let row = egui::Rect::from_min_max(egui::pos2(hr.left() - 4.0, hr.top() - 2.0), egui::pos2(ui.max_rect().right(), hr.bottom() + 2.0));
-                                            ui.painter().rect_stroke(row, 3.0, head_stroke, egui::StrokeKind::Outside);
+                                            ui.painter().rect_stroke(row, 2.0, head_stroke, egui::StrokeKind::Outside);
                                         }
                                     }
                                     last_sub = sub.to_string();
@@ -2253,7 +2270,7 @@ impl App {
                         let on_cursor = cursor == Some(ri) && self.cmp_mem.cmp_head.is_none();
                         let title = self.compare_title(shown[ri]);
                         let mode_chip = (!any_mode).then(|| self.compare_mode_label(s, cmp_menu.as_deref())).flatten();
-                        let name = if on_cursor { RichText::new(title).strong().color(cursor_color) } else { RichText::new(title) };
+                        let name = if on_cursor { RichText::new(title).strong().color(sel_fg) } else { RichText::new(title) };
                         // the name is a link, underlined under the pointer: a click opens the setting in Edit, in the first
                         // column of file A that keeps it (else the live settings)
                         let first_a = cols.iter().find(|c| c.src == Src::A && self.col_present(&cols, **c, s)).copied()
@@ -2262,6 +2279,7 @@ impl App {
                         let a_mode = first_a.and_then(|c| self.col_effective_menu(c).map(str::to_string));
                         let mut name_rect: Option<egui::Rect> = None;
                         body.row(full_h, |mut tr| {
+                            tr.set_selected(on_cursor);
                             tr.col(|ui| {
                                 let name_r = ui.horizontal(|ui| {
                                     ui.set_width(ui.max_rect().width());
@@ -2328,14 +2346,16 @@ impl App {
                                         None
                                     };
                                     let is_inactive = inactive_why.is_some();
+                                    let differs_here = x.differs_at(i) && !is_inactive;
                                     let text = if !stored {
-                                        RichText::new("—").weak()
+                                        RichText::new("—").color(if on_cursor { tone::chosen_text(ui.visuals()) } else { tone::weak(ui.visuals()) })
                                     } else if is_inactive {
-                                        RichText::new(shown_text).color(tone::weak(ui.visuals()))
+                                        RichText::new(shown_text).color(if on_cursor { tone::chosen_text(ui.visuals()) } else { tone::weak(ui.visuals()) })
+                                    } else if on_cursor && !differs_here && !edited {
+                                        RichText::new(shown_text).color(tone::chosen_text(ui.visuals()))
                                     } else {
                                         RichText::new(shown_text)
                                     };
-                                    let differs_here = x.differs_at(i) && !is_inactive;
                                     // one line per cell: long values are cut short, the full text is on hover
                                     let w = ui.max_rect().width();
                                     let r = Self::value_cell_w(ui, text, differs_here, edited, Some(w)).interact(egui::Sense::click());
@@ -2347,11 +2367,11 @@ impl App {
                                     }
                                     if on_cursor && i == self.cmp_mem.cmp_col {
                                         let cell_stroke = if matrix_focused {
-                                            egui::Stroke::new(2.0_f32, ui.visuals().selection.stroke.color)
+                                            egui::Stroke::new(2.0_f32, tone::focus(ui.visuals()))
                                         } else {
                                             egui::Stroke::new(1.0_f32, tone::weak(ui.visuals()))
                                         };
-                                        ui.painter().rect_stroke(r.rect.shrink(0.5), 3.0, cell_stroke, egui::StrokeKind::Inside);
+                                        ui.painter().rect_stroke(r.rect.shrink(0.5), 2.0, cell_stroke, egui::StrokeKind::Inside);
                                     }
                                     drawn_h = drawn_h.max(r.rect.height());
                                     if !stored {
@@ -2445,7 +2465,7 @@ impl App {
                                         .filter(|sw| sw.editable);
                                     if !can_copy && !changeable && !edited && !open_here && !c.editable() && sw_opt.is_none() { return; }
                                     let r = if can_copy { r.on_hover_text_at_pointer("Right-click to put this value into another column") } else { r };
-                                    r.context_menu(|ui| {
+                                    focused_context_menu(&r, |ui| {
                                         if can_copy {
                                             ui.label(RichText::new(format!("Copy {} from {}", s.name, self.col_name(*c))).color(tone::weak(ui.visuals())).small());
                                             if let Some(w) = self.fraction_words(s) {
@@ -2509,7 +2529,7 @@ impl App {
                             if let Some(nr) = name_rect {
                                 let ui = body.ui_mut();
                                 let row = egui::Rect::from_min_max(egui::pos2(nr.left() - 4.0, nr.top() - 2.0), egui::pos2(ui.max_rect().right(), nr.bottom() + 2.0));
-                                ui.painter().rect_stroke(row, 3.0, egui::Stroke::new(1.5_f32, cursor_color), egui::StrokeKind::Outside);
+                                ui.painter().rect_stroke(row, 2.0, egui::Stroke::new(1.5_f32, cursor_color), egui::StrokeKind::Outside);
                             }
                         }
                     }
@@ -2533,7 +2553,7 @@ impl App {
                 });
                 let layer = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("cmp_col_drag_overlay")));
                 let v = ui.visuals().clone();
-                layer.rect_filled(col_rects[from], 4.0, v.selection.bg_fill.gamma_multiply(0.35));
+                layer.rect_filled(col_rects[from], 2.0, v.selection.bg_fill.gamma_multiply(0.35));
                 if target != from {
                     let line_x = if target < from { col_rects[target].left() } else { col_rects[target].right() };
                     let y_range = col_rects[target].y_range();

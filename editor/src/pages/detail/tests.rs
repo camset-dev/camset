@@ -45,7 +45,8 @@ mod family_tests {
                         && at.contains(&(shown, false)), "flat list {flat}, Expert {expert}: {} listed in {at:?}", s.name);
                 }
             }
-            assert_eq!(app.visible_count(Some(&tab)), app.visible_settings(Some(&tab)).len(), "the Menu counts each setting once");
+            let grp_sum: usize = groups.iter().map(|(n, f, r)| app.group_visible_row_count_in(0, &tab, n, *f, r, "")).sum();
+            assert_eq!(app.visible_count(Some(&tab)), grp_sum, "the Menu counts each visible menu row once");
             let want = if flat { fam.title.clone() } else { home.clone() };
             assert!(params.iter().all(|p| app.shown_group_of(p) == want), "flat list {flat}, Expert {expert}: not in {want}");
         }

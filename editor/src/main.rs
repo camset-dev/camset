@@ -526,6 +526,13 @@ pub(crate) enum GroupSubView {
     },
 }
 
+/// Deferred bidirectional navigation jump between `Rec. Media Settings` and `Image Quality Settings`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PendingCrossJump {
+    ImageQualitySettings,
+    RecMediaSettings,
+}
+
 /// One location visited in Edit mode for the Back / Forward navigation stack and clickable breadcrumbs.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct NavEntry {
@@ -534,6 +541,7 @@ pub(crate) struct NavEntry {
     pub(crate) group: Option<String>,
     pub(crate) item: Option<String>,
     pub(crate) item_key: Option<String>,
+    pub(crate) item_head: Option<Vec<String>>,
     pub(crate) sub_view: Option<GroupSubView>,
 }
 
@@ -766,6 +774,10 @@ struct DetailKeyState {
     detail_next_focus: std::cell::Cell<Option<(Focus, bool)>>,
     /// Scoped Expand all / Collapse all trigger for collapsible parameter groups in `hybrid_detail_panel`.
     inline_fold_cmd: std::cell::Cell<Option<bool>>,
+    /// Bounds of the right `Detail` panel and the last focused widget inside a `CustomPanel`.
+    detail_panel_rect: std::cell::Cell<Option<egui::Rect>>,
+    detail_prev_widget: std::cell::Cell<Option<egui::Id>>,
+    detail_first_widget: std::cell::Cell<Option<egui::Id>>,
 }
 
 #[derive(Default)]
@@ -964,6 +976,12 @@ pub(crate) struct NavRailState {
     pub(crate) show_collapsed_pill: bool,
     pub(crate) last_viewport_w: Option<f32>,
     pub(crate) menu_bar_focus: bool,
+    pub(crate) hover_saved_focus: Option<Focus>,
+    pub(crate) groups_wheel_accum: f32,
+    pub(crate) groups_wheel_cross_at: Option<std::time::Instant>,
+    pub(crate) last_detail_layout_sig: Option<(i32, Option<i32>, Option<i32>)>,
+    pub(crate) detail_drag_origin_w: Option<f32>,
+    pub(crate) detail_fit_to_mid: bool,
 }
 
 impl NavRailState {
@@ -993,8 +1011,8 @@ struct App {
     prefs: Prefs,
     /// Font slug last loaded into `egui::Context::set_fonts` so runtime changes apply cleanly once.
     applied_font: String,
-    /// Visual theme, density, zoom bits, and button line-height bits last applied to `egui::Context`.
-    applied_style: Option<(tone::ThemeId, u8, u32, u32)>,
+    /// Visual theme, highlight spec, density, zoom bits, and button line-height bits last applied to `egui::Context`.
+    applied_style: Option<(tone::ThemeId, tone::HighlightSpec, u8, u32, u32)>,
     /// Desktop UI context captured on frame 1 so background worker threads can wake the window immediately on completion.
     egui_ctx: Option<egui::Context>,
     /// Transient hover-intent & bounding rects for the collapsible Sony-style left navigation rail.
@@ -1079,9 +1097,28 @@ struct App {
     /// The camera's menu the window shows, as last picked (`set_menu`, a jump) for a set and an opening of the file;
     /// None, or picked for another, the one the set edited opens on (`menu_shown`).
     menu: Option<MenuChoice>,
-    /// Main page: movie tiles instead of stills, and the tile last clicked.
+    /// Welcome screen keyboard selection index and activation flag (cards, recent files, sample cameras).
+    welcome_idx: usize,
+    welcome_activate: std::cell::Cell<bool>,
+    /// Widget IDs of the TopBar `Edit` and `Compare` mode buttons so plain arrow/Tab navigation never gets trapped on them.
+    top_mode_ids: std::cell::Cell<[Option<egui::Id>; 2]>,
+    /// Roving keyboard focus across TopBar Row 1 (main toolbar) and Row 2 (context/filter bar).
+    pub(crate) top_bar_focus: Option<TopBarFocusState>,
+    pub(crate) top_row1_ids: std::cell::RefCell<Vec<egui::Id>>,
+    pub(crate) top_row2_ids: std::cell::RefCell<Vec<egui::Id>>,
+    /// True when any `egui` popup, context menu, or tracked `menu_button` menu was open entering this frame.
+    had_popup_open_this_frame: bool,
+    /// Main page: movie tiles instead of stills, the tile/row last focused, and keyboard state for tile popups.
     main_set: usize,
     main_focus: Option<String>,
+    main_row_idx: Option<usize>,
+    main_last_tile_idx: Option<usize>,
+    main_mr_idx: usize,
+    main_popup_id: std::cell::Cell<Option<egui::Id>>,
+    main_popup_cursor: std::cell::Cell<Option<usize>>,
+    main_popup_step: std::cell::Cell<i32>,
+    main_key_activate: std::cell::Cell<bool>,
+    main_key_val_step: std::cell::Cell<i32>,
     /// Selected group and item in the menu columns (item = setting name within the group).
     group: Option<String>,
     item: Option<String>,
@@ -1124,6 +1161,7 @@ struct App {
     nav_back: Vec<NavEntry>,
     nav_forward: Vec<NavEntry>,
     nav_tracking: bool,
+    pending_cross_jump: Option<PendingCrossJump>,
     /// Horizontal option/filter strip & 2D grid navigation inside `Focus::Items`.
     item_strip: Option<ItemStrip>,
     items_horiz_step: i32,
@@ -1276,8 +1314,23 @@ impl App {
             mode: Mode::Edit,
             view: View::Tab(first_tab),
             menu: None,
+            welcome_idx: 0,
+            welcome_activate: std::cell::Cell::new(false),
+            top_mode_ids: std::cell::Cell::new([None, None]),
+            top_bar_focus: None,
+            top_row1_ids: std::cell::RefCell::new(Vec::new()),
+            top_row2_ids: std::cell::RefCell::new(Vec::new()),
+            had_popup_open_this_frame: false,
             main_set: 0,
             main_focus: None,
+            main_row_idx: None,
+            main_last_tile_idx: None,
+            main_mr_idx: 0,
+            main_popup_id: std::cell::Cell::new(None),
+            main_popup_cursor: std::cell::Cell::new(None),
+            main_popup_step: std::cell::Cell::new(0),
+            main_key_activate: std::cell::Cell::new(false),
+            main_key_val_step: std::cell::Cell::new(0),
             group: None,
             item: None,
             item_key: None,
@@ -1295,6 +1348,7 @@ impl App {
             nav_back: Vec::new(),
             nav_forward: Vec::new(),
             nav_tracking: true,
+            pending_cross_jump: None,
             item_strip: None,
             items_horiz_step: 0,
             items_activate: false,
@@ -1466,6 +1520,10 @@ impl App {
                 "matrix" | "compare" | "compare_records" => app.mode = Mode::Compare,
                 t => app.view = View::Tab(t.to_string()),
             }
+        }
+        if app.doc.is_some() && app.mode == Mode::Edit && app.view == View::Main {
+            app.focus = Focus::Items;
+            app.ensure_single_pane_selection();
         }
         if args.is_empty() || app.doc.is_some() {
             if let Some(p) = args.get(1) {
@@ -1696,11 +1754,12 @@ impl eframe::App for App {
         }
         // as the computer is set (dark until it says) when Theme is "system"
         let theme = self.prefs.resolved_theme(ctx.system_theme() == Some(egui::Theme::Light));
+        let hi_spec = self.prefs.highlight_spec();
         let clean_zoom = self.prefs.clean_zoom();
         let btn_lh = ctx.fonts(|f| f.row_height(&FontId::new(14.0, FontFamily::Proportional)));
-        let want_style = (theme, self.prefs.density, clean_zoom.to_bits(), btn_lh.to_bits());
+        let want_style = (theme, hi_spec, self.prefs.density, clean_zoom.to_bits(), btn_lh.to_bits());
         if self.applied_style != Some(want_style) {
-            ctx.set_visuals(tone::visuals_for(theme));
+            ctx.set_visuals(tone::visuals_for_highlight(theme, hi_spec));
             ctx.style_mut(|style| {
                 match self.prefs.density {
                     0 => {
@@ -1826,9 +1885,10 @@ impl eframe::App for App {
         if !self.dialog_open && self.pending.is_none() && !self.save_queue.is_empty() {
             self.continue_save_queue(ctx);
         }
+        self.had_popup_open_this_frame = begin_frame_menu_state(ctx);
         // shortcuts: undo / redo, and arrow keys between the menu columns
         // a text field with the caret keeps them for its own text (`typing`)
-        if !typing(ctx) && !self.modal_open() {
+        if !typing(ctx) && !self.modal_open() && !self.any_popup_or_menu_open(ctx) {
             let (undo, redo) = ctx.input(|i| (
                 i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::Z),
                 (i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::Z)) || (i.modifiers.command && i.key_pressed(egui::Key::Y)),
@@ -1983,7 +2043,13 @@ impl eframe::App for App {
             ctx.request_repaint_after(std::time::Duration::from_millis(300));
         }
 
+        let block_bg = self.blocking_modal_open();
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
+            if block_bg {
+                ui.disable();
+            }
+            self.top_row1_ids.borrow_mut().clear();
+            self.top_row2_ids.borrow_mut().clear();
             ui.add_space(4.0);
             self.top_bar(ui);
             ui.add_space(4.0);
@@ -2025,15 +2091,28 @@ impl eframe::App for App {
                             (DetailSubKind::HybridParams, true) => "Pane: Parameters · ↑/↓ rows · Enter edit · −/+ step · ←/Esc options · Tab next pane",
                             (DetailSubKind::SubChoices, false) => "Pane: Detail · ↑/↓ move · Enter select · →/Tab sub-option",
                             (DetailSubKind::SubChoices, true) => "Pane: Sub-option · ↑/↓ move · Enter edit · −/+ step · ←/Esc options · Tab next pane",
+                            (DetailSubKind::Orientations, false) => "Pane: Detail · ↑/↓ move · Enter select · →/↓/Tab orientations",
+                            (DetailSubKind::Orientations, true) => "Pane: Orientations · ↑/↓/←/→ move · Enter edit · −/+ step · ←/Esc options · Tab next pane",
                             (DetailSubKind::Categorized, false) => "Pane: Categories · ↑/↓ filter · →/Enter options · ← back",
                             (DetailSubKind::Categorized, true) => "Pane: Options · ↑/↓ move · Enter select · ← categories · Esc back",
+                            (DetailSubKind::CustomPanel, _) => "Pane: Detail · ↑/↓/←/→ controls · Enter/Space edit · ←/Esc back",
                             (DetailSubKind::None, _) => "Pane: Detail · ↑/↓ move · Enter select · ←/Esc back",
                         },
                     };
                     ui.label(RichText::new(pane_txt).small().color(tone::weak(ui.visuals())));
                     ui.separator();
                 } else if self.mode == Mode::Edit && (self.doc.is_some() || self.ftp.ftp_doc.is_some()) {
-                    let pane_txt = if self.focus == Focus::Tabs {
+                    let pane_txt = if self.view == View::Main {
+                        if self.main_popup_id.get().is_some_and(|id| ctx.memory(|m| m.is_popup_open(id))) {
+                            "Pane: Main · ↑/↓ choose · Enter apply · Esc cancel"
+                        } else if self.focus == Focus::Tabs {
+                            "Pane: Menu · ↑/↓ move · →/Tab Main"
+                        } else if self.main_row_idx.is_some() {
+                            "Pane: Main rows · ↑/↓ move (↑ tiles) · Enter change · −/+ step · ← menu"
+                        } else {
+                            "Pane: Main · ↑/↓/←/→ move (↓ rows below) · Enter change · −/+ step · ← menu"
+                        }
+                    } else if self.focus == Focus::Tabs {
                         "Pane: Menu · ↑/↓ move · →/Tab page"
                     } else {
                         "Pane: Page · ←/Tab menu"
@@ -2073,20 +2152,25 @@ impl eframe::App for App {
         let show_left_nav = (self.mode == Mode::Edit && (self.doc.is_some() || self.ftp.ftp_doc.is_some()))
             || (self.mode == Mode::Compare && !self.cmp_mem.compare_records && has_compare_any);
         self.update_nav_rail_state(ctx, show_left_nav);
-        let tabs_docked_open = show_left_nav && self.tabs_rail_docked_open(ctx);
+        let tabs_inline_open = show_left_nav && self.tabs_inline_open(ctx);
+        let tabs_auto_inline = tabs_inline_open && !self.tabs_rail_docked_open(ctx);
         self.nav_rail.tabs_rect = None;
-        self.nav_rail.tabs_flyout_rect = None;
         self.nav_rail.groups_rect = None;
-        self.nav_rail.groups_flyout_rect = None;
         self.nav_rail.collapsed_tabs_pill = None;
         self.nav_rail.collapsed_groups_pill = None;
         if show_left_nav {
-            let resp = if tabs_docked_open {
+            let resp = if tabs_inline_open {
                 let open_frame = egui::Frame::side_top_panel(&ctx.style())
                     .inner_margin(egui::Margin { left: 10, right: 8, top: 8, bottom: 6 });
-                egui::SidePanel::left("tabs").resizable(true).default_width(190.0).frame(open_frame).show(ctx, |ui| match self.mode {
-                    Mode::Edit => self.side_bar(ui),
-                    Mode::Compare => self.compare_side_bar(ui),
+                let panel_id = if tabs_auto_inline { "tabs_auto_inline" } else { "tabs" };
+                egui::SidePanel::left(panel_id).resizable(!tabs_auto_inline).default_width(190.0).frame(open_frame).show(ctx, |ui| {
+                    if block_bg {
+                        ui.disable();
+                    }
+                    match self.mode {
+                        Mode::Edit => self.side_bar(ui),
+                        Mode::Compare => self.compare_side_bar(ui),
+                    }
                 })
             } else {
                 let rail_frame = egui::Frame::side_top_panel(&ctx.style())
@@ -2095,12 +2179,20 @@ impl eframe::App for App {
                     .resizable(false)
                     .exact_width(48.0)
                     .frame(rail_frame)
-                    .show(ctx, |ui| match self.mode {
-                        Mode::Edit => self.compact_tabs_rail(ui),
-                        Mode::Compare => self.compact_compare_rail(ui),
+                    .show(ctx, |ui| {
+                        if block_bg {
+                            ui.disable();
+                        }
+                        match self.mode {
+                            Mode::Edit => self.compact_tabs_rail(ui),
+                            Mode::Compare => self.compact_compare_rail(ui),
+                        }
                     })
             };
             self.nav_rail.tabs_rect = Some(resp.response.rect);
+            if tabs_auto_inline {
+                self.nav_rail.tabs_flyout_rect = Some(resp.response.rect);
+            }
         }
         let show_compare_minimap = self.mode == Mode::Compare
             && !self.cmp_mem.compare_records
@@ -2113,10 +2205,13 @@ impl eframe::App for App {
         }
         let actions = egui::CentralPanel::default()
             .show(ctx, |ui| {
+                if block_bg {
+                    ui.disable();
+                }
                 if let Some(job) = &self.link_ui.camera_job {
                     let (title, line, bar) = job.progress();
                     let bg = tone::raised(&ctx.style().visuals);
-                    egui::Frame::new().fill(bg).corner_radius(6).inner_margin(12).show(ui, |ui| {
+                    egui::Frame::new().fill(bg).corner_radius(2).inner_margin(12).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             busy_spinner(ui);
@@ -2134,7 +2229,8 @@ impl eframe::App for App {
                     return Vec::new();
                 }
                 if self.mode == Mode::Edit && (self.view == View::Ftp || (self.doc.is_none() && self.ftp.ftp_doc.is_some())) {
-                    Self::with_pane_focus(ui, self.focus != Focus::Tabs, |ui| {
+                    let content_focused = self.workspace_pane_focused(ctx, self.focus) && self.focus != Focus::Tabs;
+                    Self::with_pane_focus(ui, content_focused, |ui| {
                         self.focus_items_on_click(ui);
                         egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| self.ftp_page(ui));
                     });
@@ -2145,7 +2241,8 @@ impl eframe::App for App {
                         if self.cmp_mem.compare_records {
                             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| self.records_matrix(ui)).inner
                         } else {
-                            Self::with_pane_focus(ui, self.focus != Focus::Tabs, |ui| {
+                            let content_focused = self.workspace_pane_focused(ctx, self.focus) && self.focus != Focus::Tabs;
+                            Self::with_pane_focus(ui, content_focused, |ui| {
                                 self.focus_items_on_click(ui);
                                 self.matrix_view(ui)
                             })
@@ -2153,22 +2250,25 @@ impl eframe::App for App {
                     }
                     (Mode::Edit, View::All) => self.all_settings_view(ui),
                     (Mode::Edit, View::Tab(t)) => self.menu_view(ui, &t),
-                    (Mode::Edit, v) => Self::with_pane_focus(ui, self.focus != Focus::Tabs, |ui| {
-                        self.focus_items_on_click(ui);
-                        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| match v {
-                            View::Main => self.main_view(ui),
-                            View::Changes => self.changes_view(ui),
-                            View::Memories => self.memories_view(ui),
-                            View::MyMenu => self.mymenu_view(ui),
-                            View::Search => self.search_view(ui),
-                            View::Records => self.records_view(ui),
-                            View::Ftp => {
-                                self.ftp_page(ui);
-                                Vec::new()
-                            }
-                            _ => self.unmapped_view(ui),
-                        }).inner
-                    }),
+                    (Mode::Edit, v) => {
+                        let content_focused = self.workspace_pane_focused(ctx, self.focus) && self.focus != Focus::Tabs;
+                        Self::with_pane_focus(ui, content_focused, |ui| {
+                            self.focus_items_on_click(ui);
+                            egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| match v {
+                                View::Main => self.main_view(ui),
+                                View::Changes => self.changes_view(ui),
+                                View::Memories => self.memories_view(ui),
+                                View::MyMenu => self.mymenu_view(ui),
+                                View::Search => self.search_view(ui),
+                                View::Records => self.records_view(ui),
+                                View::Ftp => {
+                                    self.ftp_page(ui);
+                                    Vec::new()
+                                }
+                                _ => self.unmapped_view(ui),
+                            }).inner
+                        })
+                    },
                 }
             })
             .inner;
@@ -2187,6 +2287,9 @@ impl eframe::App for App {
         self.detail_nav.detail_key_activate.set(false);
         self.detail_nav.detail_scroll_cursor.set(false);
         self.detail_nav.inline_fold_cmd.set(None);
+        self.main_popup_step.set(0);
+        self.main_key_activate.set(false);
+        self.main_key_val_step.set(0);
         if self.open_draft_unlock.replace(false) {
             self.draft_unlock_src = Src::A;
             self.show_draft_unlock = true;
@@ -2244,13 +2347,32 @@ impl eframe::App for App {
 }
 
 impl App {
+    pub(crate) fn pointer_in_active_flyout(&self, ctx: &egui::Context, p: egui::Pos2) -> bool {
+        (self.tabs_flyout_open(ctx) && self.nav_rail.tabs_flyout_rect.is_some_and(|r| r.contains(p)))
+            || ((self.groups_flyout_open(ctx)
+                || (self.tabs_flyout_open(ctx) && self.mode == Mode::Edit && matches!(self.view, View::Tab(_))))
+                && self.nav_rail.groups_flyout_rect.is_some_and(|r| r.contains(p)))
+    }
+
+    pub(crate) fn dismiss_rail_flyouts(&mut self) {
+        self.nav_rail.kbd_expand_tabs = false;
+        self.nav_rail.kbd_expand_groups = false;
+        self.nav_rail.hover_expand_tabs = false;
+        self.nav_rail.hover_expand_groups = false;
+        self.nav_rail.tabs_enter_at = None;
+        self.nav_rail.tabs_leave_at = None;
+        self.nav_rail.groups_enter_at = None;
+        self.nav_rail.groups_leave_at = None;
+    }
+
     fn focus_items_on_click(&mut self, ui: &egui::Ui) {
         let rect = ui.max_rect();
-        if !self.modal_open()
-            && !ui.ctx().memory(|m| m.any_popup_open())
-            && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| rect.contains(p)))
-        {
-            self.focus = Focus::Items;
+        if !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) {
+            let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
+            if press_pos.is_some_and(|p| rect.contains(p) && !self.pointer_in_active_flyout(ui.ctx(), p)) {
+                self.focus = Focus::Items;
+                self.dismiss_rail_flyouts();
+            }
         }
     }
 }

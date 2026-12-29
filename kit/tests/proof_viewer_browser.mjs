@@ -393,6 +393,9 @@ async function launchHeadlessChrome(chromeBin) {
       ws.send(JSON.stringify({ id, method, params }));
     });
 
+    await cdp("Page.bringToFront").catch(() => {});
+    await cdp("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+
     const evalJs = async (expression) => {
       const res = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
       if (res.exceptionDetails) {
@@ -643,16 +646,127 @@ try {
     const laptop = await browser.evalJs(`(async () => {
       window.dispatchEvent(new Event("resize"));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const tabsCompact = document.body.classList.contains("tabs-compact");
+      const groupsCompact = document.body.classList.contains("groups-compact");
+      const tState = document.getElementById("rail-collapse")?.dataset.state;
+      const gState = document.getElementById("grp-rail-collapse")?.dataset.state;
+      const sameBaseline = Math.abs(document.getElementById("rail-collapse").getBoundingClientRect().top - document.getElementById("grp-rail-collapse").getBoundingClientRect().top) <= 2;
+      const menuW = document.getElementById("menu").getBoundingClientRect().width;
+      const groupsW = document.getElementById("groups").getBoundingClientRect().width;
+      const docW = document.documentElement.scrollWidth;
+      const vw = window.innerWidth;
+
+      // Responsive Push (>= 1100px): switch Tabs to AutoExpand via #pv-rail-ctx (also check ArrowDown + Escape focus restore),
+      // then verify 200ms hover pushes #items inline (position: relative, boxShadow: none) and focuses active tab,
+      // and 250ms leave closes and restores prior focus.
+      const waitUntil = async (fn, limitMs = 1500) => {
+        const deadline = Date.now() + limitMs;
+        while (Date.now() < deadline) {
+          if (fn()) return true;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return !!fn();
+      };
+      const colBtn = document.getElementById("rail-collapse");
+      colBtn.focus();
+      colBtn.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await new Promise((r) => requestAnimationFrame(r));
+      const ctx = document.getElementById("pv-rail-ctx");
+      const ctxFirst = document.activeElement;
+      ctxFirst?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+      const ctxMoved = document.activeElement !== ctxFirst && !!ctx?.contains(document.activeElement);
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await new Promise((r) => requestAnimationFrame(r));
+      const ctxEscRestored = !document.getElementById("pv-rail-ctx") && document.activeElement === colBtn;
+
+      colBtn.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await new Promise((r) => requestAnimationFrame(r));
+      const autoBtn = [...(document.getElementById("pv-rail-ctx")?.querySelectorAll("button") || [])].find((b) => b.textContent.includes("Expandable (flyout)"));
+      autoBtn?.click();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const itemsEl = document.getElementById("items");
+      const prevFocusEl = document.getElementById("m-menu");
+      prevFocusEl?.focus();
+      const itemsLeftBeforePush = itemsEl.getBoundingClientRect().left;
+      const menuEl = document.getElementById("menu");
+      menuEl.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+      const pushOpened = await waitUntil(() => document.body.classList.contains("tabs-flyout-open"));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const menuCs = getComputedStyle(menuEl);
+      const pushInline = menuCs.position === "relative" && menuCs.boxShadow === "none";
+      const pushShiftedItems = itemsEl.getBoundingClientRect().left > itemsLeftBeforePush + 100;
+      const pushFocusedTab = !!document.activeElement?.matches('#tabs button.sel[aria-current="true"]');
+      menuEl.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+      const pushClosed = await waitUntil(() => !document.body.classList.contains("tabs-flyout-open"));
+      const pushRestoredFocus = document.activeElement === prevFocusEl;
+
+      // Top-bar roving toolbar: ArrowUp from first #tabs button enters #top, ArrowRight roves, F6 toggles back.
+      const prevMenuBtnName = document.querySelector('#menus button[aria-pressed="true"]')?.dataset.menu || "";
+      const firstTab = document.querySelector("#tabs button.sel");
+      firstTab?.focus();
+      firstTab?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+      const enteredTop = !!document.activeElement?.closest("#top");
+      const topFirst = document.activeElement;
+      topFirst?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      const topMoved = document.activeElement !== topFirst && !!document.activeElement?.closest("#top");
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "F6", bubbles: true, cancelable: true }));
+      // If ArrowRight switched #menus (rebuilding #tabs), focus returns to the fresh active #tabs button (not the detached node).
+      const f6Returned = document.activeElement === firstTab || !!document.activeElement?.closest("#menu #tabs");
+      if (prevMenuBtnName) {
+        const restoreMenu = [...document.querySelectorAll("#menus button[data-menu]")].find((b) => b.dataset.menu === prevMenuBtnName);
+        if (restoreMenu && restoreMenu.getAttribute("aria-pressed") !== "true") restoreMenu.click();
+      }
+
+      // #pv-guide-tabs ArrowLeft / ArrowRight switching in real Chromium
+      const guideTabs = [...document.querySelectorAll("#pv-guide-tabs button[data-hmode]")];
+      const guideStart = guideTabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
+      guideTabs[guideStart]?.focus();
+      guideTabs[guideStart]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+      const guideAfterLeft = guideTabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
+      // Restore Detailed default
+      guideTabs[guideStart]?.click();
+
+      // .item.off[aria-current="true"] must NOT render muted grey on Sony-orange selection
+      const offRow = document.querySelector("#ilist .item.off:not(.foldable)") || document.querySelector("#ilist .item.off");
+      let offContrastOk = true;
+      if (offRow) {
+        const wasFoldable = offRow.classList.contains("foldable");
+        const prevItem = offRow.getAttribute("aria-current");
+        offRow.click();
+        await new Promise((r) => requestAnimationFrame(r));
+        const activeOff = document.querySelector("#ilist .item[aria-current='true']");
+        const nm = activeOff?.querySelector(".nm");
+        const muted = getComputedStyle(document.documentElement).getPropertyValue("--muted").trim();
+        offContrastOk = nm ? getComputedStyle(nm).color !== muted : true;
+        const selInk = getComputedStyle(document.documentElement).getPropertyValue("--sel-ink").trim();
+        if (nm && selInk.startsWith("#")) {
+          const hex = selInk.slice(1);
+          const want = "rgb(" + parseInt(hex.slice(0, 2), 16) + ", " + parseInt(hex.slice(2, 4), 16) + ", " + parseInt(hex.slice(4, 6), 16) + ")";
+          const paneFocused = document.getElementById("items")?.classList.contains("pane-focused");
+          if (paneFocused) offContrastOk = getComputedStyle(nm).color === want;
+        }
+        if (wasFoldable && activeOff) activeOff.click();
+        if (prevItem === "false") {
+          const firstNonFold = document.querySelector("#ilist .item:not(.foldable)");
+          if (firstNonFold) firstNonFold.click();
+        }
+      }
+
+      // Reset Tabs rail pref back to default (auto/responsive) so tablet audit starts clean.
+      localStorage.removeItem("camset-viewer-tabs-mode");
+      document.getElementById("rail-pin")?.click(); // open
+      const colAfter = document.getElementById("rail-collapse");
+      colAfter?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await new Promise((r) => requestAnimationFrame(r));
+      const colBtnOpt = [...(document.getElementById("pv-rail-ctx")?.querySelectorAll("button") || [])].find((b) => b.textContent.includes("Pinned collapsed"));
+      colBtnOpt?.click();
+      localStorage.removeItem("camset-viewer-tabs-mode");
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
       return {
-        tabsCompact: document.body.classList.contains("tabs-compact"),
-        groupsCompact: document.body.classList.contains("groups-compact"),
-        tState: document.getElementById("rail-collapse")?.dataset.state,
-        gState: document.getElementById("grp-rail-collapse")?.dataset.state,
-        sameBaseline: Math.abs(document.getElementById("rail-collapse").getBoundingClientRect().top - document.getElementById("grp-rail-collapse").getBoundingClientRect().top) <= 2,
-        menuW: document.getElementById("menu").getBoundingClientRect().width,
-        groupsW: document.getElementById("groups").getBoundingClientRect().width,
-        docW: document.documentElement.scrollWidth,
-        vw: window.innerWidth,
+        tabsCompact, groupsCompact, tState, gState, sameBaseline, menuW, groupsW, docW, vw,
+        ctxMoved, ctxEscRestored, pushOpened, pushInline, pushShiftedItems, pushFocusedTab, pushClosed, pushRestoredFocus,
+        enteredTop, topMoved, f6Returned, guideChanged: guideStart === 1 && guideAfterLeft === 0, offContrastOk,
       };
     })()`);
     assert.equal(laptop.tabsCompact, true, "Expected ONLY Tabs compact at 1280px laptop viewport");
@@ -663,6 +777,19 @@ try {
     assert.ok(laptop.menuW >= 40 && laptop.menuW <= 56, `Expected compact #menu ~48px at 1280px, got ${laptop.menuW}`);
     assert.ok(laptop.groupsW >= 150, `Expected full #groups >= 150px at 1280px, got ${laptop.groupsW}`);
     assert.ok(laptop.docW <= laptop.vw + 2, `Laptop overflow: ${laptop.docW} > ${laptop.vw}`);
+    assert.equal(laptop.ctxMoved, true, "#pv-rail-ctx ArrowDown must move focus inside context menu");
+    assert.equal(laptop.ctxEscRestored, true, "#pv-rail-ctx Escape must close and restore anchor focus");
+    assert.equal(laptop.pushOpened, true, "200ms hover on AutoExpand #menu at 1280px must open tabs-flyout-open");
+    assert.equal(laptop.pushInline, true, "Responsive Push at 1280px must keep #menu position:relative and box-shadow:none");
+    assert.equal(laptop.pushShiftedItems, true, "Responsive Push at 1280px must widen track so #items slides right inline");
+    assert.equal(laptop.pushFocusedTab, true, "200ms hover-open must focus active #tabs item");
+    assert.equal(laptop.pushClosed, true, "250ms leave must close hover-expanded #menu");
+    assert.equal(laptop.pushRestoredFocus, true, "250ms leave must restore prior focus when not moved manually");
+    assert.equal(laptop.enteredTop, true, "ArrowUp from first #tabs item must enter #top");
+    assert.equal(laptop.topMoved, true, "ArrowRight inside #top must rove to next enabled control");
+    assert.equal(laptop.f6Returned, true, "F6 inside #top must return focus to prior workspace element");
+    assert.equal(laptop.guideChanged, true, "#pv-guide-tabs ArrowLeft must switch from Detailed to Brief");
+    assert.equal(laptop.offContrastOk, true, "Selected .item.off must use --sel-ink instead of --muted grey");
 
     // Audit 2b: Tablet (1024x800) — BOTH Tabs (48px) and Groups (42px) default to PinnedCollapsed;
     // right-click context menu switches to AutoExpand zero-shift flyouts (ΔX == 0 on #items).
@@ -757,12 +884,27 @@ try {
       const hoverGrpShift = Math.abs(document.getElementById("items").getBoundingClientRect().left - itemsLeftAuto);
       document.getElementById("groups").dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
       const hoverClosedGroups = await waitUntil(() => !document.body.classList.contains("groups-flyout-open"));
-      // 200ms hover on parent #menu opens tabs-flyout-open only (zero shift); 250ms leave closes it.
+      // 200ms hover on parent #menu opens BOTH tabs-flyout-open and groups-flyout-open side-by-side (zero shift);
+      // sliding pointer into #groups holds both open; 250ms leave closes both; clicking #rail-collapse collapses to "collapsed".
       document.getElementById("menu").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
       const hoverFlyMenu = await waitUntil(() => document.body.classList.contains("tabs-flyout-open"));
+      const hoverBothOpen = document.body.classList.contains("groups-flyout-open");
+      const menuRectFly = document.getElementById("menu").getBoundingClientRect();
+      const grpRectFly = document.getElementById("groups").getBoundingClientRect();
+      const sideBySideOk = grpRectFly.left >= menuRectFly.right - 1.5;
       const hoverMenuShift = Math.abs(document.getElementById("items").getBoundingClientRect().left - itemsLeftAuto);
       document.getElementById("menu").dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
-      const hoverClosedMenu = await waitUntil(() => !document.body.classList.contains("tabs-flyout-open"));
+      document.getElementById("groups").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+      await new Promise((r) => setTimeout(r, 300));
+      const hoverKeepBoth = document.body.classList.contains("tabs-flyout-open") && document.body.classList.contains("groups-flyout-open");
+      // Clicking #rail-collapse inside an open auto flyout collapses to "collapsed" (parity with Desktop & Web).
+      document.getElementById("rail-collapse")?.click();
+      await new Promise((r) => requestAnimationFrame(r));
+      const autoCollapseBtnOk = document.body.classList.contains("tabs-compact")
+        && !document.body.classList.contains("tabs-flyout-open")
+        && document.getElementById("rail-collapse")?.dataset.state === "closed";
+      document.getElementById("groups").dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+      const hoverClosedMenu = await waitUntil(() => !document.body.classList.contains("tabs-flyout-open") && !document.body.classList.contains("groups-flyout-open"));
       return {
         tabsOn, groupsOn, menuW, groupsW, itemsLeftCompact,
         tabsStillCompact, groupsPinnedOpen, itemsLeftAfterGrpPin,
@@ -770,7 +912,7 @@ try {
         focusBarGroups, focusBarMenu, focusBarItems, focusBarDetail, focusBarBackToItems,
         ctxTabsOk, ctxGroupsOk, kbdFlyGroups, kbdItemsShift, escClosedFly,
         hoverFlyGroups, hoverGrpShift, hoverClosedGroups,
-        hoverFlyMenu, hoverMenuShift, hoverClosedMenu,
+        hoverFlyMenu, hoverBothOpen, sideBySideOk, hoverKeepBoth, autoCollapseBtnOk, hoverMenuShift, hoverClosedMenu,
         docWCompact, docWGrpPin, vw: window.innerWidth,
       };
     })()`);
@@ -795,8 +937,12 @@ try {
     assert.ok(tablet.hoverGrpShift <= 1, `AutoExpand hover Groups flyout must not shift #items (ΔX=${tablet.hoverGrpShift})`);
     assert.equal(tablet.hoverClosedGroups, true, "Leaving #groups for 250ms must close Groups flyout");
     assert.equal(tablet.hoverFlyMenu, true, "200ms hover on #menu must open tabs-flyout-open");
+    assert.equal(tablet.hoverBothOpen, true, "Hovering #menu must hold #groups open side-by-side");
+    assert.equal(tablet.sideBySideOk, true, "#groups flyout must sit beside #menu, not underneath it");
+    assert.equal(tablet.hoverKeepBoth, true, "Sliding hover from #menu to #groups must hold both open");
+    assert.equal(tablet.autoCollapseBtnOk, true, "Clicking #rail-collapse inside open auto flyout must collapse to PinnedCollapsed");
     assert.ok(tablet.hoverMenuShift <= 1, `AutoExpand hover Menu flyout must not shift #items (ΔX=${tablet.hoverMenuShift})`);
-    assert.equal(tablet.hoverClosedMenu, true, "Leaving #menu for 250ms must close Menu flyout");
+    assert.equal(tablet.hoverClosedMenu, true, "Leaving #groups for 250ms must close both flyouts");
     assert.ok(tablet.docWCompact <= tablet.vw + 2, `Tablet compact overflow: ${tablet.docWCompact} > ${tablet.vw}`);
     assert.ok(tablet.docWGrpPin <= tablet.vw + 2, `Tablet Groups-pinned overflow: ${tablet.docWGrpPin} > ${tablet.vw}`);
 

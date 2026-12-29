@@ -332,7 +332,7 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
     return sel.split(",").map((one) => {
       const steps = [];
       let comb = " ";
-      for (const tok of one.trim().match(/>|[^\s>]+(?:\[[^\]]*\])*/g) || []) {
+      for (const tok of one.trim().match(/>|(?:[^\s>\[]+|\[[^\]]*\])+/g) || []) {
         if (tok === ">") {
           comb = ">";
           continue;
@@ -426,6 +426,9 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
       this.attributes = new Map();
       this.listeners = {};
       this.style = {
+        getPropertyValue(p) {
+          return this[p] || "";
+        },
         setProperty(p, v) {
           this[p] = v;
         },
@@ -1537,11 +1540,21 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
       );
       const iqDeadline = Date.now() + 5_000;
       while (Date.now() < iqDeadline) {
-        if (vmEnv.doc.getElementById("content").querySelector(".iq-rm select")) break;
+        const iqMd = [...vmEnv.doc.getElementById("content").querySelectorAll(".custom-md-row")]
+          .find((el) => (el.textContent || "").includes("Image Quality Settings"));
+        if (iqMd) {
+          iqMd.click();
+          await sleep(50);
+        }
+        if (vmEnv.doc.getElementById("detail").querySelector(".iq-rm select")
+          || vmEnv.doc.getElementById("content").querySelector(".iq-rm select")) break;
         await sleep(50);
       }
-      const iqRmSel = vmEnv.doc.getElementById("content").querySelector(".iq-rm select");
-      assert.ok(Boolean(iqRmSel), "Shooting > Image Quality/Rec renders inline .iq-rm select");
+      const iqRoot = vmEnv.doc.getElementById("detail").querySelector(".iq-rm select")
+        ? vmEnv.doc.getElementById("detail")
+        : vmEnv.doc.getElementById("content");
+      const iqRmSel = iqRoot.querySelector(".iq-rm select");
+      assert.ok(Boolean(iqRmSel), "Shooting > Image Quality/Rec renders .iq-rm select in Detail");
       iqRmSel.click();
       iqRmSel.focus();
       assert.equal(
@@ -1559,17 +1572,17 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
         iqRmSel.dispatchEvent({ type: "change" });
         const slot1Deadline = Date.now() + 5_000;
         while (Date.now() < slot1Deadline) {
-          const hdrs = [...vmEnv.doc.getElementById("content").querySelectorAll(".iq-tbl thead th")].map((th) => (th.textContent || "").trim());
+          const hdrs = [...iqRoot.querySelectorAll(".iq-tbl thead th")].map((th) => (th.textContent || "").trim());
           if (hdrs.length === 2 && hdrs[1] === "Slot 1") break;
           await sleep(50);
         }
       }
-      const iqRmSel2 = vmEnv.doc.getElementById("content").querySelector(".iq-rm select");
+      const iqRmSel2 = iqRoot.querySelector(".iq-rm select");
       iqRmSel2.value = sortOpt.value;
       iqRmSel2.dispatchEvent({ type: "change" });
       const sortHdrDeadline = Date.now() + 5_000;
       while (Date.now() < sortHdrDeadline) {
-        const hdrs = [...vmEnv.doc.getElementById("content").querySelectorAll(".iq-tbl thead th")].map((th) => (th.textContent || "").trim());
+        const hdrs = [...iqRoot.querySelectorAll(".iq-tbl thead th")].map((th) => (th.textContent || "").trim());
         if (hdrs.includes("Slot 1") && hdrs.includes("Slot 2")) break;
         await sleep(50);
       }
@@ -1578,7 +1591,7 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
         "Image Quality/Rec",
         "Changing Recording Media dropdown must stay in Shooting > Image Quality/Rec",
       );
-      const iqHdrs = [...vmEnv.doc.getElementById("content").querySelectorAll(".iq-tbl thead th")].map((th) => (th.textContent || "").trim());
+      const iqHdrs = [...iqRoot.querySelectorAll(".iq-tbl thead th")].map((th) => (th.textContent || "").trim());
       assert.deepEqual(iqHdrs, ["Parameter", "Slot 1", "Slot 2"]);
     } finally {
       vmEnv.cleanupTimers();
@@ -2032,6 +2045,9 @@ async function launchHeadlessChrome(chromeBin) {
       ws.send(JSON.stringify({ id, method, params }));
     });
 
+    await cdp("Page.bringToFront").catch(() => {});
+    await cdp("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+
     const evalJs = async (expression) => {
       const res = await cdp("Runtime.evaluate", {
         expression,
@@ -2428,6 +2444,7 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const cleanText = (tabBtn?.textContent || "").trim();
             let colKbdFlyout = false, colHoverFlyout = false;
             let autoKbdFlyout = false, autoHoverFlyout = false, autoFlyShift = 999, autoHoverShift = 999, autoIconDx = 999, autoIconDy = 999;
+            let autoBothOpen = false, autoSideBySideOk = false, autoHoverKeepBoth = false, autoHoverLeaveClosed = false;
             if (initCompact) {
               // 1. PinnedCollapsed (default < 1440px): never widens on keyboard focus or hover.
               const cLeftBefore = central.getBoundingClientRect().left;
@@ -2441,13 +2458,16 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
               colHoverFlyout = app.classList.contains("rail-flyout-open");
               side.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
               await new Promise((r) => setTimeout(r, 290));
-              // 2. AutoExpand: floating flyout opens on keyboard & >=200ms hover with ΔX == 0 on #central and aligned icon.
+              // 2. AutoExpand: floating flyout opens side-by-side with #groups, zero #central shift (ΔX == 0), aligned icon, coupled hover keep-alive.
+              const grp = document.getElementById("groups");
               webSetRailMode("auto");
+              webSetGroupsMode("auto");
               await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const cLeftAuto = central.getBoundingClientRect().left;
               webRailSetKbdOpen(true);
               await new Promise((r) => requestAnimationFrame(r));
               autoKbdFlyout = app.classList.contains("rail-flyout-open");
-              autoFlyShift = Math.abs(central.getBoundingClientRect().left - cLeftBefore);
+              autoFlyShift = Math.abs(central.getBoundingClientRect().left - cLeftAuto);
               const flySvg = side.querySelector('[data-ctl="tab:Shooting"] svg.rail-svg')?.getBoundingClientRect();
               if (colSvgBefore && flySvg) {
                 autoIconDx = Math.abs(flySvg.left - colSvgBefore.left);
@@ -2458,10 +2478,25 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
               side.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
               await new Promise((r) => setTimeout(r, 240));
               autoHoverFlyout = app.classList.contains("rail-flyout-open");
-              autoHoverShift = Math.abs(central.getBoundingClientRect().left - cLeftBefore);
-              side.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
-              await new Promise((r) => setTimeout(r, 290));
-              // 3. Switch back to PinnedCollapsed and click .rail-collapse to pin #side open for #side-split drag below.
+              autoBothOpen = autoHoverFlyout && app.classList.contains("groups-flyout-open");
+              autoHoverShift = Math.abs(central.getBoundingClientRect().left - cLeftAuto);
+              if (grp) {
+                const sr = side.getBoundingClientRect();
+                const gr = grp.getBoundingClientRect();
+                autoSideBySideOk = gr.left >= sr.right - 1.5;
+                side.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+                grp.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+                await new Promise((r) => setTimeout(r, 300));
+                autoHoverKeepBoth = app.classList.contains("rail-flyout-open") && app.classList.contains("groups-flyout-open");
+                grp.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+                await new Promise((r) => setTimeout(r, 290));
+                autoHoverLeaveClosed = !app.classList.contains("rail-flyout-open") && !app.classList.contains("groups-flyout-open");
+              } else {
+                side.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+                await new Promise((r) => setTimeout(r, 290));
+              }
+              // 3. Restore default Groups mode and click .rail-collapse from PinnedCollapsed to pin #side open for #side-split drag below.
+              webSetGroupsMode(null);
               webSetRailMode("collapsed");
               await new Promise((r) => requestAnimationFrame(r));
               side.querySelector(".rail-collapse")?.click();
@@ -2492,6 +2527,7 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
               autoCompact, initCompact, initW, initState, hasSvg, iconKind, compactSvgVisible, compactTileTinted,
               compactCrumbShown, expandedCrumbHidden, expandedSvgVisible, expandedIconTinted, expandedGroupBadgeTinted, cleanText,
               colKbdFlyout, colHoverFlyout, autoKbdFlyout, autoHoverFlyout, autoFlyShift, autoHoverShift, autoIconDx, autoIconDy,
+              autoBothOpen, autoSideBySideOk, autoHoverKeepBoth, autoHoverLeaveClosed,
               expandedState, expandedPinned, expandedW, pinTopRight,
             };
           })()`);
@@ -2509,9 +2545,18 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             assert.equal(railCheck.colHoverFlyout, false, `${vpName}: PinnedCollapsed must never open flyout on hover`);
             assert.equal(railCheck.autoKbdFlyout, true, `${vpName}: AutoExpand must open flyout on keyboard focus`);
             assert.equal(railCheck.autoHoverFlyout, true, `${vpName}: AutoExpand must open flyout on >=200ms hover`);
-            assert.ok(railCheck.autoFlyShift <= 1, `${vpName}: AutoExpand keyboard flyout must not shift #central (ΔX=${railCheck.autoFlyShift})`);
-            assert.ok(railCheck.autoHoverShift <= 1, `${vpName}: AutoExpand hover flyout must not shift #central (ΔX=${railCheck.autoHoverShift})`);
+            if (vpName === "desktop") {
+              assert.ok(railCheck.autoFlyShift >= 80, `${vpName}: Responsive Push (>=1100px) must slide #central right on AutoExpand keyboard expand (ΔX=${railCheck.autoFlyShift})`);
+              assert.ok(railCheck.autoHoverShift >= 80, `${vpName}: Responsive Push (>=1100px) must slide #central right on AutoExpand hover expand (ΔX=${railCheck.autoHoverShift})`);
+            } else {
+              assert.ok(railCheck.autoFlyShift <= 1, `${vpName}: AutoExpand keyboard flyout (<1100px) must not shift #central (ΔX=${railCheck.autoFlyShift})`);
+              assert.ok(railCheck.autoHoverShift <= 1, `${vpName}: AutoExpand hover flyout (<1100px) must not shift #central (ΔX=${railCheck.autoHoverShift})`);
+            }
             assert.ok(railCheck.autoIconDx <= 1.5 && railCheck.autoIconDy <= 1.5, `${vpName}: AutoExpand flyout icon shifted (ΔX=${railCheck.autoIconDx}, ΔY=${railCheck.autoIconDy})`);
+            assert.equal(railCheck.autoBothOpen, true, `${vpName}: AutoExpand hovering #side must hold #groups open side-by-side`);
+            assert.equal(railCheck.autoSideBySideOk, true, `${vpName}: #groups must sit beside #side, not underneath it`);
+            assert.equal(railCheck.autoHoverKeepBoth, true, `${vpName}: sliding hover from #side to #groups must hold both open`);
+            assert.equal(railCheck.autoHoverLeaveClosed, true, `${vpName}: leaving #groups must close both flyouts after grace delay`);
           }
           assert.equal(railCheck.expandedState, "open", `${vpName}: expanded .rail-collapse should have data-state=open`);
           assert.equal(railCheck.expandedPinned, "true", `${vpName}: expanded .rail-pin should have data-pinned=true`);
@@ -2547,12 +2592,20 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             side.querySelector('[data-ctl="tab:Shooting"]')?.focus();
             await new Promise((r) => requestAnimationFrame(r));
             const sideFocused = side.classList.contains("pane-focused") && isOpaqueBorder(side) && !isOpaqueBorder(grp) && !isOpaqueBorder(central) && !isOpaqueBorder(det);
+            const waitTabSettled = async () => {
+              const dl = Date.now() + 3000;
+              while (Date.now() < dl) {
+                if (typeof drawn !== "undefined" && typeof contentKey === "function" && drawn === contentKey()) break;
+                await new Promise((r) => setTimeout(r, 25));
+              }
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            };
             // ArrowDown steps to next sidebar tab, ArrowUp returns to Shooting
             sendKey(document.activeElement || document, "ArrowDown");
-            await new Promise((r) => setTimeout(r, 80));
+            await waitTabSettled();
             const afterDownCtl = curCtl();
             sendKey(document.activeElement || document, "ArrowUp");
-            await new Promise((r) => setTimeout(r, 120));
+            await waitTabSettled();
             const afterUpCtl = curCtl();
             // ArrowRight moves into #groups (top focus bar switches to #groups)
             sendKey(document.activeElement || document, "ArrowRight");
@@ -2693,6 +2746,12 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
           const copyRows = await browser.evalJs(`(() => {
             const grpBtn = document.querySelector('#groups .gi button[data-group="Edit"]') || document.querySelector('#groups .gi button[data-group="Copy"]');
             if (grpBtn && !document.getElementById("groups").hidden) grpBtn.click();
+            const mdRow = [...document.querySelectorAll("#content .custom-md-row")].find((r) => /^(?:✏\\s*)?(?:Copy|Edit)\\b/i.test((r.querySelector(".name") || {}).textContent || ""));
+            if (mdRow) {
+              mdRow.click();
+              const dTbl = document.querySelector("#detail table.pfc-tbl");
+              return dTbl ? [...dTbl.querySelectorAll("tbody tr th")].map((th) => th.textContent.replace(/\\s*✏$/, "").trim()) : [];
+            }
             const sum = [...document.querySelectorAll("#content summary")].find((s) => (s.textContent || "").trim().startsWith("Copy") || (s.textContent || "").trim().startsWith("Edit"));
             const det = sum?.closest("details");
             if (det) det.open = true;
@@ -3432,5 +3491,524 @@ test("headless binary serves HTTPS (--web-tls and --web-tls-cert/--web-tls-key),
     }
   } finally {
     fs.rmSync(customDir, { recursive: true, force: true });
+  }
+});
+
+test("web themes use Sony orange and Main keyboard controls tiles and bottom rows", async (t) => {
+  const srv = await startHeadlessServer();
+  try {
+    const htmlRes = await fetch(`${srv.baseUrl}/`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.match(html, /--sel-bg:\s+var\(--if-light, #ffceb0\) var\(--if-dark, #aa3c14\);/);
+    assert.match(html, /--sel-fg:\s+var\(--if-light, #7a2408\) var\(--if-dark, #ffffff\);/);
+    assert.match(html, /--focus:\s+var\(--if-light, #b03812\) var\(--if-dark, #f2762e\);/);
+
+    const themesRes = await fetch(`${srv.baseUrl}/themes.css`);
+    assert.equal(themesRes.status, 200);
+    const themesCss = await themesRes.text();
+    assert.match(themesCss, /html\[data-theme="dark"\][\s\S]*?--sel-bg:\s*#aa3c14;[\s\S]*?--sel-fg:\s*#ffffff;[\s\S]*?--focus:\s*#f2762e;/);
+    assert.match(themesCss, /html\[data-theme="light"\][\s\S]*?--sel-bg:\s*#ffceb0;[\s\S]*?--sel-fg:\s*#7a2408;[\s\S]*?--focus:\s*#b03812;/);
+    assert.match(themesCss, /html\[data-theme="hc-dark"\][\s\S]*?--sel-bg:\s*#922a0c;[\s\S]*?--focus:\s*#ff9248;/);
+    assert.match(themesCss, /html\[data-theme="hc-light"\][\s\S]*?--sel-bg:\s*#ffd6bc;[\s\S]*?--focus:\s*#922a0c;/);
+
+    const chromeBin = findChromeBinary();
+    if (!chromeBin) {
+      t.skip("Chromium/Chrome executable not found");
+      return;
+    }
+    const browser = await launchHeadlessChrome(chromeBin);
+    try {
+      await browser.cdp("Page.enable");
+      await browser.cdp("Runtime.enable");
+      await browser.cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+      await browser.cdp("Page.navigate", { url: srv.baseUrl });
+      const ok = await browser.evalJs(`(async () => {
+        for (let i = 0; i < 80; i++) {
+          const login = document.getElementById("login");
+          if (login && !login.hidden && document.getElementById("code") && document.getElementById("login-form")) break;
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const login = document.getElementById("login");
+        if (!login || login.hidden) return { error: "login screen did not become ready" };
+        document.getElementById("code").value = ${JSON.stringify(srv.accessCode)};
+        document.getElementById("login-form").requestSubmit();
+        for (let i = 0; i < 120; i++) {
+          const app = document.getElementById("app");
+          if (app && !app.hidden && document.querySelector(".welcome .card")) break;
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const explore = [...document.querySelectorAll(".welcome .card")].find((b) => (b.textContent || "").includes("Explore a sample"));
+        if (!explore) return { error: "Explore a sample card not found" };
+        explore.click();
+        for (let i = 0; i < 80; i++) {
+          if (document.querySelector(".welcome-samples a")) break;
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const sampleLink = document.querySelector(".welcome-samples a");
+        if (!sampleLink) return { error: "sample link not found" };
+        sampleLink.click();
+        for (let i = 0; i < 120; i++) {
+          if (document.querySelector('#side .mi button')) break;
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const mainBtn = [...document.querySelectorAll('#side .mi button')].find((b) => b.getAttribute("data-ctl") === "main" || (b.textContent || "").includes("Main"));
+        if (!mainBtn) return { error: "Main sidebar button not found" };
+        mainBtn.click();
+        for (let i = 0; i < 120; i++) {
+          if (document.querySelector(".tiles .tile")) break;
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const waitIdle = async () => {
+          for (let i = 0; i < 80; i++) {
+            const busy = document.getElementById("busy");
+            if (!busy || busy.hidden) break;
+            await new Promise((r) => setTimeout(r, 30));
+          }
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          await new Promise((r) => setTimeout(r, 120));
+        };
+        await waitIdle();
+        document.documentElement.dataset.theme = "dark";
+        const tiles = [...document.querySelectorAll(".tiles .tile")];
+        const editTile = tiles.find((el) => el._tile && el._tile.edit && el._tile.edit.kind === "choice" && el._tile.edit.options && el._tile.edit.options.length >= 2 && el._tile.edit.editable !== false);
+        if (!editTile) return { error: "no editable choice tile" };
+        focusTile(editTile.dataset.caption);
+        editTile.focus();
+        setWebPaneFocus("central");
+        await waitIdle();
+        const focusBg = getComputedStyle(editTile).backgroundColor;
+
+        const key = (target, k) => {
+          const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+          target.dispatchEvent(ev);
+          return ev;
+        };
+        const startVal = editTile._tile.edit.value;
+        const startPos = editTile._tile.edit.options.findIndex(([v]) => v === startVal);
+        const stepKey = startPos + 1 < editTile._tile.edit.options.length ? "]" : "[";
+        const undoKey = stepKey === "]" ? "[" : "]";
+        key(editTile, stepKey);
+        await waitIdle();
+        const afterStepTile = [...document.querySelectorAll(".tiles .tile")].find((el) => el.dataset.caption === editTile.dataset.caption);
+        const steppedVal = afterStepTile._tile.edit.value;
+        key(afterStepTile, undoKey);
+        await waitIdle();
+        const restoredTile = [...document.querySelectorAll(".tiles .tile")].find((el) => el.dataset.caption === editTile.dataset.caption);
+        const restoredVal = restoredTile._tile.edit.value;
+
+        key(restoredTile, "Enter");
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const picker = document.querySelector(".tile-picker");
+        const pickerOpened = !!picker;
+        let pickedChanged = false;
+        if (picker) {
+          const optMove = startPos + 1 < restoredTile._tile.edit.options.length ? "ArrowDown" : "ArrowUp";
+          key(document.activeElement, optMove);
+          key(document.activeElement, "Enter");
+          await waitIdle();
+          const afterPick = [...document.querySelectorAll(".tiles .tile")].find((el) => el.dataset.caption === editTile.dataset.caption);
+          pickedChanged = afterPick._tile.edit.value !== startVal && !document.querySelector(".tile-picker");
+        }
+
+        // Bottom row transition: ArrowDown from last tile enters .grid > .row.kbd-focus, ArrowUp returns.
+        const freshTiles = [...document.querySelectorAll(".tiles .tile")];
+        const lastTile = freshTiles[freshTiles.length - 1];
+        focusTile(lastTile.dataset.caption);
+        lastTile.focus();
+        setWebPaneFocus("central");
+        key(lastTile, "ArrowDown");
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const enteredBottom = !!document.querySelector(".grid > .row.kbd-focus");
+        const botRow = document.querySelector(".grid > .row.kbd-focus");
+        if (botRow) key(botRow, "ArrowUp");
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const returnedToTile = !document.querySelector(".grid > .row.kbd-focus") && !!(document.activeElement && document.activeElement.classList.contains("tile"));
+
+        // Focusing #b-edit ("Edit") in #top and pressing ArrowDown steps #bar1 -> #bar2 -> Main tiles.
+        const editBtn = document.getElementById("b-edit");
+        let escapedEdit = false;
+        if (editBtn) {
+          editBtn.focus();
+          key(editBtn, "ArrowDown");
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const inBar2 = !!(document.activeElement && document.getElementById("bar2") && document.getElementById("bar2").contains(document.activeElement));
+          if (inBar2) key(document.activeElement, "ArrowDown");
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          escapedEdit = inBar2 && document.activeElement !== editBtn && !!(document.activeElement && document.activeElement.classList.contains("tile"));
+        }
+
+        // Verify Sony-orange selection on BOTH odd (index 0) and even (index 1) rows in .grid > .row and table.egrid.mm,
+        // plus warm muted Sony-orange selection when focus moves away to #side.
+        const parseRgb = (s) => {
+          const m = String(s).match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/);
+          return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+        };
+        const isWarm = (s, gap) => { const [r, , b] = parseRgb(s); return r > b + gap; };
+        const isNeutralMuted = (s, active) => {
+          const [r, g, b] = parseRgb(s);
+          return s !== active && s !== "rgba(0, 0, 0, 0)" && s !== "transparent" && Math.abs(r - b) <= 12 && Math.abs(r - g) <= 12;
+        };
+        const gridRows = [...document.querySelectorAll(".grid > .row")];
+        const gridChecks = [];
+        if (gridRows.length >= 2) {
+          for (const idx of [0, 1]) {
+            clearWebRowFocus();
+            setWebPaneFocus("central");
+            gridRows[idx].classList.add("kbd-focus");
+            const activeBg = getComputedStyle(gridRows[idx]).backgroundColor;
+            setWebPaneFocus("side");
+            const mutedBg = getComputedStyle(gridRows[idx]).backgroundColor;
+            gridChecks.push({ idx, activeBg, mutedBg, activeOk: isWarm(activeBg, 40), mutedOk: isNeutralMuted(mutedBg, activeBg) });
+          }
+          clearWebRowFocus();
+        }
+        const tblBtn = [...document.querySelectorAll('#side .mi button')].find((b) => (b.getAttribute("data-ctl") || "") === "page:mymenu");
+        const tableChecks = [];
+        if (tblBtn) {
+          tblBtn.click();
+          for (let i = 0; i < 120; i++) {
+            const rows = [...document.querySelectorAll("table.egrid.mm tbody tr")].filter((tr) => !tr.querySelector("td:only-child[colspan]") && tr.querySelector("td"));
+            if (rows.length >= 2) break;
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          await waitIdle();
+          const trs = [...document.querySelectorAll("table.egrid.mm tbody tr")].filter((tr) => !tr.querySelector("td:only-child[colspan]") && tr.querySelector("td"));
+          for (const idx of [0, 1]) {
+            if (!trs[idx]) continue;
+            clearWebRowFocus();
+            setWebPaneFocus("central");
+            trs[idx].classList.add("kbd-focus");
+            const td = trs[idx].querySelector("td");
+            const activeBg = getComputedStyle(td).backgroundColor;
+            setWebPaneFocus("side");
+            const mutedBg = getComputedStyle(td).backgroundColor;
+            tableChecks.push({ table: "mm", idx, activeBg, mutedBg, activeOk: isWarm(activeBg, 40), mutedOk: isNeutralMuted(mutedBg, activeBg) });
+          }
+        }
+        const memBtn = [...document.querySelectorAll('#side .mi button')].find((b) => (b.getAttribute("data-ctl") || "") === "page:memories");
+        if (memBtn) {
+          memBtn.click();
+          for (let i = 0; i < 120; i++) {
+            const rows = [...document.querySelectorAll("table.egrid.mem tbody tr")].filter((tr) => !tr.querySelector("td:only-child[colspan]") && tr.querySelector("td"));
+            if (rows.length >= 2) break;
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          await waitIdle();
+          const trs = [...document.querySelectorAll("table.egrid.mem tbody tr")].filter((tr) => !tr.querySelector("td:only-child[colspan]") && tr.querySelector("td"));
+          for (const idx of [0, 1]) {
+            if (!trs[idx]) continue;
+            clearWebRowFocus();
+            setWebPaneFocus("central");
+            trs[idx].classList.add("kbd-focus");
+            const td = trs[idx].querySelector("td:first-child");
+            const activeBg = getComputedStyle(td).backgroundColor;
+            setWebPaneFocus("side");
+            const mutedBg = getComputedStyle(td).backgroundColor;
+            tableChecks.push({ table: "mem", idx, activeBg, mutedBg, activeOk: isWarm(activeBg, 40), mutedOk: isNeutralMuted(mutedBg, activeBg) });
+          }
+        }
+        return { focusBg, startVal, steppedVal, restoredVal, pickerOpened, pickedChanged, enteredBottom, returnedToTile, escapedEdit, gridChecks, tableChecks };
+      })()`);
+      assert.equal(ok.error, undefined, JSON.stringify(ok));
+      assert.equal(ok.focusBg, "rgb(170, 60, 20)", `expected Sony orange tile focus bg, got ${ok.focusBg}`);
+      assert.notEqual(ok.steppedVal, ok.startVal, "]/[ must step Main tile value");
+      assert.equal(ok.restoredVal, ok.startVal, "opposite bracket must step Main tile back");
+      assert.equal(ok.pickerOpened, true, "Enter on Main tile must open .tile-picker");
+      assert.equal(ok.pickedChanged, true, "Arrow + Enter in .tile-picker must apply new value and close");
+      assert.equal(ok.enteredBottom, true, "ArrowDown from bottom tile row must enter bottom Main settings row");
+      assert.equal(ok.returnedToTile, true, "ArrowUp from bottom row 0 must return to Main tile grid");
+      assert.equal(ok.escapedEdit, true, "ArrowDown from #b-edit on Main must escape toolbar and focus a Main tile");
+      assert.ok(ok.gridChecks.length >= 2, `expected at least 2 .grid > .row checks, got ${JSON.stringify(ok.gridChecks)}`);
+      for (const c of ok.gridChecks) {
+        assert.equal(c.activeOk, true, `grid row ${c.idx} active bg must be Sony orange, got ${c.activeBg}`);
+        assert.equal(c.mutedOk, true, `grid row ${c.idx} inactive-pane bg must be neutral grey distinct from active, got ${c.mutedBg}`);
+      }
+      assert.ok(ok.tableChecks.length >= 2, `expected at least 2 table.egrid.mm row checks, got ${JSON.stringify(ok.tableChecks)}`);
+      for (const c of ok.tableChecks) {
+        assert.equal(c.activeOk, true, `table row ${c.idx} active td bg must be Sony orange, got ${c.activeBg}`);
+        assert.equal(c.mutedOk, true, `table row ${c.idx} inactive-pane td bg must be neutral grey distinct from active, got ${c.mutedBg}`);
+      }
+    } finally {
+      await browser.stop().catch(() => {});
+    }
+  } finally {
+    await srv.stop();
+  }
+});
+
+test("workstream 4: custom panels, AF split, responsive push rails, top-row roving toolbar, and popups", async (t) => {
+  const srv = await startHeadlessServer();
+  try {
+    const chromeBin = findChromeBinary();
+    if (!chromeBin) {
+      t.skip("Chromium/Chrome executable not found");
+      return;
+    }
+    const browser = await launchHeadlessChrome(chromeBin);
+    try {
+      await browser.cdp("Page.enable");
+      await browser.cdp("Runtime.enable");
+      await browser.cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+      await browser.cdp("Page.navigate", { url: srv.baseUrl });
+      const res = await browser.evalJs(`(async () => {
+        const waitFor = async (fn, tries = 120, ms = 40) => {
+          for (let i = 0; i < tries; i++) {
+            const v = fn();
+            if (v) return v;
+            await new Promise((r) => setTimeout(r, ms));
+          }
+          return null;
+        };
+        const waitIdle = async () => {
+          for (let i = 0; i < 80; i++) {
+            const busy = document.getElementById("busy");
+            if (!busy || busy.hidden) break;
+            await new Promise((r) => setTimeout(r, 30));
+          }
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          await new Promise((r) => setTimeout(r, 120));
+        };
+        const key = (target, k, opts = {}) => {
+          const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...opts });
+          target.dispatchEvent(ev);
+          return ev;
+        };
+        const parseRgb = (s) => {
+          const m = String(s).match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/);
+          return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+        };
+        const isWarm = (s, gap = 35) => { const [r, , b] = parseRgb(s); return r > b + gap; };
+
+        // Login and open a bundled verified sample (ILCE-1M2 preferred, else first).
+        if (!await waitFor(() => document.getElementById("login") && !document.getElementById("login").hidden && document.getElementById("code"))) {
+          return { error: "login screen not ready" };
+        }
+        document.getElementById("code").value = ${JSON.stringify(srv.accessCode)};
+        document.getElementById("login-form").requestSubmit();
+        const explore = await waitFor(() => [...document.querySelectorAll(".welcome .card")].find((b) => (b.textContent || "").includes("Explore a sample")));
+        if (!explore) return { error: "Explore a sample card not found" };
+        explore.click();
+        const sampleLinks = await waitFor(() => {
+          const ls = [...document.querySelectorAll(".welcome-samples a")];
+          return ls.length ? ls : null;
+        });
+        if (!sampleLinks) return { error: "sample links not found" };
+        (sampleLinks.find((a) => /1\\s*II|ILCE-1M2/i.test(a.textContent || "")) || sampleLinks[0]).click();
+        if (!await waitFor(() => document.querySelector('#side .mi button[data-ctl^="tab:"]'))) {
+          return { error: "sidebar tabs did not load" };
+        }
+        await waitIdle();
+        document.documentElement.dataset.theme = "dark";
+
+        // 1. Playback > Playback Target > Playback Filter Condition gating, row-by-row ArrowDown, no hidden .row > .detail stops, Space enables criterion.
+        const pbTab = [...document.querySelectorAll('#side .mi button[data-ctl^="tab:"]')].find((b) => /playback/i.test(b.getAttribute("data-ctl") || ""));
+        if (!pbTab) return { error: "Playback tab not found" };
+        pbTab.click();
+        await waitIdle();
+        const pbTarget = await waitFor(() => [...document.querySelectorAll('#groups .gi button')].find((b) => /playback target/i.test(b.getAttribute("data-group") || b.textContent || "")));
+        if (!pbTarget) return { error: "Playback Target group not found" };
+        pbTarget.click();
+        await waitIdle();
+        const pfcMdRow = await waitFor(() => [...document.querySelectorAll("#central .custom-md-row")].find((el) => /playback filter condition/i.test(el.textContent || "")));
+        if (pfcMdRow) {
+          pfcMdRow.click();
+          await waitIdle();
+        } else {
+          const pfcHead = await waitFor(() => [...document.querySelectorAll("#central .rowhead")].find((el) => /playback filter condition/i.test(el.textContent || "")));
+          if (pfcHead && pfcHead.classList.contains("folded") && pfcHead._setFolded) {
+            pfcHead._setFolded(false);
+            await waitIdle();
+          }
+        }
+        const pfcTable = await waitFor(() => document.querySelector("#detail table.pfc-tbl") || document.querySelector("#central table.pfc-tbl"));
+        if (!pfcTable) return { error: "Playback Filter Condition table not rendered" };
+        const pfcRows = [...pfcTable.querySelectorAll("tbody tr[data-nav-stop]")];
+        const uncheckedGating = [];
+        for (const tr of pfcRows) {
+          const chk = tr.querySelector('input[type="checkbox"]');
+          if (!chk || chk.checked) continue;
+          const childSels = [...tr.querySelectorAll("select")];
+          const childStars = [...tr.querySelectorAll("button.star-pill")];
+          if (childSels.length || childStars.length) {
+            uncheckedGating.push({
+              label: (tr.textContent || "").trim().slice(0, 40),
+              allSelsDisabled: childSels.every((s) => s.disabled),
+              allStarsDisabled: childStars.every((b) => b.disabled),
+              sels: childSels.length,
+              stars: childStars.length,
+            });
+          }
+        }
+        const allStops = webCentralStops();
+        const hiddenDetailStops = allStops.filter((el) => el.closest && el.closest(".row > .detail")).length;
+        const stepCheck = [];
+        if (pfcRows.length >= 2) {
+          focusWebRow(pfcRows[0]);
+          stepCheck.push({ at: 0, kbdFocus: pfcRows[0].classList.contains("kbd-focus"), rect: pfcRows[0].getClientRects().length });
+          key(document.activeElement, "ArrowDown");
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const second = document.activeElement;
+          stepCheck.push({ at: 1, moved: second !== pfcRows[0], kbdFocus: !!(second && second.classList.contains("kbd-focus")), rect: second ? second.getClientRects().length : 0 });
+        }
+        let spaceEnabled = null;
+        const targetTr = pfcRows.find((tr) => {
+          const chk = tr.querySelector('input[type="checkbox"]:not(:disabled)');
+          return chk && !chk.checked && (tr.querySelector("select") || tr.querySelector("button.star-pill"));
+        });
+        if (targetTr) {
+          const navId = targetTr.getAttribute("data-nav-id");
+          focusWebRow(targetTr);
+          key(targetTr, " ");
+          await waitIdle();
+          const freshTr = document.querySelector('#detail tr[data-nav-id="' + navId + '"]') || document.querySelector('#central tr[data-nav-id="' + navId + '"]');
+          const freshChk = freshTr && freshTr.querySelector('input[type="checkbox"]');
+          spaceEnabled = { navId, checked: !!(freshChk && freshChk.checked) };
+        }
+
+        // 2. AF Area Registration: no duplicate inline .af-orient-inline in #central while showing table in #detail.
+        const focusTab = [...document.querySelectorAll('#side .mi button[data-ctl^="tab:"]')].find((b) => /focus/i.test(b.getAttribute("data-ctl") || ""));
+        let afCheck = { skipped: true };
+        if (focusTab) {
+          focusTab.click();
+          await waitIdle();
+          const grpBtns = [...document.querySelectorAll('#groups .gi button')];
+          const afGrp = grpBtns.find((b) => /focus area/i.test(b.getAttribute("data-group") || b.textContent || "")) || grpBtns[0];
+          if (afGrp) {
+            afGrp.click();
+            await waitIdle();
+            const afRow = [...document.querySelectorAll('#central .grid > .row')].find((r) => /af area registration/i.test((r.querySelector(".name") || {}).textContent || ""))
+              || [...document.querySelectorAll('#central .grid > .row')].find((r) => /focus area/i.test((r.querySelector(".name") || {}).textContent || ""));
+            if (afRow) {
+              focusWebRow(afRow);
+              await waitIdle();
+              afCheck = {
+                skipped: false,
+                rowName: (afRow.querySelector(".name") || {}).textContent || "",
+                inlineCount: document.querySelectorAll("#central .af-orient-inline").length,
+                detailHasOrient: !!document.querySelector("#detail .af-orient-table, #detail .af-orient"),
+              };
+            }
+          }
+        }
+
+        // 3. Responsive Push at 1280x860: expanded left rails push #central right of #groups.
+        webSetRailMode("auto");
+        webSetGroupsMode("auto");
+        const appEl = document.getElementById("app");
+        appEl.classList.add("rail-compact", "groups-compact", "rail-flyout-open", "groups-flyout-open");
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const grpRect = document.getElementById("groups").getBoundingClientRect();
+        const cenRect = document.getElementById("central").getBoundingClientRect();
+        const pushOk = cenRect.left >= grpRect.right - 1;
+        appEl.classList.remove("rail-flyout-open", "groups-flyout-open");
+        webSetRailMode(null);
+        webSetGroupsMode(null);
+        await waitIdle();
+
+        // 4. ArrowUp from top of #side & F6 enter #top, Escape returns.
+        const firstSide = document.querySelector("#side .mi button:not(:disabled)");
+        let topNav = { ok: false };
+        if (firstSide) {
+          firstSide.click();
+          await waitIdle();
+          const sideTop = document.querySelector("#side .mi button:not(:disabled)");
+          sideTop.focus();
+          setWebPaneFocus("side");
+          key(sideTop, "ArrowUp");
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const afterUpInTop = !!(document.getElementById("top") && document.getElementById("top").contains(document.activeElement));
+          const inBar2 = !!(document.getElementById("bar2") && document.getElementById("bar2").contains(document.activeElement));
+          key(document.activeElement, "Escape");
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const escReturned = document.activeElement === sideTop || !!(document.getElementById("side") && document.getElementById("side").contains(document.activeElement));
+
+          key(sideTop, "F6");
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const f6InBar1 = !!(document.getElementById("bar1") && document.getElementById("bar1").contains(document.activeElement));
+          key(document.activeElement, "Escape");
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const f6EscReturned = !!(document.getElementById("side") && document.getElementById("side").contains(document.activeElement));
+          topNav = { afterUpInTop, inBar2, escReturned, f6InBar1, f6EscReturned };
+        }
+
+        // 5. Mouse-clicking File ⏷ immediately focuses popup menu item in Sony orange and closes cleanly on Escape;
+        //    also verify Compare cell click focuses .cmp-picker immediately.
+        const fileBtn = document.getElementById("b-file");
+        fileBtn.click();
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const cmpMenu = document.querySelector(".cmp-menu");
+        const menuFocused = !!(cmpMenu && cmpMenu.contains(document.activeElement));
+        const menuFocusBg = menuFocused ? getComputedStyle(document.activeElement).backgroundColor : "";
+        const menuWarm = isWarm(menuFocusBg, 40);
+        if (menuFocused) key(document.activeElement, "Escape");
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const menuClosed = !document.querySelector(".cmp-menu");
+
+        const cmpModeBtn = document.getElementById("b-compare");
+        let cmpPickCheck = { skipped: true };
+        if (cmpModeBtn) {
+          cmpModeBtn.click();
+          await waitIdle();
+          const cell = await waitFor(() => document.querySelector("#content td.cmp-v.take"));
+          if (cell) {
+            cell.click();
+            const picker = await waitFor(() => document.querySelector(".cmp-picker button, .cmp-picker input, .cmp-picker select"));
+            const pBox = document.querySelector(".cmp-picker");
+            const pFocused = !!(pBox && pBox.contains(document.activeElement));
+            if (pBox) key(document.activeElement, "Escape");
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            cmpPickCheck = { skipped: false, pFocused, pClosed: !document.querySelector(".cmp-picker") };
+          }
+        }
+
+        return {
+          uncheckedGating,
+          hiddenDetailStops,
+          stepCheck,
+          spaceEnabled,
+          afCheck,
+          push: { grpRight: grpRect.right, cenLeft: cenRect.left, pushOk },
+          topNav,
+          fileMenu: { menuFocused, menuFocusBg, menuWarm, menuClosed, hasFocus: document.hasFocus(), activeTag: document.activeElement?.tagName },
+          cmpPickCheck,
+        };
+      })()`);
+      assert.equal(res.error, undefined, JSON.stringify(res));
+      assert.ok(res.uncheckedGating.length >= 1, `expected at least one unchecked Playback Filter criterion, got ${JSON.stringify(res.uncheckedGating)}`);
+      for (const g of res.uncheckedGating) {
+        if (g.sels > 0) assert.equal(g.allSelsDisabled, true, `unchecked criterion ${g.label} selects must be disabled`);
+        if (g.stars > 0) assert.equal(g.allStarsDisabled, true, `unchecked criterion ${g.label} star buttons must be disabled`);
+      }
+      assert.equal(res.hiddenDetailStops, 0, "webCentralStops() must skip hidden .row > .detail stops on desktop");
+      assert.equal(res.stepCheck.length, 2, JSON.stringify(res.stepCheck));
+      assert.equal(res.stepCheck[0].kbdFocus, true);
+      assert.equal(res.stepCheck[1].moved, true);
+      assert.equal(res.stepCheck[1].kbdFocus, true);
+      assert.ok(res.stepCheck[1].rect > 0, "stepped stop must have visible client rects");
+      if (res.spaceEnabled) {
+        assert.equal(res.spaceEnabled.checked, true, `Space must toggle criterion checkbox on ${res.spaceEnabled.navId}`);
+      }
+      assert.equal(res.afCheck.inlineCount ?? 0, 0, `AF Area Registration must not render duplicate .af-orient-inline in #central: ${JSON.stringify(res.afCheck)}`);
+      if (!res.afCheck.skipped) {
+        assert.equal(res.afCheck.detailHasOrient, true, `AF Area Registration must render orientation table in #detail: ${JSON.stringify(res.afCheck)}`);
+      }
+      assert.equal(res.push.pushOk, true, `Responsive Push at 1280x860 must keep #central right of #groups: ${JSON.stringify(res.push)}`);
+      assert.equal(res.topNav.afterUpInTop, true, `ArrowUp from top of #side must enter #top: ${JSON.stringify(res.topNav)}`);
+      assert.equal(res.topNav.escReturned, true, `Escape from #top must return to #side: ${JSON.stringify(res.topNav)}`);
+      assert.equal(res.topNav.f6InBar1, true, `F6 must enter #bar1: ${JSON.stringify(res.topNav)}`);
+      assert.equal(res.topNav.f6EscReturned, true, `Escape after F6 must return to workspace: ${JSON.stringify(res.topNav)}`);
+      assert.equal(res.fileMenu.menuFocused, true, "Clicking File menu must immediately focus menu item");
+      assert.equal(res.fileMenu.menuWarm, true, `Focused File menu item must be Sony orange, got ${res.fileMenu.menuFocusBg}`);
+      assert.equal(res.fileMenu.menuClosed, true, "Escape must close File menu");
+      if (!res.cmpPickCheck.skipped) {
+        assert.equal(res.cmpPickCheck.pFocused, true, "Clicking Compare cell must immediately focus .cmp-picker");
+        assert.equal(res.cmpPickCheck.pClosed, true, "Escape must close .cmp-picker");
+      }
+    } finally {
+      await browser.stop().catch(() => {});
+    }
+  } finally {
+    await srv.stop();
   }
 });

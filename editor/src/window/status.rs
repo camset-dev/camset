@@ -20,6 +20,12 @@ pub(crate) enum StatusTone {
 /// Classify a status line semantically for color-coding without hardcoding UI theme colors.
 pub(crate) fn classify_status(msg: &str) -> StatusTone {
     let m = msg.to_lowercase();
+    if m.starts_with("sample camera opened:")
+        || m.starts_with("draft sample opened ")
+        || m.starts_with("partly verified sample opened ")
+    {
+        return StatusTone::Neutral;
+    }
     if m.contains("not saved yet") || m.contains("edits are not saved") {
         return StatusTone::Caution;
     }
@@ -193,7 +199,7 @@ impl App {
         let inner = egui::Frame::new()
             .fill(tone::boxed(v))
             .stroke(egui::Stroke::new(1.0_f32, stroke_col))
-            .corner_radius(4.0)
+            .corner_radius(2.0)
             .inner_margin(egui::Margin::symmetric(6, 1))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -233,7 +239,10 @@ impl App {
 
     /// The last status messages, newest first.
     pub(crate) fn log_window(&mut self, ctx: &egui::Context) {
-        if !self.show_log { return; }
+        if !self.show_log {
+            clear_modal_open_marker(ctx, "messages");
+            return;
+        }
         let mut open = true;
         let mut clear = false;
         let resp = Self::prepare_window(
@@ -246,6 +255,7 @@ impl App {
             [420.0, 240.0],
         )
         .show(ctx, |ui| {
+            modal_window_scope(ui, "messages", None, |ui| {
             if !self.status_log.is_empty() {
                 egui::TopBottomPanel::bottom("messages_footer")
                     .frame(egui::Frame::NONE)
@@ -257,6 +267,13 @@ impl App {
             }
             if self.status_log.is_empty() { ui.label("No messages yet."); }
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                if !self.any_popup_or_menu_open(ui.ctx()) && !typing(ui.ctx()) {
+                    let (up, down, pgu, pgd) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::PageUp), i.key_pressed(egui::Key::PageDown)));
+                    let dy = if down { -40.0 } else if up { 40.0 } else if pgd { -260.0 } else if pgu { 260.0 } else { 0.0 };
+                    if dy != 0.0 {
+                        ui.scroll_with_delta(egui::vec2(0.0, dy));
+                    }
+                }
                 egui::Grid::new("status_log").striped(true).num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
                     for (at, msg) in self.status_log.iter().rev() {
                         ui.label(RichText::new(at).color(tone::weak(ui.visuals())).monospace());
@@ -271,6 +288,7 @@ impl App {
                         ui.end_row();
                     }
                 });
+            });
             });
         });
         self.record_sub_window_rect("messages", resp.as_ref());

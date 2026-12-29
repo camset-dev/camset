@@ -793,6 +793,7 @@ impl App {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
+                    modal_window_scope(ui, "ftp_unlock", None, |ui| {
                     let Some(m) = &mut self.ftp.ftp_unlock else { return };
                     ui.label(format!("Enter the encryption password for {file_label}:"));
                     ui.add_space(6.0);
@@ -818,6 +819,7 @@ impl App {
                         if ui.button("Cancel").clicked() {
                             cancel = true;
                         }
+                    });
                     });
                 });
             if !open || cancel {
@@ -859,6 +861,7 @@ impl App {
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
+                    modal_window_scope(ui, "ftp_save", None, |ui| {
                     let Some(m) = &mut self.ftp.ftp_save_prompt else { return };
                     if unsaved_live_servers > 0 {
                         ui.label(
@@ -888,6 +891,9 @@ impl App {
                             .password(true)
                             .desired_width(280.0),
                     );
+                    if r1.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        r2.request_focus();
+                    }
                     let enter = r2.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     if !m.error.is_empty() {
                         ui.add_space(4.0);
@@ -912,6 +918,7 @@ impl App {
                         if ui.button("Cancel").clicked() {
                             cancel = true;
                         }
+                    });
                     });
                 });
             if !open || cancel {
@@ -955,6 +962,7 @@ impl App {
                     .resizable(false)
                     .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                     .show(ctx, |ui| {
+                        modal_window_scope(ui, "ftp_write_confirm", None, |ui| {
                         ui.label(prompt);
                         ui.add_space(4.0);
                         let sub = if has_live {
@@ -976,6 +984,7 @@ impl App {
                                 cancel = true;
                             }
                         });
+                        });
                     });
             } else {
                 cancel = true;
@@ -986,6 +995,8 @@ impl App {
                 self.ftp.ftp_write_confirm = false;
                 self.start_write_ftp();
             }
+        } else {
+            clear_modal_open_marker(ctx, "ftp_write_confirm");
         }
     }
 }

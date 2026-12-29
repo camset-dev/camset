@@ -112,6 +112,7 @@ impl App {
             [460.0, 260.0],
         )
         .show(ctx, |ui| {
+            modal_window_scope(ui, "backups", None, |ui| {
             ui.label(RichText::new("The editor never writes into a file it opened. It keeps every settings file as first opened (and any file a Save As replaces), and the camera's settings at every read, just before every write and after it. To go back, open a copy and write it to the camera or Save As.").small());
             ui.label(RichText::new(format!("Originals: {}\nCamera: {}", shown_path(&Self::originals_dir()), shown_path(&Self::camera_dir()))).small().color(tone::weak(ui.visuals())));
             if ui.small_button("Refresh").clicked() { refresh = true; }
@@ -131,9 +132,13 @@ impl App {
                     }
                 });
             });
+            });
         });
         self.record_sub_window_rect("backups", resp.as_ref());
-        if !shown { self.show_backups = false; }
+        if !shown {
+            clear_modal_open_marker(ctx, "backups");
+            self.show_backups = false;
+        }
         if refresh { self.backups = Self::list_backups(); }
         if let Some(p) = open { self.open(p); }
         if let Some(p) = compare { self.open_compare(p); self.show_backups = false; }
@@ -141,7 +146,10 @@ impl App {
 
     /// The undo history: every edit of the session (across file A and file B, oldest first), each revertable.
     pub(crate) fn history_window(&mut self, ctx: &egui::Context) {
-        if !self.show_history { return; }
+        if !self.show_history {
+            clear_modal_open_marker(ctx, "history");
+            return;
+        }
         let mut open = true;
         let mut actions = Vec::new();
         let mut jump_to: Option<(usize, Setting)> = None;
@@ -156,6 +164,7 @@ impl App {
             [480.0, 260.0],
         )
         .show(ctx, |ui| {
+            modal_window_scope(ui, "history", None, |ui| {
             if !any_doc { ui.label("No file open."); return; }
             if self.undo.is_empty() {
                 ui.label("No edits yet in this session.");
@@ -233,9 +242,13 @@ impl App {
                         });
                 });
             });
+            });
         });
         self.record_sub_window_rect("history", resp.as_ref());
-        if !open { self.show_history = false; }
+        if !open {
+            clear_modal_open_marker(ctx, "history");
+            self.show_history = false;
+        }
         self.history_revert(actions);
         if let Some((sec, s)) = jump_to {
             self.mode = Mode::Edit;

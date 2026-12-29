@@ -12,6 +12,70 @@ impl App {
         let HeadingSpec { label, depth, path, at } = heading;
         let id = menu_rows::fold_id(path, at);
         let (tab, gname, moved) = (ctx.tab, ctx.gname, ctx.moved);
+        if let Some(spec) = ctx.summary_row {
+            let chosen = self.item_head.as_ref() == Some(&id);
+            let sum_plain = summary.map(|(t, _)| t).unwrap_or("Configure");
+            let accent = summary.is_some_and(|(_, a)| a);
+            let btn_font = egui::TextStyle::Button.resolve(ui.style());
+            let btn_pad_x = ui.spacing().button_padding.x * 2.0;
+            let mut lbl_rt = RichText::new(if spec.edited { format!("{EDIT_MARK} {label}") } else { label.to_string() }).strong();
+            if ctx.foreign && !chosen {
+                lbl_rt = lbl_rt.weak();
+            } else if spec.edited {
+                let c = if chosen { tone::chosen_text(ui.visuals()) } else { tone::edit(ui.visuals()) };
+                lbl_rt = lbl_rt.color(c);
+            }
+            let val_text = format!("{sum_plain}  ›");
+            let mut val_rt = RichText::new(&val_text);
+            if ctx.foreign && !chosen {
+                val_rt = val_rt.weak();
+            } else if spec.edited {
+                let c = if chosen { tone::chosen_text(ui.visuals()) } else { tone::edit(ui.visuals()) };
+                val_rt = val_rt.color(c).strong();
+            } else if accent && !chosen {
+                val_rt = val_rt.color(tone::focus(ui.visuals())).strong();
+            } else if !chosen {
+                val_rt = val_rt.color(tone::weak(ui.visuals()));
+            }
+            let r1_wrap = ui.allocate_ui_with_layout(
+                egui::vec2(spec.col1_min_w, spec.row_h),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_width(spec.col1_min_w);
+                    ui.set_max_width(spec.col1_cap);
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                    if depth > 0 {
+                        ui.add_space(crate::pages::menu_view::ROW_INDENT * depth as f32);
+                    }
+                    ui.selectable_label(chosen, lbl_rt)
+                },
+            );
+            let r1 = r1_wrap.inner.on_hover_text(format!("{label}: {sum_plain} (select or press → to edit in the right pane)"));
+            let room = ui.available_width() - btn_pad_x;
+            let wide = ui.fonts(|f| f.layout_no_wrap(val_text.clone(), btn_font, Color32::WHITE).size().x) > room + 0.5;
+            let r2 = ui.add(egui::SelectableLabel::new(chosen, val_rt));
+            let r2 = if wide { r2.on_hover_text(val_text) } else { r2 };
+            if r1.clicked() || r2.clicked() {
+                *ctx.pick_head = Some(id.clone());
+            }
+            if chosen && moved {
+                r1.scroll_to_me(None);
+            }
+            ui.end_row();
+            return false;
+        }
+        if tab.starts_with("__detail_md:") {
+            if let Some((text, accent)) = summary {
+                let c = if accent { tone::focus(ui.visuals()) } else { tone::weak(ui.visuals()) };
+                let mut rt = RichText::new(text).small().color(c);
+                if accent {
+                    rt = rt.strong();
+                }
+                ui.add(egui::Label::new(rt).wrap());
+                ui.add_space(4.0);
+            }
+            return true;
+        }
         let fold = &mut *ctx.fold;
         let closed = closed_override.unwrap_or_else(|| self.folded.contains(&Self::fold_key(tab, gname, &id)));
         ui.horizontal_wrapped(|ui| {
@@ -29,7 +93,7 @@ impl App {
                 *fold = Some(id.clone());
             }
             if let Some((text, accent)) = summary {
-                let c = if accent { ui.visuals().selection.stroke.color } else { tone::weak(ui.visuals()) };
+                let c = if accent { tone::focus(ui.visuals()) } else { tone::weak(ui.visuals()) };
                 let mut rt = RichText::new(text).small().color(c);
                 if accent {
                     rt = rt.strong();
@@ -59,17 +123,6 @@ impl App {
         ctx: &mut MenuPanelCtx<'_>,
     ) -> bool {
         self.menu_collapsible_heading_inner_ui(ui, heading, summary, None, ctx)
-    }
-
-    /// Shared collapsible heading renderer used by specialized menu layouts (`custom_hold_matrix`, `fn_menu_grid`,
-    /// `custom_key_panel`). Returns `true` when open and its contents should be rendered.
-    pub(crate) fn menu_collapsible_heading_ui(
-        &self,
-        ui: &mut egui::Ui,
-        heading: HeadingSpec<'_>,
-        ctx: &mut MenuPanelCtx<'_>,
-    ) -> bool {
-        self.menu_collapsible_heading_with_summary_ui(ui, heading, None, ctx)
     }
 
     /// Render any ungrouped lines (`extra_lines`: headings + non-control rows) below a specialized panel.
@@ -146,7 +199,9 @@ impl App {
                                 }
                                 if ui.selectable_label(selected, txt).clicked() {
                                     *pick_item = Some((s.name.clone(), s.key.clone()));
-                                    self.focus = Focus::Items;
+                                    if !tab.starts_with("__detail") {
+                                        self.focus = Focus::Items;
+                                    }
                                 }
                             });
                             let mut vtxt = RichText::new(self.row_value(s));
@@ -176,7 +231,12 @@ impl App {
         let HeadingSpec { depth, path, at, .. } = heading;
         let fold_id = menu_rows::fold_id(path, at);
         let closed = self.fn_menu_grid_is_closed(ctx.tab, ctx.gname, &fold_id, grid);
-        if !self.menu_collapsible_heading_inner_ui(ui, heading, None, Some(closed), ctx) {
+        let summary = if grid.groups.len() >= 2 {
+            format!("{} sets", grid.groups.len())
+        } else {
+            "12 slots".to_string()
+        };
+        if !self.menu_collapsible_heading_inner_ui(ui, heading, Some((&summary, false)), Some(closed), ctx) {
             return;
         }
         let (tab, gname, active_rows, current, moved, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.foreign);
@@ -202,7 +262,8 @@ impl App {
         };
 
         let v = ui.visuals().clone();
-        let indent = 14.0 * (depth + 1) as f32;
+        let in_detail = tab.starts_with("__detail");
+        let indent = if in_detail { 0.0 } else { 14.0 * (depth + 1) as f32 };
         let inner_w = (ui.available_width() - indent).max(160.0);
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 0, bottom: 0 })
@@ -213,8 +274,9 @@ impl App {
                         ui.label(RichText::new("Fn set:").small().color(tone::weak(&v)));
                         for (gi, g) in grid.groups.iter().enumerate() {
                             let r = ui.selectable_label(gi == active_idx, &g.short_label);
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
                             if mode_strip_idx == Some(gi) {
-                                ui.painter().rect_stroke(r.rect, 3.0_f32, egui::Stroke::new(1.5_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
+                                ui.painter().rect_stroke(r.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(&v)), egui::StrokeKind::Inside);
                                 if moved {
                                     r.scroll_to_me(None);
                                 }
@@ -222,25 +284,41 @@ impl App {
                             if r.clicked() {
                                 active_idx = gi;
                                 ui.ctx().data_mut(|d| d.insert_temp(tab_state_id, active_idx));
-                                self.focus = Focus::Items;
-                                self.item_strip = Some(ItemStrip::FnMode { fold_id: fold_id.clone(), idx: gi });
-                                self.item_head = None;
+                                if !in_detail {
+                                    self.focus = Focus::Items;
+                                    self.item_strip = Some(ItemStrip::FnMode { fold_id: fold_id.clone(), idx: gi });
+                                    self.item_head = None;
+                                }
                             }
                         }
                     });
                     ui.add_space(4.0);
                 }
                 let grp = &grid.groups[active_idx];
-                let cols: usize = if inner_w >= 460.0 { 6 } else if inner_w >= 250.0 { 3 } else { 2 };
+                let cols: usize = if inner_w >= 580.0 { 6 } else if inner_w >= 240.0 { 3 } else { 2 };
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(("fn_grid_cols", tab, gname, &fold_id)), cols));
-                // Each tile has 6 px left/right inner margin (12 px total), and cols-1 horizontal gaps of 6 px.
-                let outer_tile_w = ((inner_w - (cols.saturating_sub(1) as f32) * 6.0) / cols as f32).max(60.0);
-                let tile_w = (outer_tile_w - 12.0).max(48.0);
-                egui::Grid::new(("fn_menu_grid", tab, gname, &fold_id, active_idx, cols))
-                    .num_columns(cols)
-                    .spacing([6.0, 6.0])
-                    .show(ui, |ui| {
-                        for (row_tag, slots) in [("U", &grp.upper), ("L", &grp.lower)] {
+                // Each tile has 6 px left/right inner margin (12 px total), up to 1.5 px border stroke on each side (3 px total),
+                // and cols-1 horizontal grid gaps of 6 px, leaving 2 px rounding margin so the row never overflows `inner_w`.
+                let outer_tile_w = ((inner_w - (cols.saturating_sub(1) as f32) * 6.0 - 2.0) / cols as f32).floor().max(48.0);
+                let tile_w = (outer_tile_w - 15.0).max(34.0);
+                let min_tile_h = if cols < 6 { 44.0 } else { 36.0 };
+                for (r_idx, (row_tag, row_caption, slots)) in [
+                    ("U", "Upper row (1–6)", &grp.upper),
+                    ("L", "Lower row (1–6)", &grp.lower),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if cols < 6 {
+                        if r_idx > 0 {
+                            ui.add_space(4.0);
+                        }
+                        ui.label(RichText::new(row_caption).small().color(tone::weak(&v)));
+                    }
+                    egui::Grid::new(("fn_menu_grid", tab, gname, &fold_id, active_idx, cols, r_idx))
+                        .num_columns(cols)
+                        .spacing([6.0, 6.0])
+                        .show(ui, |ui| {
                             for (si, slot_opt) in slots.iter().enumerate() {
                                 let slot_tag = format!("{row_tag}{}", si + 1);
                                 match slot_opt {
@@ -248,11 +326,12 @@ impl App {
                                         egui::Frame::new()
                                             .fill(v.faint_bg_color)
                                             .stroke(v.widgets.noninteractive.bg_stroke)
-                                            .corner_radius(5.0)
+                                            .corner_radius(2.0)
                                             .inner_margin(egui::Margin::symmetric(6, 5))
                                             .show(ui, |ui| {
                                                 ui.set_width(tile_w);
                                                 ui.set_max_width(tile_w);
+                                                ui.set_min_height(min_tile_h);
                                                 ui.label(RichText::new(slot_tag).small().color(tone::weak(&v)));
                                                 ui.label(RichText::new("—").small().color(tone::weak(&v)));
                                             });
@@ -263,51 +342,67 @@ impl App {
                                         let edited = row.iter().any(|l| self.changed(l));
                                         let selected = Some(*row_idx) == current;
                                         let val = self.row_value(s);
+                                        let shown_val = if val.is_empty() { "—" } else { &val };
                                         let fill = if selected {
                                             tone::mix(tone::raised(&v), v.selection.bg_fill, 0.24)
                                         } else {
                                             tone::raised(&v)
                                         };
                                         let stroke = if selected {
-                                            egui::Stroke::new(1.5_f32, v.selection.stroke.color)
+                                            egui::Stroke::new(1.5_f32, tone::focus(&v))
                                         } else if edited {
                                             egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.8))
                                         } else {
                                             v.widgets.noninteractive.bg_stroke
                                         };
-                                        let resp = egui::Frame::new()
+                                        let frame_resp = egui::Frame::new()
                                             .fill(fill)
                                             .stroke(stroke)
-                                            .corner_radius(5.0)
+                                            .corner_radius(2.0)
                                             .inner_margin(egui::Margin::symmetric(6, 5))
                                             .show(ui, |ui| {
                                                 ui.set_width(tile_w);
                                                 ui.set_max_width(tile_w);
-                                                ui.set_min_height(36.0);
+                                                ui.set_min_height(min_tile_h);
                                                 ui.horizontal(|ui| {
-                                                    let tag_col = if selected { v.selection.stroke.color } else { tone::weak(&v) };
-                                                    ui.label(RichText::new(slot_tag).small().strong().color(tag_col));
+                                                    let tag_col = if selected { tone::focus(&v) } else { tone::weak(&v) };
+                                                    ui.label(RichText::new(&slot_tag).small().strong().color(tag_col));
                                                     if edited {
                                                         ui.label(RichText::new(EDIT_MARK).small().color(tone::edit(&v)));
                                                     }
                                                 });
-                                                let mut val_txt = RichText::new(if val.is_empty() { "—" } else { &val }).small();
+                                                let mut val_txt = RichText::new(shown_val).small();
                                                 if edited {
                                                     val_txt = val_txt.color(tone::edit(&v)).strong();
                                                 } else if foreign && !selected {
                                                     val_txt = val_txt.weak();
                                                 }
-                                                ui.add(egui::Label::new(val_txt).truncate().selectable(false));
+                                                ui.add(
+                                                    egui::Label::new(val_txt)
+                                                        .wrap()
+                                                        .selectable(false),
+                                                );
                                             })
-                                            .response
-                                            .interact(egui::Sense::click())
+                                            .response;
+                                        let tile_id = ui.id().with(("fn_tile", tab, gname, &fold_id, active_idx, row_tag, si));
+                                        let resp = ui.interact(frame_resp.rect, tile_id, egui::Sense::click());
+                                        let resp = crate::window::widgets::as_button(resp, &format!("{slot_tag}: {shown_val}"))
                                             .on_hover_text(format!("{}\nCurrent: {val}\nClick to choose function", s.name))
                                             .on_hover_cursor(egui::CursorIcon::PointingHand);
-                                        if resp.clicked() {
+                                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &resp);
+                                        if resp.has_focus() {
+                                            crate::window::widgets::paint_focus_ring(ui, &resp);
+                                            resp.scroll_to_me(None);
+                                        }
+                                        let activated = resp.clicked()
+                                            || (resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)));
+                                        if activated {
                                             *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
-                                            self.focus = Focus::Items;
-                                            self.item_strip = None;
-                                            self.cross_col = si % cols;
+                                            if !in_detail {
+                                                self.focus = Focus::Items;
+                                                self.item_strip = None;
+                                                self.cross_col = si % cols;
+                                            }
                                         }
                                         if selected && moved {
                                             resp.scroll_to_me(None);
@@ -321,8 +416,8 @@ impl App {
                             if slots.len() % cols != 0 {
                                 ui.end_row();
                             }
-                        }
-                    });
+                        });
+                }
                 self.menu_extra_lines_ui(ui, lines, &grid.extra_lines, depth + 1, ctx);
             });
         ui.add_space(4.0);
@@ -344,7 +439,8 @@ impl App {
         let (tab, gname, active_rows, current, moved, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.foreign);
         let fold_id = menu_rows::fold_id(path, at);
         let v = ui.visuals().clone();
-        let indent = 14.0 * (depth + 1) as f32;
+        let in_detail = tab.starts_with("__detail");
+        let indent = if in_detail { 0.0 } else { 14.0 * (depth + 1) as f32 };
         let inner_w = (ui.available_width() - indent).max(200.0);
         let dial_w = (inner_w * 0.24).clamp(80.0, 140.0);
         let slot_w = ((inner_w - dial_w - 36.0) / 3.0).clamp(72.0, 180.0);
@@ -391,10 +487,13 @@ impl App {
                                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                                     ui.selectable_label(selected, vt).on_hover_text(format!("{}\nCurrent: {val_str}\nClick to choose function", s.name))
                                 }).inner;
+                                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &resp);
                                 if resp.clicked() {
                                     *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
-                                    self.focus = Focus::Items;
-                                    self.item_strip = None;
+                                    if !in_detail {
+                                        self.focus = Focus::Items;
+                                        self.item_strip = None;
+                                    }
                                 }
                                 if selected && moved {
                                     resp.scroll_to_me(None);
@@ -435,7 +534,8 @@ impl App {
         let (tab, gname, active_rows, current, moved, editable, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.editable, ctx.foreign);
         let fold_id = menu_rows::fold_id(path, at);
         let v = ui.visuals().clone();
-        let indent = 14.0 * (depth + 1) as f32;
+        let in_detail = tab.starts_with("__detail");
+        let indent = if in_detail { 0.0 } else { 14.0 * (depth + 1) as f32 };
         let inner_w = (ui.available_width() - indent).max(200.0);
         let num_cols = if panel.has_other_col { 3 } else { 2 };
         let dial_w = (inner_w * 0.28).clamp(86.0, 150.0);
@@ -458,10 +558,23 @@ impl App {
                         let mut chk = separated;
                         let can_toggle = editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
                         let edited = active_rows[sep_ri].iter().any(|l| self.changed(l));
+                        let sep_sel = ctx.current == Some(sep_ri);
                         ui.horizontal_wrapped(|ui| {
                             let lbl = if edited { format!("{EDIT_MARK} Separate M mode and other modes") } else { "Separate M mode and other modes".to_string() };
-                            let resp = ui.add_enabled(can_toggle, egui::Checkbox::new(&mut chk, lbl))
-                                .on_hover_text("When checked, dials can be customized differently in M mode vs P/A/S modes.");
+                            let resp = egui::Frame::new()
+                                .fill(if sep_sel { v.selection.bg_fill } else { egui::Color32::TRANSPARENT })
+                                .corner_radius(2.0)
+                                .inner_margin(egui::Margin::symmetric(4, 1))
+                                .show(ui, |ui| {
+                                    let rt = if sep_sel { RichText::new(lbl).color(tone::chosen_text(&v)).strong() } else { RichText::new(lbl) };
+                                    ui.add_enabled(can_toggle, egui::Checkbox::new(&mut chk, rt))
+                                        .on_hover_text("When checked, dials can be customized differently in M mode vs P/A/S modes.")
+                                })
+                                .inner;
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &resp);
+                            if sep_sel && ctx.moved {
+                                resp.scroll_to_me(None);
+                            }
                             if resp.changed() {
                                 ctx.actions.push(Action::Set(self.target, s.slot(), if chk { on_v } else { off_v }));
                                 *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
@@ -520,10 +633,13 @@ impl App {
                                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                                 ui.selectable_label(selected, vt).on_hover_text(hover)
                             }).inner;
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &resp);
                             if resp.clicked() {
                                 *pick_item = Some((s.name.clone(), s.key.clone()));
-                                app.focus = Focus::Items;
-                                app.item_strip = None;
+                                if !in_detail {
+                                    app.focus = Focus::Items;
+                                    app.item_strip = None;
+                                }
                             }
                             if selected && moved {
                                 resp.scroll_to_me(None);
@@ -556,7 +672,8 @@ impl App {
         ctx: &mut MenuPanelCtx<'_>,
     ) {
         let HeadingSpec { depth, path, at, .. } = heading;
-        if !self.menu_collapsible_heading_ui(ui, heading, ctx) {
+        let summary = format!("{} controls", panel.controls.len());
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some((&summary, false)), ctx) {
             return;
         }
         let (tab, gname, active_rows, current, moved, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.foreign);
@@ -589,7 +706,8 @@ impl App {
         };
 
         let v = ui.visuals().clone();
-        let indent = 14.0 * (depth + 1) as f32;
+        let in_detail = tab.starts_with("__detail");
+        let indent = if in_detail { 0.0 } else { 14.0 * (depth + 1) as f32 };
         let inner_w = (ui.available_width() - indent).max(160.0);
         let col1_w = (inner_w * 0.44).clamp(110.0, 220.0);
         let col2_w = (inner_w - col1_w - 14.0).max(90.0);
@@ -601,8 +719,9 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("Surface:").small().color(tone::weak(&v)));
                         let r_all = ui.selectable_label(active_surf.is_none(), format!("All ({})", panel.controls.len()));
+                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r_all);
                         if surf_strip_idx == Some(0) {
-                            ui.painter().rect_stroke(r_all.rect, 3.0_f32, egui::Stroke::new(1.5_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
+                            ui.painter().rect_stroke(r_all.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(&v)), egui::StrokeKind::Inside);
                             if moved {
                                 r_all.scroll_to_me(None);
                             }
@@ -610,14 +729,17 @@ impl App {
                         if r_all.clicked() {
                             active_surf = None;
                             ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
-                            self.focus = Focus::Items;
-                            self.item_strip = Some(ItemStrip::CustomKeySurface { fold_id: fold_id.clone(), idx: 0 });
-                            self.item_head = None;
+                            if !in_detail {
+                                self.focus = Focus::Items;
+                                self.item_strip = Some(ItemStrip::CustomKeySurface { fold_id: fold_id.clone(), idx: 0 });
+                                self.item_head = None;
+                            }
                         }
                         for (pi, &(sf, n)) in populated.iter().enumerate() {
                             let r = ui.selectable_label(active_surf == Some(sf), format!("{} ({n})", sf.label()));
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
                             if surf_strip_idx == Some(1 + pi) {
-                                ui.painter().rect_stroke(r.rect, 3.0_f32, egui::Stroke::new(1.5_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
+                                ui.painter().rect_stroke(r.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(&v)), egui::StrokeKind::Inside);
                                 if moved {
                                     r.scroll_to_me(None);
                                 }
@@ -625,9 +747,11 @@ impl App {
                             if r.clicked() {
                                 active_surf = Some(sf);
                                 ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
-                                self.focus = Focus::Items;
-                                self.item_strip = Some(ItemStrip::CustomKeySurface { fold_id: fold_id.clone(), idx: 1 + pi });
-                                self.item_head = None;
+                                if !in_detail {
+                                    self.focus = Focus::Items;
+                                    self.item_strip = Some(ItemStrip::CustomKeySurface { fold_id: fold_id.clone(), idx: 1 + pi });
+                                    self.item_head = None;
+                                }
                             }
                         }
                     });
@@ -656,6 +780,7 @@ impl App {
                                 ui.selectable_label(selected, name_rt)
                                     .on_hover_text(&s.name)
                             }).inner;
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r1);
                             let val_str = self.row_value(s);
                             let mut val_rt = RichText::new(&val_str);
                             if edited {
@@ -669,10 +794,13 @@ impl App {
                                 ui.selectable_label(selected, val_rt)
                                     .on_hover_text(&val_str)
                             }).inner;
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r2);
                             if r1.clicked() || r2.clicked() {
                                 *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
-                                self.focus = Focus::Items;
-                                self.item_strip = None;
+                                if !in_detail {
+                                    self.focus = Focus::Items;
+                                    self.item_strip = None;
+                                }
                             }
                             if selected && moved {
                                 r1.scroll_to_me(None);
@@ -718,7 +846,7 @@ impl App {
                 ui.label(RichText::new("Surface:").small().color(tone::weak(&v)));
                 let r_all = ui.selectable_label(active_surf.is_none(), format!("All ({})", matrix.rows.len()));
                 if cross_strip_idx == Some(0) {
-                    ui.painter().rect_stroke(r_all.rect, 3.0_f32, egui::Stroke::new(1.5_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
+                    ui.painter().rect_stroke(r_all.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(&v)), egui::StrokeKind::Inside);
                     if moved {
                         r_all.scroll_to_me(None);
                     }
@@ -733,7 +861,7 @@ impl App {
                 for (pi, &(sf, n)) in populated.iter().enumerate() {
                     let r = ui.selectable_label(active_surf == Some(sf), format!("{} ({n})", sf.label()));
                     if cross_strip_idx == Some(1 + pi) {
-                        ui.painter().rect_stroke(r.rect, 3.0_f32, egui::Stroke::new(1.5_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
+                        ui.painter().rect_stroke(r.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(&v)), egui::StrokeKind::Inside);
                         if moved {
                             r.scroll_to_me(None);
                         }
@@ -751,7 +879,7 @@ impl App {
             let cb_idx = filter_count - 1;
             let cb = ui.checkbox(&mut diff_only, format!("Only differences ({})", matrix.diff_count));
             if cross_strip_idx == Some(cb_idx) {
-                ui.painter().rect_stroke(cb.rect.expand(1.5_f32), 3.0_f32, egui::Stroke::new(1.5_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(cb.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(&v)), egui::StrokeKind::Inside);
                 if moved {
                     cb.scroll_to_me(None);
                 }

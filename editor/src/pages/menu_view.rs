@@ -15,6 +15,15 @@ pub(crate) struct HeadingSpec<'a> {
     pub(crate) at: &'a [i64],
 }
 
+/// Layout spec for rendering a multi-part `CustomEntry` as one Master–Detail summary row inside the middle `Items` grid.
+#[derive(Clone, Copy)]
+pub(crate) struct SummaryRowSpec {
+    pub(crate) col1_min_w: f32,
+    pub(crate) col1_cap: f32,
+    pub(crate) row_h: f32,
+    pub(crate) edited: bool,
+}
+
 /// Shared rendering state passed to custom camera-layout menu panel builders and cell helpers.
 pub(crate) struct MenuPanelCtx<'a> {
     pub(crate) tab: &'a str,
@@ -30,6 +39,23 @@ pub(crate) struct MenuPanelCtx<'a> {
     pub(crate) pick_item: &'a mut Option<(String, String)>,
     pub(crate) pick_line: &'a mut Option<usize>,
     pub(crate) pick_norec: &'a mut Option<(String, usize, i64)>,
+    pub(crate) pick_head: &'a mut Option<Vec<String>>,
+    pub(crate) summary_row: Option<SummaryRowSpec>,
+}
+
+pub(super) struct HeadingDetailCtx<'a> {
+    pub(super) tab: &'a str,
+    pub(super) gname: &'a str,
+    pub(super) label: &'a str,
+    pub(super) active_rows: &'a [Vec<Setting>],
+    pub(super) lines: &'a [Line],
+    pub(super) def_names: &'a [String],
+    pub(super) rec_media_iq: Option<&'a Setting>,
+    pub(super) editable: bool,
+    pub(super) foreign: bool,
+    pub(super) clean_mode: bool,
+    pub(super) only_changed: bool,
+    pub(super) actions: &'a mut Vec<Action>,
 }
 
 struct ItemsNavCtx<'a> {
@@ -59,7 +85,6 @@ struct DrilledFamilyCtx<'a> {
 /// (`Line::Screen`): an orientation grid, a rail entry's label with the pane's rows under it, and the head of the also-kept section.
 enum Item {
     Line(usize),
-    Orientations(String, usize, usize),
     Pane(String, usize),
     Member(usize, usize),
     Also(usize, usize, Vec<String>),
@@ -562,6 +587,7 @@ pub(crate) enum CustomBlock {
     Disp(usize, crate::pages::checklists::DispBlock),
     PlaybackFilter(usize, crate::pages::checklists::PlaybackFilterBlock),
     ImageQuality(usize, Box<crate::pages::image_quality::ImageQualityBlock>),
+    RecMedia(usize, crate::pages::image_quality::RecMediaBlock),
     CodecSettings(usize, crate::pages::image_quality::CodecSettingsBlock),
     TimeCodeUserBit(usize, crate::pages::camera_panels::TimeCodeUserBitBlock),
     IntervalBulb(usize, crate::pages::camera_panels::IntervalBulbBlock),
@@ -587,6 +613,7 @@ impl CustomBlock {
             | Self::Disp(e, _)
             | Self::PlaybackFilter(e, _)
             | Self::ImageQuality(e, _)
+            | Self::RecMedia(e, _)
             | Self::CodecSettings(e, _)
             | Self::TimeCodeUserBit(e, _)
             | Self::IntervalBulb(e, _)
@@ -618,6 +645,7 @@ impl CustomBlock {
             Self::FilePreview(_, fp) => fp.items.iter().any(|it| matches!(it, crate::pages::camera_panels::FilePreviewItem::Row(i) if *i == row_idx)),
             Self::CopyForm(_, cf) => cf.contains_row(row_idx),
             Self::Brightness(_, br) => br.setup_idx == row_idx || br.manual_idx == row_idx,
+            Self::RecMedia(_, rm) => rm.row_indices.contains(&row_idx),
             _ => false,
         }
     }
@@ -668,6 +696,8 @@ pub(crate) fn detect_custom_entry(
         CustomBlock::FocusAreaLimit(end_li, fal)
     } else if let Some((end_li, iq)) = crate::pages::image_quality::image_quality_block(lines, active_rows, def_names, rec_media_iq.cloned(), li) {
         CustomBlock::ImageQuality(end_li, Box::new(iq))
+    } else if let Some((end_li, rm)) = crate::pages::image_quality::rec_media_block(lines, active_rows, li) {
+        CustomBlock::RecMedia(end_li, rm)
     } else if let Some((end_li, cb)) = crate::pages::image_quality::codec_settings_block(lines, active_rows, def_names, li) {
         CustomBlock::CodecSettings(end_li, cb)
     } else if let Some((end_li, panel)) = crate::pages::customize::custom_key_panel(lines, active_rows, li) {
@@ -711,12 +741,22 @@ pub(crate) const PANE_FOCUS_BAR_H: f32 = 2.0;
 pub(crate) const PANE_FOCUS_GAP: f32 = 8.0;
 
 /// Responsive default, min, and max widths for the right `Detail` inspector pane:
-/// defaults to ~50% of remaining workspace (`380..=520` pt comfortable measure), leaving
+/// defaults to ~50% of remaining workspace (`400..=640` pt comfortable measure), leaving
 /// room for the center `Items` list, while letting users drag wider up to `max_w`.
+#[cfg(test)]
 pub(crate) fn detail_panel_bounds(avail: f32, saved: Option<f32>) -> (f32, f32, f32) {
-    let min_w = 300.0_f32.min((avail - 220.0).max(220.0));
+    detail_panel_bounds_fit(avail, saved, None)
+}
+
+/// Right `Detail` inspector bounds, optionally sized around the camera-wide widest middle `Items` pane (`widest_mid`).
+pub(crate) fn detail_panel_bounds_fit(avail: f32, saved: Option<f32>, widest_mid: Option<f32>) -> (f32, f32, f32) {
+    let min_w = 340.0_f32.min((avail - 220.0).max(220.0));
     let max_w = (avail - 260.0).max(min_w);
-    let auto_w = (avail * 0.50).clamp(380.0, 520.0).clamp(min_w, max_w);
+    let auto_w = match widest_mid.filter(|w| w.is_finite() && *w > 0.0) {
+        Some(mid_w) => (avail - mid_w).clamp(340.0, 640.0),
+        None => (avail * 0.50).clamp(400.0, 640.0),
+    }
+    .clamp(min_w, max_w);
     let default_w = saved.filter(|w| w.is_finite() && *w > 0.0).unwrap_or(auto_w).clamp(min_w, max_w);
     (default_w, min_w, max_w)
 }
@@ -725,11 +765,7 @@ enum ItemsNavStop {
     CrossView(usize),
     CrossFilter(usize),
     CrossRow { row_indices: Vec<Option<usize>> },
-    FnMode { fold_id: Vec<String>, count: usize },
-    FnTile { slots: Vec<Option<usize>> },
-    CustomKeySurface { fold_id: Vec<String>, count: usize },
     Row { row_idx: usize, line_idx: Option<usize> },
-    ExternalSetting { name: String, key: String },
     NoRecord { label: String, depth: usize, at: i64 },
     Heading(Vec<String>),
 }
@@ -800,7 +836,7 @@ impl App {
         }
         let (label, hover) = (self.schema.camera.text.menus_label().to_string(), self.schema.camera.text.menus_hover().to_string());
         let now = self.menu_shown();
-        let menu_focused = self.focus == Focus::Tabs && self.nav_rail.menu_bar_focus;
+        let menu_focused = self.workspace_pane_focused(ui.ctx(), Focus::Tabs) && self.nav_rail.menu_bar_focus;
         let scroll_menu_focus = menu_focused
             && ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::new("tabs_scroll_focus")).unwrap_or(false));
         let mut pick = None;
@@ -809,14 +845,11 @@ impl App {
             ui.label(RichText::new(label).strong()).on_hover_text(&hover);
             for (i, (name, shown_label, tip)) in menus.iter().enumerate() {
                 let is_now = now.as_deref() == Some(name.as_str());
-                let r = ui.selectable_label(is_now, shown_label).on_hover_text(if tip.is_empty() { &hover } else { tip });
-                if menu_focused && is_now {
-                    ui.painter().rect_stroke(
-                        r.rect.expand(1.5),
-                        3.0,
-                        egui::Stroke::new(1.5_f32, ui.visuals().selection.stroke.color),
-                        egui::StrokeKind::Outside,
-                    );
+                let r = crate::window::widgets::toolbar_toggle_button(ui, is_now, shown_label, None)
+                    .on_hover_text(if tip.is_empty() { &hover } else { tip });
+                self.top_row2_ids.borrow_mut().push(r.id);
+                if (menu_focused && is_now) || (r.has_focus() && self.top_bar_focus.is_some()) {
+                    crate::window::widgets::paint_focus_ring(ui, &r);
                     if scroll_menu_focus {
                         r.scroll_to_me(None);
                     }
@@ -837,6 +870,15 @@ impl App {
         }
     }
 
+    /// Returns `true` when `pane` is the single active workspace pane receiving bright accent focus
+    /// (never when a modal, popup/dropdown menu, or roving top-bar focus is active).
+    pub(crate) fn workspace_pane_focused(&self, ctx: &egui::Context, pane: Focus) -> bool {
+        !self.modal_open()
+            && !self.any_popup_or_menu_open(ctx)
+            && self.top_bar_focus.is_none()
+            && self.focus == pane
+    }
+
     /// Reserve a fixed top strip for a pane's focus bar and paint a crisp 2 px accent rule when active,
     /// keeping column headings at a consistent y-offset with clear breathing room above the text.
     pub(crate) fn pane_focus_bar(ui: &mut egui::Ui, focused: bool) {
@@ -844,27 +886,27 @@ impl App {
         let x_range = ui.max_rect().x_range();
         if focused {
             let bar = egui::Rect::from_x_y_ranges(x_range, top..=(top + PANE_FOCUS_BAR_H));
-            ui.painter().rect_filled(bar, 1.0, ui.visuals().selection.stroke.color);
+            ui.painter().rect_filled(bar, 1.0, tone::focus(ui.visuals()));
         }
         ui.add_space(PANE_FOCUS_BAR_H + PANE_FOCUS_GAP);
     }
 
-    /// Apply muted selection visuals inside inactive panes while keeping widget IDs intact.
+    /// Apply neutral grey breadcrumb selection visuals inside inactive panes while keeping widget IDs intact.
     pub(crate) fn with_muted_selection<R>(ui: &mut egui::Ui, focused: bool, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
         if focused {
             return body(ui);
         }
         let prev = ui.visuals().selection;
         let v = ui.visuals().clone();
-        ui.visuals_mut().selection.bg_fill = tone::boxed(&v);
-        ui.visuals_mut().selection.stroke = egui::Stroke::new(1.0_f32, v.text_color());
+        ui.visuals_mut().selection.bg_fill = tone::muted_chosen(&v);
+        ui.visuals_mut().selection.stroke = egui::Stroke::new(1.0_f32, tone::muted_chosen_text(&v));
         let out = body(ui);
         ui.visuals_mut().selection = prev;
         out
     }
 
     /// Finder-column-style pane framing: reserves clear top space for the 2 px active rule and renders
-    /// full accent selection when focused, or muted neutral grey selection when inactive.
+    /// full accent selection when focused, or calm neutral grey breadcrumb selection when inactive.
     pub(crate) fn with_pane_focus<R>(ui: &mut egui::Ui, focused: bool, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
         Self::pane_focus_bar(ui, focused);
         Self::with_muted_selection(ui, focused, body)
@@ -1064,9 +1106,9 @@ impl App {
                 self.item_strip = None;
                 self.items_has_grid_row.set(false);
             }
-            Self::pane_focus_bar(ui, self.focus == Focus::Tabs);
+            Self::pane_focus_bar(ui, self.workspace_pane_focused(ui.ctx(), Focus::Tabs));
         }
-        let focused = self.focus == Focus::Tabs;
+        let focused = self.workspace_pane_focused(ui.ctx(), Focus::Tabs);
         let list_focused = focused && !self.nav_rail.menu_bar_focus;
         let scroll_tabs_focus = list_focused
             && ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::new("tabs_scroll_focus")).unwrap_or(false));
@@ -1083,15 +1125,14 @@ impl App {
                     let my_menu = self.schema.camera.text.my_menu_name().to_string();
                     let mut go = None;
                     Self::with_muted_selection(ui, list_focused, |ui| {
-                        for e in &entries {
+                        for e in entries.iter().filter(|e| e.key != BarKey::All) {
                             let selected = self.shows_entry(&e.key);
                             let text = match (&e.key, e.count) {
-                                (BarKey::All | BarKey::Tab(_), Some(n)) => format!("{}  ({n})", e.label),
+                                (BarKey::Tab(_), Some(n)) => format!("{}  ({n})", e.label),
                                 _ => e.label.clone(),
                             };
                             let hover = match &e.key {
                                 BarKey::MyMenu => format!("places and settings edited in {my_menu}"),
-                                BarKey::All => "edited settings across all tabs".to_string(),
                                 _ => "settings edited in this tab".to_string(),
                             };
                             let clicked = self.bar_entry_ui(ui, e, text, selected, false, &hover);
@@ -1121,7 +1162,10 @@ impl App {
                             self.item_strip = None;
                             self.items_has_grid_row.set(false);
                             self.view = View::Main;
-                            self.focus = Focus::Tabs;
+                            self.focus = Focus::Items;
+                            self.main_row_idx = None;
+                            self.ensure_single_pane_selection();
+                            self.dismiss_rail_flyouts();
                         }
                         Some(BarKey::MyMenu) => {
                             self.nav_record_before_change();
@@ -1137,11 +1181,14 @@ impl App {
                             self.item_strip = None;
                             self.items_has_grid_row.set(false);
                             self.view = View::Tab(t);
-                            self.focus = Focus::Groups;
-                            self.nav_rail.kbd_expand_tabs = false;
-                            self.nav_rail.hover_expand_tabs = false;
-                            if self.groups_rail_mode(ui.ctx()) == RailMode::AutoExpand {
-                                self.nav_rail.kbd_expand_groups = true;
+                            if self.nav_rail.hover_expand_tabs {
+                                self.focus = Focus::Tabs;
+                            } else {
+                                self.focus = Focus::Groups;
+                                self.nav_rail.kbd_expand_tabs = false;
+                                if self.groups_rail_mode(ui.ctx()) == RailMode::AutoExpand {
+                                    self.nav_rail.kbd_expand_groups = true;
+                                }
                             }
                         }
                         None => {}
@@ -1160,6 +1207,7 @@ impl App {
                     let rec_pages = self.expert_record_pages();
                     let util_col = egui::Color32::from_rgb(98, 108, 124);
                     let mut special_go: Option<View> = None;
+                    let mut all_clicked = false;
                     Self::with_muted_selection(ui, list_focused, |ui| {
                         let util_row = |ui: &mut egui::Ui, icon: RailIcon, sel: bool, text: String, tip: Option<&str>| -> bool {
                             let row_w = ui.available_width().max(28.0);
@@ -1174,6 +1222,20 @@ impl App {
                         };
                         if has_search && util_row(ui, RailIcon::Sliders, self.view == View::Search, format!("Search results ({search_hits})"), Some("Return to your active search results")) {
                             special_go = Some(View::Search);
+                        }
+                        if let Some(e) = entries.iter().find(|e| e.key == BarKey::All) {
+                            let all_sel = self.view == View::All;
+                            let all_text = match e.count {
+                                Some(n) => format!("{}  ({n})", e.label),
+                                None => e.label.clone(),
+                            };
+                            let clicked = self.bar_entry_ui(ui, e, all_text, all_sel, false, "edited settings across all tabs");
+                            if all_sel && scroll_tabs_focus {
+                                ui.scroll_to_cursor(None);
+                            }
+                            if clicked {
+                                all_clicked = true;
+                            }
                         }
                         if has_mem && util_row(ui, RailIcon::Memories, self.view == View::Memories, mem_title, Some(mem_hover)) {
                             special_go = Some(View::Memories);
@@ -1190,7 +1252,15 @@ impl App {
                             }
                         }
                     });
-                    if let Some(v) = special_go {
+                    if all_clicked {
+                        self.nav_rail.menu_bar_focus = false;
+                        self.nav_record_before_change();
+                        self.sub_view = None;
+                        self.item_strip = None;
+                        self.items_has_grid_row.set(false);
+                        self.view = View::All;
+                        self.focus = Focus::Items;
+                    } else if let Some(v) = special_go {
                         self.nav_rail.menu_bar_focus = false;
                         self.item_strip = None;
                         self.items_has_grid_row.set(false);
@@ -1252,7 +1322,7 @@ impl App {
         {
             self.focus = Focus::Tabs;
         }
-        Self::pane_focus_bar(ui, self.focus == Focus::Tabs);
+        Self::pane_focus_bar(ui, self.workspace_pane_focused(ui.ctx(), Focus::Tabs));
         let mut next_mode: Option<RailMode> = None;
         self.rail_open_header(ui, "Menu", ui.visuals().strong_text_color(), true, &mut next_mode);
         Self::rail_separator_strip(ui);
@@ -1265,8 +1335,11 @@ impl App {
                     self.cmp_mem.compare_entry = BarKey::All;
                 }
                 let mut go = None;
-                Self::with_muted_selection(ui, self.focus == Focus::Tabs, |ui| {
-                    for e in &entries {
+                Self::with_muted_selection(ui, self.workspace_pane_focused(ui.ctx(), Focus::Tabs), |ui| {
+                    for (idx, e) in entries.iter().enumerate() {
+                        if idx > 0 && e.key == BarKey::All {
+                            Self::rail_divider_strip(ui);
+                        }
                         let selected = e.key == self.compare_key();
                         let text = format!("{}  ({})", e.label, e.count.unwrap_or_default());
                         if self.bar_entry_ui(ui, e, text, selected, true, "rows that differ between the columns") {
@@ -1286,18 +1359,18 @@ impl App {
         }
     }
 
-    /// All visible sidebar views in Edit mode in visual top-to-bottom order (Menu entries + Search + Memories + All edits + Expert record pages + FTP Settings).
+    /// All visible sidebar views in Edit mode in visual top-to-bottom order (camera Menu entries + Search + All settings + Memories + All edits + Expert record pages + FTP Settings).
     pub(crate) fn edit_sidebar_views(&self) -> Vec<View> {
         let mut out = Vec::new();
         if self.doc.is_some() {
             let menu = self.menu_shown();
             for k in self.bar_keys(false, self.target, menu.as_deref(), &self.search, self.only_changed) {
-                out.push(match k {
-                    BarKey::All => View::All,
-                    BarKey::Main => View::Main,
-                    BarKey::MyMenu => View::MyMenu,
-                    BarKey::Tab(t) => View::Tab(t),
-                });
+                match k {
+                    BarKey::All => {}
+                    BarKey::Main => out.push(View::Main),
+                    BarKey::MyMenu => out.push(View::MyMenu),
+                    BarKey::Tab(t) => out.push(View::Tab(t)),
+                }
             }
             if !self.search.trim().is_empty() {
                 out.push(View::Search);
@@ -1333,10 +1406,10 @@ impl App {
             && !matches!(self.view, View::Tab(_) | View::All | View::Main | View::MyMenu);
         if no_doc
             || self.modal_open()
+            || self.top_bar_focus.is_some()
             || (self.focus != Focus::Tabs && !single_content_edit)
             || typing(ctx)
-            || ctx.memory(|m| m.any_popup_open())
-            || ctx.is_context_menu_open()
+            || self.any_popup_or_menu_open(ctx)
             || (self.mode == Mode::Compare && self.cmp_mem.compare_records)
         {
             return;
@@ -1372,6 +1445,18 @@ impl App {
                 let menus: Vec<String> = self.menus().iter().map(|m| m.name.clone()).collect();
                 if !menus.is_empty() {
                     let cur = self.menu_shown().and_then(|m| menus.iter().position(|x| x == &m)).unwrap_or(0);
+                    if right && cur + 1 >= menus.len() && !self.top_row2_ids.borrow().is_empty() {
+                        self.nav_rail.menu_bar_focus = false;
+                        let r2_len = self.top_row2_ids.borrow().len();
+                        self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Tabs);
+                        if r2_len > menus.len() {
+                            if let Some(mut tb) = self.top_bar_focus {
+                                tb.idx = menus.len();
+                                self.top_bar_focus = Some(tb);
+                            }
+                        }
+                        return;
+                    }
                     let next_i = if right {
                         (cur + 1).min(menus.len() - 1)
                     } else {
@@ -1381,16 +1466,16 @@ impl App {
                     self.set_menu(&next_m);
                     self.cmp_mem.diff_cursor = None;
                     self.cmp_mem.cmp_head = None;
-                    self.keep_focus(ctx);
+                    self.keep_or_release_top_mode_focus(ctx);
                     ctx.data_mut(|d| d.insert_temp(egui::Id::new("tabs_scroll_focus"), true));
                 }
             } else if down {
                 self.nav_rail.menu_bar_focus = false;
-                self.keep_focus(ctx);
+                self.keep_or_release_top_mode_focus(ctx);
                 ctx.data_mut(|d| d.insert_temp(egui::Id::new("tabs_scroll_focus"), true));
             } else if up {
-                self.keep_focus(ctx);
-                ctx.data_mut(|d| d.insert_temp(egui::Id::new("tabs_scroll_focus"), true));
+                self.nav_rail.menu_bar_focus = false;
+                self.enter_top_bar(ctx, TopBarRow::Row1, Focus::Tabs);
             }
             return;
         }
@@ -1402,14 +1487,18 @@ impl App {
         });
         let step = if down { 1 } else if up { -1 } else { return };
         self.focus = Focus::Tabs;
-        self.keep_focus(ctx);
+        self.keep_or_release_top_mode_focus(ctx);
         ctx.data_mut(|d| d.insert_temp(egui::Id::new("tabs_scroll_focus"), true));
         match self.mode {
             Mode::Edit => {
                 let views = self.edit_sidebar_views();
                 let pos = views.iter().position(|v| v == &self.view);
-                if step < 0 && pos == Some(0) && has_menus {
-                    self.nav_rail.menu_bar_focus = true;
+                if step < 0 && pos == Some(0) {
+                    if has_menus {
+                        self.nav_rail.menu_bar_focus = true;
+                    } else {
+                        self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Tabs);
+                    }
                     return;
                 }
                 let next = match pos {
@@ -1431,8 +1520,12 @@ impl App {
                 let keys = self.bar_keys(true, 0, cmp_menu.as_deref(), &self.search, false);
                 let now = self.compare_key();
                 let pos = keys.iter().position(|k| k == &now);
-                if step < 0 && pos == Some(0) && has_menus {
-                    self.nav_rail.menu_bar_focus = true;
+                if step < 0 && pos == Some(0) {
+                    if has_menus {
+                        self.nav_rail.menu_bar_focus = true;
+                    } else {
+                        self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Tabs);
+                    }
                     return;
                 }
                 let next = match pos {
@@ -1685,6 +1778,34 @@ impl App {
         id
     }
 
+    /// True when `s` is a secondary stored-data record belonging to `AF Area Registration`
+    /// (orientation tables, registered spot/zone/custom/tracking box coordinates, status flags)
+    /// that should stay out of the middle `Items` pane in clean mode across all 16 cameras and
+    /// appear in the right `Detail` inspector instead.
+    pub(crate) fn is_af_registration_stored_data_row(s: &Setting) -> bool {
+        let low = s.name.to_ascii_lowercase();
+        if s.row.first().map(String::as_str) == Some("AF Area Registration") {
+            return low != "af area registration";
+        }
+        if s.row.first().map(String::as_str) == Some("Focus Area") {
+            return low.contains("(af area reg.")
+                || low.starts_with("registered af area")
+                || low.starts_with("af area registration");
+        }
+        false
+    }
+
+    /// True when any stored companion record for `AF Area Registration` is edited in `target`.
+    pub(crate) fn af_registration_companion_changed(&self, target: usize) -> bool {
+        let Some(doc) = &self.doc else { return false };
+        self.schema.settings.iter().any(|x| {
+            kept_in(x, target)
+                && (Self::is_af_registration_stored_data_row(x)
+                    || (x.row.is_empty() && x.name.starts_with("AF Area Registration")))
+                && Self::setting_changed_in(doc, target, x)
+        })
+    }
+
     /// What the items column draws: the group's lines a fold leaves shown, and under each screen's line its rail
     /// entries' labels with their panes' rows (`menu_rows::screen_panes`), then its also-kept section's head
     /// (`menu_rows::also_kept`) and, while it is open, its rows too.
@@ -1696,45 +1817,16 @@ impl App {
             let low = s.name.to_ascii_lowercase();
             low.contains("contrast-detect") || low.contains("contrast detect")
         };
-        let af_reg_rows = if clean { self.collect_orientation_rows("AF Area Registration", self.target, false) } else { Vec::new() };
-        let af_reg_keys: std::collections::HashSet<&str> = af_reg_rows.iter()
-            .flat_map(|(_, cols)| cols.iter().flatten().map(|x| x.key.as_str()))
-            .collect();
-        let mut skip_af_reg_depth: Option<usize> = None;
 
         for (li, l) in lines.iter().enumerate() {
             if hidden[li] {
                 continue;
             }
-            if let Some(d) = skip_af_reg_depth {
-                match l {
-                    Line::Row { index, depth } if *depth > d => {
-                        if af_reg_keys.contains(rows[*index][0].key.as_str()) {
-                            continue;
-                        }
-                    }
-                    Line::Row { depth, .. } | Line::Heading { depth, .. } | Line::Screen { depth, .. } | Line::NoRecord { depth, .. }
-                        if *depth <= d => skip_af_reg_depth = None,
-                    Line::More | Line::Mode(_) => skip_af_reg_depth = None,
-                    _ => {}
-                }
-            }
             out.push(Item::Line(li));
-            if let Line::Row { index, depth } = l {
-                if clean
-                    && !af_reg_rows.is_empty()
-                    && rows[*index][0].row.first().map(String::as_str) == Some("AF Area Registration")
-                    && menu_rows::own_row_fold_id(lines, rows, li)
-                        .is_some_and(|fid| !self.folded.contains(&Self::fold_key(tab, group, &fid)))
-                {
-                    out.push(Item::Orientations("AF Area Registration".to_string(), depth + 1, *index));
-                    skip_af_reg_depth = Some(*depth);
-                }
-                continue;
-            }
             let Line::Screen { index, depth } = l else { continue };
             let s = &rows[*index][0];
-            let screen_open = self.folded.contains(&Self::fold_key(tab, group, &Self::screen_id(s)));
+            let screen_open = (!clean || show_hidden)
+                && self.folded.contains(&Self::fold_key(tab, group, &Self::screen_id(s)));
             if !screen_open {
                 continue;
             }
@@ -1746,15 +1838,13 @@ impl App {
             let orient_keys: std::collections::HashSet<&str> = orient_rows.iter()
                 .flat_map(|(_, cols)| cols.iter().flatten().map(|x| x.key.as_str()))
                 .collect();
-            if !orient_rows.is_empty() {
-                out.push(Item::Orientations("Focus Area".to_string(), depth + 1, *index));
-            }
             let keep_screen_row = |i: usize| -> bool {
                 if !clean {
                     return true;
                 }
                 let x = &rows[i][0];
-                !orient_keys.contains(x.key.as_str()) && (show_hidden || (!x.expert && !is_contrast_dup(x)))
+                !orient_keys.contains(x.key.as_str())
+                    && (show_hidden || (!x.expert && !is_contrast_dup(x) && !Self::is_af_registration_stored_data_row(x)))
             };
             for pane in menu_rows::screen_panes(s, rows) {
                 let kept: Vec<usize> = pane.rows.into_iter().filter(|&i| keep_screen_row(i)).collect();
@@ -1805,54 +1895,6 @@ impl App {
         out
     }
 
-    fn layout_switch_ltr(&self, ui: &mut egui::Ui, set_flat: &mut Option<bool>) {
-        let flat = self.prefs.flat_list;
-        if ui.selectable_label(!flat, "As on the camera")
-            .on_hover_text("The rows in the camera's order, each submenu's rows indented under it, as the camera's menu lists them")
-            .clicked()
-        {
-            *set_flat = Some(false);
-        }
-        if ui.selectable_label(flat, "Flat list")
-            .on_hover_text("Every setting of the group in one list")
-            .clicked()
-        {
-            *set_flat = Some(true);
-        }
-    }
-
-    fn layout_switch_rtl(&self, ui: &mut egui::Ui, set_flat: &mut Option<bool>) {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let flat = self.prefs.flat_list;
-            if ui.selectable_label(flat, "Flat list")
-                .on_hover_text("Every setting of the group in one list")
-                .clicked()
-            {
-                *set_flat = Some(true);
-            }
-            if ui.selectable_label(!flat, "As on the camera")
-                .on_hover_text("The rows in the camera's order, each submenu's rows indented under it, as the camera's menu lists them")
-                .clicked()
-            {
-                *set_flat = Some(false);
-            }
-        });
-    }
-
-    /// Place the layout switch right-aligned when enough horizontal space remains, falling back to a wrapped row
-    /// underneath when the container is narrow or the header title/controls use the width.
-    fn layout_switch_in_header(&self, ui: &mut egui::Ui, set_flat: &mut Option<bool>) -> bool {
-        if !self.places() {
-            return true;
-        }
-        if ui.available_width() >= 220.0 {
-            self.layout_switch_rtl(ui, set_flat);
-            true
-        } else {
-            false
-        }
-    }
-
     /// Effective 3-mode setting for the left Menu (`Tabs`) column (`None` defaults to `PinnedOpen` on `>= 1440 pt`, else `PinnedCollapsed`).
     pub(crate) fn tabs_rail_mode(&self, ctx: &egui::Context) -> RailMode {
         match self.prefs.tabs_rail_mode {
@@ -1877,6 +1919,24 @@ impl App {
         }
     }
 
+    /// Whether the viewport is wide enough (`>= 1100 pt`) for `AutoExpand` left rails to push inline
+    /// instead of floating over the middle pane.
+    pub(crate) fn rail_responsive_push(&self, ctx: &egui::Context) -> bool {
+        ctx.screen_rect().width() >= GROUPS_RAIL_AUTO_BREAKPOINT
+    }
+
+    /// Whether the left Menu (`Tabs`) column currently occupies full inline width (either `PinnedOpen`,
+    /// or `AutoExpand` expanded on a wide viewport `>= 1100 pt`).
+    pub(crate) fn tabs_inline_open(&self, ctx: &egui::Context) -> bool {
+        self.tabs_rail_docked_open(ctx) || (self.rail_responsive_push(ctx) && self.tabs_flyout_open(ctx))
+    }
+
+    /// Whether the left Subgroups (`Groups`) column currently occupies full inline width (either `PinnedOpen`,
+    /// or `AutoExpand` expanded on a wide viewport `>= 1100 pt`).
+    pub(crate) fn groups_inline_open(&self, ctx: &egui::Context) -> bool {
+        self.groups_rail_docked_open(ctx) || (self.rail_responsive_push(ctx) && self.groups_flyout_open(ctx))
+    }
+
     /// Whether the left Menu (`Tabs`) column is permanently docked open inline.
     pub(crate) fn tabs_rail_docked_open(&self, ctx: &egui::Context) -> bool {
         self.tabs_rail_mode(ctx) == RailMode::PinnedOpen
@@ -1897,8 +1957,12 @@ impl App {
     /// Whether the Subgroups (`Groups`) flyout overlay is currently expanded over its compact rail.
     pub(crate) fn groups_flyout_open(&self, ctx: &egui::Context) -> bool {
         !self.modal_open()
+            && self.mode == Mode::Edit
+            && matches!(self.view, View::Tab(_))
             && self.groups_rail_mode(ctx) == RailMode::AutoExpand
-            && ((self.nav_rail.kbd_expand_groups && self.focus == Focus::Groups) || self.nav_rail.hover_expand_groups)
+            && ((self.nav_rail.kbd_expand_groups && self.focus == Focus::Groups)
+                || self.nav_rail.hover_expand_groups
+                || self.tabs_flyout_open(ctx))
     }
 
     /// Effective docked-compact state for Tabs (true in both `PinnedCollapsed` and `AutoExpand` so grid tracks never shift).
@@ -1940,13 +2004,192 @@ impl App {
     }
 
     /// When the user has not manually dragged the Detail divider, clear egui's cached Detail panel width
-    /// so Detail resizes proportionally to the new available space (capped at `520 pt`).
+    /// so Detail resizes proportionally to the new available space (capped at `640 pt`).
     fn reset_detail_auto_width(&self, ctx: &egui::Context) {
         if self.prefs.detail_width.is_none() {
             ctx.data_mut(|d| {
                 d.remove::<egui::containers::panel::PanelState>(egui::Id::new("detail"));
             });
         }
+    }
+
+    /// Cached camera-wide natural width for the middle `Items` pane across all tabs & groups
+    /// so auto-fit / double-clicking the right-pane divider fits the widest menu page without clipping or jumping.
+    pub(crate) fn widest_middle_items_width(&self, ctx: &egui::Context) -> Option<f32> {
+        self.doc.as_ref()?;
+        let menu = self.menu_shown();
+        let flat = self.prefs.flat_list;
+        let show_hidden = self.expert_hidden_settings();
+        let show_no_rec = self.prefs.show_no_record;
+        let style = ctx.style();
+        let btn_font = egui::TextStyle::Button.resolve(&style);
+        let small_font = egui::TextStyle::Small.resolve(&style);
+        let cache_key = (
+            self.schema_gen,
+            self.target,
+            menu.clone(),
+            flat,
+            show_hidden,
+            show_no_rec,
+            (ctx.pixels_per_point() * 100.0) as i32,
+            (btn_font.size * 10.0) as i32,
+        );
+        type CacheVal = (
+            (u64, usize, Option<String>, bool, bool, bool, i32, i32),
+            f32,
+        );
+        let cache_id = egui::Id::new("widest_middle_items_w_cache");
+        if let Some((k, w)) = ctx.data(|d| d.get_temp::<CacheVal>(cache_id)) {
+            if k == cache_key {
+                return Some(w);
+            }
+        }
+        let camera_layout = self.camera_layout();
+        let rec_media_iq = camera_layout.then(|| self.cached_rec_media_iq()).flatten();
+        let mut max_w = 340.0_f32;
+        ctx.fonts(|f| {
+            let text_w = |txt: &str, font: &egui::FontId| -> f32 {
+                f.layout_no_wrap(txt.to_string(), font.clone(), Color32::WHITE).size().x
+            };
+            for bk in self.bar_keys(false, self.target, menu.as_deref(), "", false) {
+                let BarKey::Tab(tab) = bk else { continue };
+                for (gname, family, rows) in self.tab_groups_in(self.target, menu.as_deref(), &tab, "", false) {
+                    if family {
+                        continue;
+                    }
+                    if camera_layout {
+                        let lines = self.cached_view_lines(&tab, &gname, &rows);
+                        let def_names: Vec<String> = rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
+                        let mut li = 0usize;
+                        while li < lines.len() {
+                            if let Some(entry) = detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                                let w = ROW_INDENT * entry.depth as f32 + text_w(&entry.label, &btn_font) + 210.0;
+                                max_w = max_w.max(w);
+                                li = entry.block.end_li().max(li + 1);
+                                continue;
+                            }
+                            match &lines[li] {
+                                Line::NoRecord { label, depth, .. } if show_no_rec && !self.is_memory_register_label(label) => {
+                                    let w = ROW_INDENT * *depth as f32
+                                        + text_w(label, &btn_font)
+                                        + text_w(menu_rows::CAMERA_ONLY, &small_font)
+                                        + 56.0;
+                                    max_w = max_w.max(w);
+                                }
+                                Line::Heading { label, depth, .. } => {
+                                    let w = ROW_INDENT * *depth as f32 + text_w(label, &btn_font) + 48.0;
+                                    max_w = max_w.max(w);
+                                }
+                                Line::Row { index, depth } | Line::Screen { index, depth } => {
+                                    let s0 = &rows[*index][0];
+                                    if !show_hidden
+                                        && (Self::is_af_registration_stored_data_row(s0)
+                                            || self.is_internal_mode_row(s0, self.target))
+                                    {
+                                        li += 1;
+                                        continue;
+                                    }
+                                    let is_scr = matches!(lines[li], Line::Screen { .. });
+                                    let title = if is_scr {
+                                        menu_rows::with_words(
+                                            s0.row.last().map(String::as_str).unwrap_or(s0.name.as_str()),
+                                            s0.row_words(s0.row.len().saturating_sub(1)),
+                                        )
+                                    } else {
+                                        self.setting_title(s0)
+                                    };
+                                    let w = ROW_INDENT * *depth as f32 + 24.0 + text_w(&title, &btn_font) + 228.0;
+                                    max_w = max_w.max(w);
+                                }
+                                Line::NoRecord { .. } | Line::More | Line::Mode(_) => {}
+                            }
+                            li += 1;
+                        }
+                    } else {
+                        for r in &rows {
+                            let s0 = &r[0];
+                            if !show_hidden && s0.not_on_camera() {
+                                continue;
+                            }
+                            let title = Self::flat_setting_name(&gname, s0);
+                            let w = text_w(&title, &btn_font) + 236.0;
+                            max_w = max_w.max(w);
+                        }
+                    }
+                }
+            }
+        });
+        let clamped = max_w.clamp(340.0, 620.0);
+        ctx.data_mut(|d| d.insert_temp::<CacheVal>(cache_id, (cache_key, clamped)));
+        Some(clamped)
+    }
+
+    /// Keep `PanelState("detail")` synced with `detail_panel_bounds_fit(avail, self.prefs.detail_width, widest_mid)`
+    /// whenever the user is not actively dragging the splitter, preventing one-way ratcheting on resize/rails/tab switches.
+    pub(crate) fn prepare_detail_panel_bounds(&mut self, ctx: &egui::Context, avail: f32) -> (egui::Id, f32, f32, f32) {
+        let detail_id = egui::Id::new("detail");
+        let fit_mid = self
+            .nav_rail
+            .detail_fit_to_mid
+            .then(|| self.widest_middle_items_width(ctx))
+            .flatten();
+        let (def_w, min_w, max_w) = detail_panel_bounds_fit(avail, self.prefs.detail_width, fit_mid);
+        let resize_id = detail_id.with("__resize");
+        let dragging = ctx.is_being_dragged(resize_id);
+        let sig = (
+            avail.round() as i32,
+            self.prefs.detail_width.map(|w| w.round() as i32),
+            fit_mid.map(|w| w.round() as i32),
+        );
+        if !dragging {
+            let state_drifted = ctx
+                .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(detail_id))
+                .is_some_and(|ps| (ps.rect.width() - def_w).abs() > 1.5);
+            if self.nav_rail.last_detail_layout_sig != Some(sig) || state_drifted {
+                self.nav_rail.last_detail_layout_sig = Some(sig);
+                ctx.data_mut(|d| {
+                    d.remove::<egui::containers::panel::PanelState>(detail_id);
+                });
+            }
+        }
+        (detail_id, def_w, min_w, max_w)
+    }
+
+    /// Handle splitter double-click auto-fit and `>= 2 pt` drag threshold persistence for the right `Detail` pane.
+    pub(crate) fn sync_detail_panel_after_show(&mut self, ctx: &egui::Context, detail_id: egui::Id, rect_w: f32, detail_min_w: f32) {
+        let Some(r) = ctx.read_response(detail_id.with("__resize")) else { return };
+        if crate::window::widgets::splitter_double_clicked(ctx, r.rect) {
+            self.prefs.detail_width = None;
+            self.nav_rail.detail_fit_to_mid = true;
+            self.nav_rail.last_detail_layout_sig = None;
+            self.nav_rail.detail_drag_origin_w = None;
+            ctx.data_mut(|d| {
+                d.remove::<egui::containers::panel::PanelState>(detail_id);
+            });
+            self.window_changed = Some(std::time::Instant::now());
+            ctx.request_repaint();
+            return;
+        }
+        if r.drag_started() {
+            self.nav_rail.detail_drag_origin_w = Some(rect_w);
+        }
+        if r.dragged() || r.drag_stopped() {
+            let w = rect_w.round();
+            let moved = self
+                .nav_rail
+                .detail_drag_origin_w
+                .map_or(r.drag_delta().x.abs() >= 1.0, |w0| (rect_w - w0).abs() >= 2.0 || r.drag_delta().x.abs() >= 1.0);
+            if moved && w >= detail_min_w.floor() && self.prefs.detail_width != Some(w) {
+                self.prefs.detail_width = Some(w);
+                self.nav_rail.detail_fit_to_mid = false;
+                self.nav_rail.last_detail_layout_sig = None;
+                self.window_changed = Some(std::time::Instant::now());
+            }
+            if r.drag_stopped() {
+                self.nav_rail.detail_drag_origin_w = None;
+            }
+        }
+        r.on_hover_text("Drag to resize · Double-click to auto-fit widest menu pane");
     }
 
     /// Toggle the left Menu (`Tabs`) column between `PinnedOpen` and `PinnedCollapsed` (`Cmd/Ctrl+\`).
@@ -1970,7 +2213,7 @@ impl App {
     }
 
     /// Maintain `AutoExpand` keyboard & 200 ms hover-to-expand flyout state (250 ms exit grace) and proportional
-    /// auto-Detail resizing on viewport resize. Never opens both flyouts at the same time.
+    /// auto-Detail resizing on viewport resize. Opening `Menu` holds `Subgroups` open side-by-side beside it.
     pub(crate) fn update_nav_rail_state(&mut self, ctx: &egui::Context, show_left_nav: bool) {
         let vw = ctx.screen_rect().width();
         if let Some(prev) = self.nav_rail.last_viewport_w {
@@ -1996,8 +2239,8 @@ impl App {
         let pos = ctx.input(|i| i.pointer.hover_pos());
         let popup_open = ctx.memory(|m| m.any_popup_open());
         let step_hover = |auto_mode: bool,
-                          rail_rect: Option<egui::Rect>,
-                          fly_rect: Option<egui::Rect>,
+                          enter_rect: Option<egui::Rect>,
+                          keep_rect: Option<egui::Rect>,
                           expanded: &mut bool,
                           enter_at: &mut Option<f64>,
                           leave_at: &mut Option<f64>| {
@@ -2005,24 +2248,22 @@ impl App {
                 *expanded = false;
                 *enter_at = None;
                 *leave_at = None;
-                return false;
+                return;
             }
-            let hit = match (rail_rect, fly_rect) {
-                (Some(r), Some(f)) => Some(r.union(f)),
-                (Some(r), None) => Some(r),
-                (None, Some(f)) => Some(f),
-                (None, None) => None,
+            let over = if *expanded {
+                pos.is_some_and(|p| keep_rect.is_some_and(|r| r.contains(p))) || popup_open
+            } else {
+                pos.is_some_and(|p| enter_rect.is_some_and(|r| r.contains(p)))
             };
-            let over = pos.is_some_and(|p| hit.is_some_and(|r| r.contains(p))) || (*expanded && popup_open);
             if over {
                 *leave_at = None;
                 if !*expanded {
                     let start = *enter_at.get_or_insert(now);
                     if now - start >= NAV_RAIL_HOVER_OPEN_S {
                         *expanded = true;
-                        return true;
+                    } else {
+                        ctx.request_repaint_after(std::time::Duration::from_millis(40));
                     }
-                    ctx.request_repaint_after(std::time::Duration::from_millis(40));
                 }
             } else {
                 *enter_at = None;
@@ -2036,39 +2277,80 @@ impl App {
                     }
                 }
             }
-            false
+        };
+        let union_rects = |rects: &[Option<egui::Rect>]| -> Option<egui::Rect> {
+            rects.iter().copied().flatten().reduce(|a, b| a.union(b))
         };
         let tabs_auto = tabs_mode == RailMode::AutoExpand;
-        let groups_auto = groups_mode == RailMode::AutoExpand && self.mode == Mode::Edit && matches!(self.view, View::Tab(_));
-        let opened_tabs = step_hover(
+        let has_side_groups = self.mode == Mode::Edit && matches!(self.view, View::Tab(_));
+        let groups_auto = groups_mode == RailMode::AutoExpand && has_side_groups;
+        let tabs_keep = if has_side_groups {
+            union_rects(&[
+                self.nav_rail.tabs_rect,
+                self.nav_rail.tabs_flyout_rect,
+                self.nav_rail.groups_flyout_rect,
+                self.nav_rail.groups_rect,
+            ])
+        } else {
+            union_rects(&[self.nav_rail.tabs_rect, self.nav_rail.tabs_flyout_rect])
+        };
+        let groups_keep = union_rects(&[self.nav_rail.groups_rect, self.nav_rail.groups_flyout_rect]);
+        let prev_hover_tabs = self.nav_rail.hover_expand_tabs;
+        let prev_hover_groups = self.nav_rail.hover_expand_groups;
+        step_hover(
             tabs_auto,
             self.nav_rail.tabs_rect,
-            self.nav_rail.tabs_flyout_rect,
+            tabs_keep,
             &mut self.nav_rail.hover_expand_tabs,
             &mut self.nav_rail.tabs_enter_at,
             &mut self.nav_rail.tabs_leave_at,
         );
-        let opened_groups = step_hover(
+        step_hover(
             groups_auto,
             self.nav_rail.groups_rect,
-            self.nav_rail.groups_flyout_rect,
+            groups_keep,
             &mut self.nav_rail.hover_expand_groups,
             &mut self.nav_rail.groups_enter_at,
             &mut self.nav_rail.groups_leave_at,
         );
-        if opened_tabs {
-            self.nav_rail.hover_expand_groups = false;
-            self.nav_rail.groups_enter_at = None;
-            self.nav_rail.groups_leave_at = None;
-        } else if opened_groups {
-            self.nav_rail.hover_expand_tabs = false;
-            self.nav_rail.tabs_enter_at = None;
-            self.nav_rail.tabs_leave_at = None;
+        if !prev_hover_tabs && self.nav_rail.hover_expand_tabs {
+            self.nav_rail.hover_saved_focus.get_or_insert(self.focus);
+            self.focus = Focus::Tabs;
+        } else if !prev_hover_groups && self.nav_rail.hover_expand_groups && !self.nav_rail.hover_expand_tabs {
+            self.nav_rail.hover_saved_focus.get_or_insert(self.focus);
+            self.focus = Focus::Groups;
+        } else if (prev_hover_tabs || prev_hover_groups)
+            && !self.nav_rail.hover_expand_tabs
+            && !self.nav_rail.hover_expand_groups
+            && !self.nav_rail.kbd_expand_tabs
+            && !self.nav_rail.kbd_expand_groups
+        {
+            if let Some(prev) = self.nav_rail.hover_saved_focus.take() {
+                self.focus = prev;
+            }
+        }
+        if self.rail_responsive_push(ctx) {
+            let sig_now = (self.tabs_inline_open(ctx), self.groups_inline_open(ctx));
+            let sig_id = egui::Id::new("camset_inline_rail_sig");
+            let sig_prev = ctx.data(|d| d.get_temp::<(bool, bool)>(sig_id));
+            if sig_prev != Some(sig_now) {
+                ctx.data_mut(|d| d.insert_temp(sig_id, sig_now));
+                self.reset_detail_auto_width(ctx);
+            }
         }
     }
 
     /// Paint zero-shift foreground flyout overlays when either left rail is in `AutoExpand` mode and active.
+    /// When `Menu` (`Tabs`) opens, `Subgroups` (`Groups`) projects right beside `Menu`'s right edge so both panes remain visible side-by-side.
     pub(crate) fn draw_rail_flyouts(&mut self, ctx: &egui::Context) {
+        if self.rail_responsive_push(ctx) {
+            return;
+        }
+        self.nav_rail.tabs_flyout_rect = None;
+        self.nav_rail.groups_flyout_rect = None;
+        let has_side_groups = self.mode == Mode::Edit
+            && matches!(self.view, View::Tab(_))
+            && self.nav_rail.groups_rect.is_some();
         if self.tabs_flyout_open(ctx) {
             if let Some(rail_rect) = self.nav_rail.tabs_rect {
                 let v = ctx.style().visuals.clone();
@@ -2076,10 +2358,12 @@ impl App {
                     .order(egui::Order::Foreground)
                     .fixed_pos(rail_rect.min)
                     .show(ctx, |ui| {
-                        let frame = egui::Frame::new()
+                        let mut frame = egui::Frame::new()
                             .fill(v.panel_fill)
-                            .shadow(v.popup_shadow)
                             .inner_margin(egui::Margin { left: 10, right: 8, top: 8, bottom: 6 });
+                        if !has_side_groups {
+                            frame = frame.shadow(v.popup_shadow);
+                        }
                         frame.show(ui, |ui| {
                             ui.set_width(182.0);
                             ui.set_min_height((rail_rect.height() - 14.0).max(120.0));
@@ -2098,55 +2382,113 @@ impl App {
                     egui::StrokeKind::Inside,
                 );
                 self.nav_rail.tabs_flyout_rect = Some(rect);
-                return;
             }
         }
-        if self.groups_flyout_open(ctx) && self.mode == Mode::Edit {
+        if self.mode == Mode::Edit {
             if let (View::Tab(tab), Some(rail_rect)) = (self.view.clone(), self.nav_rail.groups_rect) {
-                let groups = self.tab_groups(&tab);
-                let mut pick_group = None;
-                let mut focus_groups = false;
-                let mut next_mode = None;
-                let v = ctx.style().visuals.clone();
-                let area_resp = egui::Area::new(egui::Id::new("groups_flyout"))
-                    .order(egui::Order::Foreground)
-                    .fixed_pos(rail_rect.min)
-                    .show(ctx, |ui| {
-                        let frame = egui::Frame::new()
-                            .fill(v.panel_fill)
-                            .shadow(v.popup_shadow)
-                            .inner_margin(egui::Margin { left: 7, right: 8, top: 0, bottom: 6 });
-                        frame.show(ui, |ui| {
-                            ui.set_width(205.0);
-                            ui.set_min_height((rail_rect.height() - 6.0).max(120.0));
-                            ui.set_max_height((rail_rect.height() - 6.0).max(120.0));
-                            self.menu_group_rail_inner(ui, &tab, &groups, &mut pick_group, &mut focus_groups, &mut next_mode);
+                let tabs_open = self.nav_rail.tabs_flyout_rect.is_some();
+                let fly_pos = match self.nav_rail.tabs_flyout_rect {
+                    Some(tf) => egui::pos2(tf.right(), rail_rect.min.y),
+                    None => rail_rect.min,
+                };
+                if self.groups_flyout_open(ctx) || (tabs_open && self.groups_rail_docked_open(ctx)) {
+                    let groups = self.tab_groups(&tab);
+                    let mut pick_group = None;
+                    let mut focus_groups = false;
+                    let mut next_mode = None;
+                    let v = ctx.style().visuals.clone();
+                    let inner_w = if self.groups_rail_docked_open(ctx) {
+                        (rail_rect.width() - 15.0).max(205.0)
+                    } else {
+                        205.0
+                    };
+                    let area_resp = egui::Area::new(egui::Id::new("groups_flyout"))
+                        .order(egui::Order::Foreground)
+                        .fixed_pos(fly_pos)
+                        .show(ctx, |ui| {
+                            let frame = egui::Frame::new()
+                                .fill(v.panel_fill)
+                                .shadow(v.popup_shadow)
+                                .inner_margin(egui::Margin { left: 7, right: 8, top: 0, bottom: 6 });
+                            frame.show(ui, |ui| {
+                                ui.set_width(inner_w);
+                                ui.set_min_height((rail_rect.height() - 6.0).max(120.0));
+                                ui.set_max_height((rail_rect.height() - 6.0).max(120.0));
+                                self.menu_group_rail_inner(ui, &tab, &groups, &mut pick_group, &mut focus_groups, &mut next_mode);
+                            });
                         });
-                    });
-                let rect = area_resp.response.rect;
-                ctx.layer_painter(area_resp.response.layer_id).rect_stroke(
-                    rect,
-                    0.0,
-                    egui::Stroke::new(1.0_f32, v.window_stroke.color),
-                    egui::StrokeKind::Inside,
-                );
-                self.nav_rail.groups_flyout_rect = Some(rect);
-                if let Some(m) = next_mode {
-                    self.set_groups_rail_mode(ctx, m);
-                }
-                if focus_groups {
-                    self.focus = Focus::Groups;
-                    self.item_strip = None;
-                    self.items_has_grid_row.set(false);
-                }
-                if let Some(g) = pick_group {
-                    self.sub_view = None;
-                    self.item_strip = None;
-                    self.items_has_grid_row.set(false);
-                    self.select(None, Some(g), None);
-                    self.focus = Focus::Items;
-                    self.nav_rail.kbd_expand_groups = false;
-                    self.nav_rail.hover_expand_groups = false;
+                    let rect = area_resp.response.rect;
+                    ctx.layer_painter(area_resp.response.layer_id).rect_stroke(
+                        rect,
+                        0.0,
+                        egui::Stroke::new(1.0_f32, v.window_stroke.color),
+                        egui::StrokeKind::Inside,
+                    );
+                    self.nav_rail.groups_flyout_rect = Some(rect);
+                    if let Some(m) = next_mode {
+                        self.set_groups_rail_mode(ctx, m);
+                    }
+                    if focus_groups {
+                        self.focus = Focus::Groups;
+                        self.item_strip = None;
+                        self.items_has_grid_row.set(false);
+                    }
+                    if let Some(g) = pick_group {
+                        self.sub_view = None;
+                        self.item_strip = None;
+                        self.items_has_grid_row.set(false);
+                        self.select(None, Some(g), None);
+                        if !self.nav_rail.hover_expand_tabs && !self.nav_rail.hover_expand_groups {
+                            self.focus = Focus::Items;
+                            self.nav_rail.kbd_expand_groups = false;
+                        }
+                    }
+                } else if tabs_open && self.groups_rail_mode(ctx) == RailMode::PinnedCollapsed {
+                    let groups = self.tab_groups(&tab);
+                    let mut pick_group = None;
+                    let mut focus_groups = false;
+                    let mut next_mode = None;
+                    let v = ctx.style().visuals.clone();
+                    let area_resp = egui::Area::new(egui::Id::new("groups_compact_flyout"))
+                        .order(egui::Order::Foreground)
+                        .fixed_pos(fly_pos)
+                        .show(ctx, |ui| {
+                            let frame = egui::Frame::new()
+                                .fill(v.panel_fill)
+                                .shadow(v.popup_shadow)
+                                .inner_margin(egui::Margin { left: 7, right: 7, top: 0, bottom: 6 });
+                            frame.show(ui, |ui| {
+                                ui.set_width(28.0);
+                                ui.set_min_height((rail_rect.height() - 6.0).max(120.0));
+                                ui.set_max_height((rail_rect.height() - 6.0).max(120.0));
+                                self.compact_groups_rail(ui, &tab, &groups, &mut pick_group, &mut focus_groups, &mut next_mode);
+                            });
+                        });
+                    let rect = area_resp.response.rect;
+                    ctx.layer_painter(area_resp.response.layer_id).rect_stroke(
+                        rect,
+                        0.0,
+                        egui::Stroke::new(1.0_f32, v.window_stroke.color),
+                        egui::StrokeKind::Inside,
+                    );
+                    self.nav_rail.groups_flyout_rect = Some(rect);
+                    if let Some(m) = next_mode {
+                        self.set_groups_rail_mode(ctx, m);
+                    }
+                    if focus_groups {
+                        self.focus = Focus::Groups;
+                        self.item_strip = None;
+                        self.items_has_grid_row.set(false);
+                    }
+                    if let Some(g) = pick_group {
+                        self.sub_view = None;
+                        self.item_strip = None;
+                        self.items_has_grid_row.set(false);
+                        self.select(None, Some(g), None);
+                        if !self.nav_rail.hover_expand_tabs && !self.nav_rail.hover_expand_groups {
+                            self.focus = Focus::Items;
+                        }
+                    }
                 }
             }
         }
@@ -2168,7 +2510,7 @@ impl App {
                         .fill(tone::raised(&v))
                         .stroke(egui::Stroke::new(1.0_f32, v.window_stroke.color))
                         .shadow(v.popup_shadow)
-                        .corner_radius(4.0)
+                        .corner_radius(2.0)
                         .inner_margin(egui::Margin::symmetric(8, 3))
                         .show(ui, |ui| {
                             ui.add(egui::Label::new(RichText::new(label).small().strong().color(v.strong_text_color())).wrap_mode(egui::TextWrapMode::Extend));
@@ -2381,7 +2723,7 @@ fn paint_rail_icon_scaled(
     match icon {
         RailIcon::Sliders => {
             for (y, kx) in [(7.0_f32, 7.4_f32), (13.0_f32, 12.6_f32)] {
-                painter.rect_filled(r(3.6, y - 0.85, 16.4, y + 0.85), (0.85_f32 * s).max(0.7), fg);
+                painter.rect_filled(r(3.6, y - 0.85, 16.4, y + 0.85), (0.45_f32 * s).max(0.4), fg);
                 let kp = pt(kx, y);
                 painter.circle_filled(kp, 2.75_f32 * s, bg);
                 painter.circle_filled(kp, (1.85_f32 * s).max(1.4), fg);
@@ -2390,8 +2732,8 @@ fn paint_rail_icon_scaled(
         RailIcon::Home => {
             // Solid house silhouette (roof triangle + walls rectangle) with knockout doorway
             fill_poly(vec![pt(10.0, 3.0), pt(17.2, 9.6), pt(2.8, 9.6)], fg);
-            painter.rect_filled(r(4.8, 8.9, 15.2, 16.8), (0.9_f32 * s).max(0.6), fg);
-            painter.rect_filled(r(8.3, 11.8, 11.7, 17.0), (0.5_f32 * s).max(0.4), bg);
+            painter.rect_filled(r(4.8, 9.5, 15.2, 16.8), (0.55_f32 * s).max(0.45), fg);
+            painter.rect_filled(r(8.3, 11.8, 11.7, 17.0), (0.4_f32 * s).max(0.35), bg);
         }
         RailIcon::Star => {
             // Solid 5-point star (decomposed into center pentagon + 5 outer triangles for convexity)
@@ -2416,7 +2758,7 @@ fn paint_rail_icon_scaled(
             }
         }
         RailIcon::CameraStill => {
-            painter.rect_filled(r(3.2, 6.2, 16.8, 15.8), (1.8_f32 * s).max(1.2), fg);
+            painter.rect_filled(r(3.2, 6.2, 16.8, 15.8), (1.0_f32 * s).max(0.8), fg);
             fill_poly(vec![pt(6.7, 6.4), pt(7.9, 4.1), pt(12.1, 4.1), pt(13.3, 6.4)], fg);
             let lens = pt(10.0, 11.0);
             painter.circle_filled(lens, 3.15_f32 * s, bg);
@@ -2424,7 +2766,7 @@ fn paint_rail_icon_scaled(
             painter.circle_filled(pt(14.8, 8.2), 0.8_f32 * s, bg);
         }
         RailIcon::CameraMovie => {
-            painter.rect_filled(r(2.9, 5.7, 12.2, 14.3), (1.85_f32 * s).max(1.2), fg);
+            painter.rect_filled(r(2.9, 5.7, 12.2, 14.3), (1.0_f32 * s).max(0.8), fg);
             fill_poly(vec![pt(12.4, 8.6), pt(17.1, 5.9), pt(17.1, 14.1), pt(12.4, 11.4)], fg);
             painter.circle_filled(pt(6.0, 8.7), 1.4_f32 * s, bg);
             painter.line_segment([pt(12.25, 6.6), pt(12.25, 13.4)], egui::Stroke::new((0.95_f32 * s).max(0.8), bg));
@@ -2433,10 +2775,10 @@ fn paint_rail_icon_scaled(
             // Slightly eased ~60% fill so optical weight matches curved icons beside it
             let box_r = r(4.3, 4.3, 15.7, 15.7);
             let st = egui::Stroke::new((1.35_f32 * s).max(1.1), fg);
-            painter.rect_filled(box_r, (1.8_f32 * s).max(1.2), bg);
+            painter.rect_filled(box_r, (0.85_f32 * s).max(0.7), bg);
             // Top-left solid triangle
             fill_poly(vec![pt(4.5, 4.5), pt(15.5, 4.5), pt(4.5, 15.5)], fg);
-            painter.rect_stroke(box_r, (1.8_f32 * s).max(1.2), st, egui::StrokeKind::Inside);
+            painter.rect_stroke(box_r, (0.85_f32 * s).max(0.7), st, egui::StrokeKind::Inside);
             let plus_sw = egui::Stroke::new((1.35_f32 * s).max(1.05), bg);
             let minus_sw = egui::Stroke::new((1.35_f32 * s).max(1.05), fg);
             painter.line_segment([pt(5.9, 7.6), pt(9.2, 7.6)], plus_sw);
@@ -2473,9 +2815,9 @@ fn paint_rail_icon_scaled(
                 vec![pt(7.5, 7.1), pt(7.5, 4.3), pt(12.5, 4.3), pt(12.5, 7.1)],
                 handle_st,
             ));
-            painter.rect_filled(r(3.2, 6.9, 16.8, 15.8), (1.75_f32 * s).max(1.2), fg);
-            painter.line_segment([pt(3.1, 10.9), pt(16.9, 10.9)], egui::Stroke::new((1.2_f32 * s).max(0.95), bg));
-            painter.rect_filled(r(8.65, 9.45, 11.35, 12.35), (0.55_f32 * s).max(0.4), bg);
+            painter.rect_filled(r(3.2, 6.9, 16.8, 15.8), (0.9_f32 * s).max(0.75), fg);
+            painter.line_segment([pt(3.2, 10.9), pt(16.8, 10.9)], egui::Stroke::new((1.2_f32 * s).max(0.95), bg));
+            painter.rect_filled(r(8.65, 9.45, 11.35, 12.35), (0.4_f32 * s).max(0.35), bg);
         }
         RailIcon::Memories => {
             // Solid SD card silhouette with 3 knockout contact pin slots
@@ -2491,14 +2833,19 @@ fn paint_rail_icon_scaled(
             painter.line_segment([pt(10.5, 16.0), pt(16.2, 16.0)], egui::Stroke::new((1.45_f32 * s).max(1.15), fg));
         }
         RailIcon::Ftp => {
-            painter.rect_filled(r(4.0, 13.9, 16.0, 16.1), (1.05_f32 * s).max(0.8), fg);
-            painter.rect_filled(r(8.4, 8.5, 11.6, 12.6), 0.0, fg);
-            fill_poly(vec![pt(10.0, 3.8), pt(14.6, 8.8), pt(5.4, 8.8)], fg);
+            // Solid folder silhouette (top-left tab + crisp body) with knockout upward transfer arrow
+            fill_poly(
+                vec![pt(3.0, 7.0), pt(3.0, 4.8), pt(3.6, 4.2), pt(8.1, 4.2), pt(9.7, 6.3), pt(9.7, 7.0)],
+                fg,
+            );
+            painter.rect_filled(r(3.0, 6.2, 17.0, 15.8), (0.9_f32 * s).max(0.75), fg);
+            fill_poly(vec![pt(10.0, 7.5), pt(13.1, 10.8), pt(6.9, 10.8)], bg);
+            painter.rect_filled(r(9.05, 10.4, 10.95, 14.2), (0.25_f32 * s).max(0.2), bg);
         }
         RailIcon::Records => {
             // Tightened width (x=4.4..15.6) to balance visual weight with surrounding icons
             for (y, nx) in [(4.4_f32, 7.3_f32), (8.6_f32, 11.9_f32), (12.8_f32, 9.2_f32)] {
-                painter.rect_filled(r(4.4, y, 15.6, y + 2.85), (0.85_f32 * s).max(0.6), fg);
+                painter.rect_filled(r(4.4, y, 15.6, y + 2.85), (0.55_f32 * s).max(0.45), fg);
                 painter.rect_filled(r(nx, y, nx + 1.15, y + 2.85), 0.0, bg);
             }
         }
@@ -2558,7 +2905,7 @@ impl App {
         if ui.is_rect_visible(rect) {
             let v = ui.visuals();
             if resp.hovered() {
-                ui.painter().rect_filled(rect, 4.0, v.widgets.hovered.bg_fill);
+                ui.painter().rect_filled(rect, 2.0, v.widgets.hovered.bg_fill);
             }
             let fg = if resp.hovered() { v.strong_text_color() } else { tone::weak(v) };
             let box_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(14.0, 11.0));
@@ -2583,9 +2930,9 @@ impl App {
         if ui.is_rect_visible(rect) {
             let v = ui.visuals();
             if resp.hovered() {
-                ui.painter().rect_filled(rect, 4.0, v.widgets.hovered.bg_fill);
+                ui.painter().rect_filled(rect, 2.0, v.widgets.hovered.bg_fill);
             }
-            let fg = if resp.hovered() { v.strong_text_color() } else if pinned { v.selection.stroke.color } else { tone::weak(v) };
+            let fg = if resp.hovered() { v.strong_text_color() } else if pinned { tone::focus(v) } else { tone::weak(v) };
             let c = rect.center();
             let angle: f32 = if pinned { 0.0 } else { std::f32::consts::FRAC_PI_4 };
             let rot = |dx: f32, dy: f32| -> egui::Pos2 {
@@ -2606,7 +2953,7 @@ impl App {
 
     /// Context menu letting the user pick any of the 3 rail modes directly on right-click.
     fn rail_mode_context_menu(resp: egui::Response, cur: RailMode, next_mode: &mut Option<RailMode>) {
-        resp.context_menu(|ui| {
+        focused_context_menu(&resp, |ui| {
             for (m, lbl, tip) in [
                 (RailMode::PinnedOpen, "Pinned open", "Keep this column docked open"),
                 (RailMode::AutoExpand, "Expandable (flyout)", "Compact rail that pops open on hover or arrow focus"),
@@ -2707,9 +3054,9 @@ impl App {
         if ui.is_rect_visible(rect) {
             let v = ui.visuals();
             let (fill, fg, border) = sony_rail_surface_colors(v, icon, base_color, selected, resp.hovered());
-            ui.painter().rect_filled(rect, 4.0, fill);
+            ui.painter().rect_filled(rect, 2.0, fill);
             if border != egui::Stroke::NONE {
-                ui.painter().rect_stroke(rect, 4.0, border, egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(rect, 2.0, border, egui::StrokeKind::Inside);
             }
             paint_rail_icon(ui.painter(), rect.center(), icon, fg, fill);
         }
@@ -2727,8 +3074,8 @@ impl App {
         if ui.is_rect_visible(rect) {
             let v = ui.visuals();
             let (fill, fg, border) = rail_surface_colors(v, tab_base_color, selected, resp.hovered());
-            ui.painter().rect_filled(rect, 3.5, fill);
-            ui.painter().rect_stroke(rect, 3.5, border, egui::StrokeKind::Inside);
+            ui.painter().rect_filled(rect, 2.0, fill);
+            ui.painter().rect_stroke(rect, 2.0, border, egui::StrokeKind::Inside);
             ui.painter().text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
@@ -2753,9 +3100,9 @@ impl App {
         if ui.is_rect_visible(rect) {
             let v = ui.visuals();
             let (fill, fg, border) = sony_rail_surface_colors(v, icon, base_color, selected, resp.hovered());
-            ui.painter().rect_filled(rect, 4.0, fill);
+            ui.painter().rect_filled(rect, 2.0, fill);
             if border != egui::Stroke::NONE {
-                ui.painter().rect_stroke(rect, 4.0, border, egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(rect, 2.0, border, egui::StrokeKind::Inside);
             }
             paint_rail_icon(ui.painter(), rect.center(), icon, fg, fill);
             if edited > 0 {
@@ -2782,8 +3129,8 @@ impl App {
             let v = ui.visuals();
             let badge_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(28.0, 22.0));
             let (fill, fg, border) = rail_surface_colors(v, tab_base_color, selected, resp.hovered());
-            ui.painter().rect_filled(badge_rect, 3.5, fill);
-            ui.painter().rect_stroke(badge_rect, 3.5, border, egui::StrokeKind::Inside);
+            ui.painter().rect_filled(badge_rect, 2.0, fill);
+            ui.painter().rect_stroke(badge_rect, 2.0, border, egui::StrokeKind::Inside);
             ui.painter().text(
                 badge_rect.center(),
                 egui::Align2::CENTER_CENTER,
@@ -2825,11 +3172,11 @@ impl App {
             if self.doc.is_some() {
                 let entries = self.cached_edit_entries();
                 let mut go = None;
-                for e in &entries {
+                for e in entries.iter().filter(|e| e.key != BarKey::All) {
                     let selected = self.shows_entry(&e.key);
                     let (icon, tile_col) = self.tab_rail_icon_and_color(&e.key, &e.label, e.color);
                     let tip = match (&e.key, e.count) {
-                        (BarKey::All | BarKey::Tab(_), Some(n)) => format!("{}  ({n})", e.label),
+                        (BarKey::Tab(_), Some(n)) => format!("{}  ({n})", e.label),
                         _ => e.label.clone(),
                     };
                     let resp = Self::rail_tile_btn(ui, icon, tile_col, selected, e.badge, &tip);
@@ -2863,6 +3210,24 @@ impl App {
                     if self.view == View::Search { pill = Some((resp.rect, lbl)); }
                     if resp.clicked() {
                         self.view = View::Search;
+                        self.focus = Focus::Items;
+                    }
+                }
+                if let Some(e) = entries.iter().find(|e| e.key == BarKey::All) {
+                    let selected = self.view == View::All;
+                    let (icon, tile_col) = self.tab_rail_icon_and_color(&e.key, &e.label, e.color);
+                    let tip = match e.count {
+                        Some(n) => format!("{}  ({n})", e.label),
+                        None => e.label.clone(),
+                    };
+                    let resp = Self::rail_tile_btn(ui, icon, tile_col, selected, e.badge, &tip);
+                    if selected {
+                        pill = Some((resp.rect, tip.clone()));
+                    }
+                    if resp.clicked() {
+                        self.nav_record_before_change();
+                        self.sub_view = None;
+                        self.view = View::All;
                         self.focus = Focus::Items;
                     }
                 }
@@ -2943,7 +3308,10 @@ impl App {
         egui::ScrollArea::vertical().id_salt("compare_rail_scroll").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
             let mut go = None;
-            for e in &entries {
+            for (idx, e) in entries.iter().enumerate() {
+                if idx > 0 && e.key == BarKey::All {
+                    Self::rail_divider_strip(ui);
+                }
                 let selected = e.key == self.compare_key();
                 let (icon, tile_col) = self.tab_rail_icon_and_color(&e.key, &e.label, e.color);
                 let tip = format!("{} ({})", e.label, e.count.unwrap_or_default());
@@ -2995,8 +3363,9 @@ impl App {
         Self::pane_focus_bar(ui, self.focus == Focus::Groups);
         self.rail_compact_header(ui, false, next_mode);
         Self::rail_separator_strip(ui);
+        let scroll_groups = ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::new("groups_scroll_focus")).unwrap_or(false));
         let mut pill: Option<(egui::Rect, String)> = None;
-        egui::ScrollArea::vertical().id_salt("groups_rail_scroll").auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("groups_scroll").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
             for (idx, (name, family, rows)) in groups.iter().enumerate() {
                 let all: Vec<&Setting> = if *family { rows[0].iter().collect() } else { rows.iter().flatten().collect() };
@@ -3007,6 +3376,9 @@ impl App {
                 let resp = Self::rail_group_num_btn(ui, &num, raw_tab_col, selected, edited, &tip);
                 if selected {
                     pill = Some((resp.rect, tip.clone()));
+                    if scroll_groups {
+                        resp.scroll_to_me(Some(egui::Align::Center));
+                    }
                 }
                 if resp.clicked() {
                     *pick_group = Some(name.clone());
@@ -3028,7 +3400,7 @@ impl App {
         focus_groups: &mut bool,
         next_mode: &mut Option<RailMode>,
     ) {
-        let group_focused = self.focus == Focus::Groups;
+        let group_focused = self.workspace_pane_focused(ui.ctx(), Focus::Groups);
         let rail_rect = ui.max_rect();
         if !self.modal_open()
             && !ui.ctx().memory(|m| m.any_popup_open())
@@ -3044,17 +3416,12 @@ impl App {
                 let tc = tab_color(&self.schema.camera, tab);
                 if tc == egui::Color32::GRAY { egui::Color32::from_rgb(98, 108, 124) } else { tc }
             };
+            let scroll_groups = ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::new("groups_scroll_focus")).unwrap_or(false));
             egui::ScrollArea::vertical().id_salt("groups_scroll").auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
                 for (idx, (name, family, rows)) in groups.iter().enumerate() {
                     let all: Vec<&Setting> = if *family { rows[0].iter().collect() } else { rows.iter().flatten().collect() };
-                    let n = if *family {
-                        rows[0].len()
-                    } else if self.camera_layout() && !rows.iter().all(|r| !r[0].placed()) {
-                        rows.iter().filter(|r| r[0].placed()).count()
-                    } else {
-                        rows.len()
-                    };
+                    let n = self.group_visible_row_count_in(self.target, tab, name, *family, rows, &self.search);
                     let edited = if *family { all.iter().filter(|s| self.changed(s)).count() } else { rows.iter().filter(|r| r.iter().any(|s| self.changed(s))).count() };
                     let selected = Some(name) == self.group.as_ref();
                     let page = !*family && self.camera_layout() && all.iter().any(|s| s.on_page())
@@ -3067,6 +3434,9 @@ impl App {
                         let num_resp = Self::inline_group_num_badge(ui, &num, raw_tab_col, selected);
                         let resp = ui.selectable_label(selected, text);
                         let resp = if page { resp.on_hover_text("A page of settings an option opens on the camera (Right on it)") } else { resp };
+                        if selected && scroll_groups {
+                            resp.scroll_to_me(Some(egui::Align::Center));
+                        }
                         if num_resp.clicked() || resp.clicked() {
                             *pick_group = Some(name.clone());
                         }
@@ -3089,10 +3459,22 @@ impl App {
         focus_groups: &mut bool,
     ) {
         let mut next_mode: Option<RailMode> = None;
+        let inline_open = self.groups_inline_open(ui.ctx());
+        let auto_inline = inline_open && !self.groups_rail_docked_open(ui.ctx());
+        let hide_docked = !self.rail_responsive_push(ui.ctx()) && self.tabs_flyout_open(ui.ctx());
         let grp_frame = |lx: i8, rx: i8| egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin { left: lx, right: rx, top: 0, bottom: 6 });
-        let resp = if self.groups_rail_docked_open(ui.ctx()) {
-            egui::SidePanel::left("groups").resizable(true).default_width(220.0).frame(grp_frame(7, 8)).show_inside(ui, |ui| {
-                self.menu_group_rail_inner(ui, tab, groups, pick_group, focus_groups, &mut next_mode);
+        let resp = if inline_open {
+            let panel_id = if auto_inline { "groups_auto_inline" } else { "groups" };
+            egui::SidePanel::left(panel_id).resizable(!auto_inline).default_width(220.0).frame(grp_frame(7, 8)).show_inside(ui, |ui| {
+                if hide_docked {
+                    let w = ui.ctx()
+                        .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("groups")))
+                        .map(|s| (s.rect.width() - 15.0).max(120.0))
+                        .unwrap_or(205.0);
+                    ui.set_min_width(w);
+                } else {
+                    self.menu_group_rail_inner(ui, tab, groups, pick_group, focus_groups, &mut next_mode);
+                }
             })
         } else {
             egui::SidePanel::left("groups_rail")
@@ -3100,13 +3482,93 @@ impl App {
                 .exact_width(42.0)
                 .frame(grp_frame(7, 7))
                 .show_inside(ui, |ui| {
-                    self.compact_groups_rail(ui, tab, groups, pick_group, focus_groups, &mut next_mode);
+                    if !hide_docked {
+                        self.compact_groups_rail(ui, tab, groups, pick_group, focus_groups, &mut next_mode);
+                    }
                 })
         };
         self.nav_rail.groups_rect = Some(resp.response.rect);
+        if auto_inline {
+            self.nav_rail.groups_flyout_rect = Some(resp.response.rect);
+        }
+        if !hide_docked && !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) {
+            let hovered_groups = ui.input(|i| i.pointer.hover_pos().is_some_and(|p| resp.response.rect.contains(p)));
+            if hovered_groups {
+                let dy = ui.input(|i| i.raw_scroll_delta.y);
+                if dy.abs() > 0.01 {
+                    self.nav_rail.groups_wheel_accum += dy;
+                    if self.nav_rail.groups_wheel_accum.abs() >= 24.0 {
+                        let step = if self.nav_rail.groups_wheel_accum > 0.0 { -1 } else { 1 };
+                        self.nav_rail.groups_wheel_accum = 0.0;
+                        let cooled = self.nav_rail.groups_wheel_cross_at
+                            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(160));
+                        let pos = groups.iter().position(|(n, _, _)| Some(n) == self.group.as_ref()).unwrap_or(0);
+                        let crossing = (step < 0 && pos == 0) || (step > 0 && pos + 1 >= groups.len());
+                        if !crossing || cooled {
+                            if self.step_group_in_tab_or_wrap(ui.ctx(), tab, step) && crossing {
+                                self.nav_rail.groups_wheel_cross_at = Some(std::time::Instant::now());
+                            }
+                        }
+                    }
+                }
+            } else {
+                self.nav_rail.groups_wheel_accum = 0.0;
+            }
+        }
         if let Some(m) = next_mode {
             self.set_groups_rail_mode(ui.ctx(), m);
         }
+    }
+
+    /// Step within the active tab's `1..N` subgroups, wrapping seamlessly into the previous tab's `N`
+    /// or the next tab's `1` across numbered camera tabs (always on, matching Sony BIONZ XR menus).
+    pub(crate) fn step_group_in_tab_or_wrap(&mut self, ctx: &egui::Context, tab: &str, step: i32) -> bool {
+        if step == 0 {
+            return false;
+        }
+        let groups: Vec<String> = self.tab_groups(tab).into_iter().map(|(n, _, _)| n).collect();
+        if groups.is_empty() {
+            return false;
+        }
+        let pos = groups.iter().position(|g| Some(g) == self.group.as_ref()).unwrap_or(0);
+        if (step < 0 && pos > 0) || (step > 0 && pos + 1 < groups.len()) {
+            let next_i = (pos as i64 + step as i64).clamp(0, (groups.len() - 1) as i64) as usize;
+            self.sub_view = None;
+            self.item_strip = None;
+            self.items_has_grid_row.set(false);
+            self.select(None, Some(groups[next_i].clone()), None);
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("groups_scroll_focus"), true));
+            return true;
+        }
+        let cam_tabs: Vec<String> = self.cached_edit_entries().into_iter().filter_map(|e| match e.key {
+            BarKey::Tab(t) if self.schema.tabs.iter().any(|st| st == &t) && !self.tab_groups(&t).is_empty() => Some(t),
+            _ => None,
+        }).collect();
+        if cam_tabs.len() < 2 {
+            return false;
+        }
+        let cur_ti = cam_tabs.iter().position(|t| t == tab).unwrap_or(0);
+        let next_ti = if step > 0 {
+            (cur_ti + 1) % cam_tabs.len()
+        } else {
+            (cur_ti + cam_tabs.len() - 1) % cam_tabs.len()
+        };
+        let next_tab = &cam_tabs[next_ti];
+        let next_groups: Vec<String> = self.tab_groups(next_tab).into_iter().map(|(n, _, _)| n).collect();
+        let next_group = if step > 0 {
+            next_groups.first()
+        } else {
+            next_groups.last()
+        };
+        let Some(ng) = next_group.cloned() else { return false };
+        self.nav_record_before_change();
+        self.sub_view = None;
+        self.item_strip = None;
+        self.items_has_grid_row.set(false);
+        self.select(Some(View::Tab(next_tab.clone())), Some(ng), None);
+        self.focus = Focus::Groups;
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("groups_scroll_focus"), true));
+        true
     }
 
 }

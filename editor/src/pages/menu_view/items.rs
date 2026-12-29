@@ -89,7 +89,6 @@ impl App {
     /// Family-group side-by-side table view (e.g., dedicated Picture Profile / Creative Look group).
     pub(super) fn menu_family_group_ui(&mut self, ui: &mut egui::Ui, gname: &str, rows: &[Vec<Setting>], editable: bool, actions: &mut Vec<Action>) {
         let mut fold_every = None;
-        let mut set_flat = None;
         let cur_tab = match &self.view {
             View::Tab(t) => t.clone(),
             _ => String::new(),
@@ -100,7 +99,6 @@ impl App {
             ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
             Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
-                let mut drew_switch = false;
                 ui.horizontal(|ui| {
                     self.edit_nav_history_btns(ui);
                     self.edit_header_crumb_ui(ui, &cur_tab, Some(gname), None);
@@ -108,11 +106,7 @@ impl App {
                     let keys = |s: &egui::KeyboardShortcut| format_shortcut(&ctx, s);
                     if ui.small_button("Collapse all").on_hover_text(format!("Fold the table ({})", keys(&KEY_COLLAPSE_ALL))).clicked() { fold_every = Some(true); }
                     if ui.small_button("Expand all").on_hover_text(format!("Open the table ({})", keys(&KEY_EXPAND_ALL))).clicked() { fold_every = Some(false); }
-                    drew_switch = self.layout_switch_in_header(ui, &mut set_flat);
                 });
-                if !drew_switch {
-                    ui.horizontal_wrapped(|ui| self.layout_switch_ltr(ui, &mut set_flat));
-                }
                 ui.separator();
                 if let Some(collapse) = fold_every.take() {
                     self.fold_all(collapse);
@@ -122,9 +116,6 @@ impl App {
                 });
             });
         });
-        if let Some(flat) = set_flat {
-            self.set_flat_list(flat);
-        }
     }
 
     /// Drilled-in FamilyTable sub-view opened from a group header or inline detail panel.
@@ -138,7 +129,6 @@ impl App {
         let fam_idx = group_fams.iter().position(|(t, _)| t == active_fam_table).unwrap_or(0);
         let (active_title, active_settings) = &group_fams[fam_idx];
         let mut fold_every = None;
-        let mut set_flat = None;
         let mut next_sub: Option<Option<GroupSubView>> = None;
         let items_focused = self.focus == Focus::Items;
         let outer_clip = ui.clip_rect();
@@ -146,16 +136,11 @@ impl App {
             ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
             Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
-                let mut drew_switch = false;
                 ui.horizontal(|ui| {
                     self.edit_nav_history_btns(ui);
                     self.edit_header_crumb_ui(ui, tab, Some(gname), Some(active_title));
                     ui.label(RichText::new(active_title).strong());
-                    drew_switch = self.layout_switch_in_header(ui, &mut set_flat);
                 });
-                if !drew_switch {
-                    ui.horizontal_wrapped(|ui| self.layout_switch_ltr(ui, &mut set_flat));
-                }
                 ui.horizontal_wrapped(|ui| {
                     if group_fams.len() > 1 {
                         for (title, _) in group_fams {
@@ -187,9 +172,6 @@ impl App {
             self.nav_record_before_change();
             self.sub_view = sv;
         }
-        if let Some(flat) = set_flat {
-            self.set_flat_list(flat);
-        }
     }
 
     /// Keep selection valid within `active_rows`/`lines`, promoting sub-choices to owner and unfolding ancestors.
@@ -207,14 +189,31 @@ impl App {
         match Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref()) {
             None => {
                 let hidden = menu_rows::hidden(lines, active_rows, |p| self.folded.contains(&fold_key(p)));
-                let head_shown = self.item_head.as_ref().is_some_and(|p| lines.iter().zip(&hidden).any(|(l, h)| !h && matches!(l, Line::Heading { path, at, .. } if menu_rows::fold_id(path, at) == *p)));
+                let allow_custom = !in_option_page && self.camera_layout() && !self.only_changed;
+                let (def_names, rec_media_iq): (Vec<String>, Option<Setting>) = if allow_custom {
+                    (active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect(), self.cached_rec_media_iq())
+                } else {
+                    (Vec::new(), None)
+                };
+                let head_shown = self.item_head.as_ref().is_some_and(|p| {
+                    lines.iter().enumerate().zip(&hidden).any(|((li, l), h)| {
+                        !*h && match l {
+                            Line::Heading { path, at, .. } => menu_rows::fold_id(path, at) == *p,
+                            Line::Row { depth: 0, .. } if allow_custom => {
+                                detect_custom_entry(lines, active_rows, &def_names, rec_media_iq.as_ref(), li)
+                                    .is_some_and(|e| menu_rows::fold_id(&e.path, &e.at) == *p)
+                            }
+                            _ => false,
+                        }
+                    })
+                });
                 let norec_shown = self.item_no_record.as_ref().is_some_and(|(nl, nd, na)| {
                     lines.iter().zip(&hidden).any(|(l, h)| !*h && matches!(l, Line::NoRecord { label, depth, at } if label == nl && depth == nd && at == na))
                 });
                 let iq_rm_shown = !in_option_page
                     && self.camera_layout()
                     && lines.iter().any(|l| matches!(l, Line::Heading { label, depth: 0, .. } if label == "Image Quality Settings"))
-                    && self.cached_rec_media_iq().is_some_and(|rm| self.item_key.as_deref() == Some(rm.key.as_str()));
+                    && rec_media_iq.as_ref().is_some_and(|rm| self.item_key.as_deref() == Some(rm.key.as_str()));
                 if iq_rm_shown {
                     let mut unfolded = false;
                     for l in lines {
@@ -229,7 +228,7 @@ impl App {
                     }
                 } else if !head_shown && !norec_shown && self.item_strip.is_none() {
                     self.item_no_record = None;
-                    let first_line = lines.iter().zip(&hidden).find(|(l, h)| {
+                    let first_line = lines.iter().enumerate().zip(&hidden).find(|((_, l), h)| {
                         !*h && match l {
                             Line::Heading { .. } | Line::Row { .. } | Line::Screen { .. } => true,
                             Line::NoRecord { label, .. } => !self.is_memory_register_label(label),
@@ -237,15 +236,20 @@ impl App {
                         }
                     });
                     match first_line {
-                        Some((Line::Heading { path, at, .. }, _)) => {
+                        Some(((li, _), _)) if allow_custom && detect_custom_entry(lines, active_rows, &def_names, rec_media_iq.as_ref(), li).is_some() => {
+                            let e = detect_custom_entry(lines, active_rows, &def_names, rec_media_iq.as_ref(), li).unwrap();
+                            self.select(None, self.group.clone(), None);
+                            self.item_head = Some(menu_rows::fold_id(&e.path, &e.at));
+                        }
+                        Some(((_, Line::Heading { path, at, .. }), _)) => {
                             self.select(None, self.group.clone(), None);
                             self.item_head = Some(menu_rows::fold_id(path, at));
                         }
-                        Some((Line::Row { index, .. } | Line::Screen { index, .. }, _)) => {
+                        Some(((_, Line::Row { index, .. } | Line::Screen { index, .. }), _)) => {
                             let s = &active_rows[*index][0];
                             self.select(None, self.group.clone(), Some((s.name.as_str(), s.key.as_str())));
                         }
-                        Some((Line::NoRecord { label, depth, at }, _)) => {
+                        Some(((_, Line::NoRecord { label, depth, at }), _)) => {
                             self.select(None, self.group.clone(), None);
                             self.item_no_record = Some((label.clone(), *depth, *at));
                         }
@@ -299,48 +303,67 @@ impl App {
         }
     }
 
-    /// Step Up/Down through focusable `items` when `Focus::Items` is active; returns whether selection moved.
-    pub(super) fn line_depth(l: &Line) -> usize {
-        l.depth()
-    }
-
-    pub(super) fn items_extra_stops(&self, lines: &[Line], extra_lines: &[usize], tab: &str, gname: &str, stops: &mut Vec<ItemsNavStop>) {
-        let mut hidden_under: Option<usize> = None;
-        for &li in extra_lines {
-            let row_depth = Self::line_depth(&lines[li]);
-            if hidden_under.is_some_and(|d| row_depth > d) {
-                continue;
-            }
-            hidden_under = None;
-            match &lines[li] {
-                Line::Heading { depth, path, at, .. } => {
-                    let id = menu_rows::fold_id(path, at);
-                    if self.folded.contains(&Self::fold_key(tab, gname, &id)) {
-                        hidden_under = Some(*depth);
+    /// Returns whether `Line::Row` at `li` has at least one child line visible in clean mode
+    /// (so rows whose children are all hidden never intercept `ArrowRight` or draw a dead caret).
+    pub(crate) fn own_row_has_visible_clean_children(&self, lines: &[Line], rows: &[Vec<Setting>], li: usize) -> bool {
+        let Some(Line::Row { depth, .. }) = lines.get(li) else {
+            return false;
+        };
+        if self.expert_hidden_settings() {
+            return lines.get(li + 1).is_some_and(|nl| match nl {
+                Line::More | Line::Mode(_) => false,
+                _ => nl.depth() > *depth,
+            });
+        }
+        let cur = Self::pick_row(rows, self.item.as_ref(), self.item_key.as_ref());
+        for nl in &lines[(li + 1)..] {
+            match nl {
+                Line::More | Line::Mode(_) => break,
+                l if l.depth() <= *depth => break,
+                Line::Row { index: ci, .. } => {
+                    let cs = &rows[*ci][0];
+                    let hidden = Self::is_af_registration_stored_data_row(cs)
+                        || (self.is_internal_mode_row(cs, self.target)
+                            && Some(*ci) != cur
+                            && !rows[*ci].iter().any(|l| self.changed(l)));
+                    if !hidden {
+                        return true;
                     }
-                    stops.push(ItemsNavStop::Heading(id));
                 }
-                Line::Row { index, .. } | Line::Screen { index, .. } => {
-                    stops.push(ItemsNavStop::Row { row_idx: *index, line_idx: Some(li) });
-                }
-                Line::NoRecord { label, depth, at } if !self.is_memory_register_label(label) => {
-                    stops.push(ItemsNavStop::NoRecord { label: label.clone(), depth: *depth, at: *at });
-                }
+                Line::Screen { .. } => return true,
                 _ => {}
             }
         }
+        false
+    }
+
+    /// Returns whether `item_head` path identifies a Master–Detail `CustomEntry` in the active camera-layout group.
+    pub(crate) fn head_is_custom_entry(&self, tab: &str, path: &[String]) -> bool {
+        if !self.camera_layout() || self.only_changed || self.sub_view.is_some() {
+            return false;
+        }
+        let groups = self.tab_groups_shared(tab);
+        let Some(gname) = self.group.as_deref().or_else(|| groups.first().map(|(g, _, _)| g.as_str())) else {
+            return false;
+        };
+        let Some((_, false, rows)) = groups.iter().find(|(n, _, _)| n == gname) else {
+            return false;
+        };
+        let lines = self.cached_view_lines(tab, gname, rows);
+        let def_names: Vec<String> = rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
+        let rec_media_iq = self.cached_rec_media_iq();
+        (0..lines.len()).any(|li| {
+            detect_custom_entry(&lines, rows, &def_names, rec_media_iq.as_ref(), li)
+                .is_some_and(|e| menu_rows::fold_id(&e.path, &e.at) == path)
+        })
     }
 
     pub(super) fn items_enter_detail(&mut self, stops: &[ItemsNavStop], from_pos: usize, active_rows: &[Vec<Setting>]) {
         let cur = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref());
-        let cur_ext = cur.is_none()
-            && self.item_key.as_deref().is_some_and(|k| {
-                stops.iter().any(|st| matches!(st, ItemsNavStop::ExternalSetting { key, .. } if key == k))
-            });
-        let cur_visible = cur_ext || cur.is_some_and(|c| {
+        let cur_visible = cur.is_some_and(|c| {
             stops.iter().any(|st| match st {
                 ItemsNavStop::Row { row_idx: i, .. } => *i == c,
-                ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots } => slots.contains(&Some(c)),
+                ItemsNavStop::CrossRow { row_indices: slots } => slots.contains(&Some(c)),
                 _ => false,
             })
         });
@@ -348,7 +371,7 @@ impl App {
             let first_row = |st: &ItemsNavStop| -> Option<(Option<usize>, usize, Option<usize>)> {
                 match st {
                     ItemsNavStop::Row { row_idx: i, line_idx } => Some((None, *i, *line_idx)),
-                    ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots } => {
+                    ItemsNavStop::CrossRow { row_indices: slots } => {
                         slots.iter().enumerate().find_map(|(c, o)| o.map(|ri| (Some(c), ri, None)))
                     }
                     _ => None,
@@ -373,52 +396,24 @@ impl App {
         }
     }
 
-    pub(super) fn menu_step_items_nav(&mut self, ui: &egui::Ui, ctx: ItemsNavCtx<'_>) -> bool {
-        let ItemsNavCtx {
-            tab,
-            gname,
-            clean_mode,
-            only_changed,
-            cross_mat,
-            cross_id,
-            cross_active,
-            active_rows,
-            def_names,
-            rec_media_iq,
-            lines,
-            items,
-        } = ctx;
-        if self.focus != Focus::Items || typing(ui.ctx()) || ui.input(|i| i.modifiers.alt || i.modifiers.command || i.modifiers.ctrl) {
-            if self.focus != Focus::Items {
-                self.items_has_grid_row.set(false);
-            }
-            return false;
-        }
-        let horiz = std::mem::take(&mut self.items_horiz_step);
-        let activate = std::mem::take(&mut self.items_activate);
-        let (up, down) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown)));
-        if (!clean_mode || only_changed) && horiz == 0 && !activate && !up && !down {
-            self.items_has_grid_row.set(false);
-            return false;
-        }
-        let cur = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref());
-
-        struct FnMeta {
-            fold_id: Vec<String>,
-            tab_state_id: egui::Id,
-            count: usize,
-            active_idx: usize,
-        }
-        struct KeyMeta {
-            fold_id: Vec<String>,
-            surf_id: egui::Id,
-            populated: Vec<crate::pages::customize::Surface>,
-            active_idx: usize,
-        }
-
+    #[allow(clippy::too_many_arguments)]
+    fn collect_items_stops(
+        &self,
+        ctx: &egui::Context,
+        tab: &str,
+        gname: &str,
+        clean_mode: bool,
+        only_changed: bool,
+        cross_mat: Option<&crate::pages::customize::CrossModeMatrix>,
+        cross_active: bool,
+        active_rows: &[Vec<Setting>],
+        def_names: &[String],
+        rec_media_iq: &Option<Setting>,
+        lines: &[Line],
+        items: &[Item],
+        cur: Option<usize>,
+    ) -> (Vec<ItemsNavStop>, Vec<crate::pages::customize::Surface>, usize, usize) {
         let mut stops: Vec<ItemsNavStop> = Vec::new();
-        let mut fn_metas: Vec<FnMeta> = Vec::new();
-        let mut key_metas: Vec<KeyMeta> = Vec::new();
         let mut cross_populated: Vec<crate::pages::customize::Surface> = Vec::new();
         let cross_surf_id = egui::Id::new(("ck_cross_surf", tab, gname));
         let cross_diff_id = egui::Id::new(("ck_cross_diff", tab, gname));
@@ -429,20 +424,20 @@ impl App {
             stops.push(ItemsNavStop::CrossView(2));
         }
 
-        if let (true, Some(mat)) = (*cross_active, cross_mat) {
+        if let (true, Some(mat)) = (cross_active, cross_mat) {
             cross_populated = crate::pages::customize::Surface::ALL
                 .iter()
                 .copied()
                 .filter(|&sf| mat.rows.iter().any(|r| r.surface == sf))
                 .collect();
             cross_filter_count = if cross_populated.len() >= 2 { 1 + cross_populated.len() + 1 } else { 1 };
-            let mut active_surf = ui.ctx().data(|d| d.get_temp::<Option<crate::pages::customize::Surface>>(cross_surf_id)).unwrap_or(None);
+            let mut active_surf = ctx.data(|d| d.get_temp::<Option<crate::pages::customize::Surface>>(cross_surf_id)).unwrap_or(None);
             if let Some(sf) = active_surf {
                 if !cross_populated.contains(&sf) {
                     active_surf = None;
                 }
             }
-            let diff_only = ui.ctx().data(|d| d.get_temp::<bool>(cross_diff_id)).unwrap_or(false);
+            let diff_only = ctx.data(|d| d.get_temp::<bool>(cross_diff_id)).unwrap_or(false);
             cross_filter_active = if cross_populated.len() >= 2 {
                 active_surf.and_then(|sf| cross_populated.iter().position(|&p| p == sf)).map_or(0, |i| i + 1)
             } else {
@@ -462,312 +457,274 @@ impl App {
             while pos < items.len() {
                 if clean_mode && !only_changed {
                     if let Item::Line(li) = &items[pos] {
-                        if let Line::Heading { path, at, .. } = &lines[*li] {
-                            let fold_id = menu_rows::fold_id(path, at);
-                            let closed = self.folded.contains(&Self::fold_key(tab, gname, &fold_id));
-                            if let Some((end_li, grid)) = crate::pages::customize::fn_menu_grid(lines, active_rows, *li) {
-                                let closed = self.fn_menu_grid_is_closed(tab, gname, &fold_id, &grid);
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed && !grid.groups.is_empty() {
-                                    let tab_state_id = egui::Id::new(("fn_grid_tab", tab, gname, &fold_id));
-                                    let mut active_idx = ui.ctx().data(|d| d.get_temp::<usize>(tab_state_id)).unwrap_or(0);
-                                    if active_idx >= grid.groups.len() {
-                                        active_idx = 0;
-                                    }
-                                    if self.item_strip.is_none() {
-                                        if let Some(cur_row) = cur {
-                                            if let Some(gpos) = grid.groups.iter().position(|g| g.upper.contains(&Some(cur_row)) || g.lower.contains(&Some(cur_row))) {
-                                                active_idx = gpos;
-                                            }
-                                        }
-                                    }
-                                    if grid.groups.len() >= 2 {
-                                        stops.push(ItemsNavStop::FnMode { fold_id: fold_id.clone(), count: grid.groups.len() });
-                                    }
-                                    fn_metas.push(FnMeta { fold_id: fold_id.clone(), tab_state_id, count: grid.groups.len(), active_idx });
-                                    let grp = &grid.groups[active_idx];
-                                    let cols = ui.ctx().data(|d| d.get_temp::<usize>(egui::Id::new(("fn_grid_cols", tab, gname, &fold_id)))).unwrap_or(6).max(1);
-                                    for chunk in grp.upper.chunks(cols) {
-                                        if chunk.iter().any(|s| s.is_some()) {
-                                            stops.push(ItemsNavStop::FnTile { slots: chunk.to_vec() });
-                                        }
-                                    }
-                                    for chunk in grp.lower.chunks(cols) {
-                                        if chunk.iter().any(|s| s.is_some()) {
-                                            stops.push(ItemsNavStop::FnTile { slots: chunk.to_vec() });
-                                        }
-                                    }
-                                    self.items_extra_stops(lines, &grid.extra_lines, tab, gname, &mut stops);
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, grid)) = crate::pages::customize::my_dial_grid(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    for mr in &grid.rows {
-                                        for ri in mr.slots.into_iter().flatten() {
-                                            stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                        }
-                                    }
-                                    self.items_extra_stops(lines, &grid.extra_lines, tab, gname, &mut stops);
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, panel)) = crate::pages::customize::dial_wheel_panel(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    if let Some(sep_ri) = panel.separate_toggle {
-                                        stops.push(ItemsNavStop::Row { row_idx: sep_ri, line_idx: None });
-                                    }
-                                    for dr in &panel.rows {
-                                        if let Some(ri) = dr.m_row_index {
-                                            stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                        }
-                                        if let Some(ri) = dr.other_row_index {
-                                            stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                        }
-                                    }
-                                    self.items_extra_stops(lines, &panel.extra_lines, tab, gname, &mut stops);
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, primary_idx)) = preset_focus_zoom_block(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    stops.push(ItemsNavStop::Row { row_idx: primary_idx, line_idx: None });
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, fal)) = focus_area_limit_block(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    for it in &fal.items {
-                                        stops.push(ItemsNavStop::Row { row_idx: it.row_idx, line_idx: None });
-                                    }
-                                    self.items_extra_stops(lines, &fal.extra_lines, tab, gname, &mut stops);
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, iq)) = crate::pages::image_quality::image_quality_block(lines, active_rows, def_names, rec_media_iq.clone(), *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    if let Some(ref rm) = iq.rec_media {
-                                        stops.push(ItemsNavStop::ExternalSetting { name: rm.name.clone(), key: rm.key.clone() });
-                                    }
-                                    let all_id = egui::Id::new(("iq_show_all", tab, gname, &fold_id, self.target));
-                                    let show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
-                                    let (is_sort, _, vis_rows) = self.image_quality_visible_rows(&iq, active_rows, show_all);
-                                    for r in vis_rows {
-                                        let cand = if show_all {
-                                            [r.std_idx, r.s1_idx, r.s2_idx]
-                                        } else if is_sort {
-                                            [r.s1_idx, r.s2_idx, None]
-                                        } else {
-                                            [r.std_idx, None, None]
-                                        };
-                                        if let Some(ri) = cand.into_iter().flatten().next() {
-                                            stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                        }
-                                    }
-                                    self.items_extra_stops(lines, &iq.extra_lines, tab, gname, &mut stops);
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, cb)) = crate::pages::image_quality::codec_settings_block(lines, active_rows, def_names, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    let all_id = egui::Id::new(("codec_show_all", tab, gname, &fold_id, self.target));
-                                    let show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
-                                    let (_, _, _, visible) = cb.resolve_visible_indices(self, active_rows, show_all);
-                                    for ri in visible {
-                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                    }
-                                    self.items_extra_stops(lines, &cb.extra_lines, tab, gname, &mut stops);
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, panel)) = crate::pages::customize::custom_key_panel(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    let surf_id = egui::Id::new(("ck_surface", tab, gname, &fold_id));
-                                    let active_surf = ui.ctx().data(|d| d.get_temp::<Option<crate::pages::customize::Surface>>(surf_id)).unwrap_or(None);
-                                    let populated: Vec<crate::pages::customize::Surface> = crate::pages::customize::Surface::ALL
-                                        .iter()
-                                        .copied()
-                                        .filter(|&sf| panel.controls.iter().any(|c| c.surface == sf))
-                                        .collect();
-                                    if populated.len() >= 2 {
-                                        let active_idx = active_surf.and_then(|sf| populated.iter().position(|&p| p == sf)).map_or(0, |i| i + 1);
-                                        stops.push(ItemsNavStop::CustomKeySurface { fold_id: fold_id.clone(), count: 1 + populated.len() });
-                                        key_metas.push(KeyMeta { fold_id: fold_id.clone(), surf_id, populated, active_idx });
-                                    }
-                                    for ctrl in panel.controls.iter().filter(|c| active_surf.is_none_or(|sf| c.surface == sf)) {
-                                        stops.push(ItemsNavStop::Row { row_idx: ctrl.row_index, line_idx: None });
-                                    }
-                                    self.items_extra_stops(lines, &panel.extra_lines, tab, gname, &mut stops);
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, tcub)) = crate::pages::camera_panels::time_code_user_bit_block(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    for &ri in &tcub.slots {
-                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                    }
-                                    self.items_extra_stops(lines, &tcub.extra_lines, tab, gname, &mut stops);
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, iv)) = crate::pages::camera_panels::interval_bulb_block(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    for &(ri, _) in &iv.rows {
-                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                    }
-                                    self.items_extra_stops(lines, &iv.extra_lines, tab, gname, &mut stops);
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, rf)) = crate::pages::camera_panels::reg_flash_block(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    for ri in [rf.ss_toggle, rf.ss_min, rf.ss_max, rf.iso_toggle, rf.flash_iso, rf.iso_min, rf.iso_max].into_iter().flatten() {
-                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                    }
-                                    for &ri in &rf.extra_rows {
-                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                    }
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, zb)) = crate::pages::camera_panels::zebra_custom_block(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    for ri in zb.visible_rows(self, active_rows) {
-                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                    }
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, cf)) = crate::pages::checklists::copy_form_block(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    for ri in cf.visible_rows() {
-                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                    }
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, br)) = crate::pages::camera_panels::brightness_block(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    for ri in br.visible_rows(self, active_rows) {
-                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                    }
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            } else if let Some((end_li, fp)) = crate::pages::camera_panels::file_preview_block(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    for it in &fp.items {
-                                        match it {
-                                            crate::pages::camera_panels::FilePreviewItem::Row(ri) => stops.push(ItemsNavStop::Row { row_idx: *ri, line_idx: None }),
-                                            crate::pages::camera_panels::FilePreviewItem::NoRecord { label, depth, at } => {
-                                                stops.push(ItemsNavStop::NoRecord { label: label.clone(), depth: *depth, at: *at });
-                                            }
-                                        }
-                                    }
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
+                        if let Some(entry) = detect_custom_entry(lines, active_rows, def_names, rec_media_iq.as_ref(), *li) {
+                            let fold_id = menu_rows::fold_id(&entry.path, &entry.at);
+                            let end_li = entry.block.end_li();
+                            stops.push(ItemsNavStop::Heading(fold_id));
+                            pos += 1;
+                            while let Some(Item::Line(next_li)) = items.get(pos) {
+                                if *next_li < end_li { pos += 1; } else { break; }
                             }
-                        } else if let Line::Row { index, depth: 0 } = &lines[*li] {
-                            if let Some((end_li, iq)) = crate::pages::image_quality::single_slot_image_quality_block(lines, active_rows, def_names, *li) {
-                                let path = vec!["Image Quality Settings".to_string()];
-                                let at = active_rows[*index][0].row_at.clone();
-                                let fold_id = menu_rows::fold_id(&path, &at);
-                                let closed = self.folded.contains(&Self::fold_key(tab, gname, &fold_id));
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    let all_id = egui::Id::new(("iq_show_all", tab, gname, &fold_id, self.target));
-                                    let show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
-                                    let (_, _, vis_rows) = self.image_quality_visible_rows(&iq, active_rows, show_all);
-                                    for r in vis_rows {
-                                        if let Some(ri) = r.std_idx {
-                                            stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
-                                        }
-                                    }
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
-                            }
+                            continue;
                         }
                     }
                 }
                 match &items[pos] {
                     Item::Line(li) => match &lines[*li] {
-                        Line::Heading { path, at, .. } => stops.push(ItemsNavStop::Heading(menu_rows::fold_id(path, at))),
-                        Line::Row { index, .. } | Line::Screen { index, .. } => stops.push(ItemsNavStop::Row { row_idx: *index, line_idx: Some(*li) }),
+                        Line::Heading { path, at, depth, .. } => {
+                            let all_hidden = clean_mode && !self.expert_hidden_settings() && {
+                                let mut any_vis = false;
+                                for nl in &lines[(*li + 1)..] {
+                                    match nl {
+                                        Line::More | Line::Mode(_) => break,
+                                        Line::Heading { depth: d, .. } | Line::NoRecord { depth: d, .. } | Line::Row { depth: d, .. } | Line::Screen { depth: d, .. } if *d <= *depth => break,
+                                        Line::Row { index, .. } => {
+                                            let s0 = &active_rows[*index][0];
+                                            let hid = Self::is_af_registration_stored_data_row(s0)
+                                                || (self.is_internal_mode_row(s0, self.target)
+                                                    && Some(*index) != cur
+                                                    && !active_rows[*index].iter().any(|l| self.changed(l)));
+                                            if !hid { any_vis = true; break; }
+                                        }
+                                        Line::Screen { .. } => { any_vis = true; break; }
+                                        _ => {}
+                                    }
+                                }
+                                !any_vis
+                            };
+                            if !all_hidden {
+                                stops.push(ItemsNavStop::Heading(menu_rows::fold_id(path, at)));
+                            }
+                        }
+                        Line::Row { index, .. } | Line::Screen { index, .. } => {
+                            let s0 = &active_rows[*index][0];
+                            let hid = clean_mode && !self.expert_hidden_settings() && (
+                                Self::is_af_registration_stored_data_row(s0)
+                                    || (self.is_internal_mode_row(s0, self.target)
+                                        && Some(*index) != cur
+                                        && !active_rows[*index].iter().any(|l| self.changed(l)))
+                            );
+                            if !hid {
+                                stops.push(ItemsNavStop::Row { row_idx: *index, line_idx: Some(*li) });
+                            }
+                        }
                         Line::NoRecord { label, depth, at } if !self.is_memory_register_label(label) => {
                             stops.push(ItemsNavStop::NoRecord { label: label.clone(), depth: *depth, at: *at });
                         }
                         _ => {}
                     },
-                    Item::Member(i, _) => stops.push(ItemsNavStop::Row { row_idx: *i, line_idx: None }),
+                    Item::Member(i, _) => {
+                        let s0 = &active_rows[*i][0];
+                        let hid = clean_mode && !self.expert_hidden_settings() && (
+                            Self::is_af_registration_stored_data_row(s0)
+                                || (self.is_internal_mode_row(s0, self.target)
+                                    && Some(*i) != cur
+                                    && !active_rows[*i].iter().any(|l| self.changed(l)))
+                        );
+                        if !hid {
+                            stops.push(ItemsNavStop::Row { row_idx: *i, line_idx: None });
+                        }
+                    }
                     _ => {}
                 }
                 pos += 1;
             }
         }
+        (stops, cross_populated, cross_filter_count, cross_filter_active)
+    }
+
+    fn apply_items_nav_stop(
+        &mut self,
+        stop: &ItemsNavStop,
+        active_rows: &[Vec<Setting>],
+        cross_active: bool,
+        cross_filter_active: usize,
+    ) {
+        match stop {
+            ItemsNavStop::CrossView(n) => {
+                self.item_strip = Some(crate::window::ItemStrip::CrossView {
+                    idx: usize::from(cross_active).min(n.saturating_sub(1)),
+                });
+                self.item_head = None;
+            }
+            ItemsNavStop::CrossFilter(n) => {
+                self.item_strip = Some(crate::window::ItemStrip::CrossFilter {
+                    idx: cross_filter_active.min(n.saturating_sub(1)),
+                });
+                self.item_head = None;
+            }
+            ItemsNavStop::Heading(id) => {
+                self.item_strip = None;
+                self.select(None, self.group.clone(), None);
+                self.item_head = Some(id.clone());
+            }
+            ItemsNavStop::Row { row_idx: ri, line_idx } => {
+                self.item_strip = None;
+                self.select(None, self.group.clone(), Some((&active_rows[*ri][0].name, &active_rows[*ri][0].key)));
+                self.item_line = *line_idx;
+            }
+            ItemsNavStop::NoRecord { label, depth, at } => {
+                self.item_strip = None;
+                self.select(None, self.group.clone(), None);
+                self.item_no_record = Some((label.clone(), *depth, *at));
+            }
+            ItemsNavStop::CrossRow { row_indices: slots } => {
+                self.item_strip = None;
+                let col = self.cross_col.min(slots.len().saturating_sub(1));
+                if let Some(ri) = slots.get(col).and_then(|o| *o).or_else(|| slots.iter().copied().flatten().next()) {
+                    self.select(None, self.group.clone(), Some((&active_rows[ri][0].name, &active_rows[ri][0].key)));
+                }
+            }
+        }
+    }
+
+    /// Step past the top or bottom of the middle `Items` pane into the adjacent subgroup's last or first
+    /// item, wrapping seamlessly across numbered camera tabs (always on, matching `step_group_in_tab_or_wrap`).
+    pub(crate) fn step_items_group_or_wrap(&mut self, ctx: &egui::Context, tab: &str, step: i32) -> bool {
+        if step == 0 || self.sub_view.is_some() || !self.search.trim().is_empty() {
+            return false;
+        }
+        let groups: Vec<String> = self.tab_groups(tab).into_iter().map(|(n, _, _)| n).collect();
+        if groups.is_empty() {
+            return false;
+        }
+        let pos = groups.iter().position(|g| Some(g) == self.group.as_ref()).unwrap_or(0);
+        let (next_tab, next_group) = if (step < 0 && pos > 0) || (step > 0 && pos + 1 < groups.len()) {
+            let next_i = (pos as i64 + step as i64).clamp(0, (groups.len() - 1) as i64) as usize;
+            (tab.to_string(), groups[next_i].clone())
+        } else {
+            let cam_tabs: Vec<String> = self.cached_edit_entries().into_iter().filter_map(|e| match e.key {
+                BarKey::Tab(t) if self.schema.tabs.iter().any(|st| st == &t) && !self.tab_groups(&t).is_empty() => Some(t),
+                _ => None,
+            }).collect();
+            if cam_tabs.len() < 2 {
+                return false;
+            }
+            let Some(cur_ti) = cam_tabs.iter().position(|t| t == tab) else {
+                return false;
+            };
+            let next_ti = if step > 0 {
+                (cur_ti + 1) % cam_tabs.len()
+            } else {
+                (cur_ti + cam_tabs.len() - 1) % cam_tabs.len()
+            };
+            let nt = cam_tabs[next_ti].clone();
+            let next_groups: Vec<String> = self.tab_groups(&nt).into_iter().map(|(n, _, _)| n).collect();
+            let next_group = if step > 0 { next_groups.first() } else { next_groups.last() };
+            let Some(ng) = next_group.cloned() else { return false };
+            (nt, ng)
+        };
+        if next_tab != tab {
+            self.nav_record_before_change();
+        }
+        self.sub_view = None;
+        self.item_strip = None;
+        self.item_head = None;
+        self.item_no_record = None;
+        self.items_has_grid_row.set(false);
+        self.select(
+            (next_tab != tab).then(|| View::Tab(next_tab.clone())),
+            Some(next_group.clone()),
+            None,
+        );
+        if let Some((_, false, target_rows)) = self.tab_groups(&next_tab).into_iter().find(|(n, _, _)| n == &next_group) {
+            let fold_key = |p: &[String]| Self::fold_key(&next_tab, &next_group, p);
+            let lines = self.cached_view_lines(&next_tab, &next_group, &target_rows);
+            let hidden = menu_rows::hidden(&lines, &target_rows, |p| self.folded.contains(&fold_key(p)));
+            let items = self.screen_items(&lines, &hidden, &target_rows, &next_tab, &next_group);
+            let clean_mode = !self.prefs.flat_list;
+            let only_changed = self.only_changed;
+            let cross_mat = (clean_mode && !only_changed)
+                .then(|| crate::pages::customize::cross_mode_matrix(self, &lines, &target_rows))
+                .flatten();
+            let cross_id = egui::Id::new(("ck_cross_mode", next_tab.as_str(), next_group.as_str()));
+            let cross_active = cross_mat.is_some()
+                && ctx.data(|d| d.get_temp::<bool>(cross_id)).unwrap_or(false);
+            let def_names: Vec<String> = if clean_mode {
+                target_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect()
+            } else {
+                Vec::new()
+            };
+            let rec_media_iq: Option<Setting> = if clean_mode {
+                self.cached_rec_media_iq()
+            } else {
+                None
+            };
+            let (target_stops, _, _, cross_filter_active) = self.collect_items_stops(
+                ctx,
+                &next_tab,
+                &next_group,
+                clean_mode,
+                only_changed,
+                cross_mat.as_ref(),
+                cross_active,
+                &target_rows,
+                &def_names,
+                &rec_media_iq,
+                &lines,
+                &items,
+                None,
+            );
+            let edge = if step > 0 { target_stops.first() } else { target_stops.last() };
+            if let Some(stop) = edge {
+                self.apply_items_nav_stop(stop, &target_rows, cross_active, cross_filter_active);
+            }
+        }
+        self.focus = Focus::Items;
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::new("groups_scroll_focus"), true);
+            d.insert_temp(egui::Id::new("items_scroll_focus"), true);
+        });
+        ctx.request_repaint();
+        true
+    }
+
+    pub(super) fn menu_step_items_nav(&mut self, ui: &egui::Ui, ctx: ItemsNavCtx<'_>) -> bool {
+        let ItemsNavCtx {
+            tab,
+            gname,
+            clean_mode,
+            only_changed,
+            cross_mat,
+            cross_id,
+            cross_active,
+            active_rows,
+            def_names,
+            rec_media_iq,
+            lines,
+            items,
+        } = ctx;
+        if self.focus != Focus::Items || self.modal_open() || self.any_popup_or_menu_open(ui.ctx()) || typing(ui.ctx()) || ui.input(|i| i.modifiers.alt || i.modifiers.command || i.modifiers.ctrl) {
+            if self.focus != Focus::Items {
+                self.items_has_grid_row.set(false);
+            }
+            return false;
+        }
+        let horiz = std::mem::take(&mut self.items_horiz_step);
+        let activate = std::mem::take(&mut self.items_activate);
+        let (up, down) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown)));
+        if (!clean_mode || only_changed) && horiz == 0 && !activate && !up && !down {
+            self.items_has_grid_row.set(false);
+            return false;
+        }
+        let cur = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref());
+        let cross_surf_id = egui::Id::new(("ck_cross_surf", tab, gname));
+        let cross_diff_id = egui::Id::new(("ck_cross_diff", tab, gname));
+        let (stops, cross_populated, cross_filter_count, cross_filter_active) = self.collect_items_stops(
+            ui.ctx(),
+            tab,
+            gname,
+            clean_mode,
+            only_changed,
+            cross_mat,
+            *cross_active,
+            active_rows,
+            def_names,
+            rec_media_iq,
+            lines,
+            items,
+            cur,
+        );
 
         let find_cur_stop = |c: usize, want_line: Option<usize>| -> Option<usize> {
             if let Some(wl) = want_line {
@@ -777,18 +734,18 @@ impl App {
             }
             stops.iter().position(|st| match st {
                 ItemsNavStop::Row { row_idx: i, .. } => *i == c,
-                ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots } => slots.contains(&Some(c)),
+                ItemsNavStop::CrossRow { row_indices: slots } => slots.contains(&Some(c)),
                 _ => false,
             })
         };
 
         let mut at_pos = if let Some(ref strip) = self.item_strip {
-            let found = stops.iter().position(|st| match (strip, st) {
-                (crate::window::ItemStrip::CrossView { .. }, ItemsNavStop::CrossView(_)) => true,
-                (crate::window::ItemStrip::CrossFilter { .. }, ItemsNavStop::CrossFilter(_)) => true,
-                (crate::window::ItemStrip::FnMode { fold_id: f1, .. }, ItemsNavStop::FnMode { fold_id: f2, .. }) => f1 == f2,
-                (crate::window::ItemStrip::CustomKeySurface { fold_id: f1, .. }, ItemsNavStop::CustomKeySurface { fold_id: f2, .. }) => f1 == f2,
-                _ => false,
+            let found = stops.iter().position(|st| {
+                matches!(
+                    (strip, st),
+                    (crate::window::ItemStrip::CrossView { .. }, ItemsNavStop::CrossView(_))
+                        | (crate::window::ItemStrip::CrossFilter { .. }, ItemsNavStop::CrossFilter(_))
+                )
             });
             if found.is_none() {
                 self.item_strip = None;
@@ -798,10 +755,6 @@ impl App {
             stops.iter().position(|st| matches!(st, ItemsNavStop::Heading(id) if id == head))
         } else if let Some((ref nl, nd, na)) = self.item_no_record {
             stops.iter().position(|st| matches!(st, ItemsNavStop::NoRecord { label, depth, at } if label == nl && *depth == nd && *at == na))
-        } else if let Some(ext_pos) = cur.is_none().then_some(self.item_key.as_deref()).flatten().and_then(|k| {
-            stops.iter().position(|st| matches!(st, ItemsNavStop::ExternalSetting { key, .. } if key == k))
-        }) {
-            Some(ext_pos)
         } else {
             cur.and_then(|c| find_cur_stop(c, self.item_line))
         };
@@ -815,7 +768,7 @@ impl App {
                 && app.item_strip.is_none()
                 && app.item_head.is_none()
                 && stops.iter().any(|st| match st {
-                    ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots } => {
+                    ItemsNavStop::CrossRow { row_indices: slots } => {
                         final_cur.is_some_and(|c| slots.contains(&Some(c)))
                     }
                     _ => false,
@@ -861,41 +814,8 @@ impl App {
                         finish_grid(self, &stops, active_rows);
                         return true;
                     }
-                    crate::window::ItemStrip::FnMode { fold_id, idx } => {
-                        if let Some(meta) = fn_metas.iter().find(|m| &m.fold_id == fold_id) {
-                            let next = *idx as i32 + horiz;
-                            if next < 0 {
-                                self.focus = Focus::Groups;
-                                self.item_strip = None;
-                            } else if next >= meta.count as i32 {
-                                self.items_enter_detail(&stops, pos, active_rows);
-                            } else {
-                                let ni = next as usize;
-                                self.item_strip = Some(crate::window::ItemStrip::FnMode { fold_id: fold_id.clone(), idx: ni });
-                                ui.ctx().data_mut(|d| d.insert_temp(meta.tab_state_id, ni));
-                            }
-                            finish_grid(self, &stops, active_rows);
-                            return true;
-                        }
-                    }
-                    crate::window::ItemStrip::CustomKeySurface { fold_id, idx } => {
-                        if let Some(meta) = key_metas.iter().find(|m| &m.fold_id == fold_id) {
-                            let count = 1 + meta.populated.len();
-                            let next = *idx as i32 + horiz;
-                            if next < 0 {
-                                self.focus = Focus::Groups;
-                                self.item_strip = None;
-                            } else if next >= count as i32 {
-                                self.items_enter_detail(&stops, pos, active_rows);
-                            } else {
-                                let ni = next as usize;
-                                self.item_strip = Some(crate::window::ItemStrip::CustomKeySurface { fold_id: fold_id.clone(), idx: ni });
-                                let sf = if ni == 0 { None } else { Some(meta.populated[ni - 1]) };
-                                ui.ctx().data_mut(|d| d.insert_temp(meta.surf_id, sf));
-                            }
-                            finish_grid(self, &stops, active_rows);
-                            return true;
-                        }
+                    crate::window::ItemStrip::FnMode { .. } | crate::window::ItemStrip::CustomKeySurface { .. } => {
+                        self.item_strip = None;
                     }
                 }
             }
@@ -928,36 +848,11 @@ impl App {
         } else if horiz > 0 && self.item_head.is_some() {
             if let Some(pos) = at_pos {
                 match stops.get(pos + 1) {
-                    Some(ItemsNavStop::CustomKeySurface { fold_id, .. }) => {
-                        let idx = key_metas.iter().find(|m| &m.fold_id == fold_id).map_or(0, |m| m.active_idx);
-                        self.item_strip = Some(crate::window::ItemStrip::CustomKeySurface { fold_id: fold_id.clone(), idx });
-                        self.item_head = None;
-                    }
-                    Some(ItemsNavStop::FnMode { fold_id, .. }) => {
-                        let idx = fn_metas.iter().find(|m| &m.fold_id == fold_id).map_or(0, |m| m.active_idx);
-                        self.item_strip = Some(crate::window::ItemStrip::FnMode { fold_id: fold_id.clone(), idx });
-                        self.item_head = None;
-                    }
-                    Some(ItemsNavStop::FnTile { slots }) => {
-                        if let Some((c, ri)) = slots.iter().enumerate().find_map(|(c, o)| o.map(|ri| (c, ri))) {
-                            self.item_head = None;
-                            self.item_strip = None;
-                            self.cross_col = c;
-                            self.select(None, self.group.clone(), Some((&active_rows[ri][0].name, &active_rows[ri][0].key)));
-                        } else {
-                            self.items_enter_detail(&stops, pos, active_rows);
-                        }
-                    }
                     Some(ItemsNavStop::Row { row_idx: ri, line_idx }) => {
                         self.item_head = None;
                         self.item_strip = None;
                         self.select(None, self.group.clone(), Some((&active_rows[*ri][0].name, &active_rows[*ri][0].key)));
                         self.item_line = *line_idx;
-                    }
-                    Some(ItemsNavStop::ExternalSetting { name, key }) => {
-                        self.item_head = None;
-                        self.item_strip = None;
-                        self.select(None, self.group.clone(), Some((name.as_str(), key.as_str())));
                     }
                     Some(ItemsNavStop::NoRecord { label, depth, at }) => {
                         self.item_strip = None;
@@ -971,7 +866,7 @@ impl App {
             }
         } else if horiz != 0 {
             if let Some(pos) = at_pos {
-                if let Some(ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots }) = stops.get(pos) {
+                if let Some(ItemsNavStop::CrossRow { row_indices: slots }) = stops.get(pos) {
                     let col = cur.and_then(|c| slots.iter().position(|o| *o == Some(c))).unwrap_or(0);
                     let next_slot = if horiz < 0 {
                         (0..col).rev().find_map(|c| slots[c].map(|ri| (c, ri)))
@@ -993,6 +888,12 @@ impl App {
         }
 
         let pos = at_pos.unwrap_or(0);
+        if ((down && (stops.is_empty() || (at_pos.is_some() && pos + 1 >= stops.len())))
+            || (up && (stops.is_empty() || (at_pos.is_some() && pos == 0))))
+            && self.step_items_group_or_wrap(ui.ctx(), tab, if down { 1 } else { -1 })
+        {
+            return true;
+        }
         let to = if at_pos.is_none() && (up || down) && !stops.is_empty() {
             Some(0)
         } else if down && pos + 1 < stops.len() {
@@ -1005,64 +906,7 @@ impl App {
         let mut moved = false;
         if let Some(ti) = to {
             moved = true;
-            match &stops[ti] {
-                ItemsNavStop::CrossView(n) => {
-                    self.item_strip = Some(crate::window::ItemStrip::CrossView {
-                        idx: usize::from(*cross_active).min(n.saturating_sub(1)),
-                    });
-                    self.item_head = None;
-                }
-                ItemsNavStop::CrossFilter(n) => {
-                    self.item_strip = Some(crate::window::ItemStrip::CrossFilter {
-                        idx: cross_filter_active.min(n.saturating_sub(1)),
-                    });
-                    self.item_head = None;
-                }
-                ItemsNavStop::FnMode { fold_id, count } => {
-                    let idx = fn_metas
-                        .iter()
-                        .find(|m| &m.fold_id == fold_id)
-                        .map_or(0, |m| m.active_idx)
-                        .min(count.saturating_sub(1));
-                    self.item_strip = Some(crate::window::ItemStrip::FnMode { fold_id: fold_id.clone(), idx });
-                    self.item_head = None;
-                }
-                ItemsNavStop::CustomKeySurface { fold_id, count } => {
-                    let idx = key_metas
-                        .iter()
-                        .find(|m| &m.fold_id == fold_id)
-                        .map_or(0, |m| m.active_idx)
-                        .min(count.saturating_sub(1));
-                    self.item_strip = Some(crate::window::ItemStrip::CustomKeySurface { fold_id: fold_id.clone(), idx });
-                    self.item_head = None;
-                }
-                ItemsNavStop::Heading(id) => {
-                    self.item_strip = None;
-                    self.select(None, self.group.clone(), None);
-                    self.item_head = Some(id.clone());
-                }
-                ItemsNavStop::Row { row_idx: ri, line_idx } => {
-                    self.item_strip = None;
-                    self.select(None, self.group.clone(), Some((&active_rows[*ri][0].name, &active_rows[*ri][0].key)));
-                    self.item_line = *line_idx;
-                }
-                ItemsNavStop::ExternalSetting { name, key } => {
-                    self.item_strip = None;
-                    self.select(None, self.group.clone(), Some((name.as_str(), key.as_str())));
-                }
-                ItemsNavStop::NoRecord { label, depth, at } => {
-                    self.item_strip = None;
-                    self.select(None, self.group.clone(), None);
-                    self.item_no_record = Some((label.clone(), *depth, *at));
-                }
-                ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots } => {
-                    self.item_strip = None;
-                    let col = self.cross_col.min(slots.len().saturating_sub(1));
-                    if let Some(ri) = slots.get(col).and_then(|o| *o).or_else(|| slots.iter().copied().flatten().next()) {
-                        self.select(None, self.group.clone(), Some((&active_rows[ri][0].name, &active_rows[ri][0].key)));
-                    }
-                }
-            }
+            self.apply_items_nav_stop(&stops[ti], active_rows, *cross_active, cross_filter_active);
         }
         finish_grid(self, &stops, active_rows);
         moved
@@ -1076,18 +920,22 @@ impl App {
         matrix: &CustomHoldMatrix,
         ctx: &mut MenuPanelCtx<'_>,
     ) {
-        if !self.menu_collapsible_heading_ui(ui, heading, ctx) {
+        let hold_summary = format!("{} holds · {} settings", matrix.holds.len(), matrix.rows.len());
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some((&hold_summary, false)), ctx) {
             return;
         }
         let HeadingSpec { depth, .. } = heading;
         let MenuPanelCtx { tab, gname, active_rows, current, moved, editable, foreign, actions, pick_item, .. } = &mut *ctx;
-        let (tab, gname, current, _moved, editable, foreign) = (*tab, *gname, *current, *moved, *editable, *foreign);
+        let (tab, gname, current, moved, editable, foreign) = (*tab, *gname, *current, *moved, *editable, *foreign);
         let actions: &mut Vec<Action> = actions;
         let pick_item: &mut Option<(String, String)> = pick_item;
         let show_expert = self.expert_tech_details();
         let short_titles = hold_short_titles(&matrix.holds);
+        let in_detail = tab.starts_with("__detail");
         ui.horizontal(|ui| {
-            ui.add_space(ROW_INDENT * (depth + 1) as f32);
+            if !in_detail {
+                ui.add_space(ROW_INDENT * (depth + 1) as f32);
+            }
             egui::Grid::new(("custom_hold_matrix", self.target)).num_columns(1 + matrix.holds.len()).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
                 ui.label(RichText::new("Setting").strong());
                 for (h, title) in matrix.holds.iter().zip(&short_titles) {
@@ -1158,12 +1006,20 @@ impl App {
                         if !vis_subs.is_empty() {
                             name_btn = name_btn.on_hover_text("Click to show or hide saved sub-options across Custom Holds");
                         }
+                        if row_selected && moved {
+                            name_btn.scroll_to_me(None);
+                        }
+                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &name_btn);
                         if name_btn.clicked() {
                             if !vis_subs.is_empty() {
                                 ui.ctx().data_mut(|d| d.insert_temp(sub_open_id, !any_sub_open));
                             }
-                            *pick_item = Some((first_s.name.clone(), first_s.key.clone()));
-                            self.focus = Focus::Items;
+                            if !in_detail || vis_subs.is_empty() {
+                                *pick_item = Some((first_s.name.clone(), first_s.key.clone()));
+                            }
+                            if !in_detail {
+                                self.focus = Focus::Items;
+                            }
                         }
                     } else {
                         ui.label(&mr.name);
@@ -1189,6 +1045,7 @@ impl App {
                             if let Some(tip) = reg_lock_tip.as_deref() {
                                 cb = cb.on_disabled_hover_text(tip);
                             }
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &cb);
                             if cb.changed() {
                                 let next = if checked { reg_v } else { unreg_v };
                                 actions.push(Action::Set(self.target, reg_slot, next));
@@ -1212,9 +1069,18 @@ impl App {
                                 } else if !checked {
                                     txt = txt.weak();
                                 }
-                                if ui.selectable_label(selected, txt).on_hover_text("Click to edit this hold's registered value").clicked() {
+                                let r = ui.add_enabled(checked, egui::SelectableLabel::new(selected, txt))
+                                    .on_hover_text("Click to edit this hold's registered value")
+                                    .on_disabled_hover_text("Check this Custom Hold slot to edit its value");
+                                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
+                                if r.clicked() {
                                     *pick_item = Some((v_s.name.clone(), v_s.key.clone()));
-                                    self.focus = Focus::Items;
+                                    if !in_detail {
+                                        self.focus = Focus::Items;
+                                    }
+                                }
+                                if selected && moved {
+                                    r.scroll_to_me(None);
                                 }
                             }
                         });
@@ -1272,9 +1138,13 @@ impl App {
                             } else {
                                 format!("Click to edit {} for {hold_name}", s_sub.name)
                             };
-                            if ui.selectable_label(selected_sub, sub_txt).on_hover_text(hover).clicked() {
+                            let sr = ui.selectable_label(selected_sub, sub_txt).on_hover_text(hover);
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &sr);
+                            if sr.clicked() {
                                 *pick_item = Some((s_sub.name.clone(), s_sub.key.clone()));
-                                self.focus = Focus::Items;
+                                if !in_detail {
+                                    self.focus = Focus::Items;
+                                }
                             }
                         }
                         ui.end_row();
@@ -1291,11 +1161,13 @@ impl App {
                 if !visible_extras.is_empty() {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.add_space(ROW_INDENT * (depth + 1) as f32);
+                if !in_detail {
+                    ui.add_space(ROW_INDENT * (depth + 1) as f32);
+                }
                 egui::CollapsingHeader::new(format!("Additional companion settings ({})", visible_extras.len()))
                     .id_salt(("hold_extra", tab, gname, self.target))
                     .default_open(false)
-                    .open(if tab.starts_with("__detail:") { self.detail_nav.inline_fold_cmd.get() } else { None })
+                    .open(if tab.starts_with("__detail") { self.detail_nav.inline_fold_cmd.get() } else { None })
                     .show(ui, |ui| {
                         egui::Grid::new(("custom_hold_extra", self.target)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
                             for &(index, row_depth) in &visible_extras {
@@ -1312,9 +1184,13 @@ impl App {
                                     } else if edited {
                                         txt = txt.color(tone::edit(ui.visuals())).strong();
                                     }
-                                    if ui.selectable_label(selected, txt).clicked() {
+                                    let er = ui.selectable_label(selected, txt);
+                                    crate::window::widgets::record_detail_custom_widget(ui, in_detail, &er);
+                                    if er.clicked() {
                                         *pick_item = Some((s.name.clone(), s.key.clone()));
-                                        self.focus = Focus::Items;
+                                        if !in_detail {
+                                            self.focus = Focus::Items;
+                                        }
                                     }
                                 });
                                 let mut vtxt = RichText::new(self.row_value(s));
@@ -1394,6 +1270,10 @@ impl App {
                 self.menu_image_quality_ui(ui, heading, &iq, lines, ctx);
                 end_li
             }
+            CustomBlock::RecMedia(end_li, rm) => {
+                self.menu_rec_media_ui(ui, heading, &rm, ctx);
+                end_li
+            }
             CustomBlock::CodecSettings(end_li, cb) => {
                 self.menu_codec_settings_ui(ui, heading, &cb, lines, ctx);
                 end_li
@@ -1450,7 +1330,8 @@ impl App {
         let current = *current;
         let pick_item: &mut Option<(String, String)> = pick_item;
         let fold_id = menu_rows::fold_id(path, at);
-        let indent = ROW_INDENT * (depth + 1) as f32;
+        let in_detail = tab.starts_with("__detail");
+        let indent = if in_detail { 0.0 } else { ROW_INDENT * (depth + 1) as f32 };
         let primary = &active_rows[primary_idx][0];
         let selected = current == Some(primary_idx);
         let pfz_sel_id = egui::Id::new(("pfz_slot_focus", tab, gname, &fold_id, self.target));
@@ -1471,10 +1352,13 @@ impl App {
                         ui.end_row();
                         for sl in &slots {
                             let r = ui.selectable_label(selected && sl.slot == active_slot, format!("Preset {}", sl.slot + 1));
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
                             if r.clicked() {
                                 ui.ctx().data_mut(|d| d.insert_temp(pfz_sel_id, sl.slot));
                                 *pick_item = Some((primary.name.clone(), primary.key.clone()));
-                                self.focus = Focus::Items;
+                                if !in_detail {
+                                    self.focus = Focus::Items;
+                                }
                             }
                             if r.hovered() {
                                 r.on_hover_text("Click to open full Preset Focus/Zoom details.");
@@ -1517,7 +1401,7 @@ impl App {
         }
         let (current, moved, editable, foreign) = (ctx.current, ctx.moved, ctx.editable, ctx.foreign);
         let fold_id = menu_rows::fold_id(path, at);
-        let indent = ROW_INDENT * (depth + 1) as f32;
+        let indent = if ctx.tab.starts_with("__detail") { 0.0 } else { ROW_INDENT * (depth + 1) as f32 };
         let std_items: Vec<&FocusAreaLimitItem> = fal.items.iter().filter(|i| !i.is_tracking).collect();
         let trk_items: Vec<&FocusAreaLimitItem> = fal.items.iter().filter(|i| i.is_tracking).collect();
         let nrows = std_items.len().max(trk_items.len());
@@ -1557,6 +1441,7 @@ impl App {
                                     if let Some(tip) = lock_tip.as_deref() {
                                         cb = cb.on_disabled_hover_text(tip);
                                     }
+                                    crate::window::widgets::record_detail_custom_widget(ui, tab.starts_with("__detail"), &cb);
                                     if cb.changed() {
                                         actions.push(Action::Set(app.target, s.slot(), if checked { it.allow_val } else { it.block_val }));
                                         *pick_item = Some((s.name.clone(), s.key.clone()));
@@ -1569,9 +1454,12 @@ impl App {
                                         rt = rt.weak();
                                     }
                                     let r = ui.selectable_label(selected, rt).on_hover_text(&s.name);
+                                    crate::window::widgets::record_detail_custom_widget(ui, tab.starts_with("__detail"), &r);
                                     if r.clicked() {
                                         *pick_item = Some((s.name.clone(), s.key.clone()));
-                                        app.focus = Focus::Items;
+                                        if !tab.starts_with("__detail") {
+                                            app.focus = Focus::Items;
+                                        }
                                     }
                                     if selected && moved {
                                         r.scroll_to_me(None);
@@ -1597,9 +1485,13 @@ impl App {
                             continue;
                         }
                         ui.horizontal(|ui| {
-                            if ui.selectable_label(current == Some(index), &s_name).clicked() {
+                            let er = ui.selectable_label(current == Some(index), &s_name);
+                            crate::window::widgets::record_detail_custom_widget(ui, ctx.tab.starts_with("__detail"), &er);
+                            if er.clicked() {
                                 *ctx.pick_item = Some((s_name.clone(), s_key.clone()));
-                                self.focus = Focus::Items;
+                                if !ctx.tab.starts_with("__detail") {
+                                    self.focus = Focus::Items;
+                                }
                             }
                             self.draw_panel_choice_cell(ui, ("fal_ext", index, 0), index, foreign, ctx);
                         });
@@ -1609,21 +1501,26 @@ impl App {
         ui.add_space(4.0);
     }
 
-    pub(super) fn no_record_detail_ui(&self, ui: &mut egui::Ui, tab: &str, gname: &str, label: &str, open_ftp: &mut bool) {
+    pub(super) fn no_record_detail_ui(&mut self, ui: &mut egui::Ui, tab: &str, gname: &str, label: &str, open_ftp: &mut bool) {
+        ui.label(RichText::new(format!("{tab} > {gname}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
         ui.heading(label);
         let chip = egui::Frame::new().corner_radius(8.0).inner_margin(egui::Margin::symmetric(6, 2))
             .fill(ui.visuals().widgets.inactive.bg_fill);
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(format!("{tab} > {gname}")).small().color(tone::weak(ui.visuals())));
             chip.show(ui, |ui| {
                 ui.label(RichText::new(menu_rows::CAMERA_ONLY).small().color(tone::weak(ui.visuals())));
             });
         });
+        ui.add_space(4.0);
+        let guide = guides::no_record_photographer_guide(tab, gname, label);
+        if let Some(m) = self.photographer_guide_box_ui(ui, &guide.affects, &guide.brief, &guide.detailed, false, None) {
+            self.set_ai_help_mode(m);
+        }
+        ui.add_space(6.0);
         ui.separator();
 
         let n_lbl = menu_rows::norm(label);
         let n_grp = menu_rows::norm(gname);
-        let n_tab = menu_rows::norm(tab);
 
         if n_lbl == "version" {
             let fw = self.doc.as_ref()
@@ -1644,8 +1541,6 @@ impl App {
                     ui.end_row();
                 }
             });
-            ui.add_space(6.0);
-            ui.add(egui::Label::new("Reported from the active camera file / loaded definition. Firmware updates run directly on the camera body.").wrap());
             return;
         }
 
@@ -1658,182 +1553,198 @@ impl App {
                 ui.label(RichText::new(sys).strong());
                 ui.end_row();
             });
-            ui.add_space(6.0);
-            ui.add(egui::Label::new("Shown from the open settings file header. Switching between NTSC and PAL reboots the camera and requires compatible cards on the camera body.").wrap());
             return;
         }
 
         if n_grp.contains("ftp") || n_lbl.contains("ftp") || n_lbl.contains("serversetting") {
-            ui.add(egui::Label::new("Sony stores FTP servers, usernames, passwords, and certificates in an encrypted FTP settings file (FTPSET.DAT), separate from camera settings files.").wrap());
-            ui.add_space(8.0);
             if ui.button("Open FTP Settings ›").clicked() {
                 *open_ftp = true;
             }
-            return;
         }
-
-        let why = if n_lbl.contains("copyright") || n_lbl.contains("iptc") || n_lbl.contains("photographer") {
-            "Camera-body metadata entry or display (photographer/copyright text strings are stored on the camera body outside camera settings files, or edited by hand via on-screen keyboard)."
-        } else if n_tab == "shooting" && n_lbl.contains("zoom") {
-            "Live lens/clear-image/digital zoom control operated on the camera during shooting (only the Zoom Range selector is stored in camera settings files)."
-        } else if n_lbl.contains("focusmagnifier") || n_lbl.contains("focusmagnif") {
-            "Live-view Focus Magnifier trigger/zoom action operated on the camera body; Focus Magnif. Time and Initial Focus Mag. are stored separately in camera settings files."
-        } else if n_lbl == "varshutterset" || n_lbl == "variableshutterset" {
-            "Live exposure high-resolution shutter speed adjusted directly on the camera when Var. Shutter is On. Like live dial shutter speed, Var. Shutter Set. is not saved in camera settings files (only the Var. Shutter On/Off switch above and any Camera Set. Memory shutter snapshots are saved)."
-        } else if n_grp.contains("wifi") || n_grp.contains("wiredlan") || n_grp.contains("networkstreaming") || n_lbl.contains("ipaddress") || n_lbl.contains("ssid") {
-            "Network identity, credentials, pairing, or connection state kept privately on the camera body (never stored in plain camera settings files for security)."
-        } else if n_lbl.contains("serialnumber") || n_lbl.contains("deviceaddress") || n_lbl.contains("certif") {
-            "Read-only hardware identity or regulatory screen displayed on the camera body."
-        } else if n_lbl.contains("sensorclean") || n_lbl.contains("pixelmapping") {
-            "Active hardware sensor action executed immediately on the camera body; blocked remotely for camera safety."
-        } else if n_grp.contains("areadate") || n_lbl.contains("datetime") {
-            "Camera clock and region setup configured directly on the camera body."
-        } else if n_lbl == "forcedfilenumberreset" {
-            "One-shot camera action that creates a new folder on the active memory card and resets still-image file numbering to 0001 for the next shot—even while File Number is set to Series. Executed directly on the camera body (not stored in camera settings files)."
-        } else if n_lbl == "seriescounterreset" {
-            "One-shot camera action that resets the movie clip counter back to 0001 on the active memory card (not stored in camera settings files)."
-        } else if n_lbl == "createnewfolder" || n_lbl == "selectrecfolder" {
-            "Card-specific folder action executed directly on the active memory card in the camera body (not stored in camera settings files)."
-        } else {
-            "The camera's menu displays this row, but camera settings files do not hold an editable setting for it (or it performs an immediate camera action)."
-        };
-        ui.add(egui::Label::new(why).wrap());
     }
 
-    pub(super) fn heading_detail_ui(
-        &mut self,
-        ui: &mut egui::Ui,
-        tab: &str,
-        gname: &str,
-        label: &str,
-        rec_media_iq: Option<&Setting>,
-        pick_out: &mut Option<(String, String)>,
-    ) {
-        let guide_info: Option<(&str, &str, &str)> = match label {
-            "Image Quality Settings" => Some((
-                "RAW & JPEG/HEIF",
-                "Sets still-image file format (RAW, JPEG, HEIF), compression, quality, and pixel dimensions—either shared across cards or split per slot.",
-                "Use Slot 1, Slot 2, or Simult. Recording when shooting to a single card or mirroring backups, or switch Recording Media to Sort Recording to unlock separate Slot 1 and Slot 2 columns (for example lossless RAW on Slot 1 and lightweight JPEG/HEIF on Slot 2 for instant transfer).",
-            )),
-            "Movie Settings" => Some((
-                "Movie",
-                "Configures recording frame rate and bitrate/color sampling for the active Movie File Format.",
-                "Pick frame rate first (24p/25p for cinema cadence, 30p for web, 60p/120p for smooth motion or slow-motion retiming), then choose a 10-bit 4:2:2 Record Setting when grading Log/HLG or 8-bit/lower bitrate for long unattended takes.",
-            )),
-            "S&Q Settings" => Some((
-                "S&Q",
-                "Sets output playback frame rate and sensor capture rate for in-camera Slow & Quick motion video (recorded without audio).",
-                "Capturing faster than the playback rate produces smooth slow motion (e.g. 120 fps into 24p = 5× slower), while slower capture produces time-compressed quick motion.",
-            )),
-            "Time-lapse Settings" => Some((
-                "Time-lapse",
-                "Configures interval capture timing and output frame rate for in-camera time-lapse movies.",
-                "Shorter intervals (1–2 s) smooth clouds and traffic; longer intervals (5–30 s) suit stars, shadows, and construction.",
-            )),
-            "Custom Key/Dial Set." => Some((
-                "Controls & Dials",
-                "Assigns physical buttons and dials separately for Stills, Movie/S&Q, and Playback.",
-                "Keep critical actions (Tracking On, Eye AF, White Balance, Focus Magnifier) on identical buttons across Stills and Movie, or toggle Compare across modes to audit all modes side by side.",
-            )),
-            "Fn Menu Settings" => Some((
-                "Controls & Dials",
-                "Configures the 12 quick-access Function (Fn) menu tiles for Stills and Movie/S&Q.",
-                "Reserve Fn slots for settings you adjust between scenes—Audio Rec Level, SteadyShot, Silent Mode, Peaking, Zebra, or Recording Media—leaving moment-to-moment controls on physical buttons.",
-            )),
-            "My Dial Settings" => Some((
-                "Controls & Dials",
-                "Registers up to three alternate dial-assignment banks recalled via a custom button.",
-                "Handy for temporarily remapping control dials to Kelvin White Balance, ISO, or Audio Level without leaving the viewfinder.",
-            )),
-            "Rec. Media Settings" => Some((
-                "Cards & Files",
-                "Configures dual-slot card selection, simultaneous backup, sort routing, and automatic card overflow.",
-                "Pair matching speed-rated cards when using Simult. Recording so burst buffer clearing and high-bitrate video are not bottlenecked by a slower card.",
-            )),
-            "File/Folder Settings" => Some((
-                "Cards & Files",
-                "Configures still-image file numbering (Series vs Reset), custom 3-character filename prefix, and Standard vs Date folder naming.",
-                "Keep File Number on Series and assign each camera body a unique 3-character prefix (such as A1A / A1B) so filenames from multi-body shoots or swapped cards never collide in post.",
-            )),
-            "File Settings" => Some((
-                "Movie & S&Q",
-                "Configures movie clip numbering, filename format (Standard, Title, Date, or Cam ID + Reel#), and custom clip title prefix.",
-                "Use Title + Date or Cam ID + Reel# on multi-camera productions so dailies sort chronologically and identify which body shot each clip without renaming on ingest.",
-            )),
-            _ => None,
+    pub(super) fn heading_detail_ui(&mut self, ui: &mut egui::Ui, ctx: HeadingDetailCtx<'_>) {
+        let HeadingDetailCtx {
+            tab,
+            gname,
+            label,
+            active_rows,
+            lines,
+            def_names,
+            rec_media_iq,
+            editable,
+            foreign,
+            clean_mode,
+            only_changed,
+            actions,
+        } = ctx;
+        let custom_entry = if clean_mode && !only_changed {
+            self.item_head.as_ref().and_then(|head| {
+                (0..lines.len()).find_map(|li| {
+                    detect_custom_entry(lines, active_rows, def_names, rec_media_iq, li)
+                        .filter(|e| menu_rows::fold_id(&e.path, &e.at) == *head)
+                })
+            })
+        } else {
+            None
         };
+        let is_custom = custom_entry.is_some();
+        self.detail_nav.detail_sub_kind.set(if is_custom { DetailSubKind::CustomPanel } else { DetailSubKind::None });
+        let child_settings: Vec<&Setting> = {
+            let mut out = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            if let Some(ref head) = self.item_head {
+                if let Some(start_li) = lines.iter().position(|l| {
+                    matches!(l, Line::Heading { path, at, .. } if menu_rows::fold_id(path, at) == *head)
+                }) {
+                    let hdepth = lines[start_li].depth();
+                    let end_li = custom_entry.as_ref().map(|e| e.block.end_li()).unwrap_or(lines.len());
+                    for l in &lines[(start_li + 1)..end_li.min(lines.len())] {
+                        if custom_entry.is_none() && l.depth() <= hdepth && !matches!(l, Line::More | Line::Mode(_)) {
+                            break;
+                        }
+                        if let Line::Row { index, .. } | Line::Screen { index, .. } = l {
+                            if let Some(s) = active_rows.get(*index).and_then(|r| r.first()) {
+                                if seen.insert(s.key.as_str()) {
+                                    out.push(s);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if out.is_empty() && custom_entry.is_some() {
+                for ri in 0..active_rows.len() {
+                    if custom_entry.as_ref().is_some_and(|e| e.block.contains_row(ri)) {
+                        if let Some(s) = active_rows.get(ri).and_then(|r| r.first()) {
+                            if seen.insert(s.key.as_str()) {
+                                out.push(s);
+                            }
+                        }
+                    }
+                }
+            }
+            out
+        };
+        let guide = guides::submenu_photographer_guide(tab, gname, label, &child_settings);
 
         let mut clicked_mode = None;
+        let mut picked_child_item: Option<(String, String)> = None;
+        let scroll_max_w = (ui.available_width() - 4.0).max(64.0);
         egui::ScrollArea::vertical()
             .id_salt(("head_detail", tab, gname, label))
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                ui.set_max_width(scroll_max_w);
                 ui.label(RichText::new(format!("{tab} > {gname}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
                 ui.heading(label);
-                if let Some((affects, brief, detailed)) = guide_info {
-                    ui.add_space(4.0);
-                    let mode = self.prefs.clean_ai_help_mode();
-                    let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
-                    let active_col = ui.visuals().selection.stroke.color;
-                    let weak_col = tone::weak(ui.visuals());
-                    let strong_col = ui.visuals().strong_text_color();
-                    let faint = ui.visuals().faint_bg_color;
-                    egui::Frame::NONE
-                        .fill(faint)
-                        .stroke(stroke)
-                        .corner_radius(4.0)
-                        .inner_margin(egui::Margin::symmetric(8, 6))
-                        .show(ui, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                ui.label(RichText::new("Photographer guide (AI)").small().strong().color(weak_col))
-                                    .on_hover_text("Camset's AI-assisted photography guide (separate from the camera's own guide)");
-                                if mode != AiHelpMode::Off {
-                                    egui::Frame::NONE
-                                        .fill(ui.visuals().window_fill())
-                                        .stroke(stroke)
-                                        .corner_radius(3.0)
-                                        .inner_margin(egui::Margin::symmetric(5, 1))
-                                        .show(ui, |ui| {
-                                            ui.label(RichText::new(format!("Affects: {affects}")).small().color(weak_col));
-                                        });
-                                }
-                                for (m, tab_lbl, tip) in [
-                                    (AiHelpMode::Brief, "Brief", "Show concise 1-sentence summary"),
-                                    (AiHelpMode::Detailed, "Detailed", "Show summary plus full photographer tips"),
-                                    (AiHelpMode::Off, "Off", "Hide AI photographer guide (keeps real camera help)"),
-                                ] {
-                                    let is_on = mode == m;
-                                    let txt = RichText::new(tab_lbl)
-                                        .small()
-                                        .color(if is_on { strong_col } else { weak_col });
-                                    let resp = ui.add(egui::SelectableLabel::new(is_on, txt)).on_hover_text(tip);
-                                    if is_on {
-                                        ui.painter().hline(
-                                            resp.rect.x_range(),
-                                            resp.rect.bottom() - 1.0,
-                                            egui::Stroke::new(2.0_f32, active_col),
-                                        );
+                ui.add_space(4.0);
+                clicked_mode = self.photographer_guide_box_ui(ui, &guide.affects, &guide.brief, &guide.detailed, false, None);
+                if label == "Image Quality Settings" && self.prefs.clean_ai_help_mode() != AiHelpMode::Off && !is_custom {
+                    if let Some(rm) = rec_media_iq {
+                        ui.add_space(10.0);
+                        ui.label(RichText::new("Recording Media options").strong());
+                        ui.add_space(2.0);
+                        for &(val, ref ol) in &self.offered_values(rm, self.target) {
+                            ui.label(RichText::new(ol).strong());
+                            if let Some(h) = rm.option_help(val).filter(|h| !h.is_empty()) {
+                                ui.indent(("hd_rm_opt", &rm.key, val), |ui| {
+                                    ui.add(egui::Label::new(RichText::new(h).small().color(tone::weak(ui.visuals()))).wrap());
+                                });
+                            }
+                        }
+                    }
+                }
+                ui.add_space(10.0);
+                if let Some(entry) = custom_entry {
+                    let detail_tab = format!("__detail_md:{tab}");
+                    let prev_focused = ui.ctx().memory(|m| m.focused());
+                    let panel_rect = self.detail_nav.detail_panel_rect.get();
+                    let pending_seed_id = ui.id().with(("custom_detail_pending_seed", tab, gname, label));
+                    let entered_via_key = self.detail_nav.detail_scroll_cursor.replace(false);
+                    let was_pending_seed = prev_focused == Some(pending_seed_id);
+                    let need_seed = self.workspace_pane_focused(ui.ctx(), Focus::Detail)
+                        && (entered_via_key
+                            || was_pending_seed
+                            || prev_focused.is_none()
+                            || panel_rect.is_some_and(|pr| {
+                                prev_focused
+                                    .and_then(|id| ui.ctx().read_response(id))
+                                    .is_some_and(|r| !pr.intersects(r.rect))
+                            }));
+                    let mut md_fold: Option<Vec<String>> = None;
+                    let mut md_pick_item: Option<(String, String)> = None;
+                    let mut md_pick_line: Option<usize> = None;
+                    let mut md_pick_norec: Option<(String, usize, i64)> = None;
+                    let mut md_pick_head: Option<Vec<String>> = None;
+                    let mut panel_ctx = MenuPanelCtx {
+                        tab: &detail_tab,
+                        gname,
+                        active_rows,
+                        current: None,
+                        active_line: None,
+                        moved: false,
+                        editable,
+                        foreign,
+                        actions,
+                        fold: &mut md_fold,
+                        pick_item: &mut md_pick_item,
+                        pick_line: &mut md_pick_line,
+                        pick_norec: &mut md_pick_norec,
+                        pick_head: &mut md_pick_head,
+                        summary_row: None,
+                    };
+                    crate::window::widgets::clear_detail_custom_widgets(ui.ctx());
+                    let prev_head = self.item_head.clone();
+                    let _ = self.render_custom_entry_ui(ui, entry, lines, &mut panel_ctx);
+                    if md_pick_norec.is_none() && md_pick_item.is_none() && self.focus != Focus::Detail {
+                        if self.item_head.is_none() {
+                            self.item_head = prev_head;
+                        }
+                        self.item_strip = None;
+                    }
+                    if need_seed {
+                        let first_widget = ui.ctx().data(|d| {
+                            d.get_temp::<Vec<(egui::Id, egui::Rect)>>(egui::Id::new("camset_detail_custom_widgets"))
+                                .and_then(|list| list.first().map(|(id, _)| *id))
+                        });
+                        if entered_via_key && !was_pending_seed {
+                            ui.memory_mut(|m| m.request_focus(pending_seed_id));
+                            if let Some(first_id) = first_widget {
+                                self.detail_nav.detail_first_widget.set(Some(first_id));
+                            }
+                            ui.ctx().request_repaint();
+                        } else if let Some(first_id) = first_widget {
+                            ui.memory_mut(|m| m.request_focus(first_id));
+                            self.detail_nav.detail_first_widget.set(Some(first_id));
+                        }
+                    }
+                    // Paint a crisp focus ring & auto-scroll whichever widget holds focus inside this CustomPanel,
+                    // and cache widget rects for left-edge exit detection in `keyboard_nav`.
+                    if self.workspace_pane_focused(ui.ctx(), Focus::Detail) {
+                        if let Some(fid) = ui.ctx().memory(|m| m.focused()) {
+                            if let Some(fr) = ui.ctx().read_response(fid) {
+                                if panel_rect.is_none_or(|pr| pr.intersects(fr.rect)) && fr.rect.height() > 2.0 {
+                                    crate::window::widgets::paint_focus_ring(ui, &fr);
+                                    if self.detail_nav.detail_prev_widget.get() != Some(fid) {
+                                        fr.scroll_to_me(None);
+                                        self.detail_nav.detail_prev_widget.set(Some(fid));
                                     }
-                                    if resp.clicked() {
-                                        clicked_mode = Some(m);
-                                    }
-                                }
-                            });
-                            if mode != AiHelpMode::Off {
-                                ui.add_space(3.0);
-                                ui.separator();
-                                ui.add_space(2.0);
-                                ui.add(egui::Label::new(RichText::new(brief)).wrap());
-                                if mode == AiHelpMode::Detailed {
-                                    ui.add_space(4.0);
-                                    ui.add(egui::Label::new(RichText::new(detailed)).wrap());
                                 }
                             }
-                        });
-                    if label == "Image Quality Settings" && mode != AiHelpMode::Off {
+                        }
+                    }
+                    if let Some(nr) = md_pick_norec {
+                        self.select(None, self.group.clone(), None);
+                        self.item_no_record = Some(nr);
+                    } else if let Some(pi) = md_pick_item {
+                        picked_child_item = Some(pi);
+                    }
+                    if label == "Image Quality Settings" && self.prefs.clean_ai_help_mode() != AiHelpMode::Off {
                         if let Some(rm) = rec_media_iq {
                             ui.add_space(10.0);
+                            ui.separator();
+                            ui.add_space(6.0);
                             ui.label(RichText::new("Recording Media options").strong());
                             ui.add_space(2.0);
                             for &(val, ref ol) in &self.offered_values(rm, self.target) {
@@ -1844,23 +1755,25 @@ impl App {
                                     });
                                 }
                             }
-                            ui.add_space(6.0);
-                            if ui.small_button("Inspect Recording Media ›").clicked() {
-                                *pick_out = Some((rm.name.clone(), rm.key.clone()));
-                            }
                         }
                     }
-                    ui.add_space(10.0);
+                } else {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new("A row of the camera's menu that holds the settings under it (Enter or Space folds or shows them; Left folds, Right shows).")
+                                .small()
+                                .color(tone::weak(ui.visuals())),
+                        )
+                        .wrap(),
+                    );
                 }
-                ui.add(
-                    egui::Label::new(
-                        RichText::new("A row of the camera's menu that holds the settings under it (Enter or Space folds or shows them; Left folds, Right shows).")
-                            .small()
-                            .color(tone::weak(ui.visuals())),
-                    )
-                    .wrap(),
-                );
             });
+        if let Some((name, key)) = picked_child_item {
+            self.nav_record_before_change();
+            self.item_head = None;
+            self.select(None, self.group.clone(), Some((&name, &key)));
+            self.focus = Focus::Detail;
+        }
         if let Some(m) = clicked_mode {
             self.set_ai_help_mode(m);
         }

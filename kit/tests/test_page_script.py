@@ -213,7 +213,7 @@ console.log(JSON.stringify({ lines, before, opened, folded, redrawn, unfolded, s
     assert got["folded"] == {"cls": True, "aria": "false", "hidden": [False, True, True, False, False, False, False]}
     assert got["redrawn"] == got["folded"]["hidden"] and got["unfolded"] == [False] * 7
     assert got["summary"][0].startswith("Drive  (4)1") and got["summary"][1] == "#000"   # its count, and 1 edited
-    assert got["head"] == ["Shoot", "#123456", [["As on the camera", True], ["Flat list", False]]]
+    assert got["head"] == ["Shoot", "#123456", []]
     assert got["onlyEdited"] == [["Drive", ["Speed", "Beta"]]]
     assert got["none"] == ["Shoot", "No settings match."]
 
@@ -4983,8 +4983,8 @@ console.log(JSON.stringify({ hasDetail: !!detail, hasSelectedText: ($("content")
 
 @needs_node
 def test_edit_all_settings_sidebar_tabs_fold_and_filter(tmp_path):
-    """Web Edit mode includes All settings at the top of Menu, renders collapsible colored tab sections + groups,
-    supports foldAll(true/false) across both tabs and groups, and filters cleanly with Only edited."""
+    """Web Edit mode omits All settings from Menu sidebar (kept in Compare), while the All settings renderer
+    still shows collapsible colored tab sections + groups, supports foldAll(true/false), and filters with Only edited."""
     got = run(tmp_path, """
 drawSide = pageDrawSide;
 state = {
@@ -4992,6 +4992,7 @@ state = {
   file: { editable: true },
   prefs: {},
   targets: [[0, "Live"]],
+  memories: "Memories 1, 2, 3",
   all_settings: { count: 3, edited: 1 },
   tabs: ["Shoot", "Setup"],
   tab_info: [
@@ -5020,9 +5021,8 @@ api = async (name, body) => {
 (async () => {
   drawSide();
   const sideBtns = [...$("side").querySelectorAll(".mi button")].map((b) => [b.dataset.ctl, b.textContent]);
-  const allBtn = $("side").querySelector('button[data-ctl="page:all"]');
-  allBtn.click();
-  await tick(); await tick();
+  view.page = "all";
+  await drawContent(contentKey());
   const tabs = [...$("content").querySelectorAll("details.all-tab")].map((d) => ({ tab: d.dataset.tab, open: d.open, text: d.querySelector(":scope > summary").textContent }));
   const groups = [...$("content").querySelectorAll("details.grp")].map((d) => ({ grp: d.dataset.group, open: d.open }));
   foldAll(true);
@@ -5030,23 +5030,20 @@ api = async (name, body) => {
   foldAll(false);
   const afterExpand = { tabsOpen: [...$("content").querySelectorAll("details.all-tab")].map((d) => d.open), groupsOpen: [...$("content").querySelectorAll("details.grp")].map((d) => d.open) };
   view.only = true;
-  drawSide();
-  const sideAllOnly = $("side").querySelector('button[data-ctl="page:all"]').textContent;
   await drawContent(contentKey());
   const onlyTabs = [...$("content").querySelectorAll("details.all-tab")].map((d) => d.dataset.tab);
-  console.log(JSON.stringify({ firstCtl: sideBtns[0], allCtlIndex: sideBtns.findIndex(([c]) => c === "page:all"), mainCtlIndex: sideBtns.findIndex(([c]) => c === "page:main"),
-    apiCalled: sent.filter(([n]) => n === "all_settings").length, tabs, groups, afterCollapse, afterExpand, sideAllOnly, onlyTabs }));
+  console.log(JSON.stringify({ firstCtl: sideBtns[0], allCtlIndex: sideBtns.findIndex(([c]) => c === "page:all"), memoriesCtlIndex: sideBtns.findIndex(([c]) => c === "page:memories"), mainCtlIndex: sideBtns.findIndex(([c]) => c === "page:main"), allBtnText: sideBtns.find(([c]) => c === "page:all")?.[1] ?? null,
+    apiCalled: sent.filter(([n]) => n === "all_settings").length, tabs, groups, afterCollapse, afterExpand, onlyTabs }));
 })();
 """)
-    assert got["allCtlIndex"] == 0 and got["mainCtlIndex"] == 1
-    assert got["firstCtl"] == ["page:all", "All settings  (3)1"]
+    assert got["mainCtlIndex"] == 0 and got["allCtlIndex"] == -1 and got["memoriesCtlIndex"] > 0
+    assert got["allBtnText"] is None
     assert got["apiCalled"] >= 1
     assert [t["tab"] for t in got["tabs"]] == ["Shoot", "Setup"]
     assert got["tabs"][0]["text"] == "Shoot  (2)1" and got["tabs"][1]["text"] == "Setup  (1)"
-    assert got["groups"] == [{"grp": "Quality", "open": True}, {"grp": "Display", "open": False}]
+    assert got["groups"] == [{"grp": "Quality", "open": True}, {"grp": "Display", "open": True}]
     assert got["afterCollapse"] == {"tabsOpen": [False, False], "groupsOpen": [False, False]}
     assert got["afterExpand"] == {"tabsOpen": [True, True], "groupsOpen": [True, True]}
-    assert got["sideAllOnly"] == "All settings  (1)1"
     assert got["onlyTabs"] == ["Shoot"]
 
 
@@ -5086,7 +5083,8 @@ console.log(JSON.stringify({ pageAfterTab, tabAfter, pageWithNoTabs, sideWithEmp
     assert got["pageAfterTab"] == "tab" and got["tabAfter"] == "Shoot"
     assert got["pageWithNoTabs"] == "all"
     assert "page:main" not in got["sideWithEmptyMainSets"]
-    assert got["sideWithEmptyMainSets"][:2] == ["page:all", "tab:Shoot"]
+    assert "page:all" not in got["sideWithEmptyMainSets"]
+    assert got["sideWithEmptyMainSets"][:1] == ["tab:Shoot"]
 
 
 @needs_node
@@ -5673,6 +5671,8 @@ grpBody.dispatchEvent({ type: "keydown", key: "ArrowLeft", target: drvName });
 const foldedAfterLeft = grpBody.querySelector('[data-key="k:drv"]').classList.contains("folded");
 
 const orientSelects = $("content").querySelectorAll(".af-orient-inline select").length;
+drawDetailPane(focusGrp.rows[2]);
+const orientDetailSelects = $("detail").querySelectorAll(".af-orient-table select").length;
 const pfzRows = $("content").querySelectorAll(".pfz-wrap tbody tr").length;
 const falCols = $("content").querySelectorAll(".fal-col .strong").map((e) => e.textContent);
 const falSummary = $("content").querySelectorAll(".head-summary").map((e) => e.textContent);
@@ -5721,7 +5721,7 @@ const crossCompareText = $("content").querySelectorAll(".ck-mode-bar button.sel"
 console.log(JSON.stringify({
   varShutterText, wbTitle, wbCoords,
   foldedBeforeRight, foldedAfterRight, foldedAfterLeft,
-  orientSelects, pfzRows, falCols, falSummary,
+  orientSelects, orientDetailSelects, pfzRows, falCols, falSummary,
   dialTblRows, myDialRows, crossCompareText,
 }));
 """)
@@ -5731,7 +5731,8 @@ console.log(JSON.stringify({
     assert got["foldedBeforeRight"] is True
     assert got["foldedAfterRight"] is False
     assert got["foldedAfterLeft"] is True
-    assert got["orientSelects"] == 3
+    assert got["orientSelects"] == 0
+    assert got["orientDetailSelects"] == 3
     assert got["pfzRows"] == 6
     assert got["falCols"] == ["Standard AF Areas", "Tracking AF Areas"]
     assert "3 of 4 allowed" in got["falSummary"]
@@ -6871,7 +6872,7 @@ def test_desktop_and_web_welcome_connect_and_file_menu_parity(tmp_path):
     file_menu_src = top_bar_rs.split("fn file_menu", 1)[1].split("fn recent_menu", 1)[0]
     for desktop_label in (
         "Open…",
-        "📡 FTP Settings (FTPSET.DAT)…",
+        "FTP Settings (FTPSET.DAT)…",
         "⬇ Read FTP from camera",
         "Recent",
         "Samples",
@@ -6992,7 +6993,7 @@ def test_desktop_and_web_welcome_connect_and_file_menu_parity(tmp_path):
     allowed_texts = [norm(x["text"]) for x in got["menuAllowed"]]
     for expected in (
         "Open…",
-        "📡 FTP Settings (FTPSET.DAT)…",
+        "FTP Settings (FTPSET.DAT)…",
         "⬇ Read FTP from camera",
         "Recent",
         "Samples…",
@@ -7003,11 +7004,11 @@ def test_desktop_and_web_welcome_connect_and_file_menu_parity(tmp_path):
         "Close file",
     ):
         assert expected in allowed_texts, f"missing {expected!r} in {allowed_texts}"
-    ftp_open_allowed = next(x for x in got["menuAllowed"] if norm(x["text"]) == "📡 FTP Settings (FTPSET.DAT)…")
+    ftp_open_allowed = next(x for x in got["menuAllowed"] if norm(x["text"]) == "FTP Settings (FTPSET.DAT)…")
     ftp_read_allowed = next(x for x in got["menuAllowed"] if norm(x["text"]) == "⬇ Read FTP from camera")
     assert ftp_open_allowed["off"] is False and ftp_read_allowed["off"] is False
 
-    ftp_open_blocked = next(x for x in got["menuBlocked"] if norm(x["text"]) == "📡 FTP Settings (FTPSET.DAT)…")
+    ftp_open_blocked = next(x for x in got["menuBlocked"] if norm(x["text"]) == "FTP Settings (FTPSET.DAT)…")
     ftp_read_blocked = next(x for x in got["menuBlocked"] if norm(x["text"]) == "⬇ Read FTP from camera")
     assert ftp_open_blocked["off"] is True and ftp_read_blocked["off"] is True
     assert "desktop" in ftp_open_blocked["title"] and "desktop" in ftp_read_blocked["title"]
@@ -7119,7 +7120,7 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
     m_desktop = re.search(r'"desktop":\s*\[(.*?)\]', camera_prefs_rs, re.S)
     assert m_desktop, "Could not parse desktop list in editor/src/web/camera_prefs.rs"
     desktop_prefs = re.findall(r'"([^"]+)"', m_desktop.group(1))
-    assert set(desktop_prefs) == {"theme", "light", "font", "zoom", "density"}, desktop_prefs
+    assert set(desktop_prefs) == {"theme", "light", "highlight_mode", "highlight_color", "font", "zoom", "density"}, desktop_prefs
 
     got = run(tmp_path, f"""
 (async () => {{
@@ -8012,11 +8013,14 @@ const tDrive = drawTile({
 const tMid = drawTile({ caption: "Image Quality", text: "14-char-string1", changed: false, col_span: 1 });
 const tLong = drawTile({ caption: "Image Quality", text: "20-character-string!!", changed: false, col_span: 1 });
 const tSpan2 = drawTile({ caption: "Image Quality Settings", text: "RAW & JPEG · Lossless L", changed: false, col_span: 2 });
+tDrive.click();
+const driveOpts = [...document.querySelectorAll(".tile-picker button")].map((o) => o.textContent);
+if (typeof closeMainTilePicker === "function") closeMainTilePicker(null);
 console.log(JSON.stringify({
   driveVal: tDrive.querySelector(".val").textContent,
   driveCls: tDrive.querySelector(".val").className,
   driveTitle: tDrive.getAttribute("title"),
-  driveOpts: [...tDrive.querySelectorAll("select option")].map((o) => o.textContent),
+  driveOpts,
   midCls: tMid.querySelector(".val").className,
   longCls: tLong.querySelector(".val").className,
   span2Cls: tSpan2.querySelector(".val").className,
@@ -8085,7 +8089,7 @@ console.log(JSON.stringify({
 }));
 """)
     by_ctl = {ctl: (ico, tc, tac, has_svg, txt) for ctl, ico, tc, tac, has_svg, txt in got["iconsStill"]}
-    assert by_ctl["page:all"][0] == "sliders" and by_ctl["page:all"][3] is True
+    assert "page:all" not in by_ctl
     assert by_ctl["page:main"][0] == "home"
     assert by_ctl["page:mymenu"][0] == "star"
     assert by_ctl["tab:Shooting"][:2] == ("camera-still", "#ca0c35")
@@ -8156,6 +8160,519 @@ console.log(JSON.stringify({ afterSqOnly, afterMixed, afterTlOnly }));
     assert got["afterSqOnly"] == "S&Q"
     assert got["afterMixed"] == "S&Q", "mixed memory banks leave view.menu unchanged"
     assert got["afterTlOnly"] == "S&Q", "Time-lapse memory slots map to the S&Q / Time-lapse camera menu"
+
+
+@needs_node
+def test_web_highlight_modes_and_cross_tab_group_wrap(tmp_path) -> None:
+    """Web Editor supports Orange / Theme / Custom highlight modes and cross-tab 1..N subgroup wraparound."""
+    got = run(tmp_path, """
+document.documentElement.dataset.theme = "dark";
+const rs = document.documentElement.style;
+setPageHighlightMode("orange");
+const orangeCleared = !rs.getPropertyValue("--focus");
+setPageHighlightMode("theme");
+const themeFocus = rs.getPropertyValue("--focus");
+setPageHighlightColor("#2ea043");
+const customFocus = rs.getPropertyValue("--focus");
+const customMode = pageHighlightMode();
+setPageHighlightMode("orange");
+
+// Set up two camera tabs inside #side and two subgroups inside #groups to test webStepGroups wraparound.
+const side = $("side");
+side.children = [];
+const clicked = [];
+for (const tabName of ["Shooting", "Exposure/Color"]) {
+  const mi = el("div", { class: "mi" });
+  const b = el("button", { "data-ctl": "tab:" + tabName });
+  b.addEventListener("click", () => clicked.push(tabName));
+  mi.appendChild(b);
+  side.appendChild(mi);
+}
+const grp = $("groups");
+grp.hidden = false;
+grp.children = [];
+for (const [gn, on] of [["Image Quality/Rec", false], ["Drive Mode", true]]) {
+  const gi = el("div", { class: "gi" });
+  const b = el("button", { "data-group": gn, class: on ? "on" : "" });
+  gi.appendChild(b);
+  grp.appendChild(gi);
+}
+view.page = "tab";
+view.tab = "Shooting";
+state.tab_info = [{ name: "Shooting" }, { name: "Exposure/Color" }];
+const wrappedFwd = webStepGroups(1);
+const edgeFwd = xp.pendingGroupEdge;
+const clickedFwd = [...clicked];
+
+// Wrap backward from first group of Exposure/Color.
+clicked.length = 0;
+xp.pendingGroupEdge = null;
+grp.children[0].children[0].classList.add("on");
+grp.children[1].children[0].classList.remove("on");
+view.tab = "Exposure/Color";
+const wrappedBack = webStepGroups(-1);
+const edgeBack = xp.pendingGroupEdge;
+const clickedBack = [...clicked];
+
+// Middle-pane (#central) cross-group and cross-tab wraparound.
+window.innerWidth = 1280;
+$("app").classList.add("has-groups");
+view.mode = "edit";
+view.page = "tab";
+view.sub = null;
+view.q = "";
+webTabState = {
+  tab: "Shooting",
+  color: "#fff",
+  groups: [
+    { name: "Image Quality/Rec", rows: [{ key: "r1", name: "First Row" }] },
+    { name: "Drive Mode", rows: [{ key: "r2", name: "Second Row" }] },
+  ],
+  j: {},
+};
+// Intra-tab step from Group 1 down -> Group 2 first stop (and back up -> Group 1 last stop).
+view.tab = "Shooting";
+view.group = "Image Quality/Rec";
+grp.children[0].children[0].classList.add("on");
+grp.children[1].children[0].classList.remove("on");
+const midOrigPick = pickWebGroup;
+const midPicked = [];
+pickWebGroup = (gName, keep) => {
+  midPicked.push([gName, keep]);
+  view.group = gName;
+  for (const gi of grp.children) {
+    const b = gi.children[0];
+    b.classList.toggle("on", b.getAttribute("data-group") === gName);
+  }
+};
+const midStepDown = webStepCentralGroupOrWrap(1);
+const midGroupAfterDown = view.group;
+const midStepUp = webStepCentralGroupOrWrap(-1);
+const midGroupAfterUp = view.group;
+pickWebGroup = midOrigPick;
+
+// Cross-tab wrap forward from last group of Shooting -> first group of Exposure/Color.
+clicked.length = 0;
+xp.pendingGroupEdge = null;
+xp.pendingCentralEdge = null;
+grp.children[0].children[0].classList.remove("on");
+grp.children[1].children[0].classList.add("on");
+view.tab = "Shooting";
+const midWrapFwd = webStepCentralGroupOrWrap(1);
+const midEdgeFwd = [xp.pendingGroupEdge, xp.pendingCentralEdge];
+const midClickedFwd = [...clicked];
+const midPaneFwd = webPaneFocus;
+
+// Cross-tab wrap backward from first group of Exposure/Color -> last group of Shooting.
+clicked.length = 0;
+xp.pendingGroupEdge = null;
+xp.pendingCentralEdge = null;
+grp.children[0].children[0].classList.add("on");
+grp.children[1].children[0].classList.remove("on");
+view.tab = "Exposure/Color";
+const midWrapBack = webStepCentralGroupOrWrap(-1);
+const midEdgeBack = [xp.pendingGroupEdge, xp.pendingCentralEdge];
+const midClickedBack = [...clicked];
+const midPaneBack = webPaneFocus;
+
+// All settings top/bottom ArrowUp/ArrowDown wraparound and folder-up FTP icon SVG.
+view.page = "all";
+const s0 = el("summary", {}, "Tab 1");
+const s1 = el("summary", {}, "Tab 2");
+const allWrapFwd = webWrapAllSettingsEdge([s0, s1], 1);
+const allWrapFwdFocused = document.activeElement === s0;
+const allWrapBack = webWrapAllSettingsEdge([s0, s1], -1);
+const allWrapBackFocused = document.activeElement === s1;
+const ftpIconNode = webRailIconNode("ftp");
+const ftpSvg = ftpIconNode.querySelector("svg");
+const ftpTags = ftpSvg ? [...ftpSvg.children].map((c) => c.tagName.toLowerCase()) : [];
+const allWrap = { allWrapFwd, allWrapFwdFocused, allWrapBack, allWrapBackFocused, ftpTags };
+console.log(JSON.stringify({
+  orangeCleared,
+  themeFocus,
+  customFocus,
+  customMode,
+  wrappedFwd,
+  edgeFwd,
+  clickedFwd,
+  wrappedBack,
+  edgeBack,
+  clickedBack,
+  midStepDown,
+  midGroupAfterDown,
+  midStepUp,
+  midGroupAfterUp,
+  midPicked,
+  midWrapFwd,
+  midEdgeFwd,
+  midClickedFwd,
+  midPaneFwd,
+  midWrapBack,
+  midEdgeBack,
+  midClickedBack,
+  midPaneBack,
+  allWrap,
+}));
+""")
+    assert got["orangeCleared"] is True
+    assert got["themeFocus"].startswith("#")
+    assert got["customMode"] == "custom"
+    assert got["customFocus"].startswith("#") and got["customFocus"] != got["themeFocus"]
+    assert got["wrappedFwd"] is True and got["edgeFwd"] == "first" and got["clickedFwd"] == ["Exposure/Color"]
+    assert got["wrappedBack"] is True and got["edgeBack"] == "last" and got["clickedBack"] == ["Shooting"]
+    assert got["midStepDown"] is True and got["midGroupAfterDown"] == "Drive Mode"
+    assert got["midStepUp"] is True and got["midGroupAfterUp"] == "Image Quality/Rec"
+    assert got["midPicked"] == [["Drive Mode", False], ["Image Quality/Rec", False]]
+    assert got["midWrapFwd"] is True and got["midEdgeFwd"] == ["first", "first"] and got["midClickedFwd"] == ["Exposure/Color"] and got["midPaneFwd"] == "central"
+    assert got["midWrapBack"] is True and got["midEdgeBack"] == ["last", "last"] and got["midClickedBack"] == ["Shooting"] and got["midPaneBack"] == "central"
+    assert got["allWrap"]["allWrapFwd"] is True and got["allWrap"]["allWrapFwdFocused"] is True
+    assert got["allWrap"]["allWrapBack"] is True and got["allWrap"]["allWrapBackFocused"] is True
+    assert got["allWrap"]["ftpTags"] == ["path", "polygon", "rect"]
+
+
+@needs_node
+def test_rec_media_and_image_quality_bidirectional_links(tmp_path) -> None:
+    """Web Editor renders `Rec. Media Settings` (`table.rm-tbl`) and `Image Quality Settings` (`table.iq-tbl`)
+    with cross-links inside the submenu tables (no middle-pane heading link) and 50% (380..640px) auto detail width."""
+    got = run(tmp_path, """
+const iqLink = { tab: "Shooting", open_tab: "Shooting", group: "Image Quality/Rec", open_group: "Image Quality/Rec", open_menu: "Still", key: "k:ff0", md_head: "Image Quality Settings", name: "Image Quality Settings" };
+const rmLink = { tab: "Shooting", open_tab: "Shooting", group: "Media", open_group: "Media", open_menu: "Still", key: "k:rm", md_head: "Rec. Media Settings", name: "Rec. Media Settings" };
+const rmObj = row("k:rm", "Recording Media", {
+  kind: "choice", editable: true, value: 0, label: "Slot 1",
+  options: [[0, "Slot 1", true, null], [2, "Sort Recording", true, null]],
+  image_quality_link: iqLink,
+  rec_media_link: rmLink,
+});
+const mediaGrp = {
+  name: "Media", color: "#58a", clean_mode: true,
+  image_quality_link: iqLink,
+  rows: [rmObj],
+  layout: [
+    { head: "Rec. Media Settings", depth: 0, path: ["Rec. Media Settings"], at: [0] },
+    { key: "k:rm", depth: 1 },
+  ],
+};
+const iqGrp = {
+  name: "Image Quality/Rec", color: "#58a", clean_mode: true,
+  rec_media_link: rmLink,
+  recording_media: rmObj,
+  rows: [
+    row("k:ff0", "File Format (one slot)", { kind: "choice", editable: true, value: 0, label: "RAW & JPEG", options: [[0, "RAW & JPEG", true, null]], rec_media_link: rmLink }),
+    row("k:ff1", "File Format (Slot 1)", { kind: "choice", editable: true, value: 0, label: "RAW", options: [[0, "RAW", true, null]] }),
+    row("k:ff2", "File Format (Slot 2)", { kind: "choice", editable: true, value: 0, label: "JPEG", options: [[0, "JPEG", true, null]] }),
+    row("k:rt0", "RAW File Type (one slot)", { kind: "choice", editable: true, value: 0, label: "Lossless Comp (L)", options: [[0, "Lossless Comp (L)", true, null]] }),
+    row("k:rt1", "RAW File Type (Slot 1)", { kind: "choice", editable: true, value: 0, label: "Uncompressed", options: [[0, "Uncompressed", true, null]] }),
+    row("k:rt2", "RAW File Type (Slot 2)", { kind: "choice", editable: true, value: 0, label: "Compressed", options: [[0, "Compressed", true, null]] }),
+  ],
+  layout: [
+    { head: "Image Quality Settings", depth: 0, path: ["Image Quality Settings"], at: [0] },
+    { key: "k:ff0", depth: 1 }, { key: "k:ff1", depth: 1 }, { key: "k:ff2", depth: 1 },
+    { key: "k:rt0", depth: 1 }, { key: "k:rt1", depth: 1 }, { key: "k:rt2", depth: 1 },
+  ],
+};
+
+// Render Media submenu table and Image Quality table
+const mediaNodes = drawGroups([mediaGrp], "Shooting", true);
+$("content").replaceChildren(...mediaNodes);
+const rmTbl = $("content").querySelector("table.rm-tbl");
+const rmCrossInRowHead = Boolean($("content").querySelector(".rowhead .rm-cross-link"));
+const rmCrossBtn = rmTbl && rmTbl.querySelector(".rm-cross-link");
+const rmCrossText = rmCrossBtn ? rmCrossBtn.textContent : null;
+
+$("content").replaceChildren(...drawGroups([iqGrp], "Shooting", true));
+const iqTbl = $("content").querySelector("table.iq-tbl");
+const iqCrossInBar = Boolean($("content").querySelector(".iq-bar .iq-cross-link"));
+const iqCrossBtn = iqTbl && iqTbl.querySelector(".iq-cross-link");
+const iqCrossText = iqCrossBtn ? iqCrossBtn.textContent : null;
+
+// Verify webSyncAutoDetailWidth uses 50% clamped to 380..640px
+$("app").classList.add("has-detail");
+$("app").classList.remove("has-groups");
+store.remove("detail_w");
+window.innerWidth = 1280;
+webSyncAutoDetailWidth();
+const autoDetail1280 = $("app").style.getPropertyValue("--detail-w");
+
+// Exercise openCrossMenuLink in Tab view + Back history
+drawSide = () => {};
+maybeDraw = () => {};
+refresh = () => {};
+clearSearch = () => { view.q = ""; };
+menuPlace = (t) => ({ page: "tab", tab: t });
+state.tab_info = [{ name: "Shooting", color: "#58a" }];
+drawContent = async () => {
+  if (view.page === "all") {
+    $("content").replaceChildren(...drawAll({ groups: [{ ...mediaGrp, menu_tab: "Shooting" }, { ...iqGrp, menu_tab: "Shooting" }] }));
+  } else {
+    $("content").replaceChildren(...drawGroups([view.group === "Media" ? mediaGrp : iqGrp], "Shooting", true));
+  }
+};
+(async () => {
+  view.page = "tab";
+  view.tab = "Shooting";
+  view.group = "Media";
+  view.menu = "Movie";
+  view.selKey = "k:rm";
+  view.selMdKey = null;
+  await openCrossMenuLink(iqLink);
+  const afterTabIq = { page: view.page, tab: view.tab, group: view.group, menu: view.menu };
+  await openCrossMenuLink(rmLink);
+  const afterTabRm = { page: view.page, tab: view.tab, group: view.group, menu: view.menu };
+  const wentBack = webNavStep(-1);
+  const afterBack = { page: view.page, tab: view.tab, group: view.group, menu: view.menu };
+
+  view.page = "all";
+  view.tab = "Shooting";
+  view.group = "Media";
+  view.menu = "Still";
+  await openCrossMenuLink(iqLink);
+  const afterAllIq = { page: view.page, group: view.group };
+  console.log(JSON.stringify({ rmCrossInRowHead, rmCrossText, iqCrossInBar, iqCrossText, autoDetail1280, afterTabIq, afterTabRm, wentBack, afterBack, afterAllIq }));
+})();
+""")
+    assert got["rmCrossInRowHead"] is False
+    assert got["rmCrossText"] == "Image Quality Settings ›"
+    assert got["iqCrossInBar"] is False
+    assert got["iqCrossText"] == "Rec. Media Settings ›"
+    w_px = int(got["autoDetail1280"].replace("px", ""))
+    assert 380 <= w_px <= 640 and w_px >= 500, f"expected 50% auto width in 380..640px at 1280px, got {got['autoDetail1280']}"
+    assert got["afterTabIq"] == {"page": "tab", "tab": "Shooting", "group": "Image Quality/Rec", "menu": "Still"}
+    assert got["afterTabRm"] == {"page": "tab", "tab": "Shooting", "group": "Media", "menu": "Still"}
+    assert got["wentBack"] is True
+    assert got["afterBack"] == {"page": "tab", "tab": "Shooting", "group": "Image Quality/Rec", "menu": "Still"}
+    assert got["afterAllIq"]["page"] == "all"
+
+
+@needs_node
+def test_popup_focus_neutral_muted_and_guide_coverage(tmp_path) -> None:
+    """Web Editor dims background panes with #app.popup-open when a top-bar menu opens via ArrowDown,
+    keeps .help-tab out of Tab order, renders .ai-guide on custom panels and no_record rows, and ships
+    responsive 3/6-column .fn-grid container queries and neutral --sel-muted-bg."""
+    html = (ROOT / "editor" / "web" / "index.html").read_text(encoding="utf-8")
+    assert "@container (min-width: 580px) { .fn-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }" in html
+    assert "--sel-muted-bg: var(--if-light, #e2e4e8) var(--if-dark, #323438);" in html
+    assert "#app.popup-open :is(#side, #groups, #central, #detail).pane-focused { border-top-color: transparent; }" in html
+    got = run(tmp_path, """
+(() => {
+  // 1. .help-tab has tabindex="-1"
+  const tabs = makeDetailGuideTabs();
+  const tabAttrs = [...tabs.querySelectorAll(".help-tab")].map((b) => b.getAttribute("tabindex"));
+
+  // 2. .ai-guide renders on custom panels and no_record rows
+  setAiHelpMode("detailed");
+  drawCustomPanelDetailPane({
+    tab: "Shooting",
+    group: "Shooting Mode",
+    label: "Reg. Custom Shoot Set",
+    guide: { affects: "Custom Hold", brief: "Brief hold guide.", detailed: "Detailed hold guide." },
+    nodes: [el("button", { type: "button" }, "Edit")],
+  });
+  const customGuideText = $("detail").querySelector(".ai-guide")?.textContent || "";
+
+  drawNoRecordDetailPane("Format", {
+    affects: "Memory Cards",
+    brief: "Brief format guide.",
+    detailed: "Detailed format guide.",
+  });
+  const norecGuideText = $("detail").querySelector(".ai-guide")?.textContent || "";
+
+  // 3. Top-bar ArrowDown opens .cmp-menu, focuses first enabled non-.off item, adds #app.popup-open;
+  //    Escape closes menu, removes #app.popup-open, and restores focus to trigger.
+  $("login").hidden = true;
+  $("app").hidden = false;
+  $("app").classList.remove("nofile");
+  const trigger = el("button", { id: "t-file", "aria-haspopup": "menu", "aria-expanded": "false" }, "File");
+  trigger.addEventListener("click", () => {
+    cmpShowMenu(10, 30, [
+      ["Disabled item", "disabled", () => {}, { off: "Unavailable" }],
+      ["First enabled", "first", () => {}],
+      ["Second enabled", "second", () => {}],
+    ], false, trigger);
+  });
+  $("top").append(trigger);
+  trigger.focus();
+  let popupOpenWhenShown = false;
+  let focusedLabel = null;
+  let menuClosed = false;
+  let popupOpenAfterEsc = true;
+  let restoredToTrigger = false;
+  webPaneArrowKey({ type: "keydown", key: "ArrowDown", target: trigger, preventDefault() {}, stopPropagation() {} });
+  const menu = document.querySelector(".cmp-menu");
+  if (menu) {
+    popupOpenWhenShown = $("app").classList.contains("popup-open");
+    focusedLabel = document.activeElement?.textContent || null;
+    menu.dispatchEvent({ type: "keydown", key: "Escape", target: document.activeElement, preventDefault() {}, stopPropagation() {} });
+    menuClosed = !document.querySelector(".cmp-menu");
+    popupOpenAfterEsc = $("app").classList.contains("popup-open");
+    restoredToTrigger = document.activeElement === trigger;
+  }
+  console.log(JSON.stringify({
+    tabAttrs,
+    hasCustomGuide: customGuideText.includes("Brief hold guide.") && customGuideText.includes("Detailed hold guide."),
+    hasNorecGuide: norecGuideText.includes("Brief format guide.") && norecGuideText.includes("Detailed format guide."),
+    menuOpened: Boolean(menu),
+    popupOpenWhenShown,
+    focusedLabel,
+    menuClosed,
+    popupOpenAfterEsc,
+    restoredToTrigger,
+  }));
+})();
+""")
+    assert got["tabAttrs"] == ["-1", "-1", "-1"], got
+    assert got["hasCustomGuide"] is True, got
+    assert got["hasNorecGuide"] is True, got
+    assert got["menuOpened"] is True, got
+    assert got["popupOpenWhenShown"] is True, got
+    assert got["focusedLabel"] == "First enabled", got
+    assert got["menuClosed"] is True, got
+    assert got["popupOpenAfterEsc"] is False, got
+    assert got["restoredToTrigger"] is True, got
+
+
+@needs_node
+def test_web_right_pane_keeps_normal_item_above_selectable_options(tmp_path) -> None:
+    """Web right pane renders inline picker below .d-custom-panel (never a modal .func-picker), updates live on pick,
+    closes on Escape restoring focus, and drawDetailPane places .ai-guide and .d-cur above ul.dopts."""
+    got = run(tmp_path, """
+(async () => {
+  const r = row("global:0x2001", "Custom Button 1", {
+    kind: "choice",
+    value: 1,
+    label: "AF On",
+    options: [[1, "AF On", true, ""], [2, "AEL Hold", true, ""], [3, "ISO", true, ""]],
+    help: "Assigns a custom function to Custom Button 1.",
+    ai_brief: "Pick your most-used control.",
+  });
+  knownRowsByKey.set(r.key, r);
+  const ctrl = el("button", { class: "ck-list-row", type: "button", "data-key": r.key, onclick: () => openRowChoiceOrPicker(ctrl._row || r, ctrl) }, "Custom Button 1");
+  ctrl._row = r;
+  drawCustomPanelDetailPane({ tab: "Setup", group: "Operation Customize", label: "Custom Key/Dial Set.", nodes: [ctrl] });
+  ctrl.click();
+  await tick();
+  const pane = $("detail");
+  const panelEl = pane.querySelector(".d-custom-panel");
+  const inlinePicker = pane.querySelector(".d-inline-picker");
+  const hasModal = Boolean(document.querySelector(".func-picker"));
+  const pickerAfterPanel = pane.children.indexOf(inlinePicker) > pane.children.indexOf(panelEl);
+  const hasClasses = pane.classList.contains("has-inline-picker") && ctrl.classList.contains("picking");
+  const opt2 = inlinePicker.querySelector('button.fp-opt[data-val="2"]');
+  opt2.click();
+  await tick();
+  const sentSet = sent.some(([w, b]) => w === "set" && b.key === r.key && b.value === 2);
+  inlinePicker.dispatchEvent({ type: "keydown", key: "Escape", target: inlinePicker.querySelector(".fp-search-in"), preventDefault() {}, stopPropagation() {} });
+  const closedAfterEsc = !pane.querySelector(".d-inline-picker") && !pane.classList.contains("has-inline-picker") && document.activeElement === ctrl;
+
+  drawDetailPane(r);
+  const kids = [...pane.children];
+  const guideIdx = kids.findIndex((n) => n.querySelector && n.querySelector(".ai-guide"));
+  const curIdx = kids.findIndex((n) => n.classList && n.classList.contains("d-cur"));
+  const optsIdx = kids.findIndex((n) => n.querySelector && n.querySelector("ul.dopts"));
+  console.log(JSON.stringify({
+    hasInlinePicker: Boolean(inlinePicker),
+    hasModal,
+    pickerAfterPanel,
+    hasClasses,
+    sentSet,
+    closedAfterEsc,
+    orderOk: guideIdx >= 0 && curIdx > guideIdx && optsIdx > curIdx,
+  }));
+})();
+""")
+    assert got["hasInlinePicker"] is True and got["hasModal"] is False, got
+    assert got["pickerAfterPanel"] is True and got["hasClasses"] is True, got
+    assert got["sentSet"] is True and got["closedAfterEsc"] is True, got
+    assert got["orderOk"] is True, got
+
+
+@needs_node
+def test_web_decluttered_headers_size_to_fit_and_main_shoot_mode_popover(tmp_path) -> None:
+    """Web omits Edit All settings (keeps Compare All settings), moves Layout & Show hidden to View menu,
+    auto-fits --detail-w from widest_mid_row on #detail-split dblclick, and opens Shoot Mode dial_popover."""
+    html = (ROOT / "editor" / "web" / "index.html").read_text(encoding="utf-8")
+    assert 'id="show-hidden"' not in html and 'id="cmp-hidden"' not in html
+    assert "auto-fit widest menu pane" in html
+    got = run(tmp_path, """
+(() => {
+  drawSide = pageDrawSide;
+  state = {
+    rev: 1,
+    file: { editable: true },
+    prefs: { flat_list: false },
+    targets: [[0, "Live"], [1, "MR1"]],
+    tabs: ["Shooting", "Setup"],
+    tab_info: [{ name: "Shooting", color: "#c0392b", count: 2, edited: 0 }],
+    all_settings: { count: 2, edited: 0 },
+    places: true,
+    widest_mid_row: { depth: 2, title: "Very Long Camera Setting Title For Sizing", val: "Option Value" },
+    routes: {},
+    row_hovers: {},
+    menus: [],
+  };
+  view.mode = "edit";
+  view.page = "tab";
+  view.tab = "Shooting";
+  drawSide();
+  const editHasAll = Boolean($("side").querySelector('button[data-ctl="page:all"]'));
+  const vm = viewMenuItems();
+  const vmLabels = vm.filter((x) => Array.isArray(x)).map((x) => x[0]);
+
+  $("app").classList.add("has-detail");
+  window.innerWidth = 1400;
+  wireDetailSplit();
+  store.set("detail_w", "500");
+  $("detail-split").dispatchEvent({ type: "dblclick" });
+  const clearedDetailW = store.get("detail_w") == null;
+  const autoDetailVar = $("app").style.getPropertyValue("--detail-w");
+
+  // Shoot Mode dial_popover opens on click and shows Setup override link.
+  const tileData = {
+    caption: "Shoot Mode",
+    text: "P",
+    changed: false,
+    col_span: 1,
+    dial_popover: {
+      full_mode: "Program Auto (P)",
+      reason: "Controlled by the physical Mode Dial.",
+      setup_link: { tab: "Setup", group: "Accessibility", key: "global:0x13ad", name: "Shooting Mode Dial" },
+      target: 0,
+      has_memories: true,
+      bank: "Stills",
+      slots: [{ section: 1, mr: "MR1", name: "Memory 1", badge: "A", registered: true }],
+    },
+  };
+  const tileEl = drawTile(tileData);
+  document.body.append(tileEl);
+  tileEl.click();
+  const pop = document.querySelector(".tile-picker");
+  const popBtns = pop ? [...pop.querySelectorAll("button")].map((b) => b.textContent) : [];
+  if (pop) pop.remove();
+
+  // Detail pane replaces "Only one value is known" with dial_control guidance.
+  drawDetailPane(row("global:0x10b6", "Shoot Mode", {
+    kind: "fixed",
+    dial_control: { locked: true, now: "Set with Dial", setup_link: { tab: "Setup", group: "Accessibility", key: "global:0x13ad", name: "Shooting Mode Dial" } },
+  }));
+  const detText = $("detail").textContent;
+  console.log(JSON.stringify({
+    editHasAll,
+    hasLayoutInView: vmLabels.includes("Layout: As on the camera") && vmLabels.includes("Layout: Flat list"),
+    hasHiddenInView: vmLabels.includes("Show hidden settings"),
+    clearedDetailW,
+    autoDetailVar,
+    popBtns,
+    detHasDial: detText.includes("physical Mode Dial") && detText.includes("Open Shooting Mode Dial in Setup ›"),
+    detHasOnlyOne: detText.includes("Only one value is known"),
+  }));
+})();
+""")
+    assert got["editHasAll"] is False, got
+    assert got["hasLayoutInView"] is True and got["hasHiddenInView"] is True, got
+    assert got["clearedDetailW"] is True and got["autoDetailVar"].endswith("px"), got
+    assert "Open Shooting Mode Dial in Setup ›" in got["popBtns"], got
+    assert got["detHasDial"] is True and got["detHasOnlyOne"] is False, got
+
+
 
 
 

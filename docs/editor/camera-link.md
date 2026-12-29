@@ -76,7 +76,7 @@ Press **⬆ Write…** to send the open file to the camera:
 
 ## FTP settings (`FTPSET.DAT` and live camera FTP)
 
-Open **File > 📡 FTP Settings (FTPSET.DAT)…** (or drag and drop an encrypted `FTPSET.DAT` file onto the window) to inspect and edit Sony FTP transfer profiles alongside `CAMSET*.DAT`:
+Open **File > FTP Settings (FTPSET.DAT)…** (or drag and drop an encrypted `FTPSET.DAT` file onto the window) to inspect and edit Sony FTP transfer profiles alongside `CAMSET*.DAT`:
 
 - **Disk files (`Open FTPSET.DAT…` / `Save Encrypted As…`):** Unlocks and saves password-encrypted Sony `FTPSET.DAT` backup files. Inside disk backups, camera-encrypted fields (`Host Name`, `User Name`, `Password`, `Fingerprint`) stay read-only so plain text cannot overwrite them.
 - **Live camera FTP (`⬇ Read FTP from camera` / `⬆ Write FTP to camera…`):** With `camset_probe` connected over USB or network, reads all 9 FTP server slots directly from camera memory (no file on the memory card needed) and writes edits back to the camera without rebooting.

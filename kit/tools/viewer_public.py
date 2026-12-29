@@ -515,7 +515,7 @@ def _call_data_script(fn, key: str, data, *, compress: bool = False) -> str:
         return fn(key, data)
 
 
-_POOL_RECORD_FIELDS = ("help", "guide", "affects", "g", "note")
+_POOL_RECORD_FIELDS = ("n", "help", "guide", "affects", "g", "note")
 
 
 def _pool_inline_strings(inline: dict) -> tuple[list[str], dict]:

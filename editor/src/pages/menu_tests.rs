@@ -545,12 +545,12 @@ pub(crate) mod facts_tests {
         assert!(hits.iter().any(|(s, m)| s.key == tc.key && m.as_deref() == Some("Movie")), "{hits:?}");
         assert!(app.where_in(&tc, 0, Some("Still")).starts_with("Movie > Shooting > TC/UB"));
         done(&dir, &user);
-        // without menus: none, and Edit's bar with All settings first
+        // without menus: none, and Edit's bar with All settings last (near Memories)
         let (app, dir, user) = sample_app("menus_none", Some(crate::test_support::strip_menus));
         assert!(app.menus().is_empty() && app.menu_shown().is_none());
         let keys: Vec<BarKey> = app.edit_entries(0, None, "", false).into_iter().map(|e| e.key).collect();
         let tabs: Vec<BarKey> = app.menu_tabs().into_iter().filter(|t| app.side_bar_lists(t)).map(BarKey::Tab).collect();
-        assert_eq!(keys, [vec![BarKey::All, BarKey::Main, BarKey::MyMenu], tabs].concat());
+        assert_eq!(keys, [vec![BarKey::Main, BarKey::MyMenu], tabs].concat());
         done(&dir, &user);
     }
 
@@ -1264,10 +1264,10 @@ pub(crate) mod facts_tests {
         done(&dir, &user);
     }
 
-    /// Two headings of one label in one group fold apart, on main's definition as it is (no words yet): the a1 II's two
-    /// Custom Key/Dial Set. rows and its two Fn Menu Settings, each named for folding by its labels and places
-    /// (`fold_id`). A click folds one alone; Collapse all folds each by its own key; a jump to a row under the second
-    /// unfolds the second alone; Enter on a chosen heading folds that one alone.
+    /// Two headings of one label in one group keep distinct `fold_id`s in camera layout (the a1 II's two
+    /// Custom Key/Dial Set. rows and its two Fn Menu Settings): each summary row selects its own heading independently,
+    /// `Enter` enters its `Detail` panel, Collapse all folds each by its own key, and a jump to a row under the second
+    /// unfolds the second alone.
     #[test]
     fn two_headings_of_one_label_fold_apart() {
         use egui::accesskit::{Action as A11y, ActionRequest, Role};
@@ -1281,26 +1281,22 @@ pub(crate) mod facts_tests {
         let (keys, fns) = (twins("Custom Key/Dial Set."), twins("Fn Menu Settings"));
         assert!(keys.len() == 2 && fns.len() == 2, "the two pairs on main's definition: {keys:?} {fns:?}");
         assert!(keys[0].1 != keys[1].1 && fns[0].1 != fns[1].1, "four fold ids");
-        let folded_of = |app: &App| menu_rows::hidden(&lines, &rows, |p| app.folded.contains(&App::fold_key(tab, group, p)));
         // the rows under each heading
         let under = |at: usize| -> Vec<usize> { let d = match &lines[at] { Line::Heading { depth, .. } => *depth, _ => 0 }; (at + 1..lines.len()).take_while(|&j| match &lines[j] { Line::Heading { depth, .. } | Line::Row { depth, .. } => *depth > d, _ => false }).collect() };
-        // a click on the first Custom Key heading, in the window
+        // In Master-Detail camera layout, clicking each summary row selects its own fold_id independently.
         let mut w = Win::new();
         app.select(Some(View::Tab(tab.into())), Some(group.into()), None);
-        // open the group's headings (a definition opens folded, `all_fold_keys`): the click below folds one alone
         app.fold_all(false);
         let _ = w.run(&mut app, vec![]);
         let said = w.run(&mut app, vec![]);
-        let first = said.iter().find(|(_, r, l)| *r == Role::Label && l == "⏷ Custom Key/Dial Set. (Still)").map(|(id, ..)| *id).expect("the heading");
+        let first = said.iter().find(|(_, r, l)| *r == Role::Button && l == "Custom Key/Dial Set. (Still)").map(|(id, ..)| *id).expect("first summary row");
         let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: A11y::Click, target: first, data: None })]);
+        let said2 = w.run(&mut app, vec![]);
+        assert_eq!(app.item_head.as_ref(), Some(&keys[0].1), "clicking Still selected its own fold_id");
+        let second = said2.iter().find(|(_, r, l)| *r == Role::Button && l == "Custom Key/Dial Set. (Movie)").map(|(id, ..)| *id).expect("second summary row");
+        let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: A11y::Click, target: second, data: None })]);
         let _ = w.run(&mut app, vec![]);
-        // one of the two folded (the tree lists the two nodes in its own order), the other left open
-        let hidden = folded_of(&app);
-        let shut: Vec<bool> = keys.iter().map(|(_, id)| app.folded.contains(&App::fold_key(tab, group, id))).collect();
-        assert_eq!(shut.iter().filter(|x| **x).count(), 1, "the click folded one heading alone: {:?}", app.folded);
-        let (closed, open) = if shut[0] { (keys[0].0, keys[1].0) } else { (keys[1].0, keys[0].0) };
-        assert!(under(closed).iter().all(|&j| hidden[j]), "its rows hidden");
-        assert!(under(open).iter().all(|&j| !hidden[j]), "the other's rows shown");
+        assert_eq!(app.item_head.as_ref(), Some(&keys[1].1), "clicking Movie selected its own fold_id");
         // Collapse all: each by its own key
         app.folded.clear();
         app.fold_all(true);
@@ -1312,14 +1308,15 @@ pub(crate) mod facts_tests {
         app.select(Some(View::Tab(tab.into())), Some(group.into()), Some((&target.name, &target.key)));
         let _ = w.run(&mut app, vec![]);
         assert!(!app.folded.contains(&App::fold_key(tab, group, &fns[1].1)) && app.folded.contains(&App::fold_key(tab, group, &fns[0].1)), "the jump unfolded its own heading alone");
-        // Enter on the chosen second Custom Key heading folds it alone
+        // Enter on a Master-Detail CustomEntry summary row enters its Detail panel.
         app.folded.clear();
         app.select(Some(View::Tab(tab.into())), Some(group.into()), None);
         app.item_head = Some(keys[1].1.clone());
         app.focus = Focus::Items;
         let _ = w.run(&mut app, vec![]);
         w.key(&mut app, egui::Key::Enter);
-        assert!(app.folded.contains(&App::fold_key(tab, group, &keys[1].1)) && !app.folded.contains(&App::fold_key(tab, group, &keys[0].1)), "Enter folded the chosen one alone");
+        assert_eq!(app.focus, Focus::Detail, "Enter on CustomEntry summary row enters Detail");
+        assert_eq!(app.item_head.as_ref(), Some(&keys[1].1), "chosen heading stays selected in Detail");
         done(&dir, &user);
     }
 
@@ -1344,7 +1341,7 @@ pub(crate) mod facts_tests {
         let mut w = Win::new();
         let _ = w.run(&mut app, vec![]);
         let said = w.run(&mut app, vec![]);
-        assert!(said.iter().any(|(_, _, l)| l == "⏷ Custom Key/Dial Set. (Movie)"), "the heading's accessible name");
+        assert!(said.iter().any(|(_, _, l)| l == "Custom Key/Dial Set. (Movie)"), "the heading's accessible name");
         // a row alone on its place titled as the camera draws it, its words with it: Shooting > Media's two Recording Media
         let media = app.tab_groups("Shooting").into_iter().find(|(g, _, _)| g == "Media").unwrap().2;
         let titles: Vec<String> = media.iter().map(|r| r[0].name.clone()).filter(|n| n.starts_with("Recording Media")).collect();
@@ -1656,16 +1653,25 @@ pub(crate) mod facts_tests {
     fn a_heading_folds_by_the_keyboard() {
         let (mut app, dir, user) = sample_app("fold_head_keys", Some(crate::test_support::strip_menus));
         let mut w = Win::new();
-        let (tab, group) = ("Shooting", "Drive Mode");
-        let rows = app.tab_groups(tab).into_iter().find(|(g, _, _)| g == group).unwrap().2;
-        let lines = app.group_lines(&rows);
-        // the first heading and the row just above it (or, at the top, the row just below)
-        let h = lines.iter().position(|l| matches!(l, Line::Heading { .. })).unwrap();
+        let (tab, group, lines, rows, h) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.group_lines(&rows);
+                let h = lines.iter().position(|l| {
+                    let Line::Heading { depth: 0, path, at, .. } = l else { return false };
+                    let fid = menu_rows::fold_id(path, at);
+                    !app.head_is_custom_entry(t, &fid)
+                        && lines.iter().skip(1).any(|_| true)
+                })?;
+                let Line::Heading { depth, .. } = &lines[h] else { return None };
+                let has_next = lines[h + 1..].iter().any(|l| matches!(l, Line::Row { depth: d, .. } if *d > *depth));
+                has_next.then_some((t.as_str(), g, lines, rows, h))
+            })
+        }).expect("a plain non-custom collapsible heading with a child row");
         let Line::Heading { path: labels, label, at, .. } = &lines[h] else { unreachable!() };
         let path = &menu_rows::fold_id(labels, at);
-        let key = App::fold_key(tab, group, path);
+        let key = App::fold_key(tab, &group, path);
         let next = lines[h + 1..].iter().find_map(|l| match l { Line::Row { index, .. } => Some(rows[*index][0].clone()), _ => None }).unwrap();
-        app.select(Some(View::Tab(tab.into())), Some(group.into()), Some((&next.name, &next.key)));
+        app.select(Some(View::Tab(tab.into())), Some(group.clone()), Some((&next.name, &next.key)));
         app.focus = Focus::Items;
         let _ = w.run(&mut app, vec![]);
         // Up from the row under it, until the heading is chosen
@@ -1966,9 +1972,7 @@ pub(crate) mod facts_tests {
         press(&mut app, egui::Key::ArrowUp);
         assert_eq!(app.view, View::Main);
         press(&mut app, egui::Key::ArrowUp);
-        assert_eq!(app.view, View::All, "All settings first");
-        press(&mut app, egui::Key::ArrowUp);
-        assert_eq!(app.view, View::All, "ArrowUp above All settings focuses Camera menu switcher without leaving All");
+        assert_eq!(app.view, View::Main, "ArrowUp above Main focuses Camera menu switcher without leaving Main");
         for _ in 0..25 {
             press(&mut app, egui::Key::ArrowDown);
         }
@@ -1991,9 +1995,9 @@ pub(crate) mod facts_tests {
         let all: Vec<BarKey> = app.bar_keys(false, 0, Some("Still"), "", false);
         assert!(listed.len() <= all.len() && listed.contains(&BarKey::Tab("Shooting".into())));
         app.set_menu("Movie");
-        (app.mode, app.view, app.focus) = (Mode::Edit, View::All, Focus::Tabs);
+        (app.mode, app.view, app.focus) = (Mode::Edit, View::Main, Focus::Tabs);
         let mut seen = Vec::new();
-        for _ in 0..listed.len() {
+        for _ in 0..listed.len() - 1 {
             press(&mut app, egui::Key::ArrowDown);
             seen.push(app.view.clone());
         }

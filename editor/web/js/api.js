@@ -587,11 +587,24 @@ function focusAgain(scope, mark) {
   else if (!mark.key && scope.hasAttribute("tabindex")) scope.focus({ preventScroll: true });
 }
 
+/** Put focus on the first visible control inside `#connect`, `#history`, `#changelog`, or `#send` if focus fell onto the section or body. */
+function refocusModalIfLost(box) {
+  if (!box || box.hidden || !box.matches || !box.matches("#connect, #history, #changelog, #send")) return;
+  const top = dialogs[dialogs.length - 1];
+  if (top && top.box !== box) return;
+  const a = document.activeElement;
+  if (!a || a === document.body || a === document.documentElement) {
+    const first = box.querySelector(".wbody " + FOCUSABLE.split(", ").join(", .wbody ")) || box.querySelector(FOCUSABLE);
+    if (first && typeof first.focus === "function") first.focus({ preventScroll: true });
+  }
+}
+
 /** Draw a window's contents again, the focus kept on the same control where it can be (`focusMark`). */
 function refill(box, ...kids) {
   const mark = focusMark(box);
   box.replaceChildren(...kids);
   focusAgain(box, mark);
+  refocusModalIfLost(box);
 }
 
 /** Fill one of the modal windows (egui's Window): a title bar, then its contents; `close` is what Escape does. */
@@ -599,6 +612,7 @@ function showWindow(box, title, close, ...kids) {
   refill(box, el("div", { class: "title" }, title), el("div", { class: "wbody" }, ...kids));
   box.hidden = false;
   setDialog(box, true, { modal: true, close });
+  refocusModalIfLost(box);
 }
 
 /** A question in the page (not a browser dialog): resolves true for `yes`. */

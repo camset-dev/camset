@@ -602,6 +602,7 @@ impl App {
         let quick_b = self.can_quick_save_for(Src::B);
         egui::Window::new(if quit { "Close the editor?" } else { "Unsaved edits" })
             .collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+                modal_window_scope(ui, "unsaved", None, |ui| {
                 if writing {
                     ui.label(RichText::new("The camera is being written. Closing now skips the check that it took the file.").color(tone::caution(ui.visuals())));
                 }
@@ -648,6 +649,7 @@ impl App {
                     let label = match (n > 0, quit, writing) { (true, true, _) => "Discard edits and close", (true, false, _) => "Discard edits", (false, _, true) => "Close anyway", _ => "Close" };
                     if ui.button(label).clicked() { discard = true; }
                     if ui.button("Cancel").clicked() { cancel = true; }
+                });
                 });
             });
         if compare {
@@ -1365,7 +1367,7 @@ pub(crate) mod file_menu_tests {
         app.pending = Some((crate::Review::Save, vec![]));
         app.review_src = Src::A;
         app.cmp_mem.from_compare = Some(crate::FromCompare { view: View::All, group: Some("g".into()), item: Some("k".into()), target: 0, row: ("t".into(), "k".into()) });
-        app.nav_back.push(crate::NavEntry { view: View::All, group: Some("g".into()), item_key: Some("k".into()), item: Some("n".into()), sub_view: None, menu: None });
+        app.nav_back.push(crate::NavEntry { view: View::All, group: Some("g".into()), item_key: Some("k".into()), item: Some("n".into()), item_head: None, sub_view: None, menu: None });
         app.sub_view = Some(crate::GroupSubView::OptionPage { tab: "t".into(), group: "g".into(), owner_key: "k".into(), owner_name: "n".into(), option: "o".into() });
         app.cols = vec![Col::with_mode(Src::A, 0, Some(99)), Col::a(1)];
         app.fit_cols(app.n_sections());

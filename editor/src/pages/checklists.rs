@@ -188,6 +188,7 @@ impl CopyFormBlock {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn visible_rows(&self) -> Vec<usize> {
         let mut out = Vec::new();
         for entry in &self.entries {
@@ -923,14 +924,19 @@ impl App {
         dimmed: bool,
         ctx: &mut MenuPanelCtx<'_>,
     ) {
-        let MenuPanelCtx { editable, active_rows, actions, pick_item, .. } = &mut *ctx;
-        let editable = *editable;
+        let MenuPanelCtx { editable, active_rows, actions, pick_item, current, moved, .. } = &mut *ctx;
+        let (editable, current, moved) = (*editable, *current, *moved);
         let actions: &mut Vec<Action> = actions;
         let pick_item: &mut Option<(String, String)> = pick_item;
+        let is_sel = current == Some(row_idx);
         let s = &active_rows[row_idx][0];
         let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
-        let can_edit = editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
-        let lock_tip = self.inline_lock_hover(s, editable);
+        let can_edit = !dimmed && editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+        let lock_tip = if dimmed && editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none() {
+            Some("Enable the parent checkbox to change this setting".to_string())
+        } else {
+            self.inline_lock_hover(s, editable)
+        };
         let edited = active_rows[row_idx].iter().any(|l| self.changed(l));
         let v = ui.visuals().clone();
         let cur_lbl = Self::describe(s, cur);
@@ -959,8 +965,15 @@ impl App {
                                     }
                                 });
                             });
+                        let mut r = cb.response;
                         if let Some(tip) = lock_tip.as_deref() {
-                            cb.response.on_disabled_hover_text(tip);
+                            r = r.on_disabled_hover_text(tip);
+                        }
+                        if is_sel {
+                            paint_focus_ring(ui, &r);
+                            if moved {
+                                r.scroll_to_me(None);
+                            }
                         }
                     });
                 });
@@ -976,9 +989,13 @@ impl App {
             if dimmed {
                 rt = rt.weak();
             }
-            if ui.selectable_label(false, rt).on_hover_text(&s.name).clicked() {
-                *pick_item = Some((s.name.clone(), s.key.clone()));
-                self.focus = Focus::Items;
+            if !dimmed {
+                if ui.selectable_label(false, rt).on_hover_text(&s.name).clicked() {
+                    *pick_item = Some((s.name.clone(), s.key.clone()));
+                    self.focus = Focus::Items;
+                }
+            } else {
+                ui.add_enabled(false, egui::Label::new(rt)).on_disabled_hover_text("Enable the parent checkbox to change this setting");
             }
         }
     }
@@ -990,8 +1007,8 @@ impl App {
         dimmed: bool,
         ctx: &mut MenuPanelCtx<'_>,
     ) {
-        let MenuPanelCtx { editable, active_rows, actions, pick_item, .. } = &mut *ctx;
-        let editable = *editable;
+        let MenuPanelCtx { editable, active_rows, actions, pick_item, current, moved, .. } = &mut *ctx;
+        let (editable, current, moved) = (*editable, *current, *moved);
         let actions: &mut Vec<Action> = actions;
         let pick_item: &mut Option<(String, String)> = pick_item;
         let v = ui.visuals().clone();
@@ -1002,9 +1019,14 @@ impl App {
                 let s = &row[0];
                 let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
                 let active = cur == Some(it.on_val);
+                let is_sel = current == Some(it.row_idx);
                 let edited = row.iter().any(|l| self.changed(l));
-                let can_edit = editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
-                let lock_tip = self.inline_lock_hover(s, editable);
+                let can_edit = !dimmed && editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+                let lock_tip = if dimmed && editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none() {
+                    Some("Enable the parent checkbox to change this setting".to_string())
+                } else {
+                    self.inline_lock_hover(s, editable)
+                };
                 let mut text = if active { format!("✔ {}", it.tag) } else { it.tag.to_string() };
                 if edited {
                     text = format!("{EDIT_MARK} {text}");
@@ -1024,6 +1046,12 @@ impl App {
                 let mut resp = ui.add_enabled(can_edit, btn).on_hover_text(&s.name);
                 if let Some(tip) = lock_tip.as_deref() {
                     resp = resp.on_disabled_hover_text(tip);
+                }
+                if is_sel {
+                    paint_focus_ring(ui, &resp);
+                    if moved {
+                        resp.scroll_to_me(None);
+                    }
                 }
                 if resp.clicked() {
                     actions.push(Action::Set(self.target, s.slot(), if active { it.off_val } else { it.on_val }));
@@ -1289,7 +1317,7 @@ impl App {
                     ui.add_space(4.0);
                     egui::CollapsingHeader::new(RichText::new(format!("Additional edited filter records ({})", edited_flags.len())).small())
                         .id_salt(("pfc_extra", tab, gname, self.target))
-                        .open(if tab.starts_with("__detail:") { self.detail_nav.inline_fold_cmd.get() } else { None })
+                        .open(if tab.starts_with("__detail") { self.detail_nav.inline_fold_cmd.get() } else { None })
                         .show(ui, |ui| {
                             for ri in edited_flags {
                                 let s = &active_rows[ri][0];
@@ -1344,6 +1372,14 @@ impl App {
             app.draw_compact_row_control(ui, ("copy_val", salt), ri, false, ctx);
             ui.end_row();
         };
+        let copy_rating_active = block.entries.iter().find_map(|e| match e {
+            CopyFormRow::Selector { row_idx, label } if label.to_ascii_lowercase().contains("target img") => {
+                let s = &active_rows[*row_idx][0];
+                let v = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
+                Some(Self::describe(s, v).to_ascii_lowercase().contains("rating"))
+            }
+            _ => None,
+        }).unwrap_or(true);
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 2, bottom: 4 })
             .show(ui, |ui| {
@@ -1353,8 +1389,12 @@ impl App {
                     match &block.entries[i] {
                         CopyFormRow::StarBar(items) => {
                             ui.add_space(2.0);
-                            ui.label(RichText::new("Target Img (Rating)"));
-                            self.draw_star_bar_inline(ui, items, false, ctx);
+                            let mut lbl_rt = RichText::new("Target Img (Rating)");
+                            if !copy_rating_active {
+                                lbl_rt = lbl_rt.weak();
+                            }
+                            ui.label(lbl_rt);
+                            self.draw_star_bar_inline(ui, items, !copy_rating_active, ctx);
                             ui.add_space(2.0);
                             i += 1;
                         }

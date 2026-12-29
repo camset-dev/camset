@@ -465,15 +465,20 @@ impl App {
 
     /// The question Add definition… asks before it replaces a definition of the user's.
     pub(crate) fn def_replace_window(&mut self, ctx: &egui::Context) {
-        let Some((src, name)) = self.def_replace.clone() else { return };
+        let Some((src, name)) = self.def_replace.clone() else {
+            clear_modal_open_marker(ctx, "def_replace");
+            return;
+        };
         let (mut yes, mut no) = (false, ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
         egui::Window::new("Replace your definition?").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            modal_window_scope(ui, "def_replace", None, |ui| {
             ui.label(format!("Your definitions already hold {name}, and it differs from the file chosen. Replace it with {}?",
                 src.file_name().unwrap_or_default().to_string_lossy()));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 yes = ui.button("Replace").clicked();
-                no = ui.button("Cancel").clicked();
+                no |= ui.button("Cancel").clicked();
+            });
             });
         });
         if yes {
@@ -525,6 +530,7 @@ impl App {
             let (mut go, mut cancel) = (false, ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
             let title = if target == Src::B { "Edit file B from another firmware" } else { "Edit a file from another firmware" };
             egui::Window::new(title).collapsible(false).resizable(true).default_width(600.0).default_pos(Self::centered_window_pos(ctx, 600.0, 320.0)).constrain_to(ctx.screen_rect()).show(ctx, |ui| {
+                modal_window_scope(ui, "unchecked", None, |ui| {
                 ui.label(format!("This file comes from firmware {fw}; the editor was checked on firmware {}. A firmware update can move settings, so the file opened view-only.", app.schema.firmwares()));
                 ui.add_space(6.0);
                 ui.label("Editing it anyway:");
@@ -536,6 +542,7 @@ impl App {
                 ui.horizontal(|ui| {
                     if ui.button("Edit this file").clicked() { go = true; }
                     if ui.button("Keep view-only").clicked() { cancel = true; }
+                });
                 });
             });
             if go {
@@ -579,6 +586,7 @@ impl App {
                 "Edit with unverified draft definition"
             };
             egui::Window::new(title).collapsible(false).resizable(true).default_width(600.0).default_pos(Self::centered_window_pos(ctx, 600.0, 320.0)).constrain_to(ctx.screen_rect()).show(ctx, |ui| {
+                modal_window_scope(ui, "draft_unlock", None, |ui| {
                 if mixed {
                     ui.label(format!("{model} firmware {fw} uses a partly verified definition ({} of {} settings verified on camera); camera-verified settings are already editable, and unlocking lets you edit the remaining {held} of {} live unverified settings.",
                         app.schema.proved(), app.schema.settings.len(), unlockable.len()));
@@ -600,6 +608,7 @@ impl App {
                 ui.horizontal(|ui| {
                     if ui.button("Edit draft settings").clicked() { go = true; }
                     if ui.button(cancel_label).clicked() { cancel = true; }
+                });
                 });
             });
             if go {

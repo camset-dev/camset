@@ -58,7 +58,7 @@ impl App {
         let cursor_id = egui::Id::new("changes_row_cursor");
         let mut cursor = ui.ctx().data(|d| d.get_temp::<usize>(cursor_id)).unwrap_or(0).min(changes.len() - 1);
         let mut enter_jump = false;
-        if self.focus == Focus::Items && !typing(ui.ctx()) && !self.modal_open() {
+        if self.focus == Focus::Items && !typing(ui.ctx()) && !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) {
             let (up, down, enter) = ui.ctx().input(|i| (
                 i.key_pressed(egui::Key::ArrowUp),
                 i.key_pressed(egui::Key::ArrowDown),
@@ -110,8 +110,8 @@ impl App {
                         let target_setting = l.key.as_deref().and_then(|k| self.index_of_key(k))
                             .or_else(|| self.setting_index_of(l.si > 0, l.id))
                             .map(|si| self.schema.settings[si].clone());
-                        let is_cur = self.focus == Focus::Items && idx == cursor;
-                        if is_cur && enter_jump {
+                        let is_cur = idx == cursor;
+                        if self.focus == Focus::Items && is_cur && enter_jump {
                             if let Some(s) = &target_setting {
                                 jump_to = Some((l.si, s.clone()));
                             }
@@ -119,11 +119,22 @@ impl App {
                         body.row(row_h, |mut row| {
                             row.set_selected(is_cur);
                             // a cell is as wide as its column: the texts stay on one line, cut short with an ellipsis when it is dragged narrow
-                            row.col(|ui| { ui.add(egui::Label::new(self.schema.camera.target_name(l.si)).truncate()); });
+                            row.col(|ui| {
+                                let txt = if is_cur {
+                                    RichText::new(self.schema.camera.target_name(l.si)).color(tone::chosen_text(ui.visuals()))
+                                } else {
+                                    RichText::new(self.schema.camera.target_name(l.si))
+                                };
+                                if ui.add(egui::Label::new(txt).truncate().sense(egui::Sense::click())).clicked() {
+                                    cursor = idx;
+                                    ui.ctx().data_mut(|d| d.insert_temp(cursor_id, cursor));
+                                }
+                            });
                             row.col(|ui| {
                                 if let Some(s) = &target_setting {
                                     let tip = format!("{} > {} — click to open in menu", s.tab, s.group);
-                                    let resp = ui.add(egui::Button::new(RichText::new(&l.name).color(ui.visuals().hyperlink_color)).frame(false).truncate())
+                                    let name_col = if is_cur { tone::chosen_text(ui.visuals()) } else { ui.visuals().hyperlink_color };
+                                    let resp = ui.add(egui::Button::new(RichText::new(&l.name).color(name_col)).frame(false).truncate())
                                         .on_hover_text(tip)
                                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                                     if resp.clicked() {
@@ -132,11 +143,35 @@ impl App {
                                         jump_to = Some((l.si, s.clone()));
                                     }
                                 } else {
-                                    ui.add(egui::Label::new(&l.name).truncate());
+                                    let txt = if is_cur {
+                                        RichText::new(&l.name).color(tone::chosen_text(ui.visuals()))
+                                    } else {
+                                        RichText::new(&l.name)
+                                    };
+                                    if ui.add(egui::Label::new(txt).truncate().sense(egui::Sense::click())).clicked() {
+                                        cursor = idx;
+                                        ui.ctx().data_mut(|d| d.insert_temp(cursor_id, cursor));
+                                    }
                                 }
                             });
-                            row.col(|ui| { ui.add(egui::Label::new(&l.before).truncate()); });
-                            row.col(|ui| { ui.add(egui::Label::new(RichText::new(&l.after).color(tone::edit(ui.visuals()))).truncate()); });
+                            row.col(|ui| {
+                                let txt = if is_cur {
+                                    RichText::new(&l.before).color(tone::chosen_text(ui.visuals()))
+                                } else {
+                                    RichText::new(&l.before)
+                                };
+                                if ui.add(egui::Label::new(txt).truncate().sense(egui::Sense::click())).clicked() {
+                                    cursor = idx;
+                                    ui.ctx().data_mut(|d| d.insert_temp(cursor_id, cursor));
+                                }
+                            });
+                            row.col(|ui| {
+                                let after_col = if is_cur { tone::chosen_text(ui.visuals()) } else { tone::edit(ui.visuals()) };
+                                if ui.add(egui::Label::new(RichText::new(&l.after).color(after_col)).truncate().sense(egui::Sense::click())).clicked() {
+                                    cursor = idx;
+                                    ui.ctx().data_mut(|d| d.insert_temp(cursor_id, cursor));
+                                }
+                            });
                             row.col(|ui| {
                                 // this setting back as the file was last opened or saved, its other records with it; another setting
                                 // kept in the same record keeps its edit; My Menu's line all of My Menu, and it says so

@@ -506,27 +506,84 @@ impl App {
         self.visible_count_in(self.target, self.menu_shown().as_deref(), tab, &self.search, self.only_changed)
     }
 
-    /// How many settings one Menu entry lists for set `target` in menu `menu`, with the search `q` and Only edited
-    /// (`visible_in`): the count the bar shows beside a tab.
-    pub(crate) fn visible_count_in(&self, target: usize, menu: Option<&str>, tab: Option<&str>, q: &str, only_changed: bool) -> usize {
-        let q = Self::query(q);
-        let matches = |s: &Setting| q.is_empty() || Self::matches_query(s, &q) || Self::matches_query(self.def_of(s), &q);
-        match menu.filter(|m| self.menu_named(m).is_some()) {
-            Some(m) => {
-                let listed = self.listed(m, &self.bind_for(target));
-                let in_set = target != 0;
-                let in_entry = self.in_entry(tab);
-                listed.rows.iter()
-                    .filter(|s| self.listed_row_visible(s, in_set, &in_entry))
-                    .filter(|s| matches(s))
-                    .filter(|s| !only_changed || self.shown_edited_in(target, Some(m), s))
-                    .count()
-            }
-            None => self.settings_in(target, tab)
-                .filter(|s| matches(s))
-                .filter(|s| !only_changed || self.shown_edited_in(target, None, s))
-                .count(),
+    /// Canonical count of visible rows in one group, matching the `Groups` rail and `All settings` row model.
+    pub(crate) fn group_visible_row_count_in(
+        &self,
+        target: usize,
+        tab: &str,
+        gname: &str,
+        family: bool,
+        rows: &[Vec<Setting>],
+        q: &str,
+    ) -> usize {
+        if family {
+            return rows.first().map_or(0, Vec::len);
         }
+        let hide_clean = !self.expert_hidden_settings();
+        let row_changed = |r: &[Setting]| {
+            self.doc.as_ref().is_some_and(|d| r.iter().any(|s| Self::setting_changed_in(d, target, s)))
+        };
+        if self.camera_layout() && Self::query(q).is_empty() {
+            let lines = if target == self.target {
+                self.cached_view_lines(tab, gname, rows)
+            } else {
+                std::rc::Rc::new(self.view_lines(tab, gname, rows))
+            };
+            let mut seen = std::collections::HashSet::new();
+            let mut push_idx = |i: usize| {
+                seen.insert(i);
+            };
+            for l in lines.iter() {
+                match l {
+                    Line::Row { index, .. } => push_idx(*index),
+                    Line::Screen { index, .. } => {
+                        push_idx(*index);
+                        if !hide_clean {
+                            for p in menu_rows::screen_panes(&rows[*index][0], rows) {
+                                for i in p.rows {
+                                    push_idx(i);
+                                }
+                            }
+                            for i in menu_rows::also_kept(&rows[*index][0], rows) {
+                                push_idx(i);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            seen.into_iter()
+                .filter(|&i| {
+                    let s0 = &rows[i][0];
+                    !(hide_clean
+                        && (s0.not_on_camera()
+                            || Self::is_af_registration_stored_data_row(s0)
+                            || self.is_internal_mode_row(s0, target))
+                        && !row_changed(&rows[i]))
+                })
+                .count()
+        } else {
+            rows.iter()
+                .filter(|r| !(hide_clean && r[0].not_on_camera() && !row_changed(r)))
+                .count()
+        }
+    }
+
+    /// How many visible menu rows one Menu entry lists for set `target` in menu `menu`, with search `q` and Only edited:
+    /// matches the sum of its `Groups` rail counts (and never counts hidden/folded sub-records twice).
+    pub(crate) fn visible_count_in(&self, target: usize, menu: Option<&str>, tab: Option<&str>, q: &str, only_changed: bool) -> usize {
+        if let Some(t) = tab {
+            return self
+                .tab_groups_in(target, menu, t, q, only_changed)
+                .into_iter()
+                .map(|(gname, family, rows)| self.group_visible_row_count_in(target, t, &gname, family, &rows, q))
+                .sum();
+        }
+        self.menu_tabs()
+            .into_iter()
+            .filter(|t| self.side_bar_lists_in(target, menu, t, q, only_changed))
+            .map(|t| self.visible_count_in(target, menu, Some(&t), q, only_changed))
+            .sum()
     }
 
     /// Whether Only edited shows `s` in set `target` and menu `menu`: edited (or no file open), or, as on the camera, the
@@ -1357,6 +1414,14 @@ impl App {
                 for sub in Self::resolve_group_sub_sections(&g.group, &lead_refs).into_iter().flatten() {
                     self.all_closed.insert((g.tab.clone(), format!("{}\0{sub}", g.group)));
                 }
+                if self.camera_layout() {
+                    let lines = self.cached_view_lines(&g.tab, &g.group, &g.group_rows);
+                    for l in lines.iter() {
+                        if let Line::Heading { path, at, .. } = l {
+                            self.all_closed.insert((g.tab.clone(), format!("{}\0{}", g.group, menu_rows::fold_id(path, at).join("/"))));
+                        }
+                    }
+                }
             }
             if matches!(self.view, View::All) && self.all_head.is_none() {
                 let active_tab = groups.iter().find(|g| {
@@ -1759,6 +1824,7 @@ impl App {
             group: self.group.clone(),
             item: self.item.clone(),
             item_key: self.item_key.clone(),
+            item_head: self.item_head.clone(),
             sub_view: self.sub_view.clone(),
         }
     }
@@ -1786,7 +1852,11 @@ impl App {
             self.menu = Some(MenuChoice { name, target: self.target, opened });
         }
         self.sub_view = entry.sub_view;
+        self.all_head = None;
         self.select(Some(entry.view), entry.group, entry.item.as_deref().zip(entry.item_key.as_deref()));
+        if entry.item.is_none() {
+            self.item_head = entry.item_head;
+        }
         self.focus = Focus::Items;
         self.nav_tracking = true;
     }
@@ -1925,7 +1995,7 @@ impl App {
     }
 
     /// Show the menu a jump to `s` opens (`jump_place`), where it is not the one shown.
-    fn switch_menu_for(&mut self, s: &Setting) {
+    pub(crate) fn switch_menu_for(&mut self, s: &Setting) {
         let now = self.menu_shown();
         if let Some(m) = self.menu_for(s, self.target, now.as_deref()) {
             if Some(&m) != now.as_ref() {
@@ -1951,7 +2021,11 @@ impl App {
                 let s = self.schema.settings[i].clone();
                 self.row_in_menu(&s, self.target, &m)
             });
+            let prev_head = self.item_head.clone();
             self.select(None, self.group.clone(), row.as_ref().map(|r| (r.name.as_str(), r.key.as_str())));
+            if row.is_none() {
+                self.item_head = prev_head;
+            }
             return;
         }
         if !matches!(self.view, View::Tab(_)) {
@@ -2401,12 +2475,12 @@ impl App {
     }
 
     /// The Menu's entries a section shows (`_compare`: kept for call compatibility) for set `target` in menu `menu`, the
-    /// one function both Edit and Compare build their bar from: "All settings" first; Main, where the definition has
-    /// its tiles; My Menu, where it has My Menu; then the tabs, Other and the entry for what the camera's menus do not
-    /// hold as `side_bar_lists_in` lists them (the search `q` and Only edited count for Other and that entry, as in the
-    /// window).
-    pub(crate) fn bar_keys(&self, _compare: bool, target: usize, menu: Option<&str>, q: &str, only_changed: bool) -> Vec<BarKey> {
-        let mut out = vec![BarKey::All];
+    /// one function both Edit and Compare build their bar from: Main, where the definition has its tiles; My Menu, where
+    /// it has My Menu; then the tabs, Other and the entry for what the camera's menus do not hold as `side_bar_lists_in`
+    /// lists them (the search `q` and Only edited count for Other and that entry, as in the window); and "All settings"
+    /// last (near Memories in Edit's bottom section).
+    pub(crate) fn bar_keys(&self, compare: bool, target: usize, menu: Option<&str>, q: &str, only_changed: bool) -> Vec<BarKey> {
+        let mut out = Vec::new();
         if self.has_main_page() {
             out.push(BarKey::Main);
         }
@@ -2414,14 +2488,17 @@ impl App {
             out.push(BarKey::MyMenu);
         }
         out.extend(self.menu_tabs().into_iter().filter(|t| self.side_bar_lists_in(target, menu, t, q, only_changed)).map(BarKey::Tab));
+        if compare {
+            out.push(BarKey::All);
+        }
         out
     }
 
     /// Edit's entries of the Menu (`bar_keys`) for set `target` in menu `menu`, with the search `q` and Only edited:
-    /// All settings first with total count & edits across listed tabs; Main by `text.main_title`; My Menu by its words
-    /// and hover (`mymenu_entry_words`) and its edits; each tab by name with its colour, how many settings it lists
-    /// (`visible_count_in`) and how many are edited (`counts_in`), the entry for what the menus do not hold with its
-    /// hover. The window's and the page's bar alike.
+    /// Main by `text.main_title`; My Menu by its words and hover (`mymenu_entry_words`) and its edits; each tab by name
+    /// with its colour, how many settings it lists (`visible_count_in`) and how many are edited (`counts_in`), the entry
+    /// for what the menus do not hold with its hover; and All settings last with total count & edits across listed tabs.
+    /// The window's and the page's bar alike.
     pub(crate) fn edit_entries(&self, target: usize, menu: Option<&str>, q: &str, only_changed: bool) -> Vec<BarEntry> {
         let off = self.schema.camera.text.off_menu_name();
         let keys = self.bar_keys(false, target, menu, q, only_changed);
@@ -2769,13 +2846,15 @@ impl App {
                             Line::Row { index, .. } => push_idx(*index),
                             Line::Screen { index, .. } => {
                                 push_idx(*index);
-                                for p in menu_rows::screen_panes(&rows[*index][0], rows) {
-                                    for i in p.rows {
+                                if !camera_layout || !hide_noc {
+                                    for p in menu_rows::screen_panes(&rows[*index][0], rows) {
+                                        for i in p.rows {
+                                            push_idx(i);
+                                        }
+                                    }
+                                    for i in menu_rows::also_kept(&rows[*index][0], rows) {
                                         push_idx(i);
                                     }
-                                }
-                                for i in menu_rows::also_kept(&rows[*index][0], rows) {
-                                    push_idx(i);
                                 }
                             }
                             _ => {}

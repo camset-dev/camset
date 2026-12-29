@@ -11,7 +11,8 @@ function drawMain(j) {
     ...j.sets.map((n, i) => {
       const id = Array.isArray(j.set_ids) && j.set_ids.length === j.sets.length ? j.set_ids[i] : i;
       return el("button", { class: "sel" + (id === j.set ? " on" : ""), "aria-pressed": String(id === j.set), onclick: () => { view.set = id; maybeDraw(); } }, n);
-    }));
+    }),
+    j.tiles.length ? el("span", { class: "small weak main-kbd-hint" }, "Enter change · −/+ step · ↓ all rows") : null);
   if (!j.tiles.length) return [head, el("p", {}, "The editor has no Main page tiles for this camera. The settings are in the tabs on the left.")];
   const pages = [];
   for (const t of j.tiles) {
@@ -47,6 +48,185 @@ function rangeOptions(e) {
   return out;
 }
 
+/** Step a choice or numeric range setting by `dir` (-1 or +1) via keyboard shortcuts (`-`/`[` or `+`/`=`/`]`). */
+function stepWebSettingBy(e, dir) {
+  if (!e || e.editable === false || !dir) return false;
+  if (e.kind === "choice" && Array.isArray(e.options) && e.options.length >= 2) {
+    const curIdx = Math.max(0, e.options.findIndex(([v]) => v === e.value));
+    const nextIdx = Math.max(0, Math.min(e.options.length - 1, curIdx + dir));
+    if (nextIdx !== curIdx) {
+      setSetting(e, { value: e.options[nextIdx][0] });
+      return true;
+    }
+    return false;
+  }
+  if (e.kind === "range") {
+    const step = Math.max(1, e.step || 1);
+    const nextVal = Math.max(e.lo, Math.min(e.hi, e.value + dir * step));
+    if (nextVal !== e.value) {
+      setSetting(e, { value: nextVal });
+      return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+let activeMainTilePicker = null;
+
+function closeMainTilePicker(refocusCaption = null) {
+  if (!activeMainTilePicker) return;
+  const { box, onDocDown, caption } = activeMainTilePicker;
+  activeMainTilePicker = null;
+  document.removeEventListener("pointerdown", onDocDown, true);
+  box.remove();
+  if (typeof syncWebPopupOpenClass === "function") syncWebPopupOpenClass();
+  const cap = refocusCaption || caption;
+  if (cap) {
+    const targetTile = document.querySelector(`.tiles .tile[data-caption="${CSS.escape(cap)}"]`);
+    if (targetTile) {
+      if (!targetTile.hasAttribute("tabindex")) targetTile.setAttribute("tabindex", "-1");
+      targetTile.focus({ preventScroll: true });
+    }
+  }
+}
+
+/** Open a keyboard-navigable option picker popup (or Shoot Mode dial popover) anchored below a focused `Main` tile. */
+function openMainTilePicker(tile, t) {
+  const e = t && t.edit;
+  const dp = !e && t && t.dial_popover;
+  if (!e && !dp) return false;
+  if (activeMainTilePicker && activeMainTilePicker.caption === t.caption) {
+    closeMainTilePicker(t.caption);
+    return false;
+  }
+  let headNodes = [];
+  let btns = [];
+  if (dp) {
+    closeMainTilePicker(null);
+    headNodes.push(el("div", { class: "strong small", style: { padding: "4px 8px 2px" } }, `Shoot Mode — ${dp.full_mode || t.text || ""}`));
+    headNodes.push(el("div", { class: "small weak", style: { padding: "0 8px 6px", "max-width": "320px", "white-space": "normal" } }, dp.reason || ""));
+    if (dp.setup_link) {
+      btns.push(el("button", {
+        type: "button",
+        class: "sel",
+        role: "option",
+        onclick: () => {
+          closeMainTilePicker(null);
+          openSetting(dp.setup_link);
+        },
+      }, "Open Shooting Mode Dial in Setup ›"));
+    }
+    btns.push(el("button", {
+      type: "button",
+      class: "sel" + (dp.target === 0 ? " on" : ""),
+      role: "option",
+      "aria-selected": String(dp.target === 0),
+      onclick: () => {
+        closeMainTilePicker(null);
+        if (view.target !== 0) { view.target = 0; maybeDraw(); }
+      },
+    }, dp.target === 0 ? "Live (current)" : "Live"));
+    for (const sl of dp.slots || []) {
+      const lbl = sl.registered === false ? `${sl.mr} ${sl.badge} (empty)` : (sl.badge === "—" ? sl.mr : `${sl.mr} ${sl.badge}`);
+      btns.push(el("button", {
+        type: "button",
+        class: "sel" + (dp.target === sl.section ? " on" : ""),
+        role: "option",
+        "aria-selected": String(dp.target === sl.section),
+        onclick: () => {
+          closeMainTilePicker(null);
+          if (view.target !== sl.section) { view.target = sl.section; maybeDraw(); }
+        },
+      }, lbl));
+    }
+    if (dp.has_memories && typeof memOpen === "function") {
+      btns.push(el("button", {
+        type: "button",
+        class: "sel",
+        role: "option",
+        onclick: () => {
+          closeMainTilePicker(null);
+          memOpen();
+        },
+      }, "Open Memories ›"));
+    }
+  } else {
+    const options = e.kind === "choice" ? e.options.map(([v, label, seen]) => [v, seen === false && v !== e.value ? `${label} (not checked)` : label]) : rangeOptions(e);
+    if (!options || !options.length) return false;
+    closeMainTilePicker(null);
+    btns = options.map(([v, label]) => el("button", {
+      type: "button",
+      class: "sel" + (v === e.value ? " on" : ""),
+      role: "option",
+      "aria-selected": String(v === e.value),
+      onclick: () => {
+        const cap = t.caption;
+        closeMainTilePicker(null);
+        if (v !== e.value) setSetting(e, { value: v });
+        const liveTile = document.querySelector(`.tiles .tile[data-caption="${CSS.escape(cap)}"]`);
+        if (liveTile) {
+          if (!liveTile.hasAttribute("tabindex")) liveTile.setAttribute("tabindex", "-1");
+          liveTile.focus({ preventScroll: true });
+        }
+      },
+    }, label));
+  }
+  const box = el("div", { class: "popmenu tile-picker", role: "listbox", "aria-label": t.caption });
+  box.append(...headNodes, ...btns);
+  box.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeMainTilePicker(t.caption);
+      return;
+    }
+    if (ev.key === "Tab") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const idx = btns.indexOf(document.activeElement);
+      const nextIdx = ev.shiftKey
+        ? (idx <= 0 ? btns.length - 1 : idx - 1)
+        : (idx < 0 || idx === btns.length - 1 ? 0 : idx + 1);
+      if (btns[nextIdx]) btns[nextIdx].focus({ preventScroll: false });
+      return;
+    }
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp" || ev.key === "Home" || ev.key === "End") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const idx = btns.indexOf(document.activeElement);
+      const nextIdx = ev.key === "Home" ? 0
+        : ev.key === "End" ? btns.length - 1
+        : ev.key === "ArrowDown" ? (idx < 0 ? 0 : (idx + 1) % btns.length)
+        : (idx <= 0 ? btns.length - 1 : idx - 1);
+      btns[nextIdx].focus({ preventScroll: false });
+      return;
+    }
+    if (ev.key === "Enter" || ev.key === " ") {
+      const curBtn = document.activeElement;
+      if (btns.includes(curBtn)) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        curBtn.click();
+      }
+    }
+  });
+  const onDocDown = (ev) => {
+    if (!box.contains(ev.target) && !tile.contains(ev.target)) {
+      closeMainTilePicker(null);
+    }
+  };
+  document.body.append(box);
+  const r = tile.getBoundingClientRect();
+  placeAt(box, r.left, r.bottom + 2);
+  activeMainTilePicker = { box, onDocDown, caption: t.caption };
+  if (typeof syncWebPopupOpenClass === "function") syncWebPopupOpenClass();
+  document.addEventListener("pointerdown", onDocDown, true);
+  const activeBtn = box.querySelector("button.on") || btns[0];
+  if (activeBtn) activeBtn.focus({ preventScroll: false });
+  return true;
+}
+
 function drawTile(t) {
   const e = t.edit;
   // a value not checked on the camera is marked, as the window draws it in italics, but not the value held now, which
@@ -56,20 +236,33 @@ function drawTile(t) {
   const span = Math.max(1, Math.min(4, Number(t.col_span) || 1));
   const tLen = String(t.text || "").length, capLen = 13 * span;
   const valCls = "val" + (tLen > capLen + 5 ? " xcompact" : tLen > capLen ? " compact" : "");
-  const tile = el("div", { class: "tile" + (span > 1 ? ` span-${span}` : "") + (t.changed ? " changed" : "") + (options || canRangeInput ? " can" : "") + (view.focus === t.caption ? " focus" : ""),
-    "data-caption": t.caption, "data-span": String(span), "data-page": t.page || "", "data-key": options || canRangeInput ? e.key : null, title: t.why ? `${t.text}\n\n${t.why}` : t.text, onclick: () => focusTile(t.caption) },
+  const hasDialPop = !!(t.dial_popover && !options);
+  const tile = el("div", { class: "tile" + (span > 1 ? ` span-${span}` : "") + (t.changed ? " changed" : "") + (options || canRangeInput || hasDialPop ? " can" : "") + (view.focus === t.caption ? " focus" : ""),
+    tabindex: "-1",
+    "data-caption": t.caption, "data-span": String(span), "data-page": t.page || "", "data-key": options || canRangeInput ? e.key : null, title: t.why ? `${t.text}\n\n${t.why}` : t.text,
+    onclick: (ev) => {
+      if (typeof clearWebRowFocus === "function") clearWebRowFocus();
+      focusTile(t.caption);
+      if (((options && (!e || e.editable !== false)) || hasDialPop) && typeof openMainTilePicker === "function") {
+        ev.stopPropagation();
+        openMainTilePicker(tile, t);
+      }
+    } },
   el("div", { class: "cap" }, t.caption, t.changed ? el("span", { class: "edited" }, "  · edited") : null),
   el("div", { class: valCls }, t.text));
-  if (options) {
-    // the whole tile opens the list, as a click on it opens the window's
-    const sel = el("select", { "aria-label": t.caption, "data-ctl": "value", onfocus: () => focusTile(t.caption),
-      onchange: () => setSetting(e, { value: Number(sel.value) }) },
-    ...options.map(([v, label]) => el("option", { value: String(v) }, label)));
-    sel.value = String(e.value);
-    tile.append(sel);
-  } else if (canRangeInput) {
+  if (canRangeInput) {
     const input = numberInput(e, t.caption, (v) => setSetting(e, { value: v }));
     input.addEventListener("focus", () => focusTile(t.caption));
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        tile.focus({ preventScroll: true });
+      } else if (ev.key === "Enter") {
+        input.blur();
+        tile.focus({ preventScroll: true });
+      }
+    });
     tile.append(el("div", { class: "drag tile-num", onclick: (ev) => ev.stopPropagation() }, input));
   }
   tile._tile = t;
@@ -142,7 +335,7 @@ function onlyEdited(groups) {
  *  build their rows lazily when opened. */
 function drawAll(j = {}) {
   const groups = onlyEdited(j.groups || []);
-  const head = el("div", { class: "head" }, cmpBackButton(), el("h1", {}, "All settings"), groups.length ? groupFolds("of all settings") : null, j.places ? layoutSwitch(j.flat) : null);
+  const head = el("div", { class: "head" }, cmpBackButton(), el("h1", {}, "All settings"), groups.length ? groupFolds("of all settings") : null);
   if (!groups.length) return [head, el("p", {}, "No settings match.")];
   const buckets = [];
   for (const g of groups) {
@@ -158,11 +351,9 @@ function drawAll(j = {}) {
   const sections = buckets.map((b, bi) => {
     const where = `all:${b.tab}`;
     if (!openGroups.has(where)) {
-      openGroups.set(where, xp.foldMode === "all-open"
-        ? new Set(b.groups.map((g) => g.name))
-        : xp.foldMode === "all-closed"
-          ? new Set()
-          : (bi === 0 && b.groups.length ? new Set([b.groups[0].name]) : new Set()));
+      openGroups.set(where, xp.foldMode === "all-closed"
+        ? new Set()
+        : new Set(b.groups.map((g) => g.name)));
     }
     const tabSeedKey = `tab:${b.tab}`;
     if (xp.foldSeeded && xp.foldMode && xp.foldMode !== "normal" && !xp.foldSeeded.has(tabSeedKey)) {
@@ -245,6 +436,7 @@ function pickWebGroup(groupName, keepKbdOpen = true) {
   if (!g) return;
   view.group = g.name;
   view.selKey = null;
+  view.selMdKey = null;
   if (!keepKbdOpen && typeof webGroupsClearTemp === "function") webGroupsClearTemp();
   drawGroupsColumn(webTabState.tab, webTabState.color, webTabState.groups);
   const nodes = drawActiveGroupContent(g, webTabState.tab, webTabState.color, webTabState.j);
@@ -261,12 +453,12 @@ function pickWebGroup(groupName, keepKbdOpen = true) {
 const webNavBackStack = [];
 const webNavFwdStack = [];
 function webNavSnapshot() {
-  return { page: view.page, tab: view.tab, group: view.group, sub: view.sub ? { ...view.sub } : null, q: view.q || "", selKey: view.selKey || null, target: view.target };
+  return { page: view.page, tab: view.tab, group: view.group, sub: view.sub ? { ...view.sub } : null, q: view.q || "", selKey: view.selKey || null, selMdKey: view.selMdKey || null, menu: view.menu || null, target: view.target };
 }
 function webNavPush() {
   const snap = webNavSnapshot();
   const top = webNavBackStack[webNavBackStack.length - 1];
-  if (top && top.page === snap.page && top.tab === snap.tab && top.group === snap.group && top.q === snap.q && top.target === snap.target) return;
+  if (top && top.page === snap.page && top.tab === snap.tab && top.group === snap.group && top.q === snap.q && top.target === snap.target && top.selKey === snap.selKey && top.selMdKey === snap.selMdKey && top.menu === snap.menu) return;
   webNavBackStack.push(snap);
   if (webNavBackStack.length > 40) webNavBackStack.shift();
   webNavFwdStack.length = 0;
@@ -279,6 +471,8 @@ function webNavApply(snap) {
   view.sub = snap.sub ? { ...snap.sub } : null;
   view.target = snap.target;
   view.selKey = snap.selKey;
+  view.selMdKey = snap.selMdKey || null;
+  if (snap.menu !== undefined) view.menu = snap.menu;
   view.q = snap.q || "";
   if ($("search")) $("search").value = view.q;
   if ($("b-clear")) $("b-clear").hidden = !view.q;
@@ -350,8 +544,7 @@ function drawActiveGroupContent(g, tabName, tabColor, j = {}) {
     webNavButtons(),
     webBackToSearchBtn(),
     tabCrumb,
-    el("h1", { style: { color: tabColor } }, g.name),
-    j.places ? layoutSwitch(j.flat) : null);
+    el("h1", { style: { color: tabColor } }, g.name));
   if (g.family) {
     return [head, drawFamily(g, new Set([g.name]), true)];
   }
@@ -366,8 +559,9 @@ function drawActiveGroupContent(g, tabName, tabColor, j = {}) {
 /** Select a row in `#central` and populate the right `#detail` inspector pane. */
 function selectWebDetailRow(rowNode, r) {
   if (!r || !isWebDetailActive()) return;
-  const changed = view.selKey !== r.key;
+  const changed = view.selKey !== r.key || view.selMdKey !== null;
   view.selKey = r.key;
+  view.selMdKey = null;
   if (typeof clearWebRowFocus === "function") clearWebRowFocus();
   if (rowNode) rowNode.classList.add("kbd-focus");
   if (typeof drawDetailPane === "function" && (changed || !$("detail")?.childElementCount)) {
@@ -375,12 +569,36 @@ function selectWebDetailRow(rowNode, r) {
   }
 }
 
-/** After drawing `#content`, ensure `#detail` shows `view.selKey` (or auto-selects the first visible setting row). */
+/** Select a Master–Detail custom summary row in `#central` and render its full panel inside `#detail`. */
+function selectWebCustomPanelRow(rowNode, panel) {
+  if (!panel || !isWebDetailActive()) return;
+  const changed = view.selMdKey !== panel.key || view.selKey !== null;
+  view.selKey = null;
+  view.selMdKey = panel.key;
+  if (typeof clearWebRowFocus === "function") clearWebRowFocus();
+  if (rowNode) rowNode.classList.add("kbd-focus");
+  if (typeof drawCustomPanelDetailPane === "function" && (changed || !$("detail")?.querySelector(".d-custom-panel"))) {
+    drawCustomPanelDetailPane(panel);
+  }
+}
+
+/** After drawing `#content`, ensure `#detail` shows `view.selMdKey` / `view.selKey` (or auto-selects the first visible row). */
 function syncWebDetailAfterDraw() {
   if (!isWebDetailActive()) return;
   const content = $("content");
   if (!content) return;
   let targetRow = null;
+  if (view.selMdKey) {
+    targetRow = [...content.querySelectorAll(".grid > .row.custom-md-row")].find((n) => n.dataset.mdKey === view.selMdKey) || null;
+    if (targetRow && (targetRow.hidden || !targetRow._customPanel)) targetRow = null;
+    if (targetRow) {
+      view.selKey = null;
+      if (typeof clearWebRowFocus === "function") clearWebRowFocus();
+      targetRow.classList.add("kbd-focus");
+      if (typeof drawCustomPanelDetailPane === "function") drawCustomPanelDetailPane(targetRow._customPanel);
+      return;
+    }
+  }
   if (view.selKey) {
     targetRow = content.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`);
     if (targetRow && targetRow.hidden) targetRow = null;
@@ -395,13 +613,20 @@ function syncWebDetailAfterDraw() {
   }
   if (!targetRow) {
     for (const n of content.querySelectorAll(".grid > .row")) {
-      if (n.hidden || !n._row) continue;
+      if (n.hidden || (!n._row && !n._customPanel)) continue;
       if (typeof webStopVisible === "function" && !webStopVisible(n)) continue;
       targetRow = n;
       break;
     }
   }
-  if (targetRow && targetRow._row) {
+  if (targetRow && targetRow._customPanel) {
+    view.selKey = null;
+    view.selMdKey = targetRow._customPanel.key;
+    if (typeof clearWebRowFocus === "function") clearWebRowFocus();
+    targetRow.classList.add("kbd-focus");
+    if (typeof drawCustomPanelDetailPane === "function") drawCustomPanelDetailPane(targetRow._customPanel);
+  } else if (targetRow && targetRow._row) {
+    view.selMdKey = null;
     view.selKey = targetRow._row.key;
     if (typeof clearWebRowFocus === "function") clearWebRowFocus();
     targetRow.classList.add("kbd-focus");
@@ -420,15 +645,26 @@ function drawTab(groups, j = {}) {
     webTabState = { tab: view.tab, color: t && t.color, groups, j };
     if (!groups.length) {
       drawGroupsColumn(view.tab, t && t.color, []);
-      return [el("div", { class: "head" }, cmpBackButton(), el("h1", { style: { color: t && t.color } }, view.tab), j.places ? layoutSwitch(j.flat) : null),
+      return [el("div", { class: "head" }, cmpBackButton(), el("h1", { style: { color: t && t.color } }, view.tab)),
         el("p", {}, "No settings match.")];
     }
     let active = groups.find((g) => g.name === view.group) || groups[0];
+    if (xp.pendingGroupEdge === "last") {
+      active = groups[groups.length - 1];
+      xp.pendingGroupEdge = null;
+      view.selKey = null;
+      view.selMdKey = null;
+    } else if (xp.pendingGroupEdge === "first") {
+      active = groups[0];
+      xp.pendingGroupEdge = null;
+      view.selKey = null;
+      view.selMdKey = null;
+    }
     view.group = active.name;
     drawGroupsColumn(view.tab, t && t.color, groups);
     return drawActiveGroupContent(active, view.tab, t && t.color, j);
   }
-  const head = el("div", { class: "head" }, cmpBackButton(), webNavButtons(), webBackToSearchBtn(), el("h1", { style: { color: t && t.color } }, view.tab), groups.length ? groupFolds("of this tab") : null, j.places ? layoutSwitch(j.flat) : null);
+  const head = el("div", { class: "head" }, cmpBackButton(), webNavButtons(), webBackToSearchBtn(), el("h1", { style: { color: t && t.color } }, view.tab), groups.length ? groupFolds("of this tab") : null);
   if (!groups.length) return [head, el("p", {}, "No settings match.")];
   return [head, ...drawGroups(groups, view.tab, view.only)];
 }
@@ -479,8 +715,7 @@ function drawSubOption(j) {
     el("span", { class: "combo narrow" }, sel),
     j.family_title ? el("button", { class: "small", title: `Compare all columns side by side in ${j.family_title}`,
       onclick: () => { view.sub = { kind: "table", tab: j.tab, group: j.group, family_title: j.family_title }; maybeDraw(); } }, "Compare all in table") : null,
-    hasHeads ? foldButtons("Fold every heading on this page", "Open every heading on this page") : null,
-    j.places ? layoutSwitch(j.flat) : null);
+    hasHeads ? foldButtons("Fold every heading on this page", "Open every heading on this page") : null);
   const body = el("div", { class: "grid" }, ...groupRows({ name: j.group, rows: j.rows, layout: j.layout }, `sub:${j.tab}:${j.group}:${j.option}`));
   foldRows(body);
   const ppBar = (typeof renderPpActionsBar === "function" && j.pp_actions) ? renderPpActionsBar(j.pp_actions, () => maybeDraw()) : null;
@@ -497,8 +732,7 @@ function drawSubTable(j) {
       class: "sel" + (f.title === j.title ? " on" : ""),
       "aria-pressed": String(f.title === j.title),
       onclick: () => { if (f.title !== j.title) { view.sub = { kind: "table", tab: j.tab, group: j.group, family_title: f.title }; maybeDraw(); } },
-    }, f.edited ? `${f.title} (${f.edited})` : f.title)) : []),
-    j.places ? layoutSwitch(j.flat) : null);
+    }, f.edited ? `${f.title} (${f.edited})` : f.title)) : []));
   return [head, drawFamily(j.family, new Set([j.family.name]), true)];
 }
 
@@ -700,7 +934,7 @@ function noRecordRow(l) {
       if (typeof clearWebRowFocus === "function") clearWebRowFocus();
       row.classList.add("kbd-focus");
       view.selKey = null;
-      if (typeof drawNoRecordDetailPane === "function") drawNoRecordDetailPane(l.no_record);
+      if (typeof drawNoRecordDetailPane === "function") drawNoRecordDetailPane(l.no_record, l.guide || null);
       return;
     }
     const on = !xp.noRecOpen.has(l.no_record);
@@ -718,6 +952,9 @@ function screenBlock(l, g, where, byKey, cleanMode = true, showHidden = false) {
   const out = [];
   const master = byKey.get(l.screen);
   if (!master) return out;
+  if (typeof isWebDetailActive === "function" && isWebDetailActive() && cleanMode && !showHidden) {
+    return [drawRow({ ...master, depth: l.depth })];
+  }
   const hasOrients = !!(cleanMode && Array.isArray(master.orientations) && master.orientations.length);
   const orientKeys = new Set();
   if (hasOrients) {
@@ -774,23 +1011,19 @@ function screenBlock(l, g, where, byKey, cleanMode = true, showHidden = false) {
     mNameEl.prepend(caret, " ");
   }
   if (!isOpen) return out;
-  if (hasOrients) {
-    out.push(el("div", { class: "af-orient-inline", "data-depth": String(d), style: { "--depth": String(d) } },
-      drawOrientationTable(master.orientations, master.switch_vh_note, (k) => byKey.get(k), true, master.switch_vh_switches_area !== false)));
-  }
   if (panes.length) {
     let label = xp.screenRail.get(id);
     if (!panes.some((p) => p.label === label)) label = panes[0].label;
     // the pane's rows are a grid of their own (the page's `.grid` class, so its rows keep their subgrid columns and
     // the narrow-screen rules); the rail is the split view's first column
     const listBox = el("div", { class: "grid screenpane", role: "group", style: { gridColumn: "2 / -1", minWidth: 0 } });
-    const rail = el("div", { class: "screenrail", role: "listbox", tabindex: "0",
+    const rail = el("div", { class: "screenrail", role: "listbox", tabindex: "0", "data-nav-stop": "cell", "data-nav-id": `rail:${id}`,
       "aria-label": "The screen's left-column categories: each opens its own settings pane",
       title: "The camera's left column: Up and Down move it, Right shows the pane's settings, a click picks one",
       style: { gridColumn: "1", alignSelf: "start", justifySelf: "stretch", paddingLeft: `calc(14px * ${d})` } });
     const opts = panes.map((p) => el("div", { class: "screenrail-opt", role: "option", tabindex: "-1",
       "aria-selected": "false", "data-label": p.label,
-      style: { padding: "3px 8px", borderRadius: "6px", cursor: "pointer" },
+      style: { padding: "3px 8px", borderRadius: "2px", cursor: "pointer" },
       onclick: () => { pick(p.label); rail.focus(); } }, p.label));
     const pick = (label2, focusPane) => {
       label = label2;
@@ -810,16 +1043,35 @@ function screenBlock(l, g, where, byKey, cleanMode = true, showHidden = false) {
       }
     };
     rail.append(...opts);
-    // the camera's keys on the rail: Up/Down move the choice, Right enters the pane, Left (in the pane) comes back
+    // the camera's keys on the rail: Up/Down move the choice (escaping at boundaries), Right enters the pane, Left (in the pane) comes back
     rail.addEventListener("keydown", (e) => {
       const at = opts.findIndex((o) => o.dataset.label === label);
-      if (e.key === "ArrowDown" && at + 1 < opts.length) { e.preventDefault(); pick(opts[at + 1].dataset.label); }
-      else if (e.key === "ArrowUp" && at > 0) { e.preventDefault(); pick(opts[at - 1].dataset.label); }
-      else if (e.key === "ArrowRight") { e.preventDefault(); pick(label, true); }
-      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(label, true); }
+      if (e.key === "ArrowDown") {
+        if (at + 1 < opts.length) { e.preventDefault(); e.stopPropagation(); pick(opts[at + 1].dataset.label); }
+        else if (typeof webStepFromStop === "function" && webStepFromStop(rail, 1)) { e.preventDefault(); e.stopPropagation(); }
+      } else if (e.key === "ArrowUp") {
+        if (at > 0) { e.preventDefault(); e.stopPropagation(); pick(opts[at - 1].dataset.label); }
+        else if (typeof webStepFromStop === "function" && webStepFromStop(rail, -1)) { e.preventDefault(); e.stopPropagation(); }
+      } else if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); pick(label, true); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); pick(label, true); }
     });
     listBox.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowLeft") { e.preventDefault(); rail.focus(); const o = opts.find((x) => x.dataset.label === label); if (o) o.focus(); }
+      if (e.key === "ArrowLeft" && !(e.target && e.target.tagName === "INPUT" && typeof textBox === "function" && textBox(e.target))) {
+        e.preventDefault();
+        e.stopPropagation();
+        rail.focus();
+        const o = opts.find((x) => x.dataset.label === label);
+        if (o) o.focus();
+      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !(e.target && e.target.tagName === "SELECT")) {
+        const rows = [...listBox.querySelectorAll(":scope > .row")].filter((n) => !n.hidden);
+        const curRow = e.target && e.target.closest && e.target.closest(".row");
+        const ri = curRow ? rows.indexOf(curRow) : -1;
+        if (e.key === "ArrowUp" && ri === 0 && typeof webStepFromStop === "function" && webStepFromStop(curRow, -1)) {
+          e.preventDefault(); e.stopPropagation();
+        } else if (e.key === "ArrowDown" && ri === rows.length - 1 && typeof webStepFromStop === "function" && webStepFromStop(curRow, 1)) {
+          e.preventDefault(); e.stopPropagation();
+        }
+      }
     });
     pick(label);
     // the split view: one row of the group's grid spanning its columns, subgrid so the rail takes the name column
@@ -967,6 +1219,7 @@ function groupHead(g) {
 /** How many settings a group shows, as the window counts them: its rows, and as on the camera the sub-choices beside
  *  their owners' options (`beside`), which are no rows (with Only edited, the edited ones), plus placed drill-down rows. */
 function groupCount(g) {
+  if (!view.only && typeof g.count === "number") return g.count;
   const drill = view.only ? (g.drill_edited || 0) : (g.drill_count || 0);
   if (!g.beside) return g.rows.length + drill;
   return g.rows.reduce((n, r) => n + 1 + ownSubs(r).filter((x) => !view.only || x.changed).length, 0) + drill;
@@ -1126,6 +1379,91 @@ function menuPlace(tab) {
  *  lists the camera's menus, the editor names the menu that shows it (`open_menu`, as the window's jump picks it), which
  *  the page then shows, and the row there that shows it where that is another's (`open_key`: a copy in its setting's
  *  row). Answers the row (or the sub-choice's box) brought into view, if any. */
+/** Navigate bidirectionally between `Rec. Media Settings` and `Image Quality Settings`, keeping `All settings` when started there. */
+async function openCrossMenuLink(link) {
+  if (!link) return null;
+  const stayInAll = view.page === "all" && !view.q;
+  if (!stayInAll && !link.md_head) {
+    return openSetting(link);
+  }
+  cmpPickClose();
+  if (view.q) xp.lastSearch = view.q;
+  webNavPush();
+  const wantMenu = link.open_menu && link.open_menu !== curMenu() ? link.open_menu : null;
+  if (wantMenu) view.menu = wantMenu;
+  const openTab = link.open_tab || link.tab;
+  const openGrp = link.open_group || link.group;
+  clearSearch();
+  if (stayInAll) {
+    allTabsClosed.delete(openTab);
+    const where = `all:${openTab}`;
+    if (!openGroups.has(where)) openGroups.set(where, new Set());
+    openGroups.get(where).add(openGrp);
+    if (link.md_head) {
+      view.selKey = null;
+    } else {
+      view.selMdKey = null;
+      view.selKey = link.open_key || link.key;
+      xp.reveal = view.selKey;
+    }
+    drawSide();
+    await drawContent(contentKey());
+    if (wantMenu) refresh();
+    const tabEl = [...document.querySelectorAll("#content details.all-tab")].find((d) => d.dataset.tab === openTab);
+    if (tabEl) {
+      tabEl.open = true;
+      const grpEl = [...tabEl.querySelectorAll("details.grp")].find((d) => {
+        const nm = d.querySelector("summary .gname");
+        return (nm && nm.textContent === openGrp) || (d.querySelector("summary")?.textContent || "").includes(openGrp);
+      });
+      if (grpEl) grpEl.open = true;
+    }
+  } else {
+    const place = menuPlace(openTab);
+    view.page = place.page;
+    if (place.tab) view.tab = place.tab;
+    if (place.page === "tab" && openGrp) view.group = openGrp;
+    view.sub = null;
+    view.selKey = null;
+    const where = place.page === "tab" ? place.tab : place.page;
+    if (!openGroups.has(where)) openGroups.set(where, new Set());
+    openGroups.get(where).add(openGrp);
+    drawSide();
+    await drawContent(contentKey());
+    if (wantMenu) refresh();
+  }
+  if (link.md_head) {
+    const mdRow = [...document.querySelectorAll("#content .row.custom-md-row")]
+      .find((n) => n._customPanel && n._customPanel.label === link.md_head);
+    if (mdRow) {
+      if (typeof selectWebCustomPanelRow === "function") selectWebCustomPanelRow(mdRow, mdRow._customPanel);
+      mdRow.scrollIntoView({ block: "center" });
+      xp.reveal = null;
+      return mdRow;
+    }
+    const headRow = [...document.querySelectorAll("#content .row.rowhead")]
+      .find((n) => (n.querySelector(".name")?.textContent || "").trim() === link.md_head);
+    if (headRow) {
+      if (headRow.classList.contains("folded") && headRow._setFolded) headRow._setFolded(false);
+      headRow.scrollIntoView({ block: "center" });
+      xp.reveal = null;
+      return headRow;
+    }
+  }
+  const key = CSS.escape(link.open_key || link.key);
+  const at = document.querySelector(`#content [data-key="${key}"]`);
+  if (at) {
+    const top = at.closest(".grid > *") || at;
+    if (top.hidden) unfoldTo(top);
+    if (at._row && typeof selectWebDetailRow === "function") selectWebDetailRow(at, at._row);
+    at.scrollIntoView({ block: "center" });
+  }
+  xp.reveal = null;
+  return at;
+}
+
+/** Open the setting a link names (search, Compare, All edits, My Menu, a page's link, a sub-choice's row): show its
+ *  tab and group, unfold it if hidden, select it and scroll it into view. */
 async function openSetting(s) {
   cmpPickClose();
   if (view.q) xp.lastSearch = view.q;

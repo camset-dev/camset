@@ -123,6 +123,7 @@ function openMore(focus = true) {
   const enabled = [...box.querySelectorAll("button:not(:disabled)")];
   if (at >= 0 && box.children[at]) box.children[at].focus();
   else if (focus && enabled.length) enabled[0].focus();
+  if (typeof syncWebPopupOpenClass === "function") syncWebPopupOpenClass();
 }
 
 /** The pop-ups open placed again inside the window once its size changes (a phone turned): More, My Menu and the
@@ -141,6 +142,7 @@ function closeMore(focusBack) {
   box.replaceChildren();
   $("b-more").setAttribute("aria-expanded", "false");
   if (focusBack) $("b-more").focus();
+  if (typeof syncWebPopupOpenClass === "function") syncWebPopupOpenClass();
 }
 
 // --- the keyboard ---
@@ -454,12 +456,15 @@ function shortcut(e) {
   return true;
 }
 
-/** Tab stays within the window on top while the focus is in it (in a modal one, always). */
+/** Tab stays strictly within the frontmost open `#windows section:not([hidden])` (or top dialog). */
 function keepTabInWindow(e) {
+  const winStack = $("windows");
+  const frontSec = winStack && [...winStack.children].find((n) => n.tagName === "SECTION" && !n.hidden);
   const top = dialogs[dialogs.length - 1];
-  if (!top || !(top.modal || top.box.contains(document.activeElement))) return;
-  const all = [...top.box.querySelectorAll(FOCUSABLE)].filter((x) => x.getClientRects().length);
-  if (!all.length) return;
+  const box = (top && top.modal && top.box) || frontSec || (top && top.box);
+  if (!box) return;
+  const all = [...box.querySelectorAll(FOCUSABLE)].filter((x) => !x.hidden && (!x.getClientRects || x.getClientRects().length > 0));
+  if (!all.length) { e.preventDefault(); return; }
   const i = all.indexOf(document.activeElement);
   if (e.shiftKey && i <= 0) { e.preventDefault(); all[all.length - 1].focus(); }
   else if (!e.shiftKey && (i === all.length - 1 || i < 0)) { e.preventDefault(); all[0].focus(); }
@@ -561,7 +566,6 @@ $("only").addEventListener("change", () => {
   drawSide();
   maybeDraw();
 });
-if ($("show-hidden")) $("show-hidden").addEventListener("change", () => act("show_hidden", { on: $("show-hidden").checked }));
 
 // the Compare bar
 onFile("f-open-a", (f) => replaceAct("open", {}, f, "Open a settings file", opening(`${f.name} as file A`), "Open anyway"));
@@ -591,7 +595,6 @@ for (const [id, filterMode] of [["cmp-f-all", "all"], ["cmp-f-diff", "diff"], ["
   }
 }
 $("cmp-raw").addEventListener("change", () => { cmp.raw = $("cmp-raw").checked; maybeDraw(); });
-if ($("cmp-hidden")) $("cmp-hidden").addEventListener("change", () => act("show_hidden", { on: $("cmp-hidden").checked }));
 $("cmp-records").addEventListener("change", () => { cmp.records = $("cmp-records").checked; render(); });
 $("cmp-map").addEventListener("pointerdown", (e) => { e.preventDefault(); $("cmp-map").setPointerCapture(e.pointerId); cmpMapAt(e); });
 $("cmp-map").addEventListener("pointermove", (e) => { if ($("cmp-map").hasPointerCapture(e.pointerId)) cmpMapAt(e); });
@@ -641,6 +644,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (!$("moremenu").hidden) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); closeMore(true); return; }
     if (!$("mymenu").hidden) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); hideMyMenu(true); return; }
+    if (typeof activeMainTilePicker !== "undefined" && activeMainTilePicker) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); closeMainTilePicker(); return; }
     if (typeof activeFuncPicker !== "undefined" && activeFuncPicker) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); closeFuncPicker(true); return; }
     const top = dialogs[dialogs.length - 1];
     if (top && top.close) {
@@ -661,21 +665,27 @@ document.addEventListener("keydown", (e) => {
       exitSubView(view.sub.owner_key || null);
     } else if (view.mode === "compare" && (cmp.q || document.activeElement === $("cmp-q"))) {
       e.preventDefault();
+      const wasIn = document.activeElement === $("cmp-q");
       cmp.q = "";
       if ($("cmp-q")) { $("cmp-q").value = ""; $("cmp-q").blur(); }
       maybeDraw();
+      if (wasIn && typeof webRestoreWorkspaceFocus === "function") webRestoreWorkspaceFocus();
     } else if (view.mode === "edit" && (view.q || $("search").value || document.activeElement === $("search"))) {
       e.preventDefault();
+      const wasIn = document.activeElement === $("search");
       xp.lastSearch = "";
       clearSearch();
       if ($("search")) $("search").blur();
       drawSide();
       maybeDraw();
+      if (wasIn && typeof webRestoreWorkspaceFocus === "function") webRestoreWorkspaceFocus();
     } else if (typeof webPaneArrowKey === "function") {
       webPaneArrowKey(e);
     }
   } else if (e.key === "Tab") {
-    if (dialogs.length > 0) keepTabInWindow(e);
+    const winStack = $("windows");
+    const hasOpenWin = dialogs.length > 0 || !!(winStack && [...winStack.children].some((n) => n.tagName === "SECTION" && !n.hidden));
+    if (hasOpenWin) keepTabInWindow(e);
     else if (typeof webPaneTabKey === "function" && webPaneTabKey(e)) return;
   }
   else if (!shortcut(e) && typeof webPaneArrowKey === "function") webPaneArrowKey(e);
@@ -684,6 +694,7 @@ document.addEventListener("keydown", (e) => {
 // a tap or a click elsewhere closes the menus and the picker floating over the page
 document.addEventListener("pointerdown", (e) => {
   const t = e.target;
+  if (!t || typeof t.closest !== "function") return;
   // (not a press on the column header the menu was opened from, which closes it itself)
   if (cmpMenuBox && !cmpMenuBox.contains(t) && !(cmpMenuFrom && cmpMenuFrom.classList && (cmpMenuFrom.classList.contains("cmp-head") || cmpMenuFrom.classList.contains("cmp-slot-btn")) && cmpMenuFrom.contains(t))) cmpHideMenu();
   // the compare's picker too, unless the click is on its own cell (which closes it itself) or in a menu/popup opened from it
@@ -734,6 +745,13 @@ wireGroupsSplit();
 wireDetailSplit();
 wireGridHead();
 setPageTheme(pageTheme());
+if (typeof applyPageHighlight === "function") applyPageHighlight();
+if (window.matchMedia) {
+  const mq = window.matchMedia("(prefers-color-scheme: light)");
+  const onMq = () => { if (typeof applyPageHighlight === "function") applyPageHighlight(); };
+  if (mq.addEventListener) mq.addEventListener("change", onMq);
+  else if (mq.addListener) mq.addListener(onMq);
+}
 setPageFont(pageFont());
 setPageDensity(pageDensity());
 setFontScale(getFontScale());

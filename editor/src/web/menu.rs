@@ -100,6 +100,46 @@ impl App {
                     }
                 }
             }
+            if t.get("edit").is_none() {
+                if let Some(info) = &shoot_info {
+                    let dial_lock = settings.first().and_then(|s| self.shoot_mode_dial_state(doc, s, target));
+                    let reason = if dial_lock.as_ref().is_some_and(|dl| dl.locked_by_dial) {
+                        if dial_lock.as_ref().and_then(|dl| dl.setup_dial_setting.as_ref()).is_some() {
+                            "Controlled by the physical Mode Dial on top of the camera when loading a settings file. Set Shooting Mode Dial to 'Set with Menu' in Setup to control P/A/S/M from menus and settings files.".to_string()
+                        } else {
+                            "Controlled by the physical Mode Dial on top of the camera when loading a settings file.".to_string()
+                        }
+                    } else if let Some((why, _)) = settings.first().and_then(|s| self.locked_why(s, target)) {
+                        why
+                    } else {
+                        "Switch to MR1–MR3 to edit the P/A/S/M mode saved in a memory slot.".to_string()
+                    };
+                    let setup_link = dial_lock.as_ref().and_then(|dl| dl.setup_dial_setting.as_ref()).map(|ds| {
+                        json!({
+                            "tab": self.layout_tab(ds),
+                            "group": menu_rows::camera_group(ds),
+                            "key": ds.key,
+                            "name": ds.name,
+                            "now": dial_lock.as_ref().and_then(|dl| dl.setup_dial_label.as_deref()),
+                        })
+                    });
+                    t["dial_popover"] = json!({
+                        "full_mode": info.full_mode,
+                        "reason": reason,
+                        "setup_link": setup_link,
+                        "target": target,
+                        "has_memories": self.has_memories(),
+                        "bank": info.bank_label,
+                        "slots": info.mr_slots.iter().map(|sl| json!({
+                            "section": sl.section,
+                            "mr": sl.mr_code,
+                            "name": sl.slot_name,
+                            "badge": sl.exp_badge,
+                            "registered": sl.registered,
+                        })).collect::<Vec<_>>(),
+                    });
+                }
+            }
             tiles.push(t);
             if !self.expert_tech_details() && !self.prefs.flat_list && tile.kind == TileKind::Fraction && !settings.is_empty() {
                 let mut row = match linked(settings[0]) {
@@ -273,11 +313,28 @@ impl App {
     /// tab's colour, as on the camera its rows in the camera's order with the lines the window draws (`layout`), the
     /// page an option opens marked with its option (`page`), the sub-choices beside their options (`beside`); in a menu,
     /// each row titled as the camera draws it there, showing the record for that menu (`listed`).
-    pub(super) fn web_layout_json(&self, _target: usize, rows: &[Vec<Setting>], lines: &[Line]) -> Option<Vec<Value>> {
+    pub(crate) fn web_layout_json(&self, tab: &str, group: &str, _target: usize, rows: &[Vec<Setting>], lines: &[Line]) -> Option<Vec<Value>> {
         lines.iter().any(|l| !matches!(l, Line::Row { depth: 0, .. })).then(|| {
             lines.iter().enumerate().map(|(li, l)| match l {
                 Line::Heading { label, depth, path, at } => {
-                    let mut obj = json!({ "head": label, "depth": depth, "path": path, "at": at });
+                    let mut child_settings: Vec<&Setting> = Vec::new();
+                    let mut seen = std::collections::HashSet::new();
+                    for nl in &lines[(li + 1)..] {
+                        match nl {
+                            Line::More | Line::Mode(_) => break,
+                            Line::Heading { depth: d, .. } | Line::NoRecord { depth: d, .. } | Line::Row { depth: d, .. } | Line::Screen { depth: d, .. } if *d <= *depth => break,
+                            Line::Row { index, .. } | Line::Screen { index, .. } => {
+                                if let Some(s) = rows.get(*index).and_then(|r| r.first()) {
+                                    if seen.insert(s.key.as_str()) {
+                                        child_settings.push(s);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    let guide = crate::pages::guides::submenu_photographer_guide(tab, group, label, &child_settings);
+                    let mut obj = json!({ "head": label, "depth": depth, "path": path, "at": at, "guide": guide.to_json() });
                     if *depth == 0 && self.is_memory_register_label(label) {
                         obj["open_memories"] = json!(true);
                         obj["open_label"] = json!(format!("Open {} ›", self.memories_title()));
@@ -286,7 +343,23 @@ impl App {
                 }
                 Line::Row { index, depth } => {
                     let s = &rows[*index][0];
-                    let fold_id = menu_rows::own_row_fold_id(lines, rows, li);
+                    let mut fold_id = menu_rows::own_row_fold_id(lines, rows, li);
+                    if fold_id.is_some() && !self.expert_hidden_settings() {
+                        let any_vis = lines[(li + 1)..].iter().take_while(|nl| match nl {
+                            Line::More | Line::Mode(_) => false,
+                            Line::Heading { depth: d, .. } | Line::NoRecord { depth: d, .. } | Line::Row { depth: d, .. } | Line::Screen { depth: d, .. } => *d > *depth,
+                        }).any(|nl| match nl {
+                            Line::Row { index: ci, .. } => {
+                                let cs = &rows[*ci][0];
+                                !App::is_af_registration_stored_data_row(cs) && !self.is_internal_mode_row(cs, _target)
+                            }
+                            Line::Screen { .. } => true,
+                            _ => false,
+                        });
+                        if !any_vis {
+                            fold_id = None;
+                        }
+                    }
                     let mut obj = json!({ "key": s.key, "depth": depth });
                     if *depth == 0 && s.row.len() == 1 && self.is_memory_register_label(&s.row[0]) {
                         obj["open_memories"] = json!(true);
@@ -300,10 +373,13 @@ impl App {
                 Line::Screen { index, depth } => Self::web_screen_line(rows, *index, *depth),
                 Line::More => json!({ "more": menu_rows::MORE }),
                 // a camera menu row the file does not hold: static text on the page, nothing to open, unless it opens dial memories directly
-                Line::NoRecord { label, depth, at } => if self.is_memory_register_label(label) {
-                    json!({ "no_record": label, "depth": depth, "at": at, "open_memories": true, "open_label": format!("Open {} ›", self.memories_title()) })
-                } else {
-                    json!({ "no_record": label, "depth": depth, "at": at })
+                Line::NoRecord { label, depth, at } => {
+                    let guide = crate::pages::guides::no_record_photographer_guide(tab, group, label);
+                    if self.is_memory_register_label(label) {
+                        json!({ "no_record": label, "depth": depth, "at": at, "guide": guide.to_json(), "open_memories": true, "open_label": format!("Open {} ›", self.memories_title()) })
+                    } else {
+                        json!({ "no_record": label, "depth": depth, "at": at, "guide": guide.to_json() })
+                    }
                 },
             }).collect()
         })
@@ -325,6 +401,7 @@ impl App {
             let edited = pp.iter().filter(|s| self.changed_in(target, s)).count();
             json!({ "title": title, "count": pp.len(), "edited": edited })
         }).collect();
+        let visible_count = with_layout.then(|| self.group_visible_row_count_in(target, tab, name, false, &rows, ""));
         let mut drill_count = 0usize;
         let mut drill_edited = 0usize;
         let mut layout = None;
@@ -345,7 +422,7 @@ impl App {
                     "hover": format!("View, edit and compare all settings stored in {}", self.memories_title()),
                 }));
             }
-            layout = self.web_layout_json(target, &rows, &lines);
+            layout = self.web_layout_json(tab, name, target, &rows, &lines);
             let order = Self::web_row_order(&rows, &lines);
             let shown_set: std::collections::HashSet<usize> = order.iter().copied().collect();
             for (idx, r) in rows.iter().enumerate() {
@@ -367,8 +444,21 @@ impl App {
             "tab": tab,
             "rows": rows.iter().map(|r| self.web_row_in(target, menu, r)).collect::<Vec<_>>(),
         });
+        if let Some(n) = visible_count {
+            g["count"] = json!(n);
+        }
         if let Some(layout) = layout {
             g["layout"] = json!(layout);
+        }
+        if camera && with_layout {
+            if let Some((iq_link, rm_link)) = self.web_rec_media_iq_links(target, menu) {
+                if rows.iter().any(|r| r[0].row.first().is_some_and(|h| h == "Image Quality Settings")) {
+                    g["rec_media_link"] = rm_link;
+                }
+                if rows.iter().any(|r| r[0].row.first().is_some_and(|h| h == "Rec. Media Settings")) {
+                    g["image_quality_link"] = iq_link;
+                }
+            }
         }
         if camera && with_layout
             && rows.iter().any(|r| r[0].row.first().is_some_and(|h| h == "Image Quality Settings"))
@@ -408,6 +498,45 @@ impl App {
             g["drill_edited"] = json!(drill_edited);
         }
         g
+    }
+
+    fn web_rec_media_iq_links(&self, target: usize, menu: Option<&str>) -> Option<(Value, Value)> {
+        if !self.camera_layout() || !self.has_rec_media_iq_link() {
+            return None;
+        }
+        let iq_lead = self.find_dual_slot_iq_lead()?;
+        let (iq_menu, iq_tab, iq_grp) = self.jump_place(iq_lead, target, menu);
+        let mut iq_link = json!({
+            "tab": iq_lead.tab,
+            "open_tab": iq_tab,
+            "group": iq_lead.group,
+            "open_group": iq_grp,
+            "key": iq_lead.key,
+            "md_head": "Image Quality Settings",
+            "name": "Image Quality Settings",
+        });
+        if let Some(m) = iq_menu {
+            iq_link["open_menu"] = json!(m);
+        }
+        let rm_lead = self.find_stills_recording_media()?;
+        let (rm_menu, rm_tab, rm_grp) = self.jump_place(rm_lead, target, menu);
+        let rm_shown = match &rm_menu {
+            Some(m) => self.listed_record(rm_lead, target, m),
+            None => rm_lead.clone(),
+        };
+        let mut rm_link = json!({
+            "tab": rm_shown.tab,
+            "open_tab": rm_tab,
+            "group": rm_shown.group,
+            "open_group": rm_grp,
+            "key": rm_shown.key,
+            "md_head": "Rec. Media Settings",
+            "name": "Rec. Media Settings",
+        });
+        if let Some(m) = rm_menu {
+            rm_link["open_menu"] = json!(m);
+        }
+        Some((iq_link, rm_link))
     }
 
     fn web_tab_groups_vec(&self, target: usize, menu: Option<&str>, tab: &str) -> Vec<Value> {
@@ -484,7 +613,7 @@ impl App {
         let dp = drill.iter().find(|d| d.option == want_opt).unwrap_or(&drill[0]).clone();
         let mut sub_rows = self.option_page_rows(&rows, &own, &dp.option);
         let lines = self.option_page_lines(&sub_rows);
-        let layout = self.web_layout_json(target, &sub_rows, &lines);
+        let layout = self.web_layout_json(tab, &gname, target, &sub_rows, &lines);
         let order = Self::web_row_order(&sub_rows, &lines);
         sub_rows = order.into_iter().map(|i| sub_rows[i].clone()).collect();
         let options: Vec<Value> = drill.iter().map(|d| json!({
@@ -816,7 +945,8 @@ impl App {
         let locked = linked.iter().find_map(|l| self.locked_why(l, target));
         let shapes = linked.iter().all(|l| self.shape_ok_in(l, target)) && locked.is_none();
         let editable = self.editable();
-        let non_scalar = !s.scalar && s.index.is_none() && s.text.is_none();
+        let eff_scalar = self.effective_scalar_in(s, target);
+        let non_scalar = !eff_scalar && s.index.is_none() && s.text.is_none();
         let row_changed = if non_scalar {
             doc.edited.sections.get(target).and_then(|sec| sec.get(s.id)).map(|r| &r.value)
                 != doc.original.sections.get(target).and_then(|sec| sec.get(s.id)).map(|r| &r.value)
@@ -914,6 +1044,18 @@ impl App {
         if s.proved.as_ref().is_some_and(|p| p.sampled.is_some()) {
             row["sampled"] = json!(true);
         }
+        if let Some(dl) = self.shoot_mode_dial_state(doc, s, target) {
+            row["dial_control"] = json!({
+                "locked": dl.locked_by_dial,
+                "now": dl.setup_dial_label,
+                "setup_link": dl.setup_dial_setting.as_ref().map(|ds| json!({
+                    "tab": self.layout_tab(ds),
+                    "group": menu_rows::camera_group(ds),
+                    "key": ds.key,
+                    "name": ds.name,
+                })),
+            });
+        }
         if let Some(rule) = &s.text {
             let text_of = |c: &CamSet| c.sections.get(target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text());
             let rec = doc.edited.sections.get(target).and_then(|sec| sec.get(s.id));
@@ -926,7 +1068,7 @@ impl App {
             row["uppercase"] = json!(rule.uppercase);
             row["editable"] = json!(editable && rec.is_some() && shapes);
         } else {
-            let can_edit = editable && s.scalar && cur.is_some() && shapes;
+            let can_edit = editable && eff_scalar && cur.is_some() && shapes;
             let eff_cur = cur.and_then(|v| crate::pages::detail::clamped_scale_floor(s, v).map(|(fv, _)| fv)).or(cur);
             row["editable"] = json!(can_edit);
             row["value"] = json!(eff_cur);
@@ -940,7 +1082,7 @@ impl App {
                 if let Some(a) = s.effective_shown_as() {
                     row["shown_as"] = json!({ "divide": a.divide, "decimals": a.decimals });
                 }
-            } else if s.scalar && s.values.len() >= 2 {
+            } else if eff_scalar && s.values.len() >= 2 {
                 // [value, label (with the raw code when Settings shows them), established by a proof on the camera
                 // (`Setting::established`), its help]; null for a value the menus never offer (listed only while the
                 // file holds it): the window draws it as the value held now with no mark, its hover saying why, and so
@@ -1148,6 +1290,20 @@ impl App {
         }
         if let Some(role) = self.image_quality_role_note(s) {
             row["iq_role_note"] = json!(role);
+        }
+        if self.camera_layout() {
+            if let Some((iq_link, rm_link)) = self.web_rec_media_iq_links(target, menu) {
+                match s.row.first().map(String::as_str) {
+                    Some("Rec. Media Settings") => {
+                        row["image_quality_link"] = iq_link;
+                        row["rec_media_link"] = rm_link;
+                    }
+                    Some("Image Quality Settings") => {
+                        row["rec_media_link"] = rm_link;
+                    }
+                    _ => {}
+                }
+            }
         }
         let lines = self.active_grey_rules(s, target, now);
         let to_json = |clause: usize, l: &crate::pages::detail::GreyLine| {
@@ -1360,8 +1516,15 @@ impl App {
         if let Some(t) = s.text.as_ref().and(self.compare.as_ref()).and_then(|d| d.edited.sections.get(target)?.get(s.id)?.text()) {
             row["compare_text"] = json!(t);
         }
-        if self.is_internal_mode_row(s, target) {
+        if self.is_internal_mode_row(s, target) || Self::is_af_registration_stored_data_row(s) {
             row["internal"] = json!(true);
+        }
+        if !self.expert_hidden_settings()
+            && s.row.first().map(String::as_str) == Some("AF Area Registration")
+            && s.name.eq_ignore_ascii_case("AF Area Registration")
+            && self.af_registration_companion_changed(target)
+        {
+            row["changed"] = json!(true);
         }
         row
     }
@@ -1481,7 +1644,7 @@ impl App {
             shown = format!("slot {} = {}", idx_u64 + 1, Self::describe(s, Some(v)));
         } else {
             let Some(v) = body["value"].as_i64() else { return refuse(self, 400, "No value given.") };
-            if !s.scalar || cur.is_none() || s.text.is_some() {
+            if !self.effective_scalar_in(s, target) || cur.is_none() || s.text.is_some() {
                 return refuse(self, 409, "This setting cannot be changed here.");
             }
             // a value the menus offer only under another video system than the file was saved under: why, and what to do
