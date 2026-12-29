@@ -471,7 +471,7 @@ try {
     })()`);
     assert.equal(ready, true, "Proof Viewer failed to finish loading menu items");
 
-    const desktopCheck = await browser.evalJs(`(() => {
+    const desktopCheck = await browser.evalJs(`(async () => {
       const vw = window.innerWidth;
       const docW = document.documentElement.scrollWidth;
       const symbols = ["·","×","–","—","…","›","←","↑","→","↓","≠","⌘","▣","▲","▸","▼","▾","◆","✓","✗","🔍"];
@@ -511,6 +511,18 @@ try {
           missingGlyphs.push(ch + " (U+" + ch.codePointAt(0).toString(16).toUpperCase() + ")");
         }
       }
+      const initTabsAuto = document.body.classList.contains("tabs-compact")
+        && document.getElementById("rail-pin") && !document.getElementById("rail-pin").hidden
+        && document.getElementById("rail-pin").dataset.pinned === "false"
+        && document.getElementById("rail-collapse")?.hidden;
+      const initGroupsAuto = document.body.classList.contains("groups-compact")
+        && document.getElementById("grp-rail-pin") && !document.getElementById("grp-rail-pin").hidden
+        && document.getElementById("grp-rail-pin").dataset.pinned === "false"
+        && document.getElementById("grp-rail-collapse")?.hidden;
+      // Pin both open explicitly to verify open-header alignment and splitter drags below.
+      document.getElementById("rail-pin")?.click();
+      document.getElementById("grp-rail-pin")?.click();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const tCol = document.getElementById("rail-collapse");
       const gCol = document.getElementById("grp-rail-collapse");
       const tPin = document.getElementById("rail-pin");
@@ -543,6 +555,7 @@ try {
       const tier2CameraMenu = checkTier2(menusEl && !menusEl.hidden ? menusEl.querySelector('button[aria-pressed="true"]') : null);
       return {
         vw, docW, missingGlyphs, checkedCount: seen.size,
+        initTabsAuto, initGroupsAuto,
         tState: tCol.dataset.state, gState: gCol.dataset.state,
         tPinned: tPin.dataset.pinned, gPinned: gPin.dataset.pinned,
         tHasSvg: !!tCol.querySelector("svg.rail-ico"), gHasSvg: !!gCol.querySelector("svg.rail-ico"),
@@ -555,10 +568,12 @@ try {
     })()`);
     assert.ok(desktopCheck.docW <= desktopCheck.vw + 2, `Desktop overflow: ${desktopCheck.docW} > ${desktopCheck.vw}`);
     assert.deepEqual(desktopCheck.missingGlyphs, [], `Proof Viewer glyphs rendered blank or .notdef: ${desktopCheck.missingGlyphs.join(", ")}`);
-    assert.equal(desktopCheck.tState, "open", "Wide desktop #rail-collapse should have data-state=open");
-    assert.equal(desktopCheck.gState, "open", "Wide desktop #grp-rail-collapse should have data-state=open");
-    assert.equal(desktopCheck.tPinned, "true", "Wide desktop #rail-pin should have data-pinned=true");
-    assert.equal(desktopCheck.gPinned, "true", "Wide desktop #grp-rail-pin should have data-pinned=true");
+    assert.equal(desktopCheck.initTabsAuto, true, "Wide desktop Tabs must default to AutoExpand until pinned");
+    assert.equal(desktopCheck.initGroupsAuto, true, "Wide desktop Groups must default to AutoExpand until pinned");
+    assert.equal(desktopCheck.tState, "open", "Wide desktop pinned #rail-collapse should have data-state=open");
+    assert.equal(desktopCheck.gState, "open", "Wide desktop pinned #grp-rail-collapse should have data-state=open");
+    assert.equal(desktopCheck.tPinned, "true", "Wide desktop pinned #rail-pin should have data-pinned=true");
+    assert.equal(desktopCheck.gPinned, "true", "Wide desktop pinned #grp-rail-pin should have data-pinned=true");
     assert.equal(desktopCheck.tHasSvg && desktopCheck.gHasSvg, true, "Both rail collapse toggles must render inline SVG sidebar icons");
     assert.equal(desktopCheck.menusInTopBar, true, "#menus must sit in top bar above #menu");
     assert.equal(desktopCheck.tTopRight, true, "#rail-pin must sit in top-right corner of #menu");
@@ -657,7 +672,7 @@ try {
     assert.equal(expandedIcons.riconTinted, true, "Expanded Proof Viewer Tabs pane must keep color-tinted icon tiles");
     assert.equal(expandedIcons.numTinted, true, "Expanded Proof Viewer Groups pane must keep tab-tinted number badges");
 
-    // Audit 2a: Laptop (1280x800) — progressive collapse: ONLY Tabs collapses (48px) while Groups stays open.
+    // Audit 2a: Laptop (1280x800) — both Tabs and Groups default to AutoExpand until pinned.
     await browser.cdp("Emulation.setDeviceMetricsOverride", {
       width: 1280,
       height: 800,
@@ -665,14 +680,23 @@ try {
       mobile: false,
     });
     const laptop = await browser.evalJs(`(async () => {
+      if (!document.getElementById("rail-pin")?.hidden && document.getElementById("rail-pin")?.dataset.pinned === "true") {
+        document.getElementById("rail-pin")?.click();
+      }
+      if (!document.getElementById("grp-rail-pin")?.hidden && document.getElementById("grp-rail-pin")?.dataset.pinned === "true") {
+        document.getElementById("grp-rail-pin")?.click();
+      }
+      localStorage.removeItem("camset-viewer-tabs-mode");
+      localStorage.removeItem("camset-viewer-groups-mode");
       window.dispatchEvent(new Event("resize"));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const tabsCompact = document.body.classList.contains("tabs-compact");
       const groupsCompact = document.body.classList.contains("groups-compact");
       const pinBtn = document.getElementById("rail-pin");
-      const gState = document.getElementById("grp-rail-collapse")?.dataset.state;
+      const gPinBtn = document.getElementById("grp-rail-pin");
+      const gDefaultAuto = Boolean(gPinBtn && !gPinBtn.hidden && gPinBtn.dataset.pinned === "false" && document.getElementById("grp-rail-collapse")?.hidden);
       const tabsDefaultAuto = Boolean(pinBtn && !pinBtn.hidden && pinBtn.dataset.pinned === "false" && document.getElementById("rail-collapse")?.hidden);
-      const sameBaseline = Math.abs(pinBtn.getBoundingClientRect().top - document.getElementById("grp-rail-collapse").getBoundingClientRect().top) <= 2;
+      const sameBaseline = Math.abs(pinBtn.getBoundingClientRect().top - gPinBtn.getBoundingClientRect().top) <= 2;
       const menuW = document.getElementById("menu").getBoundingClientRect().width;
       const groupsW = document.getElementById("groups").getBoundingClientRect().width;
       const docW = document.documentElement.scrollWidth;
@@ -802,19 +826,19 @@ try {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
       return {
-        tabsCompact, groupsCompact, tabsDefaultAuto, tState, gState, sameBaseline, menuW, groupsW, docW, vw,
+        tabsCompact, groupsCompact, tabsDefaultAuto, gDefaultAuto, tState, sameBaseline, menuW, groupsW, docW, vw,
         ctxMoved, ctxEscRestored, pushOpened, pushInline, pushShiftedItems, pushFocusedTab, pushClosed, pushRestoredFocus, hoverKeptTopFocus,
         enteredTop, topMoved, f6Returned, guideChanged: guideStart === 1 && guideAfterLeft === 0, offContrastOk,
       };
     })()`);
-    assert.equal(laptop.tabsCompact, true, "Expected ONLY Tabs compact at 1280px laptop viewport");
-    assert.equal(laptop.groupsCompact, false, "Expected Groups to remain expanded at 1280px so subgroup names stay visible");
+    assert.equal(laptop.tabsCompact, true, "Expected Tabs compact by default at 1280px laptop viewport");
+    assert.equal(laptop.groupsCompact, true, "Expected Groups compact (AutoExpand) by default at 1280px laptop viewport");
     assert.equal(laptop.tabsDefaultAuto, true, "Expected 1280px Tabs to default to AutoExpand");
+    assert.equal(laptop.gDefaultAuto, true, "Expected 1280px Groups to default to AutoExpand");
     assert.equal(laptop.tState, "closed", "1280px Pinned collapsed #rail-collapse should have data-state=closed");
-    assert.equal(laptop.gState, "open", "1280px #grp-rail-collapse should have data-state=open");
-    assert.equal(laptop.sameBaseline, true, "1280px collapsed #rail-collapse and open #grp-rail-collapse must align at identical height");
+    assert.equal(laptop.sameBaseline, true, "1280px #rail-pin and #grp-rail-pin must align at identical height");
     assert.ok(laptop.menuW >= 40 && laptop.menuW <= 56, `Expected compact #menu ~48px at 1280px, got ${laptop.menuW}`);
-    assert.ok(laptop.groupsW >= 150, `Expected full #groups >= 150px at 1280px, got ${laptop.groupsW}`);
+    assert.ok(laptop.groupsW >= 36 && laptop.groupsW <= 52, `Expected compact #groups ~42px at 1280px, got ${laptop.groupsW}`);
     assert.ok(laptop.docW <= laptop.vw + 2, `Laptop overflow: ${laptop.docW} > ${laptop.vw}`);
     assert.equal(laptop.ctxMoved, true, "#pv-rail-ctx ArrowDown must move focus inside context menu");
     assert.equal(laptop.ctxEscRestored, true, "#pv-rail-ctx Escape must close and restore anchor focus");

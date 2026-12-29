@@ -198,6 +198,15 @@ impl App {
                 .show_inside(ui, |ui| {
                     let panel_inner_w = ui.available_width().max(1.0);
                     ui.set_max_width(panel_inner_w);
+                    if !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) {
+                        let p = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
+                        if p.is_some_and(|pt| ui.max_rect().contains(pt) && !self.pointer_in_active_flyout(ui.ctx(), pt)) {
+                            self.dismiss_rail_flyouts();
+                            if matches!(self.focus, Focus::Tabs | Focus::Groups) {
+                                self.focus = Focus::Detail;
+                            }
+                        }
+                    }
                     let drill_owner = active_sub_opt.is_none() && self.camera_layout();
                     if let Some(cur) = current.filter(|&i| drill_owner && !self.drill_pages(&active_rows[i][0]).is_empty()) {
                         self.hybrid_detail_panel(ui, crate::pages::detail::DetailTarget { tab, group: gname, linked: &active_rows[cur], group_rows: Some(active_rows), editable }, &mut actions);
@@ -1818,6 +1827,15 @@ impl App {
                 let panel_inner_w = ui.available_width().max(1.0);
                 ui.set_max_width(panel_inner_w);
                 ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
+                if !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) {
+                    let p = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
+                    if p.is_some_and(|pt| ui.max_rect().contains(pt) && !self.pointer_in_active_flyout(ui.ctx(), pt)) {
+                        self.dismiss_rail_flyouts();
+                        if matches!(self.focus, Focus::Tabs | Focus::Groups) {
+                            self.focus = Focus::Detail;
+                        }
+                    }
+                }
                 match selected_idx.and_then(|idx| display.get(idx)) {
                     Some(AllDisplayItem::Custom { gi, label, .. }) => {
                         let g = &groups[*gi];

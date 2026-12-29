@@ -964,9 +964,9 @@ struct CameraLinkState {
     read_back_now: bool,
 }
 
-/// Progressive viewport width breakpoints for the Sony-style collapsible left rails:
-/// `>= 1440 pt` both open · `1100..1439 pt` Tabs collapses (48 pt) while Groups stays open · `< 1100 pt` both collapse.
-pub(crate) const TABS_RAIL_AUTO_BREAKPOINT: f32 = 1440.0;
+/// Responsive-push viewport width breakpoint for the Sony-style collapsible left rails:
+/// both `Menu` and `Subgroups` default to `AutoExpand` at all widths until pinned or collapsed;
+/// `>= 1100 pt` expands inline (pushing middle pane right) while `< 1100 pt` floats over the middle pane.
 pub(crate) const GROUPS_RAIL_AUTO_BREAKPOINT: f32 = 1100.0;
 const NAV_RAIL_HOVER_OPEN_S: f64 = 0.20;
 const NAV_RAIL_HOVER_CLOSE_S: f64 = 0.25;
@@ -991,6 +991,8 @@ pub(crate) struct NavRailState {
     pub(crate) last_viewport_w: Option<f32>,
     pub(crate) menu_bar_focus: bool,
     pub(crate) hover_saved_focus: Option<Focus>,
+    pub(crate) hover_suppressed_until_move: bool,
+    pub(crate) last_hover_pos: Option<egui::Pos2>,
     pub(crate) groups_wheel_accum: f32,
     pub(crate) groups_wheel_cross_at: Option<std::time::Instant>,
     pub(crate) last_detail_layout_sig: Option<(i32, Option<i32>, Option<i32>)>,
@@ -2186,7 +2188,9 @@ impl eframe::App for App {
         let tabs_inline_open = show_left_nav && self.tabs_inline_open(ctx);
         let tabs_auto_inline = tabs_inline_open && !self.tabs_rail_docked_open(ctx);
         self.nav_rail.tabs_rect = None;
+        self.nav_rail.tabs_flyout_rect = None;
         self.nav_rail.groups_rect = None;
+        self.nav_rail.groups_flyout_rect = None;
         self.nav_rail.collapsed_tabs_pill = None;
         self.nav_rail.collapsed_groups_pill = None;
         if show_left_nav {

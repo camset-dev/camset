@@ -1927,28 +1927,14 @@ impl App {
         pt.is_some_and(|p| rect.contains(p) && !self.pointer_over_floating_window(ui.ctx(), p))
     }
 
-    /// Effective 3-mode setting for the left Menu (`Tabs`) column (`None` defaults to `PinnedOpen` on `>= 1440 pt`, else `AutoExpand`).
-    pub(crate) fn tabs_rail_mode(&self, ctx: &egui::Context) -> RailMode {
-        match self.prefs.tabs_rail_mode {
-            Some(m) => m,
-            None => if ctx.screen_rect().width() < TABS_RAIL_AUTO_BREAKPOINT {
-                RailMode::AutoExpand
-            } else {
-                RailMode::PinnedOpen
-            },
-        }
+    /// Effective 3-mode setting for the left Menu (`Tabs`) column (`None` defaults to `AutoExpand` at all widths).
+    pub(crate) fn tabs_rail_mode(&self, _ctx: &egui::Context) -> RailMode {
+        self.prefs.tabs_rail_mode.unwrap_or(RailMode::AutoExpand)
     }
 
-    /// Effective 3-mode setting for the left Subgroups (`Groups`) column (`None` defaults to `PinnedOpen` on `>= 1100 pt`, else `AutoExpand`).
-    pub(crate) fn groups_rail_mode(&self, ctx: &egui::Context) -> RailMode {
-        match self.prefs.groups_rail_mode {
-            Some(m) => m,
-            None => if ctx.screen_rect().width() < GROUPS_RAIL_AUTO_BREAKPOINT {
-                RailMode::AutoExpand
-            } else {
-                RailMode::PinnedOpen
-            },
-        }
+    /// Effective 3-mode setting for the left Subgroups (`Groups`) column (`None` defaults to `AutoExpand` at all widths).
+    pub(crate) fn groups_rail_mode(&self, _ctx: &egui::Context) -> RailMode {
+        self.prefs.groups_rail_mode.unwrap_or(RailMode::AutoExpand)
     }
 
     /// Whether the viewport is wide enough (`>= 1100 pt`) for `AutoExpand` left rails to push inline
@@ -2268,7 +2254,21 @@ impl App {
             self.nav_rail.kbd_expand_groups = false;
         }
         let now = ctx.input(|i| i.time);
-        let pos = ctx.input(|i| i.pointer.hover_pos())
+        let raw_pos = ctx.input(|i| i.pointer.hover_pos());
+        let saw_pointer_move = ctx.input(|i| {
+            i.events.iter().any(|e| matches!(e, egui::Event::PointerMoved(_)))
+        });
+        if saw_pointer_move {
+            if let Some(p) = raw_pos {
+                if self.nav_rail.last_hover_pos.is_none_or(|prev| (p - prev).length_sq() > 0.25) {
+                    self.nav_rail.hover_suppressed_until_move = false;
+                }
+            }
+        }
+        self.nav_rail.last_hover_pos = raw_pos;
+        let pos = (!self.nav_rail.hover_suppressed_until_move)
+            .then_some(raw_pos)
+            .flatten()
             .filter(|&p| !self.pointer_over_floating_window(ctx, p));
         let popup_open = ctx.memory(|m| m.any_popup_open());
         let step_hover = |auto_mode: bool,
@@ -2347,9 +2347,11 @@ impl App {
             &mut self.nav_rail.groups_leave_at,
         );
         if !prev_hover_tabs && self.nav_rail.hover_expand_tabs {
+            self.nav_rail.kbd_expand_tabs = false;
             self.nav_rail.hover_saved_focus.get_or_insert(self.focus);
             self.focus = Focus::Tabs;
         } else if !prev_hover_groups && self.nav_rail.hover_expand_groups && !self.nav_rail.hover_expand_tabs {
+            self.nav_rail.kbd_expand_groups = false;
             self.nav_rail.hover_saved_focus.get_or_insert(self.focus);
             self.focus = Focus::Groups;
         } else if (prev_hover_tabs || prev_hover_groups)
@@ -3230,7 +3232,13 @@ impl App {
                         self.view = View::Tab(t);
                         self.focus = Focus::Groups;
                         if self.groups_rail_mode(ui.ctx()) == RailMode::AutoExpand {
-                            self.nav_rail.kbd_expand_groups = true;
+                            if ui.input(|i| i.pointer.any_released() || i.pointer.any_pressed()) {
+                                self.nav_rail.hover_expand_groups = true;
+                                self.nav_rail.groups_leave_at = None;
+                                self.nav_rail.kbd_expand_groups = false;
+                            } else {
+                                self.nav_rail.kbd_expand_groups = true;
+                            }
                         }
                     }
                     None => {}

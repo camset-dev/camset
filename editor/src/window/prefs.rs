@@ -358,10 +358,10 @@ pub(crate) struct Prefs {
     /// Local camera help from `private/help/` always renders first regardless of this setting.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) ai_help_mode: String,
-    /// Left Tabs rail mode: `None` = auto (`PinnedOpen` on windows `>= 1440 px`, else `AutoExpand`).
+    /// Left Tabs rail mode: `None` = `AutoExpand` at all window widths until explicitly pinned or collapsed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tabs_rail_mode: Option<RailMode>,
-    /// Left Groups rail mode: `None` = auto (`PinnedOpen` on windows `>= 1100 px`, else `AutoExpand`).
+    /// Left Groups rail mode: `None` = `AutoExpand` at all window widths until explicitly pinned or collapsed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) groups_rail_mode: Option<RailMode>,
     /// Arrow-key behavior on collapsible rows/headings: `""` / `"camera"` (Sony camera: Left moves panes immediately)

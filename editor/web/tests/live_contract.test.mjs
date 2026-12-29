@@ -2433,7 +2433,8 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const initW = side.getBoundingClientRect().width;
             let initState = colBtn?.dataset.state || "";
             let hasSvg = Boolean(colBtn?.querySelector("svg.rail-ico"));
-            const initMode = typeof webRailEffectiveMode === "function" ? webRailEffectiveMode() : "";
+            let initMode = typeof webRailEffectiveMode === "function" ? webRailEffectiveMode() : "";
+            const initGroupsMode = typeof webGroupsEffectiveMode === "function" ? webGroupsEffectiveMode() : "";
             const tabBtn = side.querySelector('[data-ctl="tab:Shooting"]');
             const iconKind = tabBtn?.getAttribute("data-icon") || "";
             const svgRect = tabBtn?.querySelector("svg.rail-svg")?.getBoundingClientRect();
@@ -2501,8 +2502,8 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
                 side.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
                 await new Promise((r) => setTimeout(r, 290));
               }
-              // 3. Restore default Groups mode and click .rail-collapse from PinnedCollapsed to pin #side open for #side-split drag below.
-              webSetGroupsMode(null);
+              // 3. Pin Groups open and click .rail-collapse from PinnedCollapsed to pin #side open for #side-split drag below.
+              webSetGroupsMode("open");
               webSetRailMode("collapsed");
               await new Promise((r) => requestAnimationFrame(r));
               side.querySelector(".rail-collapse")?.click();
@@ -2530,7 +2531,7 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const h1Rect = side.querySelector("h1.menu-title")?.getBoundingClientRect();
             const pinTopRight = Boolean(pinRect && pinRect.right >= sideRect.right - 24 && (!h1Rect || Math.abs(pinRect.top - h1Rect.top) <= 6));
             return {
-              autoCompact, initCompact, initMode, initW, initState, hasSvg, iconKind, compactSvgVisible, compactTileTinted,
+              autoCompact, initCompact, initMode, initGroupsMode, initW, initState, hasSvg, iconKind, compactSvgVisible, compactTileTinted,
               compactCrumbShown, expandedCrumbHidden, expandedSvgVisible, expandedIconTinted, expandedGroupBadgeTinted, cleanText,
               colKbdFlyout, colHoverFlyout, autoKbdFlyout, autoHoverFlyout, autoFlyShift, autoHoverShift, autoIconDx, autoIconDy,
               autoBothOpen, autoSideBySideOk, autoHoverKeepBoth, autoHoverLeaveClosed,
@@ -2542,6 +2543,7 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
           assert.ok(railCheck.cleanText.startsWith("Shooting"), `${vpName}: tab textContent polluted by icon: ${railCheck.cleanText}`);
           if (railCheck.autoCompact) {
             assert.equal(railCheck.initMode, "auto", `${vpName}: default rail mode below 1440px must be AutoExpand ("auto")`);
+            assert.equal(railCheck.initGroupsMode, "auto", `${vpName}: default groups mode must be AutoExpand ("auto")`);
             assert.equal(railCheck.initCompact, true, `${vpName}: expected compact rail below 1440px`);
             assert.ok(railCheck.initW >= 44 && railCheck.initW <= 60, `${vpName}: expected ~52px compact rail, got ${railCheck.initW}`);
             assert.equal(railCheck.initState, "closed", `${vpName}: collapsed icon should have data-state=closed`);

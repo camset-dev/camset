@@ -501,6 +501,7 @@ impl App {
         });
         self.keyboard_nav_inner(ctx);
         if nav_key {
+            self.nav_rail.hover_suppressed_until_move = true;
             match self.focus {
                 Focus::Tabs => {
                     self.nav_rail.kbd_expand_tabs = self.tabs_rail_mode(ctx) == RailMode::AutoExpand;
@@ -510,11 +511,14 @@ impl App {
                 Focus::Groups => {
                     self.nav_rail.kbd_expand_groups = self.groups_rail_mode(ctx) == RailMode::AutoExpand;
                     self.nav_rail.kbd_expand_tabs = false;
+                    self.nav_rail.hover_expand_tabs = false;
+                    self.nav_rail.tabs_enter_at = None;
+                    self.nav_rail.tabs_leave_at = None;
                     self.nav_rail.show_collapsed_pill = self.groups_rail_mode(ctx) == RailMode::PinnedCollapsed;
                 }
                 Focus::Items | Focus::Detail => {
-                    self.nav_rail.kbd_expand_tabs = false;
-                    self.nav_rail.kbd_expand_groups = false;
+                    self.dismiss_rail_flyouts();
+                    self.nav_rail.hover_saved_focus = None;
                     self.nav_rail.show_collapsed_pill = false;
                 }
             }
@@ -2062,6 +2066,7 @@ impl App {
                 || (self.mode == Mode::Edit && matches!(self.focus, Focus::Tabs | Focus::Groups))
             {
                 self.nav_rail.clear_temp();
+                self.nav_rail.hover_suppressed_until_move = true;
                 self.nav_rail.menu_bar_focus = false;
                 self.focus = Focus::Items;
             }

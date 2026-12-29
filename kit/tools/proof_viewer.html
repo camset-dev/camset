@@ -2101,13 +2101,13 @@ const pvOnTopKey = (e) => {
 function pvTabsEffectiveMode() {
   const vw = typeof window !== "undefined" ? window.innerWidth : 1480;
   if (vw < 760) return "open";
-  return pvTabsModePref || (vw < TABS_RAIL_BREAKPOINT ? "auto" : "open");
+  return pvTabsModePref || "auto";
 }
 
 function pvGroupsEffectiveMode() {
   const vw = typeof window !== "undefined" ? window.innerWidth : 1480;
   if (vw < 760) return "open";
-  return pvGroupsModePref || (vw < GROUPS_RAIL_BREAKPOINT ? "auto" : "open");
+  return pvGroupsModePref || "auto";
 }
 
 function pvTabsBaseCompact() {
@@ -5682,7 +5682,7 @@ function syncMenuSplits() {
   if (cols && !cols.hidden && cols.clientWidth > 0) {
     for (const [n, prop] of [[1, "--mw1"], [2, "--mw2"], [3, "--mw3"]]) {
       const cur = parseFloat(cols.style.getPropertyValue(prop));
-      if (Number.isFinite(cur) && cur > 0 && !(n === 2 && st) && !(n === 1 && (window.innerWidth || 1280) < 1440)) setMenuSize(n, cur);
+      if (Number.isFinite(cur) && cur > 0 && !(n === 1 && pvTabsBaseCompact()) && !(n === 2 && (st || pvGroupsBaseCompact()))) setMenuSize(n, cur);
     }
     if (st) {
       const gh = parseFloat(cols.style.getPropertyValue("--mgh"));

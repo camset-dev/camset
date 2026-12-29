@@ -115,6 +115,8 @@ mod menus_window_tests {
         let (mut app, dir, user) = sample_app("e2_none", Some(strip_menus));
         assert!(app.menus().is_empty() && app.menu_shown().is_none());
         app.view = View::Tab(app.menu_tabs()[0].clone());
+        app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
+        app.prefs.groups_rail_mode = Some(RailMode::PinnedOpen);
         let mut w = Window::new();
         let (drawn, _) = w.settle(&mut app);
         let label = app.schema.camera.text.menus_label().to_string();
@@ -290,6 +292,7 @@ mod menus_window_tests {
         other_value(&app, &mut b, &first);
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+        app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
         let mut w = Window::new();
         let (drawn, said) = w.settle(&mut app);
         let cols = app.cols.clone();
@@ -512,6 +515,7 @@ mod menus_window_tests {
         let mut w = Window::new();
         // the entry shown while the search opens: the one "This tab" means
         app.view = View::Tab("Shooting".into());
+        app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
         let _ = w.settle(&mut app);
         assert_eq!(app.prefs.search_tab.as_deref(), Some("Shooting"), "the entry shown is kept for the scope");
         (app.search, app.view) = ("audio".into(), View::Search);
@@ -577,6 +581,7 @@ mod menus_window_tests {
             assert!(keys[0] == BarKey::Main && keys[1] == BarKey::MyMenu && keys.last() == Some(&off) && !keys.contains(&BarKey::All), "{tag}: {keys:?}");
             let views = app.edit_sidebar_views();
             (app.view, app.focus) = (views[0].clone(), Focus::Tabs);
+            app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
             let mut w = Window::new();
             let _ = w.settle(&mut app);
             for v in &views[1..] {
@@ -811,6 +816,8 @@ mod menus_window_tests {
         let rows = app.tab_groups(tab).into_iter().find(|(n, _, _)| n == group).unwrap().2;
         let pp = rows.iter().find(|r| r[0].key == "global:0x0053").unwrap()[0].clone();
         app.select(Some(View::Tab(tab.into())), Some(group.into()), Some((&pp.name, &pp.key)));
+        app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
+        app.prefs.groups_rail_mode = Some(RailMode::PinnedOpen);
 
         let mut w = Window::new();
         let run_sized = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> (Vec<String>, Said, Option<egui::Rect>) {
@@ -1192,6 +1199,8 @@ mod menus_window_tests {
         let rows = app.tab_groups(tab).into_iter().find(|(n, _, _)| n == group).unwrap().2;
         let pp = rows.iter().find(|r| r[0].key == "global:0x0053").unwrap()[0].clone();
         app.select(Some(View::Tab(tab.into())), Some(group.into()), Some((&pp.name, &pp.key)));
+        app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
+        app.prefs.groups_rail_mode = Some(RailMode::PinnedOpen);
 
         let mut w = Window::new();
         w.ctx.all_styles_mut(|s| s.animation_time = 0.0);
@@ -1962,6 +1971,7 @@ mod menus_window_tests {
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         let tab0 = app.schema.tabs[0].clone();
         app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
+        app.prefs.groups_rail_mode = Some(RailMode::PinnedOpen);
         let mut w = Window::new();
 
         let render = |w: &mut Window, app: &mut App| -> egui::FullOutput {
@@ -3313,6 +3323,7 @@ mod menus_window_tests {
         let (mut app, dir, user) = sample_app("mv_detail_width_default", None);
         app.recovered.clear();
         app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
+        app.prefs.groups_rail_mode = Some(RailMode::PinnedOpen);
         let tab0 = app.schema.tabs[0].clone();
         app.view = View::Tab(tab0);
         app.focus = Focus::Detail;
@@ -7515,11 +7526,17 @@ mod menus_window_tests {
                 .width()
         };
 
-        // 1. Wide desktop (1480px >= 1440px): both Menu (Tabs) and Subgroups (Groups) default to PinnedOpen.
+        // 1. Wide desktop (1480px): both Menu (Tabs) and Subgroups (Groups) default to AutoExpand until explicitly pinned.
         let _ = step(&mut w, &mut app, 1480.0, 1.0, vec![]);
-        let out_1480 = step(&mut w, &mut app, 1480.0, 1.05, vec![]);
-        assert_eq!(app.tabs_rail_mode(&w.ctx), RailMode::PinnedOpen, "1480px desktop should start with Menu PinnedOpen");
-        assert_eq!(app.groups_rail_mode(&w.ctx), RailMode::PinnedOpen, "1480px desktop should start with Subgroups PinnedOpen");
+        let _ = step(&mut w, &mut app, 1480.0, 1.05, vec![]);
+        assert_eq!(app.tabs_rail_mode(&w.ctx), RailMode::AutoExpand, "1480px desktop should default Menu to AutoExpand");
+        assert_eq!(app.groups_rail_mode(&w.ctx), RailMode::AutoExpand, "1480px desktop should default Subgroups to AutoExpand");
+        assert!(app.tabs_rail_collapsed(&w.ctx) && app.groups_rail_collapsed(&w.ctx));
+        // Pin both open explicitly to verify open-header baseline alignment.
+        app.set_tabs_rail_mode(&w.ctx, RailMode::PinnedOpen);
+        app.set_groups_rail_mode(&w.ctx, RailMode::PinnedOpen);
+        let _ = step(&mut w, &mut app, 1480.0, 1.08, vec![]);
+        let out_1480 = step(&mut w, &mut app, 1480.0, 1.12, vec![]);
         assert!(!app.tabs_rail_collapsed(&w.ctx));
         assert!(!app.groups_rail_collapsed(&w.ctx));
         let a11y_1480: Vec<(Role, String, egui::Rect)> = out_1480.platform_output.accesskit_update.as_ref()
@@ -7539,16 +7556,22 @@ mod menus_window_tests {
         assert!((tabs_btn_rc.top() - grp_btn_rc.top()).abs() <= 2.0, "Menu ({tabs_btn_rc:?}) and Subgroups ({grp_btn_rc:?}) collapse toggles must share exact top row baseline");
         assert!((tabs_pin_rc.top() - grp_pin_rc.top()).abs() <= 2.0, "Menu ({tabs_pin_rc:?}) and Subgroups ({grp_pin_rc:?}) pin toggles must share exact top row baseline");
         assert!((tabs_btn_rc.center().y - menu_hdr_rc.center().y).abs() <= 4.0, "Menu collapse toggle ({tabs_btn_rc:?}) and Menu heading ({menu_hdr_rc:?}) share the fixed 24px header row");
+        app.prefs.tabs_rail_mode = None;
+        app.prefs.groups_rail_mode = None;
 
         // Unknown old keys are ignored cleanly via `serde(default)` without bespoke aliases (ADR 31).
         let old_prefs: Prefs = serde_json::from_str(r#"{"nav_rail_pinned": false, "tabs_rail_pinned": true, "groups_rail_pinned": false}"#).expect("unknown keys ignored cleanly");
         assert_eq!((old_prefs.tabs_rail_mode, old_prefs.groups_rail_mode), (None, None));
 
-        // 2. Laptop (1280px, 1100..1439px): ONLY Menu defaults to AutoExpand (48px), Subgroups stays PinnedOpen.
+        // 2. Laptop (1280px, 1100..1439px): BOTH Menu and Subgroups default to AutoExpand until pinned.
         let _ = step(&mut w, &mut app, 1280.0, 2.0, vec![]);
-        let out_1280 = step(&mut w, &mut app, 1280.0, 2.05, vec![]);
+        let _ = step(&mut w, &mut app, 1280.0, 2.02, vec![]);
         assert_eq!(app.tabs_rail_mode(&w.ctx), RailMode::AutoExpand, "1280px viewport should default Menu to AutoExpand");
-        assert_eq!(app.groups_rail_mode(&w.ctx), RailMode::PinnedOpen, "1280px viewport must keep Subgroups PinnedOpen");
+        assert_eq!(app.groups_rail_mode(&w.ctx), RailMode::AutoExpand, "1280px viewport should default Subgroups to AutoExpand");
+        app.set_groups_rail_mode(&w.ctx, RailMode::PinnedOpen);
+        let _ = step(&mut w, &mut app, 1280.0, 2.04, vec![]);
+        let out_1280 = step(&mut w, &mut app, 1280.0, 2.06, vec![]);
+        assert_eq!(app.groups_rail_mode(&w.ctx), RailMode::PinnedOpen, "1280px viewport pinned Subgroups open");
         let a11y_1280_rects: Vec<(String, egui::Rect)> = out_1280.platform_output.accesskit_update.as_ref()
             .into_iter()
             .flat_map(|u| u.nodes.iter())
@@ -7593,6 +7616,7 @@ mod menus_window_tests {
         );
         app.prefs.detail_width = None;
         app.prefs.tabs_rail_mode = None;
+        app.prefs.groups_rail_mode = None;
 
         // 3. Narrow (1024px < 1100px): BOTH Menu and Subgroups default to AutoExpand; explicitly test PinnedCollapsed too.
         let _ = step(&mut w, &mut app, 1024.0, 3.0, vec![]);
@@ -8371,6 +8395,8 @@ mod menus_window_tests {
                 .unwrap_or_default();
             (drawn, said)
         };
+        app.set_tabs_rail_mode(&w.ctx, RailMode::PinnedOpen);
+        app.set_groups_rail_mode(&w.ctx, RailMode::PinnedOpen);
         let _ = run_1480(&mut w, &mut app);
         let (drawn_exp, said_exp) = run_1480(&mut w, &mut app);
         assert!(!app.tabs_rail_collapsed(&w.ctx) && !app.groups_rail_collapsed(&w.ctx));
@@ -11427,5 +11453,99 @@ mod menus_window_tests {
         let _ = click_at(&mut w, &mut app, 1.5, grp_exp);
         assert_eq!(app.prefs.tabs_rail_mode, Some(RailMode::PinnedOpen));
         assert_eq!(app.prefs.groups_rail_mode, Some(RailMode::PinnedOpen));
+    }
+
+    #[test]
+    fn fresh_launch_defaults_both_left_panes_to_auto_expand_and_arrows_auto_close_under_stationary_pointer() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.mode = Mode::Edit;
+        app.prefs.flat_list = false;
+        let tab0 = app.schema.tabs[0].clone();
+        let grp0 = app.tab_groups(&tab0)[0].0.clone();
+        app.view = View::Tab(tab0);
+        app.group = Some(grp0);
+        app.focus = Focus::Items;
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App, width: f32, t: f64, events: Vec<egui::Event>| {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 860.0))),
+                time: Some(t),
+                events,
+                ..Default::default()
+            };
+            w.ctx.run(input, |ctx| app.update(ctx, frame))
+        };
+        let key_ev = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+
+        // 1. Fresh launch (None, None) defaults both Menu and Subgroups to AutoExpand across 1480, 1280, and 1024 pt.
+        for (i, width) in [1480.0_f32, 1280.0, 1024.0].into_iter().enumerate() {
+            let t = 1.0 + i as f64 * 0.1;
+            let _ = step(&mut w, &mut app, width, t, vec![]);
+            assert_eq!(app.tabs_rail_mode(&w.ctx), RailMode::AutoExpand, "width {width}: Menu must default to AutoExpand");
+            assert_eq!(app.groups_rail_mode(&w.ctx), RailMode::AutoExpand, "width {width}: Subgroups must default to AutoExpand");
+            assert!(!app.tabs_inline_open(&w.ctx) && !app.groups_inline_open(&w.ctx), "width {width}: both rails start collapsed");
+        }
+
+        // 2. Stationary pointer inside the expanded inline rail zone (x = 120, x = 260) must NOT prevent
+        //    ArrowRight out of Subgroups/Menu from immediately auto-closing both panes.
+        for (idx, (width, park_pt)) in [(1280.0_f32, egui::pos2(120.0, 300.0)), (1480.0_f32, egui::pos2(260.0, 300.0))].into_iter().enumerate() {
+            let base = 2.0 + idx as f64 * 3.0;
+            app.focus = Focus::Items;
+            app.dismiss_rail_flyouts();
+            let _ = step(&mut w, &mut app, width, base, vec![egui::Event::PointerMoved(park_pt)]);
+            let _ = step(&mut w, &mut app, width, base + 0.05, vec![key_ev(egui::Key::ArrowLeft)]);
+            let _ = step(&mut w, &mut app, width, base + 0.10, vec![]);
+            assert_eq!(app.focus, Focus::Groups);
+            assert!(app.groups_inline_open(&w.ctx), "ArrowLeft opens Subgroups inline at {width}");
+            let _ = step(&mut w, &mut app, width, base + 0.15, vec![key_ev(egui::Key::ArrowLeft)]);
+            let _ = step(&mut w, &mut app, width, base + 0.20, vec![]);
+            assert_eq!(app.focus, Focus::Tabs);
+            assert!(app.tabs_inline_open(&w.ctx) && app.groups_inline_open(&w.ctx), "second ArrowLeft opens both rails inline at {width}");
+
+            // Wait 0.5 s with no PointerMoved: stationary pointer must NOT latch hover_expand_*.
+            let _ = step(&mut w, &mut app, width, base + 0.75, vec![]);
+            assert!(!app.nav_rail.hover_expand_tabs && !app.nav_rail.hover_expand_groups, "stationary pointer at {park_pt:?} must not latch hover_expand");
+
+            // ArrowRight back to Subgroups closes Menu immediately; second ArrowRight to Items closes Subgroups immediately.
+            let _ = step(&mut w, &mut app, width, base + 0.80, vec![key_ev(egui::Key::ArrowRight)]);
+            let _ = step(&mut w, &mut app, width, base + 0.85, vec![]);
+            assert_eq!(app.focus, Focus::Groups);
+            assert!(!app.tabs_inline_open(&w.ctx) && app.groups_inline_open(&w.ctx), "ArrowRight to Subgroups closes Menu immediately at {width}");
+            let _ = step(&mut w, &mut app, width, base + 0.90, vec![key_ev(egui::Key::ArrowRight)]);
+            let _ = step(&mut w, &mut app, width, base + 0.95, vec![]);
+            assert_eq!(app.focus, Focus::Items);
+            assert!(!app.tabs_inline_open(&w.ctx) && !app.groups_inline_open(&w.ctx), "ArrowRight to Items closes both rails immediately at {width}");
+        }
+
+        // 3. Hover-opened Menu closed via ArrowRight stays closed under stationary pointer; new PointerMoved re-enables hover.
+        let tabs_pt = app.nav_rail.tabs_rect.expect("tabs_rect").center();
+        let _ = step(&mut w, &mut app, 1280.0, 10.0, vec![egui::Event::PointerMoved(tabs_pt)]);
+        let _ = step(&mut w, &mut app, 1280.0, 10.30, vec![egui::Event::PointerMoved(tabs_pt)]);
+        assert!(app.tabs_inline_open(&w.ctx) && app.groups_inline_open(&w.ctx), "hover >= 200ms opens both rails");
+        let _ = step(&mut w, &mut app, 1280.0, 10.35, vec![key_ev(egui::Key::ArrowRight)]);
+        let _ = step(&mut w, &mut app, 1280.0, 10.40, vec![]);
+        assert_eq!(app.focus, Focus::Groups);
+        assert!(!app.tabs_inline_open(&w.ctx), "ArrowRight from hover-opened Menu closes Menu immediately");
+        let _ = step(&mut w, &mut app, 1280.0, 10.45, vec![key_ev(egui::Key::ArrowRight)]);
+        let _ = step(&mut w, &mut app, 1280.0, 10.50, vec![]);
+        assert_eq!(app.focus, Focus::Items);
+        assert!(!app.tabs_inline_open(&w.ctx) && !app.groups_inline_open(&w.ctx), "second ArrowRight closes both rails immediately");
+        // Wait 0.4 s with no movement: rails stay closed.
+        let _ = step(&mut w, &mut app, 1280.0, 10.90, vec![]);
+        assert!(!app.tabs_inline_open(&w.ctx) && !app.groups_inline_open(&w.ctx), "rails stay closed while pointer stays still");
+        // A real PointerMoved to a different coordinate re-enables hover auto-expand.
+        let moved_pt = egui::pos2(tabs_pt.x + 2.0, tabs_pt.y + 4.0);
+        let _ = step(&mut w, &mut app, 1280.0, 11.00, vec![egui::Event::PointerMoved(moved_pt)]);
+        let _ = step(&mut w, &mut app, 1280.0, 11.30, vec![egui::Event::PointerMoved(moved_pt)]);
+        assert!(app.tabs_inline_open(&w.ctx) && app.groups_inline_open(&w.ctx), "real pointer move re-enables hover auto-expand");
     }
 }

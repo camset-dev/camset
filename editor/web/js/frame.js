@@ -987,12 +987,12 @@ let webPriorWorkspaceFocus = null;
 
 function webRailEffectiveMode() {
   if (window.innerWidth <= 760) return "open";
-  return webRailModePref || (window.innerWidth < WEB_RAIL_BREAKPOINT ? "auto" : "open");
+  return webRailModePref || "auto";
 }
 
 function webGroupsEffectiveMode() {
   if (window.innerWidth <= 760) return "open";
-  return webGroupsRailModePref || (window.innerWidth < WEB_GROUPS_RAIL_BREAKPOINT ? "auto" : "open");
+  return webGroupsRailModePref || "auto";
 }
 
 function webRailIsCompact() {

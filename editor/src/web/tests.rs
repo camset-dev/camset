@@ -236,6 +236,7 @@ fn compare_rows_as_the_window_has_them() {
     // the Menu column is the window's Compare bar with the same columns (`compare_side_bar` calls `compare_bar` with
     // the window's menu and search), and the window draws each entry as "Label  (rows)"
     window(&mut app, BarKey::All, "");
+    app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
     let drawn = crate::test_support::texts(&egui::Context::default().run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut eframe::Frame::_new_kittest())).shapes);
     let wcols = app.cols.clone();
     let bar = app.compare_bar(app.compare_menu().as_deref(), &app.search, &|x| app.row_differs(&wcols, x));
@@ -2410,6 +2411,7 @@ fn the_page_lists_each_camera_menu_as_the_window() {
         let s = ask(&mut app, "state", json!({ "target": 0, "menu": m }));
         assert_eq!(s["menu"], m.as_str());
         app.view = View::Tab(s["tabs"][0].as_str().unwrap().to_string());
+        app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
         let drawn = crate::test_support::texts(&ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame)).shapes);
         assert_eq!(app.menu_shown().as_deref(), Some(m.as_str()));
         // the Menu column: the window's side bar's entries, their counts and edits, and its words for each tab
@@ -2615,6 +2617,7 @@ fn the_pages_compare_in_each_camera_menu() {
     let cols = json!([["a", 0], ["b", 0]]);
     // the window in Compare with the same columns, in each menu in turn
     (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+    app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
     let ctx = egui::Context::default();
     let mut frame = eframe::Frame::_new_kittest();
     for m in &names {
