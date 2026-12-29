@@ -5,6 +5,24 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.7.4 (2026-12-28)
+
+Aligned menu navigation, master-detail camera panels, focus highlights, and pane sizing with Sony camera menus across
+Desktop Editor, Web Editor, Compare, and Proof Viewer, added 3-mode zero-shift collapsible left rails with side-by-side
+flyout cascade, added a Main Shoot Mode physical-dial popover with Shooting Mode Dial software override, decluttered
+Edit and Compare headers, and refreshed pinned Rust, Python, and GitHub Actions dependencies.
+
+### The editor
+
+- 3-mode zero-shift left rails, side-by-side cascade, and camera-wide Size-to-Fit divider: Adds Pinned open, Expandable flyout, and Pinned collapsed modes for both Tabs and Groups rails across Desktop Editor, Web Editor, and Proof Viewer with the Stills, Movie, and S&Q switcher in the top bar so tab icons never slide vertically, holds Groups open side-by-side whenever Tabs expands, adds responsive minimum right-pane widths, and makes double-clicking the middle/right divider auto-fit around the widest menu pane across all tabs and groups of the camera.
+- Configurable Sony-orange accent, calm active toolbars, and complete keyboard traversal: Defaults selection highlights to Sony menu orange with Follow theme and Custom accent options in Settings > Appearance while keeping persistent toolbar toggles neutral so only the active pane or open popup glows bright accent, traps and restores keyboard focus cleanly across top-bar dropdowns, ComboBox popups, context menus, and modals, enables full keyboard traversal across Main tiles and bottom settings rows while skipping disabled sub-controls, and wraps up and down at top and bottom boundaries across Groups and Items pages as on the camera.
+- Master-detail camera panels, options below parent items, and bidirectional Media links: Moves specialized camera panels (including AF Area Registration, compact wrapped 12-slot Fn Menu grids, Custom Key/Dial Set., Reg. Custom Shoot Set, My Dial Settings, Dial/Wheel Setup, and White Balance fine-tune pads) into the right-hand detail pane across all 16 definitions while keeping the parent item visible above selectable options with Close options and inline pickers, adds complete submenu Photographer guides, squares off camera tile and icon corners with refined vector icons including FTP transfer, and links Image Quality Settings and Rec. Media Settings bidirectionally in camera wording.
+- Main Shoot Mode dial popover, unified visible-row counts, and decluttered Edit and Compare chrome: Opens an in-place popover on physical-dial Stills Live Shoot Mode tiles explaining hardware Mode Dial versus software control with a direct link to Setup > Shooting Mode Dial (unlocking P, A, S, and M editing everywhere when set to Set with Menu) and MR1 to MR3 recall actions, unifies left Menu tab counts with the sum of visible Groups rows, removes All settings from Edit mode while keeping it in Compare, moves Layout and Show hidden settings under View > Advanced / Expert, fixes cross-mode memory Compare filtering, and adds M1 to M4 card-memory and active-menu camera read refusal diagnostics.
+
+### The mapping kit
+
+- Proof Viewer parity, CI layout and keyboard guards, and dependency updates: Brings 3-mode zero-shift rails, side-by-side cascade, Sony-orange accent settings, boundary wrap navigation, bidirectional Media links, and double-click auto-fit divider sizing to Proof Viewer and Public Definition Viewer, adds 16-camera CI invariants for master-detail right-pane ordering, visible-row counts, bidirectional Media links, and keyboard popup focus, and bumps pinned Rust, Python, and GitHub Actions dependencies.
+
 ## 0.7.3 (2026-12-27)
 
 Completed a comprehensive photographer usability, camera-fidelity, plain-terminology, keyboard/layout, and

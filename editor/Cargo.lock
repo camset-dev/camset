@@ -635,7 +635,7 @@ dependencies = [
 
 [[package]]
 name = "camset-editor"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "ab_glyph",
  "eframe",
