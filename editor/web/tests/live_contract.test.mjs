@@ -3950,7 +3950,22 @@ test("workstream 4: custom panels, AF split, responsive push rails, top-row rovi
           key(document.activeElement, "Escape");
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           const f6EscReturned = !!(document.getElementById("side") && document.getElementById("side").contains(document.activeElement));
-          topNav = { afterUpInTop, inBar2, escReturned, f6InBar1, f6EscReturned };
+
+          // Hovering AutoExpand #side while #b-edit in #top holds focus must expand visually without stealing focus.
+          webSetRailMode("auto");
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const editBtn = document.getElementById("b-edit");
+          editBtn?.focus();
+          const sideEl = document.getElementById("side");
+          sideEl?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+          await new Promise((r) => setTimeout(r, 260));
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const hoverKeptTopFocus = document.activeElement?.id === "b-edit";
+          sideEl?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+          webSetRailMode(null);
+          await waitIdle();
+
+          topNav = { afterUpInTop, inBar2, escReturned, f6InBar1, f6EscReturned, hoverKeptTopFocus };
         }
 
         // 5. Mouse-clicking File ⏷ immediately focuses popup menu item in Sony orange and closes cleanly on Escape;
@@ -4019,6 +4034,7 @@ test("workstream 4: custom panels, AF split, responsive push rails, top-row rovi
       assert.equal(res.topNav.escReturned, true, `Escape from #top must return to #side: ${JSON.stringify(res.topNav)}`);
       assert.equal(res.topNav.f6InBar1, true, `F6 must enter #bar1: ${JSON.stringify(res.topNav)}`);
       assert.equal(res.topNav.f6EscReturned, true, `Escape after F6 must return to workspace: ${JSON.stringify(res.topNav)}`);
+      assert.equal(res.topNav.hoverKeptTopFocus, true, `Hovering AutoExpand #side must not steal focus from #top (#b-edit): ${JSON.stringify(res.topNav)}`);
       assert.equal(res.fileMenu.menuFocused, true, "Clicking File menu must immediately focus menu item");
       assert.equal(res.fileMenu.menuWarm, true, `Focused File menu item must be Sony orange, got ${res.fileMenu.menuFocusBg}`);
       assert.equal(res.fileMenu.menuClosed, true, "Escape must close File menu");

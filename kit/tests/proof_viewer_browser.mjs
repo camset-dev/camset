@@ -706,7 +706,7 @@ try {
       autoBtn?.click();
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const itemsEl = document.getElementById("items");
-      const prevFocusEl = document.getElementById("m-menu");
+      const prevFocusEl = document.getElementById("detail");
       prevFocusEl?.focus();
       const itemsLeftBeforePush = itemsEl.getBoundingClientRect().left;
       const menuEl = document.getElementById("menu");
@@ -720,6 +720,16 @@ try {
       menuEl.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
       const pushClosed = await waitUntil(() => !document.body.classList.contains("tabs-flyout-open"));
       const pushRestoredFocus = document.activeElement === prevFocusEl;
+
+      // Hovering AutoExpand #menu while #m-menu in #top holds focus must expand visually without stealing #top focus.
+      const topMenuBtn = document.getElementById("m-menu");
+      topMenuBtn?.focus();
+      menuEl.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+      await new Promise((r) => setTimeout(r, 260));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const hoverKeptTopFocus = document.activeElement?.id === "m-menu";
+      menuEl.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+      await waitUntil(() => !document.body.classList.contains("tabs-flyout-open"));
 
       // Top-bar roving toolbar: ArrowUp from first #tabs button enters #top, ArrowRight roves, F6 toggles back.
       const prevMenuBtnName = document.querySelector('#menus button[aria-pressed="true"]')?.dataset.menu || "";
@@ -786,7 +796,7 @@ try {
 
       return {
         tabsCompact, groupsCompact, tState, gState, sameBaseline, menuW, groupsW, docW, vw,
-        ctxMoved, ctxEscRestored, pushOpened, pushInline, pushShiftedItems, pushFocusedTab, pushClosed, pushRestoredFocus,
+        ctxMoved, ctxEscRestored, pushOpened, pushInline, pushShiftedItems, pushFocusedTab, pushClosed, pushRestoredFocus, hoverKeptTopFocus,
         enteredTop, topMoved, f6Returned, guideChanged: guideStart === 1 && guideAfterLeft === 0, offContrastOk,
       };
     })()`);
@@ -806,6 +816,7 @@ try {
     assert.equal(laptop.pushFocusedTab, true, "200ms hover-open must focus active #tabs item");
     assert.equal(laptop.pushClosed, true, "250ms leave must close hover-expanded #menu");
     assert.equal(laptop.pushRestoredFocus, true, "250ms leave must restore prior focus when not moved manually");
+    assert.equal(laptop.hoverKeptTopFocus, true, "200ms hover on AutoExpand #menu must not steal focus from #top (#m-menu)");
     assert.equal(laptop.enteredTop, true, "ArrowUp from first #tabs item must enter #top");
     assert.equal(laptop.topMoved, true, "ArrowRight inside #top must rove to next enabled control");
     assert.equal(laptop.f6Returned, true, "F6 inside #top must return focus to prior workspace element");

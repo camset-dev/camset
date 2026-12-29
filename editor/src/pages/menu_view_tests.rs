@@ -10338,6 +10338,103 @@ mod menus_window_tests {
     }
 
     #[test]
+    fn top_bar_arrow_traversal_does_not_skip_or_flicker_under_hover_frames() {
+        let (mut app, dir, user) = sample_app("topbar_hover_no_skip", None);
+        app.set_menu("Still");
+        app.prefs.flat_list = false;
+        let mut w = Window::new();
+        let _ = sized_settle(&mut w, &mut app);
+
+        let key_ev = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let hover_pos = egui::pos2(720.0, 420.0);
+        let active_id = |ctx: &egui::Context| ctx.data(|d| d.get_temp::<Option<egui::Id>>(egui::Id::new("camset_active_top_bar_id")).flatten());
+
+        // 1. Enter TopBar Row1 via F6, then step across 5 consecutive slots with ArrowRight interleaved
+        //    with pointer-hover frames over CentralPanel (and back-to-back keypresses).
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::PointerMoved(hover_pos)]);
+        let _ = sized_key(&mut w, &mut app, egui::Key::F6);
+        assert_eq!(app.top_bar_focus.map(|t| (t.row, t.idx)), Some((TopBarRow::Row1, 0)));
+        let row1_ids = app.top_row1_ids.borrow().clone();
+        assert!(row1_ids.len() >= 5, "expected at least 5 enabled Row1 slots, got {}", row1_ids.len());
+        assert_eq!(active_id(&w.ctx), Some(row1_ids[0]));
+        let _ = sized_step(&mut w, &mut app, vec![]);
+        assert_eq!(w.ctx.memory(|m| m.focused()), Some(row1_ids[0]), "settled Row1 slot 0 must hold egui focus");
+
+        for (expected_idx, expected_id) in row1_ids.iter().copied().enumerate().take(5).skip(1) {
+            // Keypress frame: authoritative active slot must advance by exactly 1 immediately.
+            let _ = sized_step(&mut w, &mut app, vec![key_ev(egui::Key::ArrowRight)]);
+            assert_eq!(
+                app.top_bar_focus.map(|t| (t.row, t.idx)),
+                Some((TopBarRow::Row1, expected_idx)),
+                "ArrowRight must advance strictly to idx {expected_idx}"
+            );
+            assert_eq!(
+                active_id(&w.ctx),
+                Some(expected_id),
+                "keypress frame active highlight must match idx {expected_idx}"
+            );
+            // Pointer-hover repaint frame over CentralPanel: highlight must NOT flash to a neighbor widget.
+            let _ = sized_step(&mut w, &mut app, vec![egui::Event::PointerMoved(egui::pos2(hover_pos.x + expected_idx as f32 * 4.0, hover_pos.y))]);
+            assert_eq!(
+                active_id(&w.ctx),
+                Some(expected_id),
+                "hover repaint frame must keep active highlight on idx {expected_idx}"
+            );
+            // Second idle settle frame: egui focus itself must match idx (never hijacked to idx+1 by end_pass).
+            let _ = sized_step(&mut w, &mut app, vec![]);
+            assert_eq!(
+                w.ctx.memory(|m| m.focused()),
+                Some(expected_id),
+                "settled egui focus must match idx {expected_idx}"
+            );
+        }
+
+        // 2. Exit and re-enter via ArrowUp from the top of Focus::Tabs (the unlocked-arrow entry path).
+        let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+        assert!(app.top_bar_focus.is_none());
+        app.focus = Focus::Tabs;
+        app.nav_rail.menu_bar_focus = false;
+        let views = app.edit_sidebar_views();
+        if let Some(first_view) = views.first().cloned() {
+            app.view = first_view;
+        }
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_step(&mut w, &mut app, vec![key_ev(egui::Key::ArrowUp)]);
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::PointerMoved(hover_pos)]);
+        let _ = sized_step(&mut w, &mut app, vec![]);
+        assert!(app.top_bar_focus.is_none() || !app.nav_rail.menu_bar_focus);
+        if app.nav_rail.menu_bar_focus {
+            let _ = sized_step(&mut w, &mut app, vec![key_ev(egui::Key::ArrowUp)]);
+            let _ = sized_step(&mut w, &mut app, vec![egui::Event::PointerMoved(hover_pos)]);
+            let _ = sized_step(&mut w, &mut app, vec![]);
+        }
+        assert_eq!(app.top_bar_focus.map(|t| t.idx), Some(0), "ArrowUp entry must land on idx 0");
+        let entered_ids = match app.top_bar_focus.unwrap().row {
+            TopBarRow::Row1 => app.top_row1_ids.borrow().clone(),
+            TopBarRow::Row2 => app.top_row2_ids.borrow().clone(),
+        };
+        assert_eq!(active_id(&w.ctx), Some(entered_ids[0]), "ArrowUp entry highlight must stay on idx 0");
+        // Rapid back-to-back ArrowRight without intermediate settle frames must still advance strictly 0->1->2.
+        for (expected_idx, expected_id) in entered_ids.iter().copied().enumerate().take(3.min(entered_ids.len())).skip(1) {
+            let _ = sized_step(&mut w, &mut app, vec![key_ev(egui::Key::ArrowRight)]);
+            assert_eq!(app.top_bar_focus.map(|t| t.idx), Some(expected_idx));
+            assert_eq!(active_id(&w.ctx), Some(expected_id));
+        }
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::PointerMoved(hover_pos)]);
+        let _ = sized_step(&mut w, &mut app, vec![]);
+        let final_idx = app.top_bar_focus.unwrap().idx;
+        assert_eq!(active_id(&w.ctx), Some(entered_ids[final_idx]));
+        assert_eq!(w.ctx.memory(|m| m.focused()), Some(entered_ids[final_idx]));
+        done(&dir, &user);
+    }
+
+    #[test]
     fn right_pane_keeps_normal_item_above_selectable_options_across_all_16_definitions() {
         let mut app = App::new(vec![], Prefs::default());
         app.recovered.clear();

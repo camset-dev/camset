@@ -2502,6 +2502,7 @@ function initPvRail() {
   let pvHoverFocusedEl = null;
   const pvFocusHoverRail = (container) => {
     const prev = document.activeElement;
+    if (prev && prev.closest && (prev.closest("#top") || prev.tagName === "INPUT" || prev.tagName === "SELECT" || prev.tagName === "TEXTAREA")) return;
     if (prev && !menuEl.contains(prev) && !grpEl.contains(prev)) pvHoverPrevFocus = prev;
     const target = container.querySelector('button.sel[aria-current="true"]') || container.querySelector("button.sel");
     if (target && target.focus) {

@@ -1104,6 +1104,8 @@ struct App {
     top_mode_ids: std::cell::Cell<[Option<egui::Id>; 2]>,
     /// Roving keyboard focus across TopBar Row 1 (main toolbar) and Row 2 (context/filter bar).
     pub(crate) top_bar_focus: Option<TopBarFocusState>,
+    pub(crate) top_bar_locked_id: std::cell::Cell<Option<egui::Id>>,
+    pub(crate) top_bar_activate_id: std::cell::Cell<Option<egui::Id>>,
     pub(crate) top_row1_ids: std::cell::RefCell<Vec<egui::Id>>,
     pub(crate) top_row2_ids: std::cell::RefCell<Vec<egui::Id>>,
     /// True when any `egui` popup, context menu, or tracked `menu_button` menu was open entering this frame.
@@ -1318,6 +1320,8 @@ impl App {
             welcome_activate: std::cell::Cell::new(false),
             top_mode_ids: std::cell::Cell::new([None, None]),
             top_bar_focus: None,
+            top_bar_locked_id: std::cell::Cell::new(None),
+            top_bar_activate_id: std::cell::Cell::new(None),
             top_row1_ids: std::cell::RefCell::new(Vec::new()),
             top_row2_ids: std::cell::RefCell::new(Vec::new()),
             had_popup_open_this_frame: false,
@@ -2044,6 +2048,11 @@ impl eframe::App for App {
         }
 
         let block_bg = self.blocking_modal_open();
+        let roving_top = !block_bg && !self.modal_open() && !self.any_popup_or_menu_open(ctx) && self.top_bar_focus.is_some();
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::new("camset_top_bar_roving_active"), roving_top);
+            d.insert_temp::<Option<egui::Id>>(egui::Id::new("camset_active_top_bar_id"), None);
+        });
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             if block_bg {
                 ui.disable();
@@ -2054,6 +2063,7 @@ impl eframe::App for App {
             self.top_bar(ui);
             ui.add_space(4.0);
         });
+        self.sync_top_bar_focus_after_ui(ctx);
         self.log_status();
         self.log_window(ctx);
         self.toast_ui(ctx);

@@ -847,14 +847,14 @@ impl App {
                 let is_now = now.as_deref() == Some(name.as_str());
                 let r = crate::window::widgets::toolbar_toggle_button(ui, is_now, shown_label, None)
                     .on_hover_text(if tip.is_empty() { &hover } else { tip });
-                self.top_row2_ids.borrow_mut().push(r.id);
-                if (menu_focused && is_now) || (r.has_focus() && self.top_bar_focus.is_some()) {
+                let kbd_act = self.register_top_bar_slot(ui, TopBarRow::Row2, &r);
+                if menu_focused && is_now {
                     crate::window::widgets::paint_focus_ring(ui, &r);
                     if scroll_menu_focus {
                         r.scroll_to_me(None);
                     }
                 }
-                if r.clicked() {
+                if r.clicked() || kbd_act {
                     pick = Some(name.clone());
                 }
                 if let Some(&n) = differences.as_ref().and_then(|d| d.get(i)).filter(|n| **n > 0) {
@@ -1448,7 +1448,7 @@ impl App {
                     if right && cur + 1 >= menus.len() && !self.top_row2_ids.borrow().is_empty() {
                         self.nav_rail.menu_bar_focus = false;
                         let r2_len = self.top_row2_ids.borrow().len();
-                        self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Tabs);
+                        self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Tabs, true);
                         if r2_len > menus.len() {
                             if let Some(mut tb) = self.top_bar_focus {
                                 tb.idx = menus.len();
@@ -1475,7 +1475,7 @@ impl App {
                 ctx.data_mut(|d| d.insert_temp(egui::Id::new("tabs_scroll_focus"), true));
             } else if up {
                 self.nav_rail.menu_bar_focus = false;
-                self.enter_top_bar(ctx, TopBarRow::Row1, Focus::Tabs);
+                self.enter_top_bar(ctx, TopBarRow::Row1, Focus::Tabs, true);
             }
             return;
         }
@@ -1497,7 +1497,7 @@ impl App {
                     if has_menus {
                         self.nav_rail.menu_bar_focus = true;
                     } else {
-                        self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Tabs);
+                        self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Tabs, true);
                     }
                     return;
                 }
@@ -1524,7 +1524,7 @@ impl App {
                     if has_menus {
                         self.nav_rail.menu_bar_focus = true;
                     } else {
-                        self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Tabs);
+                        self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Tabs, true);
                     }
                     return;
                 }

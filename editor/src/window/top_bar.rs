@@ -3,6 +3,36 @@
 use crate::*;
 
 impl App {
+    /// Register an enabled interactive TopBar control in visual left-to-right order, paint its focus ring strictly
+    /// from the authoritative `(tb.row, tb.idx)` slot while roving top-bar focus is active (never stray `has_focus()`),
+    /// and return `true` when fallback `Enter`/`Space` activation fired for this slot before `egui` focus settled.
+    pub(crate) fn register_top_bar_slot(&self, ui: &egui::Ui, row: TopBarRow, resp: &egui::Response) -> bool {
+        let slot_idx = match row {
+            TopBarRow::Row1 => {
+                let mut v = self.top_row1_ids.borrow_mut();
+                let i = v.len();
+                v.push(resp.id);
+                i
+            }
+            TopBarRow::Row2 => {
+                let mut v = self.top_row2_ids.borrow_mut();
+                let i = v.len();
+                v.push(resp.id);
+                i
+            }
+        };
+        let active = !self.modal_open()
+            && !self.any_popup_or_menu_open(ui.ctx())
+            && self.top_bar_focus.is_some_and(|tb| tb.row == row && tb.idx == slot_idx);
+        if active {
+            ui.ctx().data_mut(|d| d.insert_temp::<Option<egui::Id>>(egui::Id::new("camset_active_top_bar_id"), Some(resp.id)));
+            if resp.id != egui::Id::new(SEARCH_ID) {
+                paint_focus_ring(ui, resp);
+            }
+        }
+        self.top_bar_activate_id.get() == Some(resp.id) && active
+    }
+
     /// File name, save date and firmware badge of the opened file. Returns the file's layout when
     /// its Describe for support… was clicked.
     fn file_badge(&mut self, ui: &mut egui::Ui) -> Option<String> {
@@ -25,27 +55,42 @@ impl App {
         let show_edit_draft = self.offers_edit_draft(d);
         let show_draft_on = !self.expert_unlock_edits() && self.draft_unlocked_for_doc(d);
 
+        enum BadgeAct {
+            OpenWith,
+            EditDraft,
+            EditAnyway,
+            Describe,
+        }
+        let mut badge_slots: Vec<(egui::Response, BadgeAct)> = Vec::new();
+        let mut open_draft_unlock = false;
+        let mut open_unchecked = false;
+        let mut export_clicked = false;
         let chosen;
         let msg = if is_rtl {
-            chosen = self.open_with_menu(ui);
-            if show_edit_draft
-                && ui.small_button("Edit draft anyway…")
-                    .on_hover_text("Unlock draft definition settings for editing outside Expert mode; edits are flagged as not checked")
-                    .clicked()
-            {
-                self.draft_unlock_src = Src::A;
-                self.show_draft_unlock = true;
+            let (ow_choice, ow_resp) = self.open_with_menu(ui);
+            chosen = ow_choice;
+            if let Some(r) = ow_resp {
+                badge_slots.push((r, BadgeAct::OpenWith));
+            }
+            if show_edit_draft {
+                let r = ui.small_button("Edit draft anyway…")
+                    .on_hover_text("Unlock draft definition settings for editing outside Expert mode; edits are flagged as not checked");
+                if r.clicked() { open_draft_unlock = true; }
+                badge_slots.push((r, BadgeAct::EditDraft));
             } else if show_draft_on {
                 ui.label(RichText::new("⚠ draft: editing on").small().color(tone::caution(ui.visuals())))
                     .on_hover_text("Draft settings unlocked for editing; unverified edits are flagged as not checked before saving or writing");
             }
-            if show_edit_anyway
-                && ui.small_button("Edit anyway…").on_hover_text("Change the settings this firmware keeps where the editor expects them; the others stay locked").clicked()
-            {
-                self.unchecked_src = Src::A;
-                self.show_unchecked = true;
+            if show_edit_anyway {
+                let r = ui.small_button("Edit anyway…").on_hover_text("Change the settings this firmware keeps where the editor expects them; the others stay locked");
+                if r.clicked() { open_unchecked = true; }
+                badge_slots.push((r, BadgeAct::EditAnyway));
             }
-            let m = self.firmware_badge(ui, &d.edited, &d.signature, d.unchecked_ok);
+            let mut desc_resp = None;
+            let m = self.firmware_badge_inner(ui, &d.edited, &d.signature, d.unchecked_ok, Some(&mut desc_resp));
+            if let Some(r) = desc_resp {
+                badge_slots.push((r, BadgeAct::Describe));
+            }
             if let Some(chip) = &model_chip {
                 ui.label(RichText::new(chip).small().color(tone::weak(ui.visuals()))).on_hover_text(&src_tip);
             }
@@ -56,40 +101,76 @@ impl App {
             if let Some(chip) = &model_chip {
                 ui.label(RichText::new(chip).small().color(tone::weak(ui.visuals()))).on_hover_text(&src_tip);
             }
-            let m = self.firmware_badge(ui, &d.edited, &d.signature, d.unchecked_ok);
-            if show_edit_anyway
-                && ui.small_button("Edit anyway…").on_hover_text("Change the settings this firmware keeps where the editor expects them; the others stay locked").clicked()
-            {
-                self.unchecked_src = Src::A;
-                self.show_unchecked = true;
+            let mut desc_resp = None;
+            let m = self.firmware_badge_inner(ui, &d.edited, &d.signature, d.unchecked_ok, Some(&mut desc_resp));
+            if let Some(r) = desc_resp {
+                badge_slots.push((r, BadgeAct::Describe));
             }
-            if show_edit_draft
-                && ui.small_button("Edit draft anyway…")
-                    .on_hover_text("Unlock draft definition settings for editing outside Expert mode; edits are flagged as not checked")
-                    .clicked()
-            {
-                self.draft_unlock_src = Src::A;
-                self.show_draft_unlock = true;
+            if show_edit_anyway {
+                let r = ui.small_button("Edit anyway…").on_hover_text("Change the settings this firmware keeps where the editor expects them; the others stay locked");
+                if r.clicked() { open_unchecked = true; }
+                badge_slots.push((r, BadgeAct::EditAnyway));
+            }
+            if show_edit_draft {
+                let r = ui.small_button("Edit draft anyway…")
+                    .on_hover_text("Unlock draft definition settings for editing outside Expert mode; edits are flagged as not checked");
+                if r.clicked() { open_draft_unlock = true; }
+                badge_slots.push((r, BadgeAct::EditDraft));
             } else if show_draft_on {
                 ui.label(RichText::new("⚠ draft: editing on").small().color(tone::caution(ui.visuals())))
                     .on_hover_text("Draft settings unlocked for editing; unverified edits are flagged as not checked before saving or writing");
             }
-            chosen = self.open_with_menu(ui);
+            let (ow_choice, ow_resp) = self.open_with_menu(ui);
+            chosen = ow_choice;
+            if let Some(r) = ow_resp {
+                badge_slots.push((r, BadgeAct::OpenWith));
+            }
             m
         };
+        if is_rtl {
+            badge_slots.reverse();
+        }
+        for (resp, act) in badge_slots {
+            let kbd_act = self.register_top_bar_slot(ui, TopBarRow::Row2, &resp);
+            if kbd_act {
+                match act {
+                    BadgeAct::OpenWith => crate::window::widgets::request_open_menu_trigger(ui.ctx(), resp.id),
+                    BadgeAct::EditDraft => open_draft_unlock = true,
+                    BadgeAct::EditAnyway => open_unchecked = true,
+                    BadgeAct::Describe => export_clicked = true,
+                }
+            }
+        }
+        let layout_out = if msg.is_some() {
+            msg
+        } else if export_clicked {
+            Some(Self::layout_json(&d.edited))
+        } else {
+            None
+        };
+        if open_unchecked {
+            self.unchecked_src = Src::A;
+            self.show_unchecked = true;
+        }
+        if open_draft_unlock {
+            self.draft_unlock_src = Src::A;
+            self.show_draft_unlock = true;
+        }
         if let Some(choice) = chosen {
             self.override_definition(choice);
         }
-        msg
+        layout_out
     }
 
     /// Expert mode: "Open with…" beside the file name, every definition found, and the one the file's header picks.
-    /// The choice, when one was made (`override_definition` carries it out).
-    fn open_with_menu(&self, ui: &mut egui::Ui) -> Option<Option<Origin>> {
-        let d = self.doc.as_ref().filter(|_| self.expert_tech_details())?;
+    /// The choice, when one was made (`override_definition` carries it out), and its trigger response.
+    fn open_with_menu(&self, ui: &mut egui::Ui) -> (Option<Option<Origin>>, Option<egui::Response>) {
+        let Some(d) = self.doc.as_ref().filter(|_| self.expert_tech_details()) else {
+            return (None, None);
+        };
         let mut pick = None;
         let title = if d.override_def.is_some() { "⚙ Open with… (chosen by hand)" } else { "Open with…" };
-        focused_menu_button(ui, title, |ui| {
+        let resp = focused_menu_button(ui, title, |ui| {
             let menu_id = ui.layer_id().id;
             ui.label(RichText::new("Read this file with another camera definition: the names shown become that definition's. Editing still needs a checked layout or Edit anyway, and a save or a write says which definition was used.").small().color(tone::weak(ui.visuals())));
             let first_r = ui.add_enabled(d.override_def.is_some(), egui::Button::new("The definition its header picks"));
@@ -110,19 +191,37 @@ impl App {
                 }
             }
         }).response.on_hover_text("Expert mode: read this file with another camera definition");
-        pick
+        (pick, Some(resp))
     }
 
     /// Model, save date, and whether the file's record layout matches a verified firmware.
     /// Returns the file's layout (`layout_json`) when its Describe for support… was clicked.
     pub(crate) fn firmware_badge(&self, ui: &mut egui::Ui, c: &CamSet, signature: &str, unchecked_ok: bool) -> Option<String> {
+        self.firmware_badge_inner(ui, c, signature, unchecked_ok, None)
+    }
+
+    fn firmware_badge_inner(
+        &self,
+        ui: &mut egui::Ui,
+        c: &CamSet,
+        signature: &str,
+        unchecked_ok: bool,
+        mut describe_resp_out: Option<&mut Option<egui::Response>>,
+    ) -> Option<String> {
         let is_rtl = ui.layout().prefer_right_to_left();
         let unknown = self.schema.layout(signature).filter(|_| self.schema.camera.knows(c) && c.checksums_ok()).is_none();
         let mut export_clicked = false;
 
-        let render_export = |ui: &mut egui::Ui| -> bool {
-            unknown
-                && ui.small_button("Describe for support…").on_hover_text("Save a description of how this file is laid out, without any settings values, so support for this firmware can be added").clicked()
+        let mut render_export = |ui: &mut egui::Ui| -> bool {
+            if !unknown {
+                return false;
+            }
+            let r = ui.small_button("Describe for support…").on_hover_text("Save a description of how this file is laid out, without any settings values, so support for this firmware can be added");
+            let clicked = r.clicked();
+            if let Some(slot) = describe_resp_out.as_deref_mut() {
+                *slot = Some(r);
+            }
+            clicked
         };
 
         if is_rtl && render_export(ui) {
@@ -237,11 +336,12 @@ impl App {
                 .inner
                 .on_hover_text(&edit_tip)
                 .on_disabled_hover_text(&edit_tip);
-            if edit_allowed { self.top_row1_ids.borrow_mut().push(edit_resp.id); }
-            if edit_resp.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &edit_resp); }
-            if edit_resp.clicked() {
+            let edit_kbd = edit_allowed && self.register_top_bar_slot(ui, TopBarRow::Row1, &edit_resp);
+            if edit_resp.clicked() || edit_kbd {
                 edit_resp.surrender_focus();
                 self.top_bar_focus = None;
+                self.top_bar_locked_id.set(None);
+                self.top_bar_activate_id.set(None);
                 self.mode = Mode::Edit;
                 if self.view == View::Main && self.doc.is_some() {
                     self.focus = Focus::Items;
@@ -250,11 +350,12 @@ impl App {
             }
             let cmp_resp = toolbar_toggle_button(ui, self.mode == Mode::Compare, RichText::new("Compare").strong(), Some(egui::vec2(76.0, 26.0)))
                 .on_hover_text("Compare settings side by side (files A, B, Base, live vs memories, or shooting modes)");
-            self.top_row1_ids.borrow_mut().push(cmp_resp.id);
-            if cmp_resp.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &cmp_resp); }
-            if cmp_resp.clicked() {
+            let cmp_kbd = self.register_top_bar_slot(ui, TopBarRow::Row1, &cmp_resp);
+            if cmp_resp.clicked() || cmp_kbd {
                 cmp_resp.surrender_focus();
                 self.top_bar_focus = None;
+                self.top_bar_locked_id.set(None);
+                self.top_bar_activate_id.set(None);
                 self.mode = Mode::Compare;
             }
             self.top_mode_ids.set([Some(edit_resp.id), Some(cmp_resp.id)]);
@@ -270,9 +371,8 @@ impl App {
                     if ftp_active {
                         let tip = format!("Choose an encryption password and save as an encrypted FTPSET.DAT file ({})", format_shortcut(&ctx, &KEY_SAVE));
                         let r = ui.button("Save").on_hover_text(tip);
-                        self.top_row1_ids.borrow_mut().push(r.id);
-                        if r.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &r); }
-                        if r.clicked() {
+                        let kbd_act = self.register_top_bar_slot(ui, TopBarRow::Row1, &r);
+                        if r.clicked() || kbd_act {
                             self.open_ftp_save_prompt();
                         }
                     } else if has_doc {
@@ -289,9 +389,8 @@ impl App {
                             "No unsaved edits to save (use File > Save As… to save a copy under a new name)".into()
                         };
                         let r = ui.add_enabled(can_save, egui::Button::new("Save")).on_hover_text(save_tip).on_disabled_hover_text(disabled_save_tip);
-                        if can_save { self.top_row1_ids.borrow_mut().push(r.id); }
-                        if r.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &r); }
-                        if r.clicked() {
+                        let kbd_act = can_save && self.register_top_bar_slot(ui, TopBarRow::Row1, &r);
+                        if r.clicked() || kbd_act {
                             self.save_for(Src::A, ui.ctx());
                         }
                     }
@@ -300,15 +399,13 @@ impl App {
                     if has_doc {
                         ui.separator();
                         let ur = ui.add_enabled(!self.undo.is_empty(), egui::Button::new("↺ Undo")).on_hover_text(format!("Undo the last edit ({})", format_shortcut(&ctx, &KEY_UNDO)));
-                        if !self.undo.is_empty() { self.top_row1_ids.borrow_mut().push(ur.id); }
-                        if ur.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &ur); }
-                        if ur.clicked() {
+                        let u_kbd = !self.undo.is_empty() && self.register_top_bar_slot(ui, TopBarRow::Row1, &ur);
+                        if ur.clicked() || u_kbd {
                             self.undo();
                         }
                         let rr = ui.add_enabled(!self.redo.is_empty(), egui::Button::new("↻ Redo")).on_hover_text(format!("Redo ({})", format_shortcut(&ctx, &KEY_REDO)));
-                        if !self.redo.is_empty() { self.top_row1_ids.borrow_mut().push(rr.id); }
-                        if rr.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &rr); }
-                        if rr.clicked() {
+                        let r_kbd = !self.redo.is_empty() && self.register_top_bar_slot(ui, TopBarRow::Row1, &rr);
+                        if rr.clicked() || r_kbd {
                             self.redo();
                         }
                     }
@@ -340,16 +437,14 @@ impl App {
                     };
                     let dot_color = if helper { dot_color } else { ui.visuals().text_color() };
                     let cr = ui.add(egui::Button::new(RichText::new(cam_btn_text).color(dot_color))).on_hover_text(cam_tooltip);
-                    self.top_row1_ids.borrow_mut().push(cr.id);
-                    if cr.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &cr); }
-                    if cr.clicked() {
+                    let c_kbd = self.register_top_bar_slot(ui, TopBarRow::Row1, &cr);
+                    if cr.clicked() || c_kbd {
                         self.link_ui.show_connect = true;
                     }
                     if helper {
                         let rr = ui.add_enabled(!busy, egui::Button::new("⬇ Read")).on_hover_text(self.read_tip(&format!("; {}", format_shortcut(&ctx, &KEY_READ))));
-                        if !busy { self.top_row1_ids.borrow_mut().push(rr.id); }
-                        if rr.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &rr); }
-                        if rr.clicked() {
+                        let r_kbd = !busy && self.register_top_bar_slot(ui, TopBarRow::Row1, &rr);
+                        if rr.clicked() || r_kbd {
                             self.start_camera_job(None);
                         }
                     }
@@ -361,9 +456,8 @@ impl App {
                         let wr = ui.add_enabled(wr_ok, egui::Button::new(write_label))
                             .on_hover_text("Write this file to the camera: the camera is read first, then the Write window lists what changes before anything is written. The camera restarts")
                             .on_disabled_hover_text(blocked.unwrap_or_default());
-                        if wr_ok { self.top_row1_ids.borrow_mut().push(wr.id); }
-                        if wr.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &wr); }
-                        if wr.clicked() {
+                        let w_kbd = wr_ok && self.register_top_bar_slot(ui, TopBarRow::Row1, &wr);
+                        if wr.clicked() || w_kbd {
                             self.send_to_camera();
                         }
                     }
@@ -380,16 +474,14 @@ impl App {
                         let ctx = ui.ctx().clone();
                         let can_u = !self.undo.is_empty();
                         let u_r = ui.add_enabled(can_u, egui::Button::new("↺ Undo")).on_hover_text(format!("Undo the last edit across A or B ({})", format_shortcut(&ctx, &KEY_UNDO)));
-                        if can_u { self.top_row1_ids.borrow_mut().push(u_r.id); }
-                        if u_r.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &u_r); }
-                        if u_r.clicked() {
+                        let u_kbd = can_u && self.register_top_bar_slot(ui, TopBarRow::Row1, &u_r);
+                        if u_r.clicked() || u_kbd {
                             self.undo();
                         }
                         let can_r = !self.redo.is_empty();
                         let r_r = ui.add_enabled(can_r, egui::Button::new("↻ Redo")).on_hover_text(format!("Redo ({})", format_shortcut(&ctx, &KEY_REDO)));
-                        if can_r { self.top_row1_ids.borrow_mut().push(r_r.id); }
-                        if r_r.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &r_r); }
-                        if r_r.clicked() {
+                        let r_kbd = can_r && self.register_top_bar_slot(ui, TopBarRow::Row1, &r_r);
+                        if r_r.clicked() || r_kbd {
                             self.redo();
                         }
                     }
@@ -410,9 +502,8 @@ impl App {
             // Right-aligned on Row 1: Settings button
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let sr = ui.button("⚙ Settings").on_hover_text(format!("Theme, text size, camera connection, backups, keyboard shortcuts and more ({})", format_shortcut(ui.ctx(), &KEY_SETTINGS)));
-                self.top_row1_ids.borrow_mut().push(sr.id);
-                if sr.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &sr); }
-                if sr.clicked() {
+                let s_kbd = self.register_top_bar_slot(ui, TopBarRow::Row1, &sr);
+                if sr.clicked() || s_kbd {
                     self.show_settings = !self.show_settings;
                 }
             });
@@ -439,9 +530,8 @@ impl App {
                     let lbl = self.schema.camera.target_name(s);
                     let tip = self.section_tooltip(s);
                     let r = toolbar_toggle_button(ui, self.target == s, lbl, None).on_hover_text(tip);
-                    self.top_row2_ids.borrow_mut().push(r.id);
-                    if r.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &r); }
-                    if r.clicked() {
+                    let kbd_act = self.register_top_bar_slot(ui, TopBarRow::Row2, &r);
+                    if r.clicked() || kbd_act {
                         self.target = s;
                     }
                 }
@@ -477,29 +567,40 @@ impl App {
                                 }
                             });
                         });
-                    named(r.response, "Other memories to edit").on_hover_text(combo_tip);
+                    let cb_resp = named(r.response, "Other memories to edit").on_hover_text(combo_tip);
+                    let _ = self.register_top_bar_slot(ui, TopBarRow::Row2, &cb_resp);
                 }
                 ui.separator();
                 let search_w = (ui.available_width() - 480.0).clamp(150.0, 260.0);
                 let resp = named(ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::new(SEARCH_ID)).hint_text(RichText::new("🔍 Search settings, groups or values").color(tone::weak(ui.visuals()))).desired_width(search_w)), "Search settings, groups or values");
-                self.top_row2_ids.borrow_mut().push(resp.id);
+                let _ = self.register_top_bar_slot(ui, TopBarRow::Row2, &resp);
                 // the pages that filter their own rows keep the search on them
                 if resp.changed() && !self.search.trim().is_empty() && !matches!(self.view, View::Records | View::Unmapped | View::Memories) {
                     self.view = View::Search;
                 }
-                if self.mode == Mode::Edit && self.doc.is_some() && !self.search.trim().is_empty() && !matches!(self.view, View::Search | View::Memories | View::Records | View::Unmapped) && ui.button("← Back to search").on_hover_text("Return to your active search results").clicked() {
-                    self.view = View::Search;
-                    self.focus = Focus::Items;
+                if self.mode == Mode::Edit && self.doc.is_some() && !self.search.trim().is_empty() && !matches!(self.view, View::Search | View::Memories | View::Records | View::Unmapped) {
+                    let back_r = ui.button("← Back to search").on_hover_text("Return to your active search results");
+                    let back_kbd = self.register_top_bar_slot(ui, TopBarRow::Row2, &back_r);
+                    if back_r.clicked() || back_kbd {
+                        self.view = View::Search;
+                        self.focus = Focus::Items;
+                    }
                 }
-                if !self.search.is_empty() && named(ui.small_button("✖"), "Clear the search").on_hover_text("Clear the search").clicked() {
-                    self.search.clear();
-                    if self.view == View::Search {
-                        self.view = View::Main;
+                if !self.search.is_empty() {
+                    let clr_r = named(ui.small_button("✖"), "Clear the search").on_hover_text("Clear the search");
+                    let clr_kbd = self.register_top_bar_slot(ui, TopBarRow::Row2, &clr_r);
+                    if clr_r.clicked() || clr_kbd {
+                        self.search.clear();
+                        if self.view == View::Search {
+                            self.view = View::Main;
+                        }
                     }
                 }
                 let oc_r = ui.checkbox(&mut self.only_changed, "Only edited");
-                self.top_row2_ids.borrow_mut().push(oc_r.id);
-                if oc_r.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &oc_r); }
+                let oc_kbd = self.register_top_bar_slot(ui, TopBarRow::Row2, &oc_r);
+                if oc_kbd {
+                    self.only_changed = !self.only_changed;
+                }
 
                 if row2_narrow {
                     defer_file_badge = true;
@@ -523,18 +624,16 @@ impl App {
                 if self.doc.is_some() && self.compare.is_some() {
                     let sw_r = ui.button("⇄ Swap A ↔ B")
                         .on_hover_text(format!("Swap File A and File B in place ({}; keeps unsaved edits on both files)", format_shortcut(&ctx, &KEY_SWAP)));
-                    self.top_row2_ids.borrow_mut().push(sw_r.id);
-                    if sw_r.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &sw_r); }
-                    if sw_r.clicked() {
+                    let sw_kbd = self.register_top_bar_slot(ui, TopBarRow::Row2, &sw_r);
+                    if sw_r.clicked() || sw_kbd {
                         self.swap_a_b();
                     }
                     ui.separator();
                 } else if self.doc.is_none() && self.compare.is_some() {
                     let mv_r = ui.button("Move B → A")
                         .on_hover_text("Move File B into File A so you can edit it in Edit mode");
-                    self.top_row2_ids.borrow_mut().push(mv_r.id);
-                    if mv_r.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &mv_r); }
-                    if mv_r.clicked() {
+                    let mv_kbd = self.register_top_bar_slot(ui, TopBarRow::Row2, &mv_r);
+                    if mv_r.clicked() || mv_kbd {
                         self.swap_a_b();
                     }
                     ui.separator();
@@ -542,9 +641,8 @@ impl App {
                 if self.can_save_for(Src::A) && self.can_save_for(Src::B) {
                     let sa_r = ui.button("Save All")
                         .on_hover_text(format!("Save both File A and File B ({})", format_shortcut(&ctx, &KEY_SAVE_ALL)));
-                    self.top_row2_ids.borrow_mut().push(sa_r.id);
-                    if sa_r.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &sa_r); }
-                    if sa_r.clicked() {
+                    let sa_kbd = self.register_top_bar_slot(ui, TopBarRow::Row2, &sa_r);
+                    if sa_r.clicked() || sa_kbd {
                         self.save_all(&ctx);
                     }
                     ui.separator();
@@ -558,7 +656,7 @@ impl App {
                 }
                 // which settings are compared is the Menu's on the left (`compare_side_bar`), as in Edit
                 let s_resp = named(ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::new(SEARCH_ID)).hint_text(RichText::new("🔍 Search settings or values").color(tone::weak(ui.visuals()))).desired_width(220.0)), "Search settings or values");
-                self.top_row2_ids.borrow_mut().push(s_resp.id);
+                let _ = self.register_top_bar_slot(ui, TopBarRow::Row2, &s_resp);
                 ui.separator();
                 let cur_filter = self.diff_filter();
                 let mut picked_filter = None;
@@ -570,9 +668,8 @@ impl App {
                         (DiffFilter::Same, "Same", "Show only settings that match across columns"),
                     ] {
                         let fr = toolbar_toggle_button(ui, cur_filter == f, lbl, None).on_hover_text(tip);
-                        self.top_row2_ids.borrow_mut().push(fr.id);
-                        if fr.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &fr); }
-                        if fr.clicked() {
+                        let f_kbd = self.register_top_bar_slot(ui, TopBarRow::Row2, &fr);
+                        if fr.clicked() || f_kbd {
                             picked_filter = Some(f);
                         }
                     }
@@ -585,17 +682,20 @@ impl App {
                     }
                 }
                 let raw_r = ui.checkbox(&mut self.show_raw, "Show raw values");
-                self.top_row2_ids.borrow_mut().push(raw_r.id);
-                if raw_r.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &raw_r); }
-                if raw_r.changed() {
+                let raw_kbd = self.register_top_bar_slot(ui, TopBarRow::Row2, &raw_r);
+                if raw_kbd {
+                    self.show_raw = !self.show_raw;
+                }
+                if raw_r.changed() || raw_kbd {
                     self.prefs.show_raw = self.show_raw;
                     self.prefs.save();
                 }
                 if self.expert_record_pages() {
                     let rm_r = ui.checkbox(&mut self.cmp_mem.compare_records, "Record map")
                         .on_hover_text("Every record in file order, mapped or not, so unmapped records can be compared next to their neighbours");
-                    self.top_row2_ids.borrow_mut().push(rm_r.id);
-                    if rm_r.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &rm_r); }
+                    if self.register_top_bar_slot(ui, TopBarRow::Row2, &rm_r) {
+                        self.cmp_mem.compare_records = !self.cmp_mem.compare_records;
+                    }
                 }
             }
         };
@@ -828,7 +928,9 @@ impl App {
                 ui.close_menu();
             }
         }).response.on_hover_text("Expand or collapse menus and quick display options");
-        self.top_row1_ids.borrow_mut().push(vm.id);
+        if self.register_top_bar_slot(ui, TopBarRow::Row1, &vm) {
+            crate::window::widgets::request_open_menu_trigger(ui.ctx(), vm.id);
+        }
     }
 
     fn file_menu(&mut self, ui: &mut egui::Ui, can_save: bool, can_save_as: bool, has_edits: bool) {
@@ -999,8 +1101,9 @@ impl App {
                 ui.close_menu();
             }
         });
-        self.top_row1_ids.borrow_mut().push(fm.response.id);
-        if fm.response.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &fm.response); }
+        if self.register_top_bar_slot(ui, TopBarRow::Row1, &fm.response) {
+            crate::window::widgets::request_open_menu_trigger(ui.ctx(), fm.response.id);
+        }
         if let Some(p) = open { self.open(p); }
         if let Some((m, fw)) = pick_sample { self.open_sample_camera(&m, &fw); }
     }
@@ -1104,8 +1207,9 @@ impl App {
                 ui.close_menu();
             }
         });
-        self.top_row1_ids.borrow_mut().push(cm.response.id);
-        if cm.response.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &cm.response); }
+        if self.register_top_bar_slot(ui, TopBarRow::Row1, &cm.response) {
+            crate::window::widgets::request_open_menu_trigger(ui.ctx(), cm.response.id);
+        }
     }
 
     fn compare_base_menu(&mut self, ui: &mut egui::Ui, layout_out: &mut Option<String>) {
@@ -1126,8 +1230,9 @@ impl App {
                 ui.close_menu();
             }
         });
-        self.top_row1_ids.borrow_mut().push(bm.response.id);
-        if bm.response.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &bm.response); }
+        if self.register_top_bar_slot(ui, TopBarRow::Row1, &bm.response) {
+            crate::window::widgets::request_open_menu_trigger(ui.ctx(), bm.response.id);
+        }
         if let Some(p) = recent { self.open_base(p); }
         if let Some((_, c)) = &self.base {
             let base_name = self.display_name_for(Src::Base);
@@ -1223,8 +1328,9 @@ impl App {
                 ui.close_menu();
             }
         });
-        self.top_row1_ids.borrow_mut().push(sm.response.id);
-        if sm.response.has_focus() && self.top_bar_focus.is_some() { paint_focus_ring(ui, &sm.response); }
+        if self.register_top_bar_slot(ui, TopBarRow::Row1, &sm.response) {
+            crate::window::widgets::request_open_menu_trigger(ui.ctx(), sm.response.id);
+        }
         if let Some(p) = recent {
             if src == Src::A { self.open(p); } else { self.open_compare(p); }
         }

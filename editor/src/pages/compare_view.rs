@@ -1019,7 +1019,9 @@ impl App {
             self.cmp_mem.from_compare = None;
             return;
         }
-        if ui.button("← Back to Compare").on_hover_text("Return to Compare, on the row this setting was opened from").clicked() {
+        let r = ui.button("← Back to Compare").on_hover_text("Return to Compare, on the row this setting was opened from");
+        let kbd_act = self.register_top_bar_slot(ui, TopBarRow::Row2, &r);
+        if r.clicked() || kbd_act {
             self.back_to_compare();
         }
         ui.separator();

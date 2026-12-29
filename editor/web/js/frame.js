@@ -2537,8 +2537,9 @@ function initWebRail() {
       webGroupsHoverIn = setTimeout(() => {
         const prev = document.activeElement;
         webGroupsSetHoverOpen(true);
+        const keepFocus = prev && ((prev.closest && prev.closest("#top")) || (typeof textBox === "function" && textBox(prev)));
         const cur = grp.querySelector('.gi button[aria-current="true"]:not(:disabled), .gi button[aria-current="page"]:not(:disabled), .gi button.on:not(:disabled), .gi button:not(:disabled)');
-        if (cur && !grp.contains(prev)) {
+        if (!keepFocus && cur && !grp.contains(prev)) {
           webGroupsHoverPrevFocus = (prev && prev !== document.body && prev !== document.documentElement && document.contains(prev)) ? prev : null;
           cur.focus({ preventScroll: true });
         }
@@ -2640,8 +2641,9 @@ function initWebRail() {
     webRailHoverIn = setTimeout(() => {
       const prev = document.activeElement;
       webRailSetHoverOpen(true);
+      const keepFocus = prev && ((prev.closest && prev.closest("#top")) || (typeof textBox === "function" && textBox(prev)));
       const cur = side.querySelector('.mi button[aria-current="page"]:not(:disabled), .mi button[aria-current="true"]:not(:disabled), .mi button.on:not(:disabled), .mi button:not(:disabled)');
-      if (cur && !side.contains(prev)) {
+      if (!keepFocus && cur && !side.contains(prev)) {
         webRailHoverPrevFocus = (prev && prev !== document.body && prev !== document.documentElement && document.contains(prev)) ? prev : null;
         cur.focus({ preventScroll: true });
       }

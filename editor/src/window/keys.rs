@@ -211,7 +211,7 @@ impl App {
             || self.cmp_mem.cmp_picker_id.get().is_some_and(|id| ctx.memory(|m| m.is_popup_open(id)))
     }
 
-    pub(crate) fn enter_top_bar(&mut self, ctx: &egui::Context, row: TopBarRow, return_focus: Focus) {
+    pub(crate) fn enter_top_bar(&mut self, ctx: &egui::Context, row: TopBarRow, return_focus: Focus, via_arrow: bool) {
         let r1_empty = self.top_row1_ids.borrow().is_empty();
         let r2_empty = self.top_row2_ids.borrow().is_empty();
         let target_row = match row {
@@ -222,8 +222,15 @@ impl App {
             _ => return,
         };
         self.top_bar_focus = Some(TopBarFocusState { row: target_row, idx: 0, return_focus, applied: false });
+        self.top_bar_locked_id.set(None);
+        self.top_bar_activate_id.set(None);
         self.nav_rail.menu_bar_focus = false;
-        self.focus_top_bar_slot(ctx);
+        let arrow_now = via_arrow || ctx.input(|i| {
+            [egui::Key::ArrowUp, egui::Key::ArrowDown, egui::Key::ArrowLeft, egui::Key::ArrowRight]
+                .iter()
+                .any(|&k| i.key_pressed(k))
+        });
+        self.apply_or_defer_top_bar_egui_focus(ctx, arrow_now);
     }
 
     pub(crate) fn exit_top_bar(&mut self, ctx: &egui::Context) {
@@ -235,23 +242,81 @@ impl App {
             });
             self.focus = tb.return_focus;
         }
+        self.top_bar_locked_id.set(None);
+        self.top_bar_activate_id.set(None);
         self.nav_rail.menu_bar_focus = false;
     }
 
-    fn focus_top_bar_slot(&mut self, ctx: &egui::Context) {
+    pub(crate) fn sync_top_bar_focus_after_ui(&mut self, _ctx: &egui::Context) {
+        self.top_bar_activate_id.set(None);
+        if let Some(mut tb) = self.top_bar_focus {
+            let len = match tb.row {
+                TopBarRow::Row1 => self.top_row1_ids.borrow().len(),
+                TopBarRow::Row2 => self.top_row2_ids.borrow().len(),
+            };
+            if len > 0 && tb.idx >= len {
+                tb.idx = len - 1;
+                self.top_bar_focus = Some(tb);
+            }
+        }
+    }
+
+    fn apply_or_defer_top_bar_egui_focus(&mut self, ctx: &egui::Context, arrow_unlocked_this_frame: bool) {
+        const TOP_BAR_LOCK_FILTER: egui::EventFilter = egui::EventFilter {
+            tab: false,
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            escape: true,
+        };
         let Some(mut tb) = self.top_bar_focus else { return };
         let ids = match tb.row {
             TopBarRow::Row1 => self.top_row1_ids.borrow().clone(),
             TopBarRow::Row2 => self.top_row2_ids.borrow().clone(),
         };
         if ids.is_empty() {
+            ctx.request_repaint();
             return;
         }
         tb.idx = tb.idx.min(ids.len() - 1);
-        let id = ids[tb.idx];
+        let target_id = ids[tb.idx];
         tb.applied = true;
         self.top_bar_focus = Some(tb);
-        ctx.memory_mut(|m| m.request_focus(id));
+        let search_id = egui::Id::new(SEARCH_ID);
+        if target_id == search_id {
+            ctx.memory_mut(|m| m.request_focus(search_id));
+            self.top_bar_locked_id.set(None);
+            if arrow_unlocked_this_frame {
+                ctx.request_repaint();
+            }
+            return;
+        }
+        if arrow_unlocked_this_frame {
+            // `egui::Memory::begin_pass` already armed `focus_direction` from an unlocked arrow key;
+            // surrender widget focus so `end_pass` is a no-op, then request & lock `target_id` next frame.
+            ctx.memory_mut(|m| {
+                if let Some(f) = m.focused() {
+                    m.surrender_focus(f);
+                }
+            });
+            self.top_bar_locked_id.set(None);
+            ctx.request_repaint();
+            return;
+        }
+        let (cur_focused, had_last) = ctx.memory(|m| (m.focused(), m.had_focus_last_frame(target_id)));
+        if cur_focused != Some(target_id) {
+            ctx.memory_mut(|m| m.request_focus(target_id));
+            self.top_bar_locked_id.set(None);
+            ctx.request_repaint();
+        } else if had_last {
+            ctx.memory_mut(|m| m.set_focus_lock_filter(target_id, TOP_BAR_LOCK_FILTER));
+            self.top_bar_locked_id.set(Some(target_id));
+        } else {
+            ctx.request_repaint();
+        }
+    }
+
+    fn focus_top_bar_slot(&mut self, ctx: &egui::Context) {
+        self.apply_or_defer_top_bar_egui_focus(ctx, false);
     }
 
     /// Handle roving toolbar navigation when `self.top_bar_focus` is active (`ArrowLeft`/`ArrowRight`,
@@ -261,32 +326,26 @@ impl App {
         if self.any_popup_or_menu_open(ctx) {
             return true;
         }
+        let cur_focused = ctx.memory(|m| m.focused());
+        let was_locked = cur_focused.is_some() && self.top_bar_locked_id.get() == cur_focused;
+        let any_arrow_raw = ctx.input(|i| {
+            [egui::Key::ArrowLeft, egui::Key::ArrowRight, egui::Key::ArrowUp, egui::Key::ArrowDown]
+                .iter()
+                .any(|&k| i.key_pressed(k))
+        });
+        let arrow_unlocked = any_arrow_raw && !was_locked;
         let ids_now = match tb.row {
             TopBarRow::Row1 => self.top_row1_ids.borrow().clone(),
             TopBarRow::Row2 => self.top_row2_ids.borrow().clone(),
         };
         let focused_id = ids_now.get(tb.idx).copied();
-        let search_focused = ctx.memory(|m| m.focused()) == Some(egui::Id::new(SEARCH_ID));
-        if let Some(fid) = focused_id {
-            if !search_focused {
-                ctx.memory_mut(|m| {
-                    m.set_focus_lock_filter(
-                        fid,
-                        egui::EventFilter {
-                            tab: false,
-                            horizontal_arrows: true,
-                            vertical_arrows: true,
-                            escape: true,
-                        },
-                    );
-                });
-            }
-        }
+        let search_id = egui::Id::new(SEARCH_ID);
+        let search_focused = cur_focused == Some(search_id);
         let [esc] = take_plain_keys(ctx, [egui::Key::Escape]);
         if esc {
             if search_focused && !self.search.is_empty() {
                 self.search.clear();
-                ctx.memory_mut(|m| m.surrender_focus(egui::Id::new(SEARCH_ID)));
+                ctx.memory_mut(|m| m.surrender_focus(search_id));
                 if self.view == View::Search {
                     self.view = View::Main;
                 }
@@ -300,7 +359,7 @@ impl App {
                 tb.row = TopBarRow::Row1;
                 tb.idx = 0;
                 self.top_bar_focus = Some(tb);
-                self.focus_top_bar_slot(ctx);
+                self.apply_or_defer_top_bar_egui_focus(ctx, arrow_unlocked);
                 return true;
             }
             if down {
@@ -324,25 +383,20 @@ impl App {
         if left && len > 0 {
             tb.idx = tb.idx.saturating_sub(1);
             self.top_bar_focus = Some(tb);
-            self.focus_top_bar_slot(ctx);
         } else if right && len > 0 {
             tb.idx = (tb.idx + 1).min(len - 1);
             self.top_bar_focus = Some(tb);
-            self.focus_top_bar_slot(ctx);
         } else if home && len > 0 {
             tb.idx = 0;
             self.top_bar_focus = Some(tb);
-            self.focus_top_bar_slot(ctx);
         } else if end && len > 0 {
             tb.idx = len - 1;
             self.top_bar_focus = Some(tb);
-            self.focus_top_bar_slot(ctx);
         } else if up {
             if tb.row == TopBarRow::Row2 && !self.top_row1_ids.borrow().is_empty() {
                 tb.row = TopBarRow::Row1;
                 tb.idx = 0;
                 self.top_bar_focus = Some(tb);
-                self.focus_top_bar_slot(ctx);
             }
         } else if down {
             if let Some(fid) = focused_id.filter(|&id| crate::window::widgets::is_menu_trigger(ctx, id)) {
@@ -353,13 +407,22 @@ impl App {
                 tb.row = TopBarRow::Row2;
                 tb.idx = 0;
                 self.top_bar_focus = Some(tb);
-                self.focus_top_bar_slot(ctx);
             } else {
                 self.exit_top_bar(ctx);
+                return true;
             }
-        } else if !tb.applied {
-            self.focus_top_bar_slot(ctx);
         }
+        let active_id = self.top_bar_focus.and_then(|t| match t.row {
+            TopBarRow::Row1 => self.top_row1_ids.borrow().get(t.idx).copied(),
+            TopBarRow::Row2 => self.top_row2_ids.borrow().get(t.idx).copied(),
+        });
+        if let Some(tid) = active_id.filter(|&id| id != search_id && cur_focused != Some(id)) {
+            let [enter, space] = take_plain_keys(ctx, [egui::Key::Enter, egui::Key::Space]);
+            if enter || space {
+                self.top_bar_activate_id.set(Some(tid));
+            }
+        }
+        self.apply_or_defer_top_bar_egui_focus(ctx, arrow_unlocked);
         true
     }
 
@@ -471,6 +534,8 @@ impl App {
             let clicked_elsewhere = ctx.input(|i| i.pointer.any_pressed());
             if clicked_elsewhere {
                 self.top_bar_focus = None;
+                self.top_bar_locked_id.set(None);
+                self.top_bar_activate_id.set(None);
             } else if self.top_bar_keyboard_nav(ctx) {
                 return;
             }
@@ -802,7 +867,7 @@ impl App {
                                 self.focus = Focus::Tabs;
                             }
                             None if up => {
-                                self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Items);
+                                self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Items, true);
                             }
                             None => {}
                         }
@@ -1645,7 +1710,7 @@ impl App {
             });
             if f6 {
                 match self.top_bar_focus.map(|t| t.row) {
-                    None => self.enter_top_bar(ctx, TopBarRow::Row1, self.focus),
+                    None => self.enter_top_bar(ctx, TopBarRow::Row1, self.focus, false),
                     Some(TopBarRow::Row1) if !self.top_row2_ids.borrow().is_empty() => {
                         if let Some(mut tb) = self.top_bar_focus {
                             tb.row = TopBarRow::Row2;
@@ -1658,7 +1723,7 @@ impl App {
                 }
             } else if sf6 {
                 match self.top_bar_focus.map(|t| t.row) {
-                    None => self.enter_top_bar(ctx, TopBarRow::Row2, self.focus),
+                    None => self.enter_top_bar(ctx, TopBarRow::Row2, self.focus, false),
                     Some(TopBarRow::Row2) if !self.top_row1_ids.borrow().is_empty() => {
                         if let Some(mut tb) = self.top_bar_focus {
                             tb.row = TopBarRow::Row1;

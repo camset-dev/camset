@@ -269,9 +269,13 @@ jobs:
           key="$base/keys/win_kvm_ed25519"
           known="$base/keys/known_hosts"
           docker compose -f "$compose" up -d
-          for i in $(seq 1 36); do
+          for i in $(seq 1 90); do
             if ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 ver >/dev/null 2>&1; then
               exit 0
+            fi
+            if [ "$i" -eq 48 ]; then
+              echo "Windows KVM SSH not ready after 240s; restarting container once..." >&2
+              docker compose -f "$compose" restart || true
             fi
             sleep 5
           done

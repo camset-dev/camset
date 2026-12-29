@@ -399,7 +399,8 @@ pub(crate) fn focused_menu_button<R>(
         bar_state.store(ui.ctx(), bar_id);
         ui.ctx().request_repaint();
     }
-    if inner.response.has_focus() {
+    let roving_top = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("camset_top_bar_roving_active")).unwrap_or(false));
+    if !roving_top && inner.response.has_focus() {
         paint_focus_ring(ui, &inner.response);
     }
     inner
