@@ -10578,13 +10578,36 @@ mod menus_window_tests {
                                             .unwrap_or_default();
                                         assert!(said.iter().any(|(_, r, l, _)| *r == Role::Button && l == "Close options"),
                                             "{model} {menu} {}: missing Close options button", entry.label);
-                                        let lower_has_header_and_guide = out.shapes.iter().any(|sh| match &sh.shape {
+                                        let top_has_header_and_guide = out.shapes.iter().any(|sh| match &sh.shape {
                                             egui::epaint::Shape::Text(t) => t.galley.job.text.contains("Guide:")
+                                                && t.pos.x >= top_rect.min.x - 4.0
+                                                && t.pos.y < top_rect.min.y,
+                                            _ => false,
+                                        });
+                                        let middle_has_guide = out.shapes.iter().any(|sh| match &sh.shape {
+                                            egui::epaint::Shape::Text(t) => t.galley.job.text.contains("Guide:")
+                                                && t.pos.x >= top_rect.min.x - 4.0
+                                                && t.pos.y >= top_rect.min.y,
+                                            _ => false,
+                                        });
+                                        assert!(top_has_header_and_guide, "{model} {menu} {}: child header & Guide bar must stay pinned above top_rect ({top_rect:?})", entry.label);
+                                        assert!(!middle_has_guide, "{model} {menu} {}: Guide bar must never render in the middle below top_rect.min.y ({top_rect:?})", entry.label);
+                                        let filter_above = out.shapes.iter().any(|sh| match &sh.shape {
+                                            egui::epaint::Shape::Text(t) => t.galley.job.text.contains("Filter options")
+                                                && t.pos.x >= top_rect.min.x - 4.0
+                                                && t.pos.y < top_rect.max.y - 1.0,
+                                            _ => false,
+                                        });
+                                        let filter_below = out.shapes.iter().any(|sh| match &sh.shape {
+                                            egui::epaint::Shape::Text(t) => t.galley.job.text.contains("Filter options")
                                                 && t.pos.x >= top_rect.min.x - 4.0
                                                 && t.pos.y >= top_rect.max.y - 1.0,
                                             _ => false,
                                         });
-                                        assert!(lower_has_header_and_guide, "{model} {menu} {}: child header & Guide bar must render strictly below top_rect ({top_rect:?})", entry.label);
+                                        assert!(!filter_above, "{model} {menu} {}: options filter must never render above top_rect.max.y ({top_rect:?})", entry.label);
+                                        if entry.label.contains("Custom Key") && s.values.len() > 20 {
+                                            assert!(filter_below, "{model} {menu} {}: options filter must render strictly below top_rect ({top_rect:?})", entry.label);
+                                        }
                                         if entry.label.contains("Custom Key") {
                                             let close_id = said.iter().find(|(_, r, l, _)| *r == Role::Button && l == "Close options").unwrap().0;
                                             let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: close_id, data: None })]);
@@ -10607,6 +10630,35 @@ mod menus_window_tests {
         }
         assert!(checked >= 16, "expected >= 16 checked custom-panel option views, got {checked}");
         assert!(clicked_close >= 1, "expected at least one Close options round-trip");
+
+        // Expert mode with Sony menu layout (flat_list = false) must still keep the 3-zone top-to-bottom order on Custom Key/Dial Set.
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.prefs.flat_list = false;
+        app.prefs.expert = true;
+        app.only_changed = false;
+        app.sync_expert_state();
+        app.set_menu("Still");
+        let ck = app.schema.settings.iter()
+            .find(|s| s.row.as_slice() == ["Custom Key/Dial Set."] && s.scalar && s.values.len() > 20)
+            .unwrap().clone();
+        app.select(Some(View::Tab(ck.tab.clone())), Some(ck.group.clone()), Some((&ck.name, &ck.key)));
+        app.focus = Focus::Detail;
+        let mut w_exp = Window::new();
+        let mut out_exp = sized_settle(&mut w_exp, &mut app);
+        for _ in 0..2 {
+            out_exp = sized_step(&mut w_exp, &mut app, vec![]);
+        }
+        let top_rect = egui::containers::panel::PanelState::load(&w_exp.ctx, egui::Id::new("detail_ctx_split_top"))
+            .expect("Expert Sony-menu mode must preserve detail_ctx_split_top on Custom Key/Dial Set.")
+            .rect;
+        assert!(
+            out_exp.shapes.iter().any(|sh| matches!(&sh.shape, egui::epaint::Shape::Text(t) if t.galley.job.text.contains("Guide:") && t.pos.x >= top_rect.min.x - 4.0 && t.pos.y < top_rect.min.y)),
+            "Expert mode: Guide bar must stay pinned above top_rect ({top_rect:?})"
+        );
+        assert!(
+            out_exp.shapes.iter().any(|sh| matches!(&sh.shape, egui::epaint::Shape::Text(t) if t.galley.job.text.contains("Filter options") && t.pos.x >= top_rect.min.x - 4.0 && t.pos.y >= top_rect.max.y - 1.0)),
+            "Expert mode: options must stay strictly below top_rect ({top_rect:?})"
+        );
     }
 
     #[test]
@@ -11914,6 +11966,61 @@ mod menus_window_tests {
         }).next();
         if let Some(oy) = max_opt_y {
             assert!(oy > top_y, "options ({oy}) must render below Guide bar ({top_y})");
+        }
+
+        // Custom Key/Dial Set. (stills & movies): clicking an option must keep Guide & child summary pinned at the very top above the context panel.
+        for menu_name in ["Still", "Movie"] {
+            app.set_menu(menu_name);
+            let ck_opt = app.schema.settings.iter()
+                .find(|s| s.row.as_slice() == ["Custom Key/Dial Set."] && s.scalar && s.values.len() >= 2
+                    && (s.camera_help().is_some() || !s.ai_brief().is_empty()))
+                .cloned();
+            let Some(ck) = ck_opt else { continue };
+            let ck_fid = app.tab_groups(&ck.tab).into_iter()
+                .find(|(g, _, _)| g == &ck.group)
+                .and_then(|(_, _, rows)| {
+                    app.view_lines(&ck.tab, &ck.group, &rows).into_iter().find_map(|l| match l {
+                        Line::Heading { label, path, at, .. } if label == "Custom Key/Dial Set." => Some(menu_rows::fold_id(&path, &at)),
+                        _ => None,
+                    })
+                });
+            let Some(ck_fid) = ck_fid else { continue };
+            app.select(Some(View::Tab(ck.tab.clone())), Some(ck.group.clone()), None);
+            app.item = None;
+            app.item_key = None;
+            app.item_head = Some(ck_fid);
+            app.focus = Focus::Detail;
+            let _ = step(&mut w, &mut app, 760.0, vec![]);
+            let out_panel = step(&mut w, &mut app, 760.0, vec![]);
+            let y_panel = find_y(&out_panel.shapes, "Guide:").expect("Custom Key/Dial Set. panel Guide bar");
+
+            app.select(Some(View::Tab(ck.tab.clone())), Some(ck.group.clone()), Some((&ck.name, &ck.key)));
+            app.focus = Focus::Detail;
+            let _ = step(&mut w, &mut app, 760.0, vec![]);
+            let _ = step(&mut w, &mut app, 760.0, vec![]);
+            let out_opt = step(&mut w, &mut app, 760.0, vec![]);
+            let ps = egui::containers::panel::PanelState::load(&w.ctx, egui::Id::new("detail_ctx_split_top"))
+                .expect("detail_ctx_split_top must exist for Custom Key/Dial Set. option");
+            let top_rect = ps.rect;
+            let y_opt = find_y(&out_opt.shapes, "Guide:").expect("Custom Key/Dial Set. option Guide bar");
+            assert!((y_opt - y_panel).abs() <= 2.0, "{menu_name}: Guide bar moved from {y_panel} to {y_opt} when selecting Custom Key option");
+            assert!(y_opt < top_rect.min.y, "{menu_name}: Guide bar ({y_opt}) must stay strictly above context panel ({top_rect:?})");
+            let guide_prefix: String = ck.camera_help().unwrap_or_else(|| ck.ai_brief())
+                .split_whitespace().take(3).collect::<Vec<_>>().join(" ");
+            assert!(
+                out_opt.shapes.iter().any(|cs| match &cs.shape {
+                    egui::epaint::Shape::Text(t) => t.pos.x > 700.0 && t.pos.y < top_rect.min.y && t.galley.job.text.contains(&guide_prefix),
+                    _ => false,
+                }),
+                "{menu_name}: child summary '{guide_prefix}' must render above context panel ({top_rect:?})"
+            );
+            assert!(
+                !out_opt.shapes.iter().any(|cs| match &cs.shape {
+                    egui::epaint::Shape::Text(t) => t.pos.x >= top_rect.min.x - 4.0 && t.pos.y >= top_rect.min.y && t.galley.job.text.contains("Guide:"),
+                    _ => false,
+                }),
+                "{menu_name}: no Guide bar may render in the middle below top_rect.min.y ({top_rect:?})"
+            );
         }
 
         // Collapse via Guide disclosure button -> switches to Off and remembers Detailed on expand.

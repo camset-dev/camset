@@ -4553,6 +4553,32 @@ test("workstream 2: shortcuts, spaced Mac/Win tooltips, focus stability, :focus-
       await sleep(100);
       assert.equal(vm.runInContext(`aiHelpMode()`, context), "brief", ".help-fold restores previous expanded mode");
 
+      // Custom panel inline option picker keeps title/guide pinned at top of #detail (never duplicated in middle)
+      vm.runInContext(`(() => {
+        const det = $("detail");
+        det.hidden = false;
+        const slotRow = { key: "k_ck_ael", name: "AEL Button", full_name: "Custom Key (Still): AEL Button", kind: "choice", value: 1, label: "AF-On", options: [[1, "AF-On", true, ""], [2, "AEL hold", true, ""]], help: "Assigns the AEL button.", help_from_file: true, affects: "Controls & Dials", editable: true, changed: false };
+        knownRowsByKey.set(slotRow.key, slotRow);
+        const btn = el("button", { type: "button", class: "slot-btn", "data-key": slotRow.key, onclick: (e) => openRowChoiceOrPicker(slotRow, e.currentTarget) }, "AEL Button");
+        btn._row = slotRow;
+        drawCustomPanelDetailPane({ tab: "Setup", group: "Operation Customize", label: "Custom Key/Dial Set.", guide: null, summary: null, changed: false, nodes: [btn] });
+      })()`, context);
+      const cpSlotBtn = doc.querySelector('#detail .d-custom-panel [data-key="k_ck_ael"]');
+      assert.ok(cpSlotBtn, "Custom panel renders slot button");
+      cpSlotBtn.click();
+      const cpPinHead = doc.querySelector("#detail .d-pinned-head");
+      const cpInline = doc.querySelector("#detail .d-inline-picker");
+      assert.ok(cpPinHead && cpInline, "Inline picker opens below custom panel while keeping .d-pinned-head on top");
+      assert.deepEqual([...doc.querySelector("#detail").children].map((n) => n.className), ["d-pinned-head", "d-scroll-body"], "#detail orders pinned head above scroll body");
+      assert.deepEqual([...doc.querySelector("#detail .d-scroll-body").children].map((n) => n.className), ["d-sec d-custom-panel", "d-sec d-inline-picker"], "Inline picker renders strictly below .d-custom-panel at bottom");
+      assert.ok(cpPinHead.textContent.includes("Custom Key (Still): AEL Button"), "Top pinned head updates to clicked option title");
+      assert.ok(cpPinHead.textContent.includes("Assigns the AEL button."), "Top pinned head shows clicked option guide");
+      assert.equal(cpInline.querySelector(".ai-guide"), null, "Inline picker must not render duplicate AI guide in the middle");
+      assert.equal(cpInline.querySelector(".help-tabs"), null, "Inline picker must not render duplicate Guide tabs in the middle");
+      assert.ok(!cpInline.textContent.includes("Current:"), "Inline picker omits redundant unedited Current: bar");
+      cpInline.querySelector('button[aria-label="Close options"]').click();
+      assert.ok(doc.querySelector("#detail .d-pinned-head").textContent.includes("Custom Key/Dial Set."), "Closing options restores panel title in top pinned head");
+
       // Memories M1 -> M2 -> M3 keyboard arrow navigation & Space selection stability
       vm.runInContext(`(() => { view.mode = "edit"; view.page = "memories"; redraw(); })()`, context);
       await sleep(180);

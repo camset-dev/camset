@@ -172,6 +172,90 @@ function openRowChoiceOrPicker(r, anchor) {
 
 let activeDetailInlinePickKey = null;
 let inlineDetailPickState = { key: null, query: "", activeCat: null, scrollTop: 0 };
+let lastCustomDetailPanelMeta = null;
+
+function buildCustomPanelPinnedHead(panelMeta, activeRow = null) {
+  const h = (state && state.row_hovers) || {};
+  const hMode = typeof aiHelpMode === "function" ? aiHelpMode() : "brief";
+  const expert = !!(state && state.prefs && state.prefs.expert);
+  const tech = expOpt(state && state.prefs, "expert_tech_details");
+  const crumbParts = [
+    (panelMeta && panelMeta.tab) || view.tab,
+    (panelMeta && panelMeta.group) || view.group,
+  ].filter(Boolean);
+  if (activeRow) {
+    const metaChipNodes = [];
+    if (hMode !== "off" && activeRow.affects) {
+      metaChipNodes.push(el("span", { class: "affects-badge" }, `Affects: ${activeRow.affects}`));
+    }
+    const modesChip = humanizeModesChip(activeRow.modes);
+    if (modesChip && modesChip.toLowerCase() !== String(activeRow.affects || "").trim().toLowerCase()) {
+      metaChipNodes.push(el("span", { class: "modes", title: h.modes }, modesChip));
+    }
+    if (activeRow.grey_in) metaChipNodes.push(el("span", { class: "modes", "data-grey-in": "" }, activeRow.grey_in));
+    const memChip = webMemoryStorageChip(activeRow);
+    if (memChip) metaChipNodes.push(memChip);
+    if (activeRow.record && tech) metaChipNodes.push(el("span", { class: "weak", title: h.record }, activeRow.record));
+    if (activeRow.not_on_camera && !(expert && state.prefs.show_proof)) metaChipNodes.push(el("span", { class: "weak" }, "Not on this camera's menu"));
+
+    const hasCamHelp = !!(activeRow.help_from_file && activeRow.help);
+    const aiBrief = activeRow.ai_brief || (!activeRow.help_from_file ? activeRow.help : "") || "";
+    const guideKids = [];
+    if (hasCamHelp) {
+      guideKids.push(el("div", { class: "d-guide-text cam-help", title: h.help }, activeRow.help));
+      if (hMode === "detailed" && activeRow.guide) {
+        guideKids.push(el("div", { class: "d-guide-tip ai-guide", title: "Extended photographer tip (Camset AI-assisted guide)" }, activeRow.guide));
+      }
+    } else if (hMode !== "off") {
+      const lead = aiBrief || activeRow.guide || "";
+      if (lead) guideKids.push(el("div", { class: "d-guide-text ai-guide", title: h.help_own }, lead));
+      if (hMode === "detailed" && activeRow.guide && aiBrief) {
+        guideKids.push(el("div", { class: "d-guide-tip ai-guide", title: "Extended photographer tip (Camset AI-assisted guide)" }, activeRow.guide));
+      }
+    }
+    const headKids = [
+      el("div", { class: "d-crumb" }, el("span", {}, crumbParts.join(" › ") || "Camera menu"), makeDetailGuideTabs()),
+      el("div", { class: "d-head" },
+        el("h2", { class: "d-title" }, humanizeDisplayTitle(activeRow.full_name || activeRow.name)),
+        expert && activeRow.record_id ? el("span", { class: "d-rec" }, activeRow.record_id) : null),
+    ];
+    if (activeRow.iq_role_note) headKids.push(el("div", { class: "small weak", "data-iq-role": "" }, activeRow.iq_role_note));
+    if (metaChipNodes.length) headKids.push(el("div", { class: "d-meta-chips" }, ...metaChipNodes));
+    headKids.push(...guideKids);
+    if (activeRow.changed) {
+      headKids.push(el("div", { class: "d-orig-bar" },
+        el("span", { class: "small weak" }, `Original: ${activeRow.original || "(empty)"}`),
+        el("button", {
+          class: "small",
+          type: "button",
+          "data-ctl": "detail-revert",
+          onclick: async () => {
+            await act("revert", { target: rowTarget(activeRow), key: activeRow.key });
+            if (activeDetailInlinePickKey === activeRow.key) {
+              const pEl = $("detail") && $("detail").querySelector(".d-custom-panel");
+              const mEl = pEl && pEl.querySelector(`[data-key="${CSS.escape(activeRow.key)}"]`);
+              const fresh = (typeof knownRowsByKey !== "undefined" && knownRowsByKey.get(activeRow.key)) || (mEl && mEl._row);
+              if (mEl && fresh) openInlineDetailPicker(fresh, mEl, { preserveState: true, focusSearch: false });
+            }
+          },
+        }, "Revert")));
+    }
+    return el("div", { class: "d-pinned-head" }, ...headKids);
+  }
+  const gInfo = normalizeGuideInfo(panelMeta && panelMeta.guide, panelMeta ? panelMeta.label : "", (panelMeta && panelMeta.group) || view.group);
+  return el("div", { class: "d-pinned-head" },
+    el("div", { class: "d-crumb" }, el("span", {}, crumbParts.join(" › ") || "Camera menu"), makeDetailGuideTabs()),
+    el("div", { class: "d-head" }, el("h2", { class: "d-title" }, panelMeta ? panelMeta.label : "")),
+    (hMode !== "off" && gInfo && gInfo[0])
+      ? el("div", { class: "d-meta-chips" }, el("span", { class: "affects-badge" }, `Affects: ${gInfo[0]}`))
+      : null,
+    makeGuideBoxNode(gInfo),
+    panelMeta && panelMeta.summary && panelMeta.summary.text
+      ? el("div", { class: "d-orig-bar" },
+          el("span", { class: "small weak" }, "Summary:"),
+          el("span", { class: "d-cur-val" + (panelMeta.changed ? " changed" : "") }, panelMeta.summary.text))
+      : null);
+}
 
 function closeInlineDetailPicker(restoreFocus = false) {
   const pane = $("detail");
@@ -182,6 +266,11 @@ function closeInlineDetailPicker(restoreFocus = false) {
   pane.classList.remove("has-inline-picker");
   const old = pane.querySelector(".d-inline-picker");
   if (old) old.remove();
+  const pinnedHead = pane.querySelector(".d-pinned-head");
+  if (pinnedHead && lastCustomDetailPanelMeta && pane.querySelector(".d-custom-panel")) {
+    pinnedHead.replaceWith(buildCustomPanelPinnedHead(lastCustomDetailPanelMeta, null));
+    if (typeof syncHelpTabs === "function") syncHelpTabs();
+  }
   let anchor = null;
   for (const elNode of pane.querySelectorAll(".d-custom-panel .picking")) {
     elNode.classList.remove("picking");
@@ -266,6 +355,7 @@ function openInlineDetailPicker(r, anchor, opts = {}) {
     onclick: () => closeInlineDetailPicker(true),
   }, "Close options ×");
 
+  const hasPinnedHead = !!(pane.querySelector(".d-pinned-head") && lastCustomDetailPanelMeta);
   const box = el("div", {
     class: "d-sec d-inline-picker",
     role: "region",
@@ -274,9 +364,11 @@ function openInlineDetailPicker(r, anchor, opts = {}) {
     el("div", { class: "fp-head" },
       el("div", {},
         el("div", { class: "strong" }, humanizeDisplayTitle(r.full_name || r.name)),
-        el("div", { class: "small weak", style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px" } },
-          el("span", {}, `Current: ${r.label || "—"}`),
-          revertBtn)),
+        (!hasPinnedHead && r.changed)
+          ? el("div", { class: "small weak", style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px" } },
+              el("span", {}, `Original: ${r.original || "(empty)"}`),
+              revertBtn)
+          : null),
       closeBtn),
     el("div", { class: "fp-search" }, searchIn, countEl),
     cats.length >= 2
@@ -397,6 +489,11 @@ function openInlineDetailPicker(r, anchor, opts = {}) {
   renderRail();
   renderList(false);
   panelEl.after(box);
+  const pinnedHead = pane.querySelector(".d-pinned-head");
+  if (pinnedHead && lastCustomDetailPanelMeta) {
+    pinnedHead.replaceWith(buildCustomPanelPinnedHead(lastCustomDetailPanelMeta, r));
+    if (typeof syncHelpTabs === "function") syncHelpTabs();
+  }
 
   if (opts.focusSearch !== false) {
     searchIn.focus();
@@ -2032,6 +2129,7 @@ function drawDetailPane(r) {
   if (!pane) return;
   const inDet = !!(document.activeElement && pane.contains(document.activeElement));
   const mark = inDet && typeof focusMark === "function" ? focusMark(pane) : null;
+  lastCustomDetailPanelMeta = null;
   closeInlineDetailPicker(false);
   if (!r) {
     pane.replaceChildren(
@@ -2408,21 +2506,15 @@ function drawCustomPanelDetailPane(panel) {
   const activeNavEl = inDet && !wasInInlinePicker ? activeBefore.closest("[data-nav-stop]") : null;
   const activeNavId = activeNavEl && activeNavEl.dataset ? activeNavEl.dataset.navId || null : null;
   const mark = (inDet && !wasInInlinePicker && !activeNavId && typeof focusMark === "function") ? focusMark(pane) : null;
-  const crumbParts = [view.tab || panel.tab, view.group || panel.group].filter(Boolean);
-  const gInfo = normalizeGuideInfo(panel.guide, panel.label, panel.group || view.group);
-  const guideMode = typeof aiHelpMode === "function" ? aiHelpMode() : "brief";
-  const pinnedHead = el("div", { class: "d-pinned-head" },
-    el("div", { class: "d-crumb" }, el("span", {}, crumbParts.join(" › ") || "Camera menu"), makeDetailGuideTabs()),
-    el("div", { class: "d-head" }, el("h2", { class: "d-title" }, panel.label)),
-    (guideMode !== "off" && gInfo && gInfo[0])
-      ? el("div", { class: "d-meta-chips" }, el("span", { class: "affects-badge" }, `Affects: ${gInfo[0]}`))
-      : null,
-    makeGuideBoxNode(gInfo),
-    panel.summary && panel.summary.text
-      ? el("div", { class: "d-orig-bar" },
-          el("span", { class: "small weak" }, "Summary:"),
-          el("span", { class: "d-cur-val" + (panel.changed ? " changed" : "") }, panel.summary.text))
-      : null);
+  lastCustomDetailPanelMeta = {
+    tab: view.tab || panel.tab,
+    group: view.group || panel.group,
+    label: panel.label,
+    guide: panel.guide,
+    summary: panel.summary,
+    changed: panel.changed,
+  };
+  const pinnedHead = buildCustomPanelPinnedHead(lastCustomDetailPanelMeta, null);
   const scrollBody = el("div", { class: "d-scroll-body" },
     el("div", { class: "d-sec d-custom-panel" }, ...(panel.nodes || [])));
   pane.replaceChildren(pinnedHead, scrollBody);
@@ -2471,6 +2563,7 @@ function drawCustomPanelDetailPane(panel) {
 function drawNoRecordDetailPane(label, guide = null) {
   const pane = $("detail");
   if (!pane) return;
+  lastCustomDetailPanelMeta = null;
   closeInlineDetailPicker(false);
   view.selMdKey = null;
   const gInfo = guide && guide.brief
