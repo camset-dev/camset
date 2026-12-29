@@ -871,6 +871,18 @@ struct CompareAndMemState {
     /// The Memories group whose row control had egui's focus last frame, so a fold that hides it gives the focus to the
     /// group's heading.
     mem_focus_group: Option<String>,
+    /// Roving keyboard focus over Memories setup bars (`Shooting Mode:`, `M1–M3` slot cards, card actions, filters, categories).
+    mem_bar_focus: Option<(usize, usize)>,
+    mem_bar_focus_id: Option<egui::Id>,
+    mem_bar_rows: std::cell::RefCell<Vec<Vec<egui::Id>>>,
+    mem_bar_activate: std::cell::Cell<Option<egui::Id>>,
+    mem_table_has_rows: std::cell::Cell<bool>,
+    mem_at_top_stop: std::cell::Cell<bool>,
+    mem_enter_table: bool,
+    mem_nav_y: i32,
+    mem_nav_x: i32,
+    mem_nav_activate: bool,
+    mem_col: usize,
     /// Compare mode: the Menu's entry shown, by its key (All settings, Main, My Menu, or a tab by its name), so a tab named
     /// as the Main page or My Menu is never taken for them.
     compare_entry: BarKey,
@@ -1482,6 +1494,17 @@ impl App {
                 mem_closed: Default::default(),
                 mem_search_seen: String::new(),
                 mem_focus_group: None,
+                mem_bar_focus: None,
+                mem_bar_focus_id: None,
+                mem_bar_rows: std::cell::RefCell::new(Vec::new()),
+                mem_bar_activate: std::cell::Cell::new(None),
+                mem_table_has_rows: std::cell::Cell::new(false),
+                mem_at_top_stop: std::cell::Cell::new(false),
+                mem_enter_table: false,
+                mem_nav_y: 0,
+                mem_nav_x: 0,
+                mem_nav_activate: false,
+                mem_col: 0,
                 compare_entry: BarKey::All,
                 matrix_only_diff,
                 matrix_only_same: false,

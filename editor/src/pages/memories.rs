@@ -611,6 +611,72 @@ impl App {
         self.go_to(s);
     }
 
+    /// Register a Memories header control or slot card in `mem_bar_rows[row_idx]`, paint its focus ring
+    /// when active, and return `true` when keyboard `Enter`/`Space` activated it this frame.
+    fn register_mem_bar_slot(
+        &self,
+        ui: &egui::Ui,
+        row_idx: usize,
+        resp: &egui::Response,
+        ring_rect: Option<egui::Rect>,
+    ) -> bool {
+        let col_idx = {
+            let mut rows = self.cmp_mem.mem_bar_rows.borrow_mut();
+            while rows.len() <= row_idx {
+                rows.push(Vec::new());
+            }
+            let idx = rows[row_idx].len();
+            rows[row_idx].push(resp.id);
+            idx
+        };
+        let is_active = self.workspace_pane_focused(ui.ctx(), Focus::Items)
+            && self.cmp_mem.mem_bar_focus.is_some()
+            && (self.cmp_mem.mem_bar_focus_id == Some(resp.id)
+                || (self.cmp_mem.mem_bar_focus_id.is_none() && self.cmp_mem.mem_bar_focus == Some((row_idx, col_idx))));
+        if is_active {
+            if let Some(rr) = ring_rect {
+                crate::window::widgets::paint_focus_ring_rect(ui, rr);
+            } else {
+                crate::window::widgets::paint_focus_ring(ui, resp);
+            }
+            let scroll_id = egui::Id::new("mem_bar_scroll_focus");
+            if ui.ctx().data_mut(|d| d.remove_temp::<bool>(scroll_id)).unwrap_or(false) {
+                resp.scroll_to_me(None);
+            }
+        }
+        if self.cmp_mem.mem_bar_activate.get() == Some(resp.id) {
+            self.cmp_mem.mem_bar_activate.set(None);
+            return true;
+        }
+        false
+    }
+
+    /// Keep `mem_bar_focus` anchored to `mem_bar_focus_id` across bank switches and filter toggles.
+    fn reconcile_mem_bar_focus(&mut self) {
+        let Some((cur_r, cur_c)) = self.cmp_mem.mem_bar_focus else {
+            self.cmp_mem.mem_bar_focus_id = None;
+            return;
+        };
+        let rows = self.cmp_mem.mem_bar_rows.borrow();
+        if let Some(aid) = self.cmp_mem.mem_bar_focus_id {
+            for (ri, row) in rows.iter().enumerate() {
+                if let Some(ci) = row.iter().position(|&id| id == aid) {
+                    self.cmp_mem.mem_bar_focus = Some((ri, ci));
+                    return;
+                }
+            }
+        }
+        let non_empty: Vec<usize> = rows.iter().enumerate().filter_map(|(i, v)| (!v.is_empty()).then_some(i)).collect();
+        let Some(&best_r) = non_empty.iter().min_by_key(|&&ri| ri.abs_diff(cur_r)) else {
+            self.cmp_mem.mem_bar_focus = None;
+            self.cmp_mem.mem_bar_focus_id = None;
+            return;
+        };
+        let best_c = cur_c.min(rows[best_r].len().saturating_sub(1));
+        self.cmp_mem.mem_bar_focus = Some((best_r, best_c));
+        self.cmp_mem.mem_bar_focus_id = rows[best_r].get(best_c).copied();
+    }
+
     /// Top mode-bank selector (`Stills`, `Movie`, …) and handoff button into unified Compare for all bank slots.
     fn memories_bank_bar_ui(&mut self, ui: &mut egui::Ui, banks: &[(String, Vec<usize>, bool)], dial: &[usize]) {
         let mut next_bank: Option<(MemBank, Option<usize>)> = None;
@@ -634,9 +700,15 @@ impl App {
                         }
                         _ => format!("Show {mode} memory slots beside Live settings"),
                     };
-                    if ui.selectable_label(on, lbl).on_hover_text(tip).clicked() && !on {
+                    let resp = ui.selectable_label(on, lbl).on_hover_text(tip);
+                    let kbd_act = self.register_mem_bar_slot(ui, 0, &resp, None);
+                    if (resp.clicked() || kbd_act) && !on {
                         let b = if *is_dial { MemBank::Dial } else { MemBank::Mode(mode.clone()) };
                         next_bank = Some((b, secs.first().copied()));
+                    }
+                    if resp.clicked() {
+                        self.focus = Focus::Items;
+                        self.cmp_mem.mem_bar_focus_id = Some(resp.id);
                     }
                 }
             }
@@ -645,10 +717,10 @@ impl App {
                 if show_modes {
                     ui.separator();
                 }
-                if ui.button("Compare all slots in Compare ↗")
-                    .on_hover_text("Open Live and every slot in this bank side by side in Compare")
-                    .clicked()
-                {
+                let cmp_btn = ui.button("Compare all slots in Compare ↗")
+                    .on_hover_text("Open Live and every slot in this bank side by side in Compare");
+                let kbd_act = self.register_mem_bar_slot(ui, 0, &cmp_btn, None);
+                if cmp_btn.clicked() || kbd_act {
                     let live_mode_idx = bank_mode
                         .as_deref()
                         .and_then(|m| self.schema.camera.menu_of_mode(m))
@@ -726,7 +798,8 @@ impl App {
             }
             _ => "Memory Slots — click a slot to see or edit what it changes from Live".to_string(),
         };
-        egui::CollapsingHeader::new(RichText::new(slot_heading).small().strong())
+        let mut clicked_slot_focus: Option<egui::Id> = None;
+        let collapsing = egui::CollapsingHeader::new(RichText::new(slot_heading).small().strong())
             .id_salt("mem_slot_overview")
             .default_open(true)
             .show(ui, |ui| {
@@ -818,7 +891,7 @@ impl App {
                             } else {
                                 v.widgets.noninteractive.bg_stroke
                             };
-                            egui::Frame::new()
+                            let card_frame = egui::Frame::new()
                                 .fill(fill)
                                 .stroke(stroke)
                                 .corner_radius(2.0)
@@ -957,11 +1030,16 @@ impl App {
                                             }
                                             ui.add_space(3.0);
                                         }).response;
-                                        let upper_hit = ui.interact(upper_resp.rect, upper_id, egui::Sense::click())
-                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                            .on_hover_text(format!("Click to inspect {} beside Live", self.section_tooltip(card.section)));
-                                        if upper_hit.clicked() {
+                                        let upper_hit = named(
+                                            ui.interact(upper_resp.rect, upper_id, egui::Sense::click().union(egui::Sense::focusable_noninteractive()))
+                                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                                .on_hover_text(format!("Click to inspect {} beside Live", self.section_tooltip(card.section))),
+                                            &format!("Inspect {}", card.name),
+                                        );
+                                        let card_kbd = self.register_mem_bar_slot(ui, 1, &upper_hit, None);
+                                        if upper_hit.clicked() || card_kbd {
                                             clicked_slot = Some(card.section);
+                                            clicked_slot_focus = Some(upper_hit.id);
                                         }
                                         if card.empty && card.edited_count == 0 {
                                             ui.label(RichText::new("Save to this slot once on the camera (MENU → Shooting → Shooting Mode → Camera Set. Memory) to turn it on.").small().color(tone::weak(&v)));
@@ -971,17 +1049,17 @@ impl App {
                                             let (_, recall_tip, recall_said) = self.recall_words(card.section, &every, "");
                                             let (_, reg_tip, reg_said) = self.register_words(card.section, &every, "");
                                             let can_recall = editable && !(card.empty && card.edited_count == 0);
-                                            if ui.add_enabled(can_recall, egui::Button::new("Load into Live").small())
+                                            let recall_btn = ui.add_enabled(can_recall, egui::Button::new("Load into Live").small())
                                                 .on_hover_text(if card.empty && card.edited_count == 0 { Self::EMPTY_MEMORY_SLOT_TIP } else { &recall_tip })
-                                                .on_disabled_hover_text(Self::EMPTY_MEMORY_SLOT_TIP)
-                                                .clicked()
-                                            {
+                                                .on_disabled_hover_text(Self::EMPTY_MEMORY_SLOT_TIP);
+                                            let recall_kbd = can_recall && self.register_mem_bar_slot(ui, 2, &recall_btn, None);
+                                            if recall_btn.clicked() || recall_kbd {
                                                 whole_copy = Some((card.section, 0, recall_said));
                                             }
-                                            if ui.add_enabled(editable, egui::Button::new("Save Live Here").small())
-                                                .on_hover_text(reg_tip)
-                                                .clicked()
-                                            {
+                                            let save_btn = ui.add_enabled(editable, egui::Button::new("Save Live Here").small())
+                                                .on_hover_text(reg_tip);
+                                            let save_kbd = editable && self.register_mem_bar_slot(ui, 2, &save_btn, None);
+                                            if save_btn.clicked() || save_kbd {
                                                 let mut said = reg_said;
                                                 if let Some(rem) = self.empty_dest_reminder(Col::a(card.section)) {
                                                     said.push(' ');
@@ -992,15 +1070,38 @@ impl App {
                                         });
                                     });
                                 });
+                            if self.workspace_pane_focused(ui.ctx(), Focus::Items)
+                                && self.cmp_mem.mem_bar_focus.is_some()
+                                && self.cmp_mem.mem_bar_focus_id == Some(upper_id)
+                            {
+                                crate::window::widgets::paint_focus_ring_rect(ui, card_frame.response.rect);
+                            }
                         }
                     });
                 }
             });
+        if collapsing.body_returned.is_none() {
+            let hdr_kbd = self.register_mem_bar_slot(ui, 1, &collapsing.header_response, None);
+            if hdr_kbd {
+                let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+                    ui.ctx(),
+                    ui.make_persistent_id("mem_slot_overview"),
+                    true,
+                );
+                state.toggle(ui);
+                state.store(ui.ctx());
+            }
+        }
         ui.add_space(4.0);
 
         if let Some(sec) = clicked_slot {
             self.cmp_mem.mem_selected_slot = Some(sec);
             self.cmp_mem.mem_kept = None;
+            if let Some(fid) = clicked_slot_focus {
+                self.focus = Focus::Items;
+                self.cmp_mem.mem_bar_focus = Some((1, 0));
+                self.cmp_mem.mem_bar_focus_id = Some(fid);
+            }
         }
         if let Some((from_sec, to_sec, said)) = whole_copy {
             let mem_rows = self.memory_rows();
@@ -1018,6 +1119,7 @@ impl App {
     /// paired with a focused 2-column `Live` vs. selected slot inspector, category filters, and click-to-edit cells.
     pub(crate) fn memories_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
         let mut actions = Vec::new();
+        self.cmp_mem.mem_bar_rows.borrow_mut().clear();
         if self.doc.is_none() {
             ui.label("Open a settings file to see its memories.");
             return actions;
@@ -1050,9 +1152,13 @@ impl App {
         let layout = self.memories_live_vs_bank_layout(focus_secs, editable);
 
         let Some(rows) = self.memories_filter_bar_ui(ui, &kept, mode_hint.as_deref(), &layout.shown_pairs, &layout.data_sections, editable, &mut actions) else {
+            self.cmp_mem.mem_table_has_rows.set(false);
+            self.cmp_mem.mem_at_top_stop.set(true);
+            self.reconcile_mem_bar_focus();
             return actions;
         };
         actions.extend(self.memories_table_ui(ui, editable, mode_hint.as_deref(), &layout.table_cols, &layout.data_sections, &rows));
+        self.reconcile_mem_bar_focus();
         actions
     }
 
@@ -1085,32 +1191,55 @@ impl App {
             ui.set_max_width(view_w);
             let ctx = ui.ctx().clone();
             let keys = |s: &egui::KeyboardShortcut| format_shortcut(&ctx, s);
-            if ui.small_button("Collapse all").on_hover_text(format!("Fold every group ({})", keys(&KEY_COLLAPSE_ALL))).clicked() { fold_every = Some(true); }
-            if ui.small_button("Expand all").on_hover_text(format!("Open every group ({})", keys(&KEY_EXPAND_ALL))).clicked() { fold_every = Some(false); }
+            let col_btn = ui.small_button("Collapse all").on_hover_text(format!("Fold every group ({})", keys(&KEY_COLLAPSE_ALL)));
+            let col_kbd = self.register_mem_bar_slot(ui, 3, &col_btn, None);
+            if col_btn.clicked() || col_kbd { fold_every = Some(true); }
+            let exp_btn = ui.small_button("Expand all").on_hover_text(format!("Open every group ({})", keys(&KEY_EXPAND_ALL)));
+            let exp_kbd = self.register_mem_bar_slot(ui, 3, &exp_btn, None);
+            if exp_btn.clicked() || exp_kbd { fold_every = Some(false); }
             ui.separator();
             let diff_label = "Only rows that differ from Live";
             let diff_hover = "Show only the settings where a memory holds another value than the live settings";
-            if ui.checkbox(&mut self.prefs.memories_only_diff, diff_label).on_hover_text(diff_hover).changed() {
+            let diff_resp = ui.checkbox(&mut self.prefs.memories_only_diff, diff_label).on_hover_text(diff_hover);
+            let diff_kbd = self.register_mem_bar_slot(ui, 3, &diff_resp, None);
+            if diff_kbd {
+                self.prefs.memories_only_diff = !self.prefs.memories_only_diff;
+            }
+            if diff_resp.changed() || diff_kbd {
                 self.cmp_mem.mem_kept = None;
                 self.prefs.save();
             }
             if !self.search.trim().is_empty() {
                 ui.label(RichText::new(format!("The settings that match \"{}\".", self.search.trim())).small().color(tone::weak(ui.visuals())));
-                if ui.small_button("Show all").on_hover_text("Clear the search").clicked() { self.search.clear(); }
+                let sa_btn = ui.small_button("Show all").on_hover_text("Clear the search");
+                let sa_kbd = self.register_mem_bar_slot(ui, 3, &sa_btn, None);
+                if sa_btn.clicked() || sa_kbd { self.search.clear(); }
             }
         });
         if tabs.len() > 1 {
             ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(view_w);
                 ui.label(RichText::new("Category:").small().color(tone::weak(ui.visuals())));
-                if ui.selectable_label(self.cmp_mem.mem_tab_filter.is_none(), format!("All ({})", kept.len())).clicked() {
+                let all_btn = ui.selectable_label(self.cmp_mem.mem_tab_filter.is_none(), format!("All ({})", kept.len()));
+                let all_kbd = self.register_mem_bar_slot(ui, 4, &all_btn, None);
+                if all_btn.clicked() || all_kbd {
                     self.cmp_mem.mem_tab_filter = None;
+                    if all_btn.clicked() {
+                        self.focus = Focus::Items;
+                        self.cmp_mem.mem_bar_focus_id = Some(all_btn.id);
+                    }
                 }
                 for (tab, count) in &tabs {
                     let on = self.cmp_mem.mem_tab_filter.as_deref() == Some(tab.as_str());
                     let lbl = RichText::new(format!("{tab} ({count})")).color(tab_ink(ui.visuals(), &self.schema.camera, tab));
-                    if ui.selectable_label(on, lbl).clicked() {
+                    let tb_btn = ui.selectable_label(on, lbl);
+                    let tb_kbd = self.register_mem_bar_slot(ui, 4, &tb_btn, None);
+                    if tb_btn.clicked() || tb_kbd {
                         self.cmp_mem.mem_tab_filter = if on { None } else { Some(tab.clone()) };
+                        if tb_btn.clicked() {
+                            self.focus = Focus::Items;
+                            self.cmp_mem.mem_bar_focus_id = Some(tb_btn.id);
+                        }
                     }
                 }
             });
@@ -1140,7 +1269,7 @@ impl App {
         if editable && !rows.is_empty() && data_sections.len() >= 2 {
             ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(view_w);
-                focused_menu_button(ui, format!("Copy shown rows ({}) ▾", rows.len()), |ui| {
+                let mr = focused_menu_button(ui, format!("Copy shown rows ({}) ▾", rows.len()), |ui| {
                     let menu_id = ui.layer_id().id;
                     ui.set_min_width(220.0);
                     for &from_sec in data_sections {
@@ -1164,6 +1293,9 @@ impl App {
                         }
                     }
                 }).response.on_hover_text("Copy only the currently filtered rows between Live and this memory slot");
+                if self.register_mem_bar_slot(ui, 3, &mr, None) {
+                    crate::window::widgets::request_open_menu_trigger(ui.ctx(), mr.id);
+                }
             });
         }
 
@@ -1214,29 +1346,63 @@ impl App {
         let mut mem_kept_next: Option<String> = None;
         let mut clicked_row: Option<(usize, String)> = None;
         let mut last_group = String::new();
-        let vis_row_count = rows.iter().filter(|(tab, group, _)| !self.cmp_mem.mem_closed.contains(&format!("{tab} > {group}"))).count();
+        let mut stops_len = 0usize;
+        {
+            let mut seen_g = String::new();
+            for (tab, group, _) in rows {
+                let g = format!("{tab} > {group}");
+                if g != seen_g {
+                    stops_len += 1;
+                    seen_g = g;
+                }
+                if !self.cmp_mem.mem_closed.contains(&seen_g) {
+                    stops_len += 1;
+                }
+            }
+        }
         let mem_cursor_id = egui::Id::new(("mem_row_cursor", data_sections.to_vec()));
-        let mut mem_cursor = if vis_row_count > 0 {
-            ui.ctx().data(|d| d.get_temp::<usize>(mem_cursor_id)).unwrap_or(0).min(vis_row_count - 1)
-        } else {
+        let mut mem_cursor = if stops_len == 0 {
             0
+        } else {
+            ui.ctx().data(|d| d.get_temp::<usize>(mem_cursor_id)).unwrap_or(0).min(stops_len - 1)
         };
-        let mut mem_enter = false;
-        let active_pick_now = self.cmp_mem.cmp_picker_id.get();
-        if vis_row_count > 0 && self.workspace_pane_focused(ui.ctx(), Focus::Items) && !typing(ui.ctx()) && !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) && active_pick_now.is_none() {
-            let (up, down, enter) = ui.ctx().input(|i| (
-                i.key_pressed(egui::Key::ArrowUp),
-                i.key_pressed(egui::Key::ArrowDown),
-                i.key_pressed(egui::Key::Enter),
-            ));
-            if up && mem_cursor > 0 { mem_cursor -= 1; }
-            if down && mem_cursor + 1 < vis_row_count { mem_cursor += 1; }
-            if enter { mem_enter = true; }
+        let mut mem_scroll_now = false;
+        if self.cmp_mem.mem_enter_table {
+            self.cmp_mem.mem_enter_table = false;
+            mem_cursor = 0;
+            self.cmp_mem.mem_col = 0;
+            mem_scroll_now = true;
         }
-        if vis_row_count > 0 {
-            ui.ctx().data_mut(|d| d.insert_temp(mem_cursor_id, mem_cursor));
+        let nav_y = std::mem::take(&mut self.cmp_mem.mem_nav_y);
+        let nav_x = std::mem::take(&mut self.cmp_mem.mem_nav_x);
+        let mem_activate = std::mem::take(&mut self.cmp_mem.mem_nav_activate);
+        let mut return_to_bars = false;
+        if stops_len > 0 && self.cmp_mem.mem_bar_focus.is_none() && self.focus == Focus::Items {
+            if nav_y < 0 && mem_cursor == 0 {
+                return_to_bars = true;
+            } else if nav_y != 0 {
+                mem_cursor = (mem_cursor as isize + nav_y as isize).clamp(0, stops_len as isize - 1) as usize;
+                mem_scroll_now = true;
+            }
+        } else if stops_len == 0 && nav_y < 0 && self.cmp_mem.mem_bar_focus.is_none() && self.focus == Focus::Items {
+            return_to_bars = true;
         }
-        let mut vis_row_idx = 0usize;
+        if return_to_bars {
+            let bar_rows = self.cmp_mem.mem_bar_rows.borrow();
+            if let Some(lr) = bar_rows.iter().rposition(|v| !v.is_empty()) {
+                self.cmp_mem.mem_bar_focus = Some((lr, 0));
+                self.cmp_mem.mem_bar_focus_id = bar_rows[lr].first().copied();
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
+            }
+        }
+        let table_focused = self.workspace_pane_focused(ui.ctx(), Focus::Items) && self.cmp_mem.mem_bar_focus.is_none();
+        let mut mem_col = self.cmp_mem.mem_col;
+        let mut next_stop_idx = mem_cursor;
+        let mut return_to_tabs = false;
+        let mut stop_idx = 0usize;
+        self.cmp_mem.mem_table_has_rows.set(stops_len > 0);
+        self.cmp_mem.mem_at_top_stop.set(mem_cursor == 0);
+        let mut clicked_stop: Option<(usize, usize)> = None;
 
         let data_n = table_cols.iter().filter(|c| matches!(c, MemTableCol::Data(_))).count().max(1);
         let gutter_n = table_cols.iter().filter(|c| matches!(c, MemTableCol::Gutter { .. })).count();
@@ -1299,12 +1465,39 @@ impl App {
                         let g = format!("{tab} > {group}");
                         let closed = self.cmp_mem.mem_closed.contains(&g);
                         if g != last_group {
+                            let grp_stop = stop_idx;
+                            stop_idx += 1;
+                            let is_grp_cur = table_focused && grp_stop == mem_cursor;
+                            if is_grp_cur {
+                                if mem_activate {
+                                    toggle = Some(g.clone());
+                                } else if nav_x > 0 {
+                                    if closed {
+                                        toggle = Some(g.clone());
+                                    } else if grp_stop + 1 < stops_len {
+                                        next_stop_idx = grp_stop + 1;
+                                        mem_col = 0;
+                                        mem_scroll_now = true;
+                                    }
+                                } else if nav_x < 0 {
+                                    if self.prefs.tree_fold_arrows() && !closed {
+                                        toggle = Some(g.clone());
+                                    } else {
+                                        return_to_tabs = true;
+                                    }
+                                }
+                            }
                             body.row(row_h, |mut tr| {
                                 tr.col(|ui| {
                                     let head = RichText::new(format!("{} {g}", if closed { "⏵" } else { "⏷" })).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab));
                                     let r = ui.scope(|ui| { ui.set_width(ui.max_rect().width()); ui.add(egui::Label::new(head).truncate().sense(egui::Sense::click())) }).inner;
                                     heads.insert(g.clone(), r.id);
+                                    if is_grp_cur {
+                                        crate::window::widgets::paint_focus_ring_rect(ui, r.rect);
+                                        if mem_scroll_now { r.scroll_to_me(None); }
+                                    }
                                     if r.on_hover_text(if closed { "Click to show this group's settings" } else { "Click to fold this group's settings" }).clicked() {
+                                        clicked_stop = Some((grp_stop, 0));
                                         toggle = Some(g.clone());
                                     }
                                 });
@@ -1346,13 +1539,41 @@ impl App {
                         if closed {
                             continue;
                         }
-                        let cur_vis = vis_row_idx;
-                        vis_row_idx += 1;
-                        let is_mem_cur = cur_vis == mem_cursor;
+                        let cur_stop = stop_idx;
+                        stop_idx += 1;
+                        let is_mem_cur = cur_stop == mem_cursor;
                         let s = &linked[0];
-                        if self.focus == Focus::Items && is_mem_cur && mem_enter {
-                            let into = shown_data_cols.iter().copied().find(|&sec| kept_in(s, sec)).unwrap_or(0);
-                            open_edit = Some((s.clone(), into));
+                        let mut active_slot_id: Option<usize> = None;
+                        if table_focused && is_mem_cur {
+                            let mut row_slots: Vec<usize> = Vec::new();
+                            let mut next_slot_id = 0usize;
+                            row_slots.push(0); // Setting name
+                            for col_spec in table_cols {
+                                match col_spec {
+                                    MemTableCol::Data(_) => {
+                                        next_slot_id += 1;
+                                        row_slots.push(next_slot_id * 10);
+                                    }
+                                    MemTableCol::Gutter { left: lsec, right: rsec, .. } if editable => {
+                                        let (into_l, into_r) = self.arrows_between(Col::a(*lsec), Col::a(*rsec), s);
+                                        next_slot_id += 1;
+                                        if into_l { row_slots.push(next_slot_id * 10 + 1); }
+                                        if into_r { row_slots.push(next_slot_id * 10 + 2); }
+                                    }
+                                    MemTableCol::Gutter { .. } => {}
+                                }
+                            }
+                            mem_col = mem_col.min(row_slots.len().saturating_sub(1));
+                            if nav_x > 0 && mem_col + 1 < row_slots.len() {
+                                mem_col += 1;
+                            } else if nav_x < 0 {
+                                if mem_col > 0 { mem_col -= 1; } else { return_to_tabs = true; }
+                            }
+                            active_slot_id = row_slots.get(mem_col).copied();
+                            if mem_activate && active_slot_id == Some(0) {
+                                let into = shown_data_cols.iter().copied().find(|&sec| kept_in(s, sec)).unwrap_or(0);
+                                open_edit = Some((s.clone(), into));
+                            }
                         }
                         let top = body.ui_mut().cursor().top();
                         let on_screen = top <= clip.bottom() + row_h * 4.0 && top + row_h >= clip.top() - row_h * 4.0;
@@ -1366,12 +1587,13 @@ impl App {
                             });
                             continue;
                         }
+                        let mut slot_seq = 0usize;
                         body.row(row_h, |mut tr| {
-                            tr.set_selected(is_mem_cur);
+                            tr.set_selected(table_focused && is_mem_cur);
                             tr.col(|ui| {
                                 ui.scope(|ui| {
                                     ui.set_width(ui.max_rect().width());
-                                    let name_rt = if is_mem_cur {
+                                    let name_rt = if table_focused && is_mem_cur {
                                         RichText::new(self.flat_setting_title(group, s)).strong().color(tone::chosen_text(ui.visuals()))
                                     } else {
                                         RichText::new(self.flat_setting_title(group, s))
@@ -1379,8 +1601,15 @@ impl App {
                                     let r = ui.add(egui::Label::new(name_rt).truncate().selectable(false).sense(egui::Sense::click()))
                                         .on_hover_text("Click to open this setting in Edit")
                                         .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                    if table_focused && is_mem_cur && active_slot_id == Some(0) {
+                                        crate::window::widgets::paint_focus_ring_rect(ui, r.rect);
+                                    }
+                                    if table_focused && is_mem_cur && mem_scroll_now {
+                                        r.scroll_to_me(None);
+                                    }
                                     if r.clicked() {
-                                        clicked_row = Some((cur_vis, s.key.clone()));
+                                        clicked_stop = Some((cur_stop, 0));
+                                        clicked_row = Some((cur_stop, s.key.clone()));
                                         let into = shown_data_cols.iter().copied().find(|&sec| kept_in(s, sec)).unwrap_or(0);
                                         open_edit = Some((s.clone(), into));
                                     }
@@ -1390,6 +1619,8 @@ impl App {
                             for col_spec in table_cols {
                                 match col_spec {
                                     MemTableCol::Data(sec) => {
+                                        slot_seq += 1;
+                                        let cell_slot = slot_seq * 10;
                                         let c = Col::a(*sec);
                                         let stored = self.mem_cell_stored(c, s);
                                         let is_edited = self.mem_col_edited(c, s);
@@ -1406,17 +1637,23 @@ impl App {
                                         let pick_id = Self::picker_id(s, c);
 
                                         tr.col(|ui| {
+                                            let row_lit = table_focused && is_mem_cur;
                                             let shown_rt = if !stored || is_inactive {
-                                                RichText::new(cell_text).color(if is_mem_cur { tone::chosen_text(ui.visuals()) } else { tone::weak(ui.visuals()) })
-                                            } else if is_mem_cur && !differs && !is_edited {
+                                                RichText::new(cell_text).color(if row_lit { tone::chosen_text(ui.visuals()) } else { tone::weak(ui.visuals()) })
+                                            } else if row_lit && !differs && !is_edited {
                                                 RichText::new(cell_text).color(tone::chosen_text(ui.visuals()))
                                             } else {
                                                 RichText::new(cell_text)
                                             };
                                             let w = ui.max_rect().width().max(40.0);
                                             let mut resp = Self::value_cell_w(ui, shown_rt, differs, is_edited, Some(w)).interact(egui::Sense::click());
+                                            let cell_kbd_foc = row_lit && active_slot_id == Some(cell_slot);
+                                            if cell_kbd_foc {
+                                                crate::window::widgets::paint_focus_ring_rect(ui, resp.rect);
+                                            }
                                             if resp.clicked() {
-                                                clicked_row = Some((cur_vis, s.key.clone()));
+                                                clicked_stop = Some((cur_stop, 1));
+                                                clicked_row = Some((cur_stop, s.key.clone()));
                                             }
                                             if !stored { return; }
                                             if let Some(ref iw) = inactive_why { resp = resp.on_hover_text(iw); }
@@ -1431,7 +1668,8 @@ impl App {
                                             }
                                             if resp.has_focus() { focus_now = Some(g.clone()); }
                                             let pending = changeable && ui.data_mut(|d| d.remove_temp::<bool>(pick_id.with("pending"))).is_some();
-                                            if changeable && (resp.clicked() || pending) {
+                                            let kbd_open = changeable && cell_kbd_foc && mem_activate;
+                                            if changeable && (resp.clicked() || pending || kbd_open) {
                                                 Self::open_compare_picker(ui, pick_id, resp.clicked());
                                             }
                                             if changeable && self.compare_picker(ui, pick_id, &resp, c, linked, &mut actions) {
@@ -1483,6 +1721,10 @@ impl App {
                                         });
                                     }
                                     MemTableCol::Gutter { left: lsec, right: rsec, .. } => {
+                                        if editable {
+                                            slot_seq += 1;
+                                        }
+                                        let g_slot_base = slot_seq * 10;
                                         tr.col(|ui| {
                                             Self::transfer_gutter_bg(ui);
                                             if !editable { return; }
@@ -1502,16 +1744,20 @@ impl App {
                                                 if into_l {
                                                     let back = Self::arrow_words(&self.schema.camera.target_name(*rsec), &self.schema.camera.target_name(*lsec));
                                                     let b = Self::transfer_arrow_button(ui, "←", &say(&back, *lsec), Src::A.tone(ui.visuals()));
+                                                    let kbd_l = table_focused && is_mem_cur && active_slot_id == Some(g_slot_base + 1);
+                                                    if kbd_l { crate::window::widgets::paint_focus_ring_rect(ui, b.rect); }
                                                     if b.has_focus() { focus_now = Some(g.clone()); }
-                                                    if b.clicked() { actions.extend(self.copy_row(linked, rc, lc)); }
+                                                    if b.clicked() || (kbd_l && mem_activate) { actions.extend(self.copy_row(linked, rc, lc)); }
                                                 } else {
                                                     ui.allocate_exact_size(Self::ARROW, egui::Sense::hover());
                                                 }
                                                 if into_r {
                                                     let to = Self::arrow_words(&self.schema.camera.target_name(*lsec), &self.schema.camera.target_name(*rsec));
                                                     let b = Self::transfer_arrow_button(ui, "→", &say(&to, *rsec), Src::A.tone(ui.visuals()));
+                                                    let kbd_r = table_focused && is_mem_cur && active_slot_id == Some(g_slot_base + 2);
+                                                    if kbd_r { crate::window::widgets::paint_focus_ring_rect(ui, b.rect); }
                                                     if b.has_focus() { focus_now = Some(g.clone()); }
-                                                    if b.clicked() { actions.extend(self.copy_row(linked, lc, rc)); }
+                                                    if b.clicked() || (kbd_r && mem_activate) { actions.extend(self.copy_row(linked, lc, rc)); }
                                                 } else {
                                                     ui.allocate_exact_size(Self::ARROW, egui::Sense::hover());
                                                 }
@@ -1525,10 +1771,23 @@ impl App {
                 });
         });
 
-        if let Some((row_i, key)) = clicked_row {
+        if let Some((stop_i, col_i)) = clicked_stop {
+            self.focus = Focus::Items;
+            self.cmp_mem.mem_bar_focus = None;
+            self.cmp_mem.mem_bar_focus_id = None;
+            next_stop_idx = stop_i;
+            mem_col = col_i;
+        }
+        if stops_len > 0 {
+            ui.ctx().data_mut(|d| d.insert_temp(mem_cursor_id, next_stop_idx.min(stops_len - 1)));
+        }
+        self.cmp_mem.mem_col = mem_col;
+        if return_to_tabs {
+            self.focus = Focus::Tabs;
+        }
+        if let Some((_, key)) = clicked_row {
             self.focus = Focus::Items;
             mem_kept_next = Some(key);
-            ui.ctx().data_mut(|d| d.insert_temp(mem_cursor_id, row_i));
         }
         if let Some(k) = mem_kept_next {
             self.cmp_mem.mem_kept = Some(k);

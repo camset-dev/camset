@@ -658,7 +658,7 @@ function settingsAppearance() {
         ...[["brief", "Brief", "Show concise 1-sentence summary below camera help"],
             ["detailed", "Detailed", "Show summary plus extended photographer tips"],
             ["off", "Off", "Hide AI photographer guide (keeps real camera help)"]].map(([m, lbl, tip]) => {
-          const b = selButton((typeof aiHelpMode === "function" ? aiHelpMode() : "detailed") === m, lbl, () => setAiHelpMode(m));
+          const b = selButton((typeof aiHelpMode === "function" ? aiHelpMode() : "brief") === m, lbl, () => setAiHelpMode(m));
           b.title = tip;
           return b;
         }))),

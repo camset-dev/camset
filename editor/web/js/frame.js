@@ -1787,6 +1787,36 @@ function cmpFocusSetupStart(central, preferLast = false) {
   return true;
 }
 
+function memSetupRows(central) {
+  if (!central) return [];
+  const vis = (n) => n && !n.hidden && !n.disabled && (!n.getClientRects || n.getClientRects().length > 0);
+  const groups = [
+    [...central.querySelectorAll(".mem-banks button:not(:disabled)")].filter(vis),
+    (() => {
+      const cards = [...central.querySelectorAll(".mem-summary .mem-card.slot")].filter(vis);
+      if (cards.length) return cards;
+      return [...central.querySelectorAll(".mem-slot-bar button:not(:disabled)")].filter(vis);
+    })(),
+    [...central.querySelectorAll(".mem-summary .mem-card-actions button:not(:disabled)")].filter(vis),
+    [...central.querySelectorAll(".head .fold-btns button:not(:disabled), .mem-actions input:not(:disabled), .mem-actions button:not(:disabled)")].filter(vis),
+    [...central.querySelectorAll(".mem-tabs button:not(:disabled)")].filter(vis),
+  ];
+  return groups.filter((ctls) => ctls.length > 0);
+}
+
+function memFocusSetupStart(central, preferLast = false) {
+  const rows = memSetupRows(central);
+  if (!rows.length) return false;
+  const band = preferLast ? rows[rows.length - 1] : rows[0];
+  const pick = band[0];
+  if (pick) {
+    pick.focus({ preventScroll: false });
+    if (pick.scrollIntoView) pick.scrollIntoView({ block: "nearest" });
+    return true;
+  }
+  return false;
+}
+
 function webFocusCentralStart() {
   clearTimeout(webRailHoverIn);
   clearTimeout(webRailHoverOut);
@@ -1808,6 +1838,9 @@ function webFocusCentralStart() {
       return;
     }
     if (cmpFocusSetupStart(central, false)) return;
+  }
+  if (view.mode === "edit" && view.page === "memories") {
+    if (memFocusSetupStart(central, false)) return;
   }
   if (view.mode === "edit" && view.page === "main") {
     const tiles = [...central.querySelectorAll(".tiles .tile")];
@@ -1890,15 +1923,22 @@ function webPaneArrowKey(e) {
     const bars = webActiveTopBars();
     const centralF6 = $("central");
     const hasCmpSetup = !app.classList.contains("nofile") && view.mode === "compare" && cmpSetupRows(centralF6).length > 0;
-    const regions = hasCmpSetup ? [...bars, "cmp-setup"] : bars;
+    const hasMemSetup = !app.classList.contains("nofile") && view.mode === "edit" && view.page === "memories" && memSetupRows(centralF6).length > 0;
+    const regions = hasCmpSetup ? [...bars, "cmp-setup"] : hasMemSetup ? [...bars, "mem-setup"] : bars;
     if (!regions.length) return false;
     const inSetup = hasCmpSetup && target && target.closest && !!target.closest(".cmp-setup-row");
-    const inRegion = inSetup ? regions.length - 1 : bars.findIndex((id) => $(id) && $(id).contains(target));
+    const inMemSetup = hasMemSetup && memSetupRows(centralF6).some((ctls) => ctls.includes(target));
+    const inRegion = (inSetup || inMemSetup) ? regions.length - 1 : bars.findIndex((id) => $(id) && $(id).contains(target));
     const focusRegion = (regId, fromWorkspace) => {
       if (regId === "cmp-setup") {
         if (fromWorkspace) webSaveWorkspaceFocus();
         setWebPaneFocus("central");
         return cmpFocusSetupStart(centralF6, false);
+      }
+      if (regId === "mem-setup") {
+        if (fromWorkspace) webSaveWorkspaceFocus();
+        setWebPaneFocus("central");
+        return memFocusSetupStart(centralF6, false);
       }
       return webFocusToolbarBar(regId, fromWorkspace);
     };
@@ -2209,7 +2249,7 @@ function webPaneArrowKey(e) {
       return true;
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      const rawStops = det ? [...det.querySelectorAll(".dopt:not(:disabled), details.af-orient > summary, .af-orient-wrap button:not(:disabled), .af-orient-wrap select:not(:disabled), .d-custom-panel [data-nav-stop], .d-custom-panel select:not(:disabled), .d-custom-panel input:not(:disabled), .d-custom-panel button:not(:disabled), .d-sec details > summary, .d-sec select:not(:disabled), .d-sec input:not(:disabled), .d-sec button:not(:disabled), button:not(:disabled):not(.help-tab), a[href]")].filter((n) => webNodeVisibleIn(n, det) && !n.classList.contains("help-tab")) : [];
+      const rawStops = det ? [...det.querySelectorAll(".dopt:not(:disabled), details.af-orient > summary, .af-orient-wrap button:not(:disabled), .af-orient-wrap select:not(:disabled), .d-custom-panel [data-nav-stop], .d-custom-panel select:not(:disabled), .d-custom-panel input:not(:disabled), .d-custom-panel button:not(:disabled), .d-sec details > summary, .d-sec select:not(:disabled), .d-sec input:not(:disabled), .d-sec button:not(:disabled), button:not(:disabled):not(.help-tab):not(.help-fold), a[href]")].filter((n) => webNodeVisibleIn(n, det) && !n.classList.contains("help-tab") && !n.classList.contains("help-fold")) : [];
       const seenStops = new Set();
       const stops = rawStops.filter((n) => {
         if (seenStops.has(n)) return false;
@@ -2370,8 +2410,115 @@ function webPaneArrowKey(e) {
     return false;
   }
 
-  // Memories & All edits tables: ArrowUp/ArrowDown + Enter to open the setting link
-  if ((view.page === "memories" || view.page === "edits") && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter")) {
+  // Memories setup bands (Shooting Mode banks, M1–M3 slot cards, actions, filters, categories) and table 2D nav
+  if (view.page === "memories") {
+    const mRows = memSetupRows(central);
+    const trs = central ? [...central.querySelectorAll("table.egrid tbody tr")].filter(webStopVisible) : [];
+    const ri = mRows.findIndex((ctls) => ctls.includes(target));
+    if (ri >= 0 && (isArrow || e.key === "Home" || e.key === "End")) {
+      const ctls = mRows[ri];
+      const ci = Math.max(0, ctls.indexOf(target));
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        const next = ctls[Math.min(ctls.length - 1, ci + 1)];
+        if (next) { next.focus({ preventScroll: false }); if (next.scrollIntoView) next.scrollIntoView({ block: "nearest" }); }
+        return true;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        if (ci <= 0) webFocusSideCurrent(true);
+        else { const prev = ctls[ci - 1]; prev.focus({ preventScroll: false }); if (prev.scrollIntoView) prev.scrollIntoView({ block: "nearest" }); }
+        return true;
+      }
+      if (e.key === "Home") {
+        e.preventDefault();
+        ctls[0].focus({ preventScroll: false });
+        if (ctls[0].scrollIntoView) ctls[0].scrollIntoView({ block: "nearest" });
+        return true;
+      }
+      if (e.key === "End") {
+        e.preventDefault();
+        ctls[ctls.length - 1].focus({ preventScroll: false });
+        if (ctls[ctls.length - 1].scrollIntoView) ctls[ctls.length - 1].scrollIntoView({ block: "nearest" });
+        return true;
+      }
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (ri + 1 < mRows.length) {
+          const nc = mRows[ri + 1];
+          const pick = nc[Math.min(ci, nc.length - 1)];
+          pick.focus({ preventScroll: false });
+          if (pick.scrollIntoView) pick.scrollIntoView({ block: "nearest" });
+        } else if (trs.length) {
+          for (const t of trs) t.classList.toggle("kbd-focus", t === trs[0]);
+          if (!trs[0].hasAttribute("tabindex")) trs[0].setAttribute("tabindex", "-1");
+          trs[0].focus({ preventScroll: false });
+          if (trs[0].scrollIntoView) trs[0].scrollIntoView({ block: "nearest" });
+        }
+        return true;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (ri > 0) {
+          const pc = mRows[ri - 1];
+          const pick = pc[Math.min(ci, pc.length - 1)];
+          pick.focus({ preventScroll: false });
+          if (pick.scrollIntoView) pick.scrollIntoView({ block: "nearest" });
+        } else {
+          webFocusTopToolbar(true);
+        }
+        return true;
+      }
+    }
+    if (trs.length) {
+      const curTr = (target && target.closest && target.closest("table.egrid tbody tr")) || trs.find((t) => t.classList.contains("kbd-focus")) || null;
+      const ti = curTr ? trs.indexOf(curTr) : -1;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (e.key === "ArrowUp" && ti === 0 && mRows.length) {
+          memFocusSetupStart(central, true);
+          return true;
+        }
+        const nextTr = trs[ti < 0 ? 0 : Math.max(0, Math.min(trs.length - 1, ti + (e.key === "ArrowDown" ? 1 : -1)))];
+        for (const t of trs) t.classList.toggle("kbd-focus", t === nextTr);
+        if (!nextTr.hasAttribute("tabindex")) nextTr.setAttribute("tabindex", "-1");
+        nextTr.focus({ preventScroll: false });
+        if (nextTr.scrollIntoView) nextTr.scrollIntoView({ block: "nearest" });
+        return true;
+      }
+      if (curTr && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        const cellCtls = [...curTr.querySelectorAll(".cmp-link, .mem-fold, button:not(:disabled), a[href], td.take")].filter(webStopVisible);
+        const ci = cellCtls.indexOf(target);
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          const pick = cellCtls[ci < 0 ? 0 : Math.min(cellCtls.length - 1, ci + 1)];
+          if (pick) {
+            if (!pick.hasAttribute("tabindex")) pick.setAttribute("tabindex", "-1");
+            pick.focus({ preventScroll: false });
+          }
+          return true;
+        }
+        e.preventDefault();
+        if (ci <= 0) webFocusSideCurrent(true);
+        else {
+          const prev = cellCtls[ci - 1];
+          if (!prev.hasAttribute("tabindex")) prev.setAttribute("tabindex", "-1");
+          prev.focus({ preventScroll: false });
+        }
+        return true;
+      }
+      if ((e.key === "Enter" || e.key === " ") && curTr && target === curTr) {
+        const link = curTr.querySelector(".mem-fold, .cmp-link, a, button:not(:disabled)");
+        if (link) { e.preventDefault(); link.click(); return true; }
+      }
+    } else if (e.key === "ArrowUp" && mRows.length && (!target || target === central || target === document.body)) {
+      e.preventDefault();
+      memFocusSetupStart(central, true);
+      return true;
+    }
+  }
+  // All edits table: ArrowUp/ArrowDown + Enter to open the setting link
+  if (view.page === "edits" && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter")) {
     const trs = central ? [...central.querySelectorAll("table.egrid tbody tr")].filter(webStopVisible) : [];
     if (trs.length) {
       const curTr = (target && target.closest && target.closest("table.egrid tbody tr")) || trs.find((t) => t.classList.contains("kbd-focus")) || null;
@@ -2890,6 +3037,10 @@ function initWebRail() {
       }
     }
   });
+  $("grid-head")?.addEventListener("click", (e) => {
+    const fold = e.target && e.target.closest && e.target.closest(".help-fold");
+    if (fold && typeof toggleAiHelpFold === "function") toggleAiHelpFold();
+  });
   setWebPaneFocus(webPaneFocus);
   let lastWasDesktop = typeof isDesktop4Pane === "function" ? isDesktop4Pane() : (window.innerWidth || 1280) > 760;
   window.addEventListener("resize", () => {
@@ -3103,18 +3254,34 @@ function contentKey() {
   return [state.rev, view.target, what, view.only, aiHelpMode(), extraKey()].join("|") + (menu ? "|" + menu : "");
 }
 
-/** Sticky AI Photographer guide mode ("brief" | "detailed" | "off"), defaulting to "detailed". */
+/** Sticky AI Photographer guide mode ("brief" | "detailed" | "off"), defaulting to "brief". */
+let lastExpandedAiHelpMode = "brief";
 function aiHelpMode() {
   const m = state && state.prefs && state.prefs.ai_help_mode;
-  return (m === "brief" || m === "off") ? m : "detailed";
+  return (m === "detailed" || m === "off") ? m : "brief";
+}
+
+function toggleAiHelpFold() {
+  const cur = aiHelpMode();
+  if (cur !== "off") {
+    lastExpandedAiHelpMode = cur;
+    setAiHelpMode("off");
+  } else {
+    setAiHelpMode(lastExpandedAiHelpMode === "detailed" ? "detailed" : "brief");
+  }
 }
 
 function syncHelpTabs() {
   const mode = aiHelpMode();
+  if (mode !== "off") lastExpandedAiHelpMode = mode;
   for (const btn of document.querySelectorAll("#grid-head .help-tab[data-hmode], #detail .help-tab[data-hmode]")) {
     const on = btn.dataset.hmode === mode;
     btn.classList.toggle("on", on);
     btn.setAttribute("aria-selected", String(on));
+  }
+  for (const fold of document.querySelectorAll("#grid-head .help-fold, #detail .help-fold")) {
+    fold.textContent = mode === "off" ? "▸ Guide:" : "▾ Guide:";
+    fold.setAttribute("aria-expanded", String(mode !== "off"));
   }
 }
 
@@ -3169,9 +3336,13 @@ function settingHoverHelp(r) {
   if (mode !== "off" && r && (brief || r.guide || r.affects)) {
     const ai = [];
     if (r.affects) ai.push(`Affects: ${r.affects}`);
-    if (brief) ai.push(brief);
-    else if (r.guide) ai.push(r.guide);
-    if (mode === "detailed" && r.guide && brief) ai.push(r.guide);
+    if (r.help_from_file && r.help) {
+      if (mode === "detailed" && r.guide) ai.push(r.guide);
+    } else {
+      if (brief) ai.push(brief);
+      else if (r.guide) ai.push(r.guide);
+      if (mode === "detailed" && r.guide && brief) ai.push(r.guide);
+    }
     if (ai.length) parts.push(`Photographer guide (AI)\n${ai.join("\n")}`);
   }
   if (r && r.iq_role_note) parts.push(r.iq_role_note);

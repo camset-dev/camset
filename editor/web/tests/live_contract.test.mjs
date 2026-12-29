@@ -4527,6 +4527,56 @@ test("workstream 2: shortcuts, spaced Mac/Win tooltips, focus stability, :focus-
       keyOn(doc.body, "∑", { metaKey: true, altKey: true, code: "KeyW" });
       assert.equal(hitRead, 1, "Alt+Cmd+R triggers #b-read even when e.key is '®'");
       assert.equal(hitSend, 1, "Alt+Cmd+W triggers #b-send even when e.key is '∑'");
+
+      // Pinned compact deduplicated detail header + Brief default + .help-fold collapse/restore
+      vm.runInContext(`(() => {
+        state.prefs.ai_help_mode = "";
+        const det = $("detail");
+        det.hidden = false;
+        const r = { key: "k_dedup", name: "Creative Look", kind: "choice", value: 1, label: "ST", options: [[1, "ST", true, ""], [2, "PT", true, ""]], help: "Camera summary.", help_from_file: true, ai_brief: "AI dup summary.", guide: "Extended tip.", affects: "JPEG/HEIF & Movie", modes: "still image, movie, S&Q", stored: "sets", editable: true, changed: false };
+        drawDetailPane(r);
+      })()`, context);
+      const pinHead = doc.querySelector("#detail .d-pinned-head");
+      const scrollBody = doc.querySelector("#detail .d-scroll-body");
+      assert.ok(pinHead && scrollBody, "Detail pane splits into .d-pinned-head and .d-scroll-body");
+      assert.ok(pinHead.textContent.includes("Camera summary."), "Camera help shown in pinned head");
+      assert.ok(!pinHead.textContent.includes("AI dup summary."), "AI brief must not duplicate Camera help");
+      assert.ok(!pinHead.textContent.includes("Extended tip."), "Default Brief mode hides extended tip");
+      assert.equal(pinHead.querySelector(".d-cur"), null, "Unedited interactive setting omits redundant Current: bar");
+      assert.ok(scrollBody.querySelector("ul.dopts"), "Options render inside .d-scroll-body");
+      const foldBtn = pinHead.querySelector(".help-fold");
+      assert.ok(foldBtn && foldBtn.getAttribute("tabindex") === "-1", ".help-fold stays out of Tab order");
+      foldBtn.click();
+      await sleep(100);
+      assert.equal(vm.runInContext(`aiHelpMode()`, context), "off", ".help-fold collapses guide to off");
+      doc.querySelector("#detail .help-fold").click();
+      await sleep(100);
+      assert.equal(vm.runInContext(`aiHelpMode()`, context), "brief", ".help-fold restores previous expanded mode");
+
+      // Memories M1 -> M2 -> M3 keyboard arrow navigation & Space selection stability
+      vm.runInContext(`(() => { view.mode = "edit"; view.page = "memories"; redraw(); })()`, context);
+      await sleep(180);
+      const memBanks = [...doc.querySelectorAll("#central .mem-banks button")];
+      const memCards = [...doc.querySelectorAll("#central .mem-summary .mem-card.slot")];
+      if (memBanks.length >= 2 && memCards.length >= 3) {
+        memBanks[0].focus();
+        keyOn(memBanks[0], "ArrowRight");
+        assert.equal(doc.activeElement, memBanks[1], "ArrowRight moves across Memories Shooting Mode buttons");
+        keyOn(memBanks[1], "ArrowLeft");
+        assert.equal(doc.activeElement, memBanks[0], "ArrowLeft moves back to Stills button");
+        keyOn(memBanks[0], "ArrowDown");
+        assert.equal(doc.activeElement, memCards[0], "ArrowDown moves from Shooting Mode bar to M1 card");
+        keyOn(memCards[0], "ArrowRight");
+        assert.equal(doc.activeElement, memCards[1], "ArrowRight moves from M1 card to M2 card");
+        const m2Ctl = memCards[1].getAttribute("data-ctl");
+        keyOn(memCards[1], " ");
+        await sleep(180);
+        assert.equal(doc.activeElement && doc.activeElement.getAttribute("data-ctl"), m2Ctl, "Space on M2 card keeps focus anchored on M2");
+        const curM2 = doc.querySelector(`#central .mem-summary .mem-card.slot[data-ctl="${m2Ctl}"]`);
+        keyOn(curM2, "ArrowRight");
+        const m3Ctl = doc.activeElement && doc.activeElement.getAttribute("data-ctl");
+        assert.equal(m3Ctl, memCards[2].getAttribute("data-ctl"), "ArrowRight moves from M2 card to M3 card");
+      }
     } finally {
       vmEnv.cleanupTimers();
     }

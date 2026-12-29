@@ -97,11 +97,12 @@ def test_linked_frames_reads_the_records_and_the_menu_walks():
     assert pv.linked_frames(page_data()) == {A, B}
 
 
-def test_proof_viewer_guide_defaults_to_detailed():
-    assert 'data-hmode="detailed" aria-selected="true"' in PAGE
-    assert 'data-hmode="brief" aria-selected="false"' in PAGE
-    assert 'return (v === "brief" || v === "off") ? v : "detailed";' in PAGE
-    assert '} catch { return "detailed"; }' in PAGE
+def test_proof_viewer_guide_defaults_to_brief():
+    assert 'data-hmode="brief" aria-selected="true"' in PAGE
+    assert 'data-hmode="detailed" aria-selected="false"' in PAGE
+    assert 'return (v === "detailed" || v === "off") ? v : "brief";' in PAGE
+    assert '} catch { return "brief"; }' in PAGE
+    assert 'class="pv-guide-fold"' in PAGE
 
 
 def test_relink_mends_a_shared_list_once_and_keeps_the_captions():
@@ -4390,11 +4391,11 @@ const menuAfter = [...$("menus").querySelectorAll("button")].find((b) => b.getAt
 const itemAfterMenuArrow = state.item;
 const sameMenuSwitched = menuBefore !== menuAfter;
 
-// #pv-guide-tabs ArrowLeft / ArrowRight switching (page_harness does not populate static HTML children)
+// #pv-guide-tabs ArrowRight / ArrowLeft switching (page_harness does not populate static HTML children)
 const gHost = $("pv-guide-tabs");
 if (!gHost.querySelectorAll("button[data-hmode]").length) {
   for (const mode of ["brief", "detailed", "off"]) {
-    gHost.append(el("button", { type: "button", role: "tab", "data-hmode": mode, "aria-selected": String(mode === "detailed") }, mode));
+    gHost.append(el("button", { type: "button", role: "tab", "data-hmode": mode, "aria-selected": String(mode === "brief") }, mode));
   }
   syncPvGuideTabs();
 }
@@ -4402,7 +4403,12 @@ const gTabs = [...gHost.querySelectorAll("button[data-hmode]")];
 const gBefore = gTabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
 if (gTabs[gBefore]) {
   gTabs[gBefore].focus();
-  gTabs[gBefore].dispatchEvent({ type: "keydown", key: "ArrowLeft", bubbles: true, cancelable: true });
+  gTabs[gBefore].dispatchEvent({ type: "keydown", key: "ArrowRight", bubbles: true, cancelable: true });
+}
+const gAfterRight = gTabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
+if (gTabs[gAfterRight]) {
+  gTabs[gAfterRight].focus();
+  gTabs[gAfterRight].dispatchEvent({ type: "keydown", key: "ArrowLeft", bubbles: true, cancelable: true });
 }
 const gAfterLeft = gTabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
 
@@ -4474,6 +4480,7 @@ console.log(JSON.stringify({
   itemBeforeMenuArrow,
   itemAfterMenuArrow,
   gBefore,
+  gAfterRight,
   gAfterLeft,
   ctxOpen: !!ctx,
   ctxInitIdx,
@@ -4501,7 +4508,7 @@ console.log(JSON.stringify({
     assert got["foldResult"]["isOpen"] != got["foldResult"]["wasOpen"], f"foldable item double-toggled: {got['foldResult']}"
     assert got["foldResult"]["activeId"] == got["foldResult"]["fid"]
     assert got["sameMenuSwitched"] is True, f"menu did not switch on ArrowRight: {got['menuBefore']} -> {got['menuAfter']}"
-    assert got["gBefore"] == 1 and got["gAfterLeft"] == 0
+    assert got["gBefore"] == 0 and got["gAfterRight"] == 1 and got["gAfterLeft"] == 0
     assert got["ctxOpen"] is True and got["ctxInitIdx"] >= 0
     assert got["ctxAfterDownIdx"] == (got["ctxInitIdx"] + 1) % 3
     assert got["ctxAfterTabIdx"] == (got["ctxAfterDownIdx"] + 1) % 3

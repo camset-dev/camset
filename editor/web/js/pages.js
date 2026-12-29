@@ -138,6 +138,7 @@ function drawMemories(j) {
       const liveMenu = activeBankObj && activeBankObj.menu ? activeBankObj.menu : null;
       bankBar.append(el("span", { class: "vsep" }));
       bankBar.append(el("button", {
+        "data-ctl": "mem-compare-all",
         title: "Open Live and every slot in this bank side by side in Compare",
         onclick: () => {
           cmp.cols = [liveMenu ? ["a", 0, liveMenu] : ["a", 0], ...bankSecs.map((s) => ["a", s])];
@@ -212,12 +213,14 @@ function drawMemories(j) {
       const bodyRows = renderCardBody(card);
       const recallBtn = el("button", {
         class: "small",
+        "data-ctl": `mem-recall:${card.section}`,
         disabled: !j.editable || emptyUnedited,
         title: emptyUnedited ? EMPTY_SLOT_TIP : `Recall all settings stored in ${card.name} into Live settings`,
         onclick: (e) => { e.stopPropagation(); slotWholeAction(card.section, card.name, true, j.dial); },
       }, "Load into Live");
       const saveBtn = el("button", {
         class: "small",
+        "data-ctl": `mem-save:${card.section}`,
         disabled: !j.editable,
         title: `Store current Live settings into ${card.name}`,
         onclick: (e) => { e.stopPropagation(); slotWholeAction(card.section, card.name, false, j.dial); },

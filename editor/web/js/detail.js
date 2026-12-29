@@ -1738,7 +1738,34 @@ function drawOrientationTable(orientations, switchVhNote, lookupFn, editable = t
     el("div", { class: "scrollx" }, tbl));
 }
 
-/** Leading description/guide/metadata lines shown above the value bar and selectable options. */
+/** Shorten comma-separated camera mode strings (`still image, movie, S&Q` -> `Stills, Movie, S&Q`). */
+function humanizeModesChip(modes) {
+  return String(modes || "")
+    .split(",")
+    .map((p) => {
+      const t = p.trim();
+      if (t === "still image" || t === "still images" || t === "stills") return "Stills";
+      if (t === "movie" || t === "movies") return "Movie";
+      return t;
+    })
+    .filter(Boolean)
+    .join(", ");
+}
+
+function webMemoryStorageChip(r) {
+  if (r.stored === "sets") {
+    const label = (state && Array.isArray(state.dial) && state.dial.length)
+      ? (state.dial.length === 1 ? `M${state.dial[0]}` : `M${state.dial[0]}–${state.dial[state.dial.length - 1]}`)
+      : "In memories";
+    return el("span", { class: "weak", title: "Registering a memory (Camera Set. Memory) copies this setting into it. The Memories page shows them side by side." }, label);
+  }
+  if (r.stored === "live") {
+    return el("span", { class: "weak", title: (state && state.row_hovers && state.row_hovers.live) || "The memories don't keep it" }, "Live only");
+  }
+  return null;
+}
+
+/** Leading description/guide/metadata lines shown above the value bar and selectable options (deduplicated). */
 function rowLeadDetail(r) {
   const h = state.row_hovers || {};
   const expert = !!(state.prefs && state.prefs.expert);
@@ -1751,19 +1778,20 @@ function rowLeadDetail(r) {
     out.push(el("div", { class: "small" }, el("a", { href: "#", "data-open": "", title: "Show the camera menu that has this setting, with the setting open",
       onclick: (e) => { e.preventDefault(); openSetting(r.open); } }, `Open in ${r.open.where}`)));
   }
+  const hasCamHelp = !!(r.help_from_file && r.help);
   // Layer 1: Camera's own In-Camera Guide text (from local private/help/), always first and untouched.
-  if (r.help_from_file && r.help) out.push(el("div", { class: "help cam-help", title: h.help }, r.help));
-  // Layer 2: Separated AI-assisted Photographer guide controlled by sticky Brief / Detailed / Off tabs.
-  const hMode = typeof aiHelpMode === "function" ? aiHelpMode() : "detailed";
+  if (hasCamHelp) out.push(el("div", { class: "help cam-help", title: h.help }, r.help));
+  // Layer 2: Deduplicated AI-assisted Photographer guide controlled by sticky Brief / Detailed / Off tabs.
+  const hMode = typeof aiHelpMode === "function" ? aiHelpMode() : "brief";
   const aiBrief = r.ai_brief || (!r.help_from_file ? r.help : "") || "";
-  if (hMode !== "off" && (aiBrief || r.guide || r.affects)) {
+  if (hMode !== "off" && (hasCamHelp ? (r.affects || (hMode === "detailed" && r.guide)) : (aiBrief || r.guide || r.affects))) {
     const metaNodes = [];
-    if (r.help_from_file || r.affects || (hMode === "detailed" && r.guide)) {
+    if (hasCamHelp || r.affects || (hMode === "detailed" && r.guide)) {
       metaNodes.push(el("span", { class: "ai-guide-tag", title: "Camset's AI-assisted photography guide (separate from the camera's own guide)" }, "Photographer guide (AI)"));
     }
     if (r.affects) metaNodes.push(el("span", { class: "affects-badge" }, `Affects: ${r.affects}`));
-    const lead = aiBrief || r.guide || "";
-    const tipNode = (hMode === "detailed" && r.guide && aiBrief)
+    const lead = hasCamHelp ? "" : (aiBrief || r.guide || "");
+    const tipNode = (hMode === "detailed" && r.guide && (hasCamHelp || aiBrief))
       ? el("div", { class: "ai-guide-tip", title: "Extended photographer tip (Camset AI-assisted guide)" }, r.guide)
       : null;
     out.push(el("div", { class: "ai-guide", title: h.help_own },
@@ -1929,16 +1957,23 @@ function rowDetail(r) {
   return [...rowLeadDetail(r), ...rowTailDetail(r)];
 }
 
-/** Build the Guide (`Brief | Detailed | Off`) tab strip for the right `#detail` pane, kept in sync with `#grid-head`. */
+/** Build the collapsible `▾ Guide: Brief | Detailed | Off` strip for the right `#detail` pane, synced with `#grid-head`. */
 function makeDetailGuideTabs() {
-  const mode = typeof aiHelpMode === "function" ? aiHelpMode() : "detailed";
+  const mode = typeof aiHelpMode === "function" ? aiHelpMode() : "brief";
   const specs = [
     ["brief", "Brief", "Show concise 1-sentence AI summaries (camera help stays on top)"],
     ["detailed", "Detailed", "Show summary plus extended photographer tips"],
     ["off", "Off", "Hide AI photographer guide (keeps real camera help)"],
   ];
   return el("span", { class: "help-tabs", role: "tablist", "aria-label": "Photographer guide" },
-    el("span", { class: "help-tabs-lbl" }, "Guide:"),
+    el("button", {
+      type: "button",
+      class: "help-fold",
+      tabindex: "-1",
+      "aria-expanded": String(mode !== "off"),
+      title: "Collapse or expand Camset's AI-assisted Photographer guide",
+      onclick: () => { if (typeof toggleAiHelpFold === "function") toggleAiHelpFold(); },
+    }, mode === "off" ? "▸ Guide:" : "▾ Guide:"),
     ...specs.map(([id, lab, tip]) => el("button", {
       type: "button",
       role: "tab",
@@ -2000,13 +2035,17 @@ function drawDetailPane(r) {
   closeInlineDetailPicker(false);
   if (!r) {
     pane.replaceChildren(
-      el("div", { class: "d-crumb" }, el("span", {}, "Setting details"), makeDetailGuideTabs()),
-      el("div", { class: "d-empty" }, "Select a setting row on the left to inspect its options, camera help, and notes."));
+      el("div", { class: "d-pinned-head" },
+        el("div", { class: "d-crumb" }, el("span", {}, "Setting details"), makeDetailGuideTabs())),
+      el("div", { class: "d-scroll-body" },
+        el("div", { class: "d-empty" }, "Select a setting row on the left to inspect its options, camera help, and notes.")));
     return;
   }
   const set = (body) => setSetting(r, body);
   const expert = !!(state && state.prefs && state.prefs.expert);
   const tech = expOpt(state && state.prefs, "expert_tech_details");
+  const h = (state && state.row_hovers) || {};
+  const hMode = typeof aiHelpMode === "function" ? aiHelpMode() : "brief";
   const crumbParts = [];
   if (view.page === "tab" && view.tab) crumbParts.push(view.tab);
   if (view.page === "tab" && view.group) crumbParts.push(view.group);
@@ -2018,25 +2057,61 @@ function drawDetailPane(r) {
     el("h2", { class: "d-title" }, humanizeDisplayTitle(r.full_name || r.name)),
     expert && r.record_id ? el("span", { class: "d-rec" }, r.record_id) : null);
 
-  // Description/guide/metadata block stays above Current: and selectable options
-  const kids = [crumbEl, headEl];
-  const leadLines = rowLeadDetail(r);
-  if (leadLines.length) {
-    kids.push(el("div", { class: "detail d-sec d-lead" }, ...leadLines));
+  // Single compact inline metadata chip row (deduplicates Affects, Applies in, and memory storage)
+  const metaChipNodes = [];
+  if (hMode !== "off" && r.affects) {
+    metaChipNodes.push(el("span", { class: "affects-badge" }, `Affects: ${r.affects}`));
   }
-  if (r.iq_role_note) {
-    kids.push(el("div", { class: "small weak d-sec", "data-iq-role": "" }, r.iq_role_note));
+  const modesChip = humanizeModesChip(r.modes);
+  if (modesChip && modesChip.toLowerCase() !== String(r.affects || "").trim().toLowerCase()) {
+    metaChipNodes.push(el("span", { class: "modes", title: h.modes }, modesChip));
+  }
+  if (r.grey_in) metaChipNodes.push(el("span", { class: "modes", "data-grey-in": "" }, r.grey_in));
+  const memChip = webMemoryStorageChip(r);
+  if (memChip) metaChipNodes.push(memChip);
+  if (r.record && tech) metaChipNodes.push(el("span", { class: "weak", title: h.record }, r.record));
+  if (r.not_on_camera && !(expert && state.prefs.show_proof)) metaChipNodes.push(el("span", { class: "weak" }, "Not on this camera's menu"));
+
+  // Deduplicated summary + optional Detailed tip
+  const hasCamHelp = !!(r.help_from_file && r.help);
+  const aiBrief = r.ai_brief || (!r.help_from_file ? r.help : "") || "";
+  const guideKids = [];
+  if (hasCamHelp) {
+    guideKids.push(el("div", { class: "d-guide-text cam-help", title: h.help }, r.help));
+    if (hMode === "detailed" && r.guide) {
+      guideKids.push(el("div", { class: "d-guide-tip ai-guide", title: "Extended photographer tip (Camset AI-assisted guide)" }, r.guide));
+    }
+  } else if (hMode !== "off") {
+    const lead = aiBrief || r.guide || "";
+    if (lead) guideKids.push(el("div", { class: "d-guide-text ai-guide", title: h.help_own }, lead));
+    if (hMode === "detailed" && r.guide && aiBrief) {
+      guideKids.push(el("div", { class: "d-guide-tip ai-guide", title: "Extended photographer tip (Camset AI-assisted guide)" }, r.guide));
+    }
   }
 
-  // Current value pill + Revert / Put back / Drill-in action buttons
-  const curBar = el("div", { class: "d-cur" },
-    el("span", { class: "small weak" }, "Current:"),
-    el("span", { class: "d-cur-val" + (r.changed ? " changed" : "") }, r.label || "—"),
-    r.wb_ctemp_summary ? el("span", { class: "small weak wb-ctemp-pill" }, `(${r.wb_ctemp_summary})`) : null,
-    r.changed ? el("span", { class: "small weak" }, `was ${r.original || "(empty)"}`) : null,
-    r.changed ? el("button", { class: "small", type: "button", "data-ctl": "detail-revert", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "Revert") : null,
-    r.put_back ? el("button", { class: "small", type: "button", "data-ctl": "detail-put-back", "data-put-back": "", title: r.put_back_why || undefined, onclick: () => act("restore", { target: rowTarget(r), key: r.key }) }, r.put_back) : null);
-  kids.push(curBar);
+  const hasInteractiveCtl = (r.kind === "choice" && Array.isArray(r.options) && r.options.length > 0)
+    || r.kind === "range"
+    || r.kind === "text"
+    || (r.kind === "slots" && Array.isArray(r.slots) && r.slots.length > 0);
+  const headKids = [crumbEl, headEl];
+  if (r.iq_role_note) headKids.push(el("div", { class: "small weak", "data-iq-role": "" }, r.iq_role_note));
+  if (metaChipNodes.length) headKids.push(el("div", { class: "d-meta-chips" }, ...metaChipNodes));
+  headKids.push(...guideKids);
+  if (r.open && r.open.where && !r.col) {
+    headKids.push(el("div", { class: "small" }, el("a", { href: "#", "data-open": "", title: "Show the camera menu that has this setting, with the setting open",
+      onclick: (e) => { e.preventDefault(); openSetting(r.open); } }, `Open in ${r.open.where}`)));
+  }
+  if (!hasInteractiveCtl || r.changed || r.put_back) {
+    headKids.push(el("div", { class: hasInteractiveCtl ? "d-orig-bar" : "d-cur" },
+      !hasInteractiveCtl ? el("span", { class: "small weak" }, "Current:") : null,
+      !hasInteractiveCtl ? el("span", { class: "d-cur-val" + (r.changed ? " changed" : "") }, r.label || "—") : null,
+      r.wb_ctemp_summary && !hasInteractiveCtl ? el("span", { class: "small weak wb-ctemp-pill" }, `(${r.wb_ctemp_summary})`) : null,
+      r.changed ? el("span", { class: "small weak" }, `Original: ${r.original || "(empty)"}`) : null,
+      r.changed ? el("button", { class: "small", type: "button", "data-ctl": "detail-revert", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "Revert") : null,
+      r.put_back ? el("button", { class: "small", type: "button", "data-ctl": "detail-put-back", "data-put-back": "", title: r.put_back_why || undefined, onclick: () => act("restore", { target: rowTarget(r), key: r.key }) }, r.put_back) : null));
+  }
+  const pinnedHead = el("div", { class: "d-pinned-head" }, ...headKids);
+  const kids = [];
 
   // Warnings, locked notice, copy/share bar, inactive/activate banner above selectable options
   if (r.warn) kids.push(el("div", { class: "warn" }, plain("⚠ " + r.warn)));
@@ -2276,7 +2351,8 @@ function drawDetailPane(r) {
     if (wrap && wrap._loadInline) wrap._loadInline(false);
     kids.push(box);
   }
-  pane.replaceChildren(...kids);
+  const scrollBody = el("div", { class: "d-scroll-body" }, ...kids);
+  pane.replaceChildren(pinnedHead, scrollBody);
   if (typeof syncHelpTabs === "function") syncHelpTabs();
   if (inDet) {
     if (mark && typeof focusAgain === "function") focusAgain(pane, mark);
@@ -2312,17 +2388,14 @@ function normalizeGuideInfo(guide, label, group) {
 }
 
 function makeGuideBoxNode(gInfo) {
-  const guideMode = typeof aiHelpMode === "function" ? aiHelpMode() : "detailed";
+  const guideMode = typeof aiHelpMode === "function" ? aiHelpMode() : "brief";
   if (!gInfo || guideMode === "off") return null;
   return el("div", { class: "ai-guide" },
-    el("div", { class: "ai-guide-meta" },
-      el("span", { class: "ai-guide-tag" }, "Photographer guide (AI)"),
-      el("span", { class: "affects-badge" }, `Affects: ${gInfo[0]}`)),
-    el("div", { class: "ai-guide-tip" }, gInfo[1]),
-    guideMode === "detailed" && gInfo[2] ? el("div", { class: "ai-guide-tip" }, gInfo[2]) : null);
+    el("div", { class: "d-guide-text" }, gInfo[1]),
+    guideMode === "detailed" && gInfo[2] ? el("div", { class: "d-guide-tip" }, gInfo[2]) : null);
 }
 
-/** Render a Master–Detail custom panel (`CustomEntry`) inside the right `#detail` pane while preserving focus. */
+/** Render a Master–Detail custom panel (`CustomEntry`) inside the right `#detail` pane with pinned compact header. */
 function drawCustomPanelDetailPane(panel) {
   const pane = $("detail");
   if (!pane || !panel) return;
@@ -2337,18 +2410,22 @@ function drawCustomPanelDetailPane(panel) {
   const mark = (inDet && !wasInInlinePicker && !activeNavId && typeof focusMark === "function") ? focusMark(pane) : null;
   const crumbParts = [view.tab || panel.tab, view.group || panel.group].filter(Boolean);
   const gInfo = normalizeGuideInfo(panel.guide, panel.label, panel.group || view.group);
-  const kids = [
+  const guideMode = typeof aiHelpMode === "function" ? aiHelpMode() : "brief";
+  const pinnedHead = el("div", { class: "d-pinned-head" },
     el("div", { class: "d-crumb" }, el("span", {}, crumbParts.join(" › ") || "Camera menu"), makeDetailGuideTabs()),
     el("div", { class: "d-head" }, el("h2", { class: "d-title" }, panel.label)),
-    panel.summary && panel.summary.text
-      ? el("div", { class: "d-cur" },
-          el("span", { class: "small weak" }, "Summary:"),
-          el("span", { class: "d-cur-val" + (panel.changed ? " changed" : "") }, panel.summary.text))
+    (guideMode !== "off" && gInfo && gInfo[0])
+      ? el("div", { class: "d-meta-chips" }, el("span", { class: "affects-badge" }, `Affects: ${gInfo[0]}`))
       : null,
     makeGuideBoxNode(gInfo),
-    el("div", { class: "d-sec d-custom-panel" }, ...(panel.nodes || [])),
-  ].filter(Boolean);
-  pane.replaceChildren(...kids);
+    panel.summary && panel.summary.text
+      ? el("div", { class: "d-orig-bar" },
+          el("span", { class: "small weak" }, "Summary:"),
+          el("span", { class: "d-cur-val" + (panel.changed ? " changed" : "") }, panel.summary.text))
+      : null);
+  const scrollBody = el("div", { class: "d-scroll-body" },
+    el("div", { class: "d-sec d-custom-panel" }, ...(panel.nodes || [])));
+  pane.replaceChildren(pinnedHead, scrollBody);
   if (typeof syncHelpTabs === "function") syncHelpTabs();
   if (activeDetailInlinePickKey) {
     const matchEl = pane.querySelector(`.d-custom-panel [data-key="${CSS.escape(activeDetailInlinePickKey)}"]`);
@@ -2399,13 +2476,17 @@ function drawNoRecordDetailPane(label, guide = null) {
   const gInfo = guide && guide.brief
     ? [guide.affects || view.group || "Camera Body", guide.brief, guide.detailed || ""]
     : [view.group || "Camera Body", "Displayed in the camera's menu, but not stored as an editable record inside camera settings files.", "This row either opens a body-only status/pairing screen or executes an immediate action directly on the camera body."];
-  pane.replaceChildren(...[
+  const guideMode = typeof aiHelpMode === "function" ? aiHelpMode() : "brief";
+  const pinnedHead = el("div", { class: "d-pinned-head" },
     el("div", { class: "d-crumb" }, el("span", {}, [view.tab, view.group].filter(Boolean).join(" › ") || "Camera menu"), makeDetailGuideTabs()),
     el("div", { class: "d-head" }, el("h2", { class: "d-title" }, label)),
-    el("div", { class: "d-cur" }, el("span", { class: "small weak" }, "Camera only — set directly on the camera body")),
-    makeGuideBoxNode(gInfo),
-    el("div", { class: "d-sec" }, ...noRecordDetailNodes(label)),
-  ].filter(Boolean));
+    el("div", { class: "d-meta-chips" },
+      el("span", { class: "weak" }, "Camera only"),
+      (guideMode !== "off" && gInfo[0]) ? el("span", { class: "affects-badge" }, `Affects: ${gInfo[0]}`) : null),
+    makeGuideBoxNode(gInfo));
+  const scrollBody = el("div", { class: "d-scroll-body" },
+    el("div", { class: "d-sec" }, ...noRecordDetailNodes(label)));
+  pane.replaceChildren(pinnedHead, scrollBody);
   if (typeof syncHelpTabs === "function") syncHelpTabs();
 }
 

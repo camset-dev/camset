@@ -801,14 +801,14 @@ try {
         if (restoreMenu && restoreMenu.getAttribute("aria-pressed") !== "true") restoreMenu.click();
       }
 
-      // #pv-guide-tabs ArrowLeft / ArrowRight switching in real Chromium
+      // #pv-guide-tabs ArrowLeft / ArrowRight switching in real Chromium (defaults to Brief = index 0)
       const guideTabs = [...document.querySelectorAll("#pv-guide-tabs button[data-hmode]")];
       const guideStart = guideTabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
       guideTabs[guideStart]?.focus();
-      guideTabs[guideStart]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
-      const guideAfterLeft = guideTabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
-      // Restore Detailed default
-      guideTabs[guideStart]?.click();
+      guideTabs[guideStart]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      const guideAfterRight = guideTabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
+      // Restore Brief default
+      guideTabs[0]?.click();
 
       // .item.off[aria-current="true"] must NOT render muted grey on Sony-orange selection
       const offRow = document.querySelector("#ilist .item.off:not(.foldable)") || document.querySelector("#ilist .item.off");
@@ -848,7 +848,7 @@ try {
       return {
         tabsCompact, groupsCompact, tabsDefaultAuto, gDefaultAuto, tState, sameBaseline, menuW, groupsW, docW, vw,
         ctxMoved, ctxEscRestored, pushOpened, pushInline, pushShiftedItems, pushDidNotStealFocus, pushClosed, pushKeptFocus, hoverKeptTopFocus,
-        enteredTop, topMoved, f6Returned, guideChanged: guideStart === 1 && guideAfterLeft === 0, offContrastOk,
+        enteredTop, topMoved, f6Returned, guideChanged: guideStart === 0 && guideAfterRight === 1, offContrastOk,
       };
     })()`);
     assert.equal(laptop.tabsCompact, true, "Expected Tabs compact by default at 1280px laptop viewport");
@@ -872,7 +872,7 @@ try {
     assert.equal(laptop.enteredTop, true, "ArrowUp from first #tabs item must enter #top");
     assert.equal(laptop.topMoved, true, "ArrowRight inside #top must rove to next enabled control");
     assert.equal(laptop.f6Returned, true, "F6 inside #top must return focus to prior workspace element");
-    assert.equal(laptop.guideChanged, true, "#pv-guide-tabs ArrowLeft must switch from Detailed to Brief");
+    assert.equal(laptop.guideChanged, true, "#pv-guide-tabs ArrowRight must switch from Brief to Detailed");
     assert.equal(laptop.offContrastOk, true, "Selected .item.off must use --sel-ink instead of --muted grey");
 
     // Audit 2b: Tablet (1024x800) — BOTH Tabs (48px) and Groups (42px) default to AutoExpand;
@@ -1229,6 +1229,30 @@ try {
     assert.equal(topKbdFocus.focusVisible, true, "Keyboard F6 into #top must trigger :focus-visible");
     assert.equal(topKbdFocus.paneDimmed, true, "Active .col.pane-focused border must dim while header.top :focus-visible is active");
 
+    // Verify pinned #dhead stays stationary while #dbody scrolls and .pv-guide-fold collapses/restores.
+    const pinCheck = await browser.evalJs(`(async () => {
+      const dhead = document.getElementById("dhead");
+      const dbody = document.getElementById("dbody");
+      if (!dhead || dhead.hidden || !dbody) return { skip: true };
+      const y0 = dhead.getBoundingClientRect().y;
+      dbody.scrollTop = 240;
+      await new Promise((r) => requestAnimationFrame(r));
+      const y1 = dhead.getBoundingClientRect().y;
+      const fold = document.querySelector("#pv-guide-tabs .pv-guide-fold");
+      fold?.click();
+      await new Promise((r) => requestAnimationFrame(r));
+      const offSel = document.querySelector('#pv-guide-tabs button[data-hmode="off"]')?.getAttribute("aria-selected");
+      fold?.click();
+      await new Promise((r) => requestAnimationFrame(r));
+      const backSel = document.querySelector('#pv-guide-tabs button[data-hmode="detailed"]')?.getAttribute("aria-selected");
+      return { skip: false, dy: Math.abs(y1 - y0), offSel, backSel };
+    })()`);
+    if (!pinCheck.skip) {
+      assert.ok(pinCheck.dy <= 1, `Proof Viewer #dhead shifted while #dbody scrolled: dy=${pinCheck.dy}`);
+      assert.equal(pinCheck.offSel, "true", ".pv-guide-fold must collapse Detailed -> Off");
+      assert.equal(pinCheck.backSel, "true", ".pv-guide-fold must restore Detailed");
+    }
+
     // Check .pv-help-tabs button keyboard :focus-visible keeps transparent background (no solid orange box).
     await browser.evalJs(`document.querySelector('#pv-guide-tabs button[data-hmode="detailed"]')?.focus();`);
     await cdpKey(browser.cdp, "ArrowLeft", "ArrowLeft", 37);
@@ -1253,7 +1277,7 @@ try {
     assert.equal(guideKbdStyle.inGuide && guideKbdStyle.focusVisible, true, "Keyboard ArrowLeft on #pv-guide-tabs must keep :focus-visible inside #pv-guide-tabs");
     assert.notEqual(guideKbdStyle.bg, guideKbdStyle.selRgb, "Keyboard :focus-visible on .pv-help-tabs button must keep subtle background (not --sel)");
     assert.notEqual(guideKbdStyle.outlineStyle, "none", "Keyboard :focus-visible on .pv-help-tabs button must draw a crisp outline");
-    await browser.evalJs(`document.querySelector('#pv-guide-tabs button[data-hmode="detailed"]')?.click();`);
+    await browser.evalJs(`document.querySelector('#pv-guide-tabs button[data-hmode="brief"]')?.click();`);
 
     // Space/Enter focus stability across DOM rebuilds: #chips, #menus, specialItem (.main-tile), and .reclist button.
     const chipSetup = await browser.evalJs(`(() => {

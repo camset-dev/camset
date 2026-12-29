@@ -2922,7 +2922,10 @@ mod menus_window_tests {
         let out_open = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
         assert_eq!(app.focus, Focus::Detail, "Right on clean-mode Focus Area screen row enters Detail directly");
         let scr_txt = texts(&out_open.shapes);
-        assert!(scr_txt.iter().any(|t| t.contains("Horizontal") && t.contains("Vertical (Grip Up)")), "shows orientation guidance in Detail: {scr_txt:?}");
+        assert!(
+            scr_txt.iter().any(|t| t == "Horizontal") && scr_txt.iter().any(|t| t == "Vertical (Grip Up)"),
+            "shows orientation guidance in Detail: {scr_txt:?}"
+        );
 
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
         assert_eq!(app.focus, Focus::Items, "Left returns from Detail to Items");
@@ -7006,25 +7009,34 @@ mod menus_window_tests {
 
         let has = |ts: &[String], needle: &str| ts.iter().any(|s| s.contains(needle));
 
-        // Default: Detailed shows Camera help + AI summary + Affects badge + extended photographer tip.
-        let (t_det, said1) = w.settle(&mut app);
+        // Default: Brief shows local Camera help once + Affects chip (no duplicated AI brief, no extended tip).
+        let (t_brief0, said0) = w.settle(&mut app);
+        assert_eq!(buttons(&said0, "Brief"), vec![Some(Toggled::True)]);
+        assert_eq!(buttons(&said0, "Detailed"), vec![Some(Toggled::False)]);
+        assert!(has(&t_brief0, "Local camera guide line."));
+        assert!(!has(&t_brief0, "Concise AI summary."));
+        assert!(has(&t_brief0, "Affects: RAW & JPEG/HEIF"));
+        assert!(!has(&t_brief0, "Extended AI photographer tip."));
+
+        // Switch to Detailed via sticky tab button: adds extended tip without duplicating AI brief.
+        let (t_det, said1) = w.click(&mut app, &said0, Role::Button, "Detailed");
+        assert_eq!(app.prefs.clean_ai_help_mode(), AiHelpMode::Detailed);
         assert_eq!(buttons(&said1, "Detailed"), vec![Some(Toggled::True)]);
-        assert_eq!(buttons(&said1, "Brief"), vec![Some(Toggled::False)]);
         assert!(has(&t_det, "Local camera guide line."));
-        assert!(has(&t_det, "Concise AI summary."));
+        assert!(!has(&t_det, "Concise AI summary."));
         assert!(has(&t_det, "Affects: RAW & JPEG/HEIF"));
         assert!(has(&t_det, "Extended AI photographer tip."));
 
-        // Switch to Brief via sticky tab button: keeps summary + Affects badge, hides extended tip.
+        // Switch back to Brief via sticky tab button: hides extended tip again.
         let (t_brief, said2) = w.click(&mut app, &said1, Role::Button, "Brief");
         assert_eq!(app.prefs.clean_ai_help_mode(), AiHelpMode::Brief);
         assert_eq!(buttons(&said2, "Brief"), vec![Some(Toggled::True)]);
         assert!(has(&t_brief, "Local camera guide line."));
-        assert!(has(&t_brief, "Concise AI summary."));
+        assert!(!has(&t_brief, "Concise AI summary."));
         assert!(has(&t_brief, "Affects: RAW & JPEG/HEIF"));
         assert!(!has(&t_brief, "Extended AI photographer tip."));
 
-        // Switch to Off: hides AI box completely while preserving local Camera help.
+        // Switch to Off: hides AI guide and Affects chip while preserving local Camera help.
         let (t_off, said3) = w.click(&mut app, &said2, Role::Button, "Off");
         assert_eq!(app.prefs.clean_ai_help_mode(), AiHelpMode::Off);
         assert_eq!(buttons(&said3, "Off"), vec![Some(Toggled::True)]);
@@ -8509,7 +8521,7 @@ mod menus_window_tests {
 
         let (_, _, sort_opt_rc) = open_nodes
             .iter()
-            .find(|(l, r, rc)| l == "Sort Recording" && *r != Role::ComboBox && rc.top() >= rm_cb_rc.bottom() - 4.0)
+            .find(|(l, r, rc)| l == "Sort Recording" && *r == Role::Button && rc.top() >= rm_cb_rc.bottom() - 4.0)
             .cloned()
             .unwrap_or_else(|| panic!("expected open Recording Media popup with Sort Recording option: {open_nodes:?}"));
 
@@ -10272,7 +10284,8 @@ mod menus_window_tests {
         app.focus = Focus::Items;
         let out = sized_settle(&mut w, &mut app);
         let drawn = crate::test_support::texts(&out.shapes);
-        assert!(drawn.iter().any(|t| t == "Photographer guide (AI)"), "missing guide box on Custom Hold panel: {drawn:?}");
+        assert!(drawn.iter().any(|t| t.contains("Guide:")), "missing Guide disclosure bar on Custom Hold panel: {drawn:?}");
+        assert!(drawn.iter().any(|t| t.contains("Affects:")), "missing Affects chip on Custom Hold panel: {drawn:?}");
 
         // Guide mini-tabs expose SelectableLabel/Button + Toggled state, switch AiHelpMode on click, and never hold focus.
         let said: Vec<_> = out
@@ -10565,13 +10578,13 @@ mod menus_window_tests {
                                             .unwrap_or_default();
                                         assert!(said.iter().any(|(_, r, l, _)| *r == Role::Button && l == "Close options"),
                                             "{model} {menu} {}: missing Close options button", entry.label);
-                                        let cur_below = out.shapes.iter().any(|sh| match &sh.shape {
-                                            egui::epaint::Shape::Text(t) => t.galley.job.text == "Current:"
+                                        let lower_has_header_and_guide = out.shapes.iter().any(|sh| match &sh.shape {
+                                            egui::epaint::Shape::Text(t) => t.galley.job.text.contains("Guide:")
                                                 && t.pos.x >= top_rect.min.x - 4.0
                                                 && t.pos.y >= top_rect.max.y - 1.0,
                                             _ => false,
                                         });
-                                        assert!(cur_below, "{model} {menu} {}: Current: / options must render strictly below top_rect ({top_rect:?})", entry.label);
+                                        assert!(lower_has_header_and_guide, "{model} {menu} {}: child header & Guide bar must render strictly below top_rect ({top_rect:?})", entry.label);
                                         if entry.label.contains("Custom Key") {
                                             let close_id = said.iter().find(|(_, r, l, _)| *r == Role::Button && l == "Close options").unwrap().0;
                                             let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: close_id, data: None })]);
@@ -11849,5 +11862,137 @@ mod menus_window_tests {
                 check_focus_rings(&cs.shape, cs.clip_rect, focus_col, &mut nc);
             }
         }
+    }
+
+    #[test]
+    fn pinned_compact_detail_header_dedup_collapse_and_scroll_invariants() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        assert_eq!(app.prefs.clean_ai_help_mode(), AiHelpMode::Brief, "Fresh default must be Brief");
+        // Pick Creative Look (hybrid panel) and a normal setting with many options.
+        let cl = app.schema.settings.iter().find(|s| s.row.as_slice() == ["Creative Look"]).unwrap().clone();
+        let cl_tab = cl.tab.clone();
+        let cl_grp = cl.group.clone();
+        app.select(Some(View::Tab(cl_tab.clone())), Some(cl_grp.clone()), Some((&cl.name, &cl.key)));
+        app.focus = Focus::Detail;
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App, h: f32, events: Vec<egui::Event>| {
+            w.ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, h))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.update(ctx, &mut w.frame),
+            )
+        };
+        let find_y = |shapes: &[egui::epaint::ClippedShape], needle: &str| -> Option<f32> {
+            shapes.iter().find_map(|cs| match &cs.shape {
+                egui::epaint::Shape::Text(t) if t.galley.job.text.contains(needle) && t.pos.x > 700.0 => Some(t.pos.y),
+                _ => None,
+            })
+        };
+        let out_hi = step(&mut w, &mut app, 760.0, vec![]);
+        let g_y1 = find_y(&out_hi.shapes, "Guide:").expect("Creative Look Guide bar");
+        let _ = step(&mut w, &mut app, 760.0, vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -400.0),
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        let out_scrolled = step(&mut w, &mut app, 760.0, vec![]);
+        let g_y2 = find_y(&out_scrolled.shapes, "Guide:").expect("Creative Look Guide bar after scroll");
+        assert!((g_y1 - g_y2).abs() <= 1.0, "Pinned Guide bar shifted during scroll: {g_y1} -> {g_y2}");
+
+        // Short viewport height cap check on a normal long-option setting (Focus Area or White Balance).
+        let big = app.schema.settings.iter().find(|s| s.values.len() >= 10 && !s.row.is_empty() && s.row.as_slice() != ["Creative Look"]).unwrap().clone();
+        app.select(Some(View::Tab(big.tab.clone())), Some(big.group.clone()), Some((&big.name, &big.key)));
+        let out_short = step(&mut w, &mut app, 560.0, vec![]);
+        let top_y = find_y(&out_short.shapes, "Guide:").expect("normal setting Guide bar");
+        let max_opt_y = out_short.shapes.iter().filter_map(|cs| match &cs.shape {
+            egui::epaint::Shape::Text(t) if t.pos.x > 750.0 && t.galley.job.text == big.values[0].1 => Some(t.pos.y),
+            _ => None,
+        }).next();
+        if let Some(oy) = max_opt_y {
+            assert!(oy > top_y, "options ({oy}) must render below Guide bar ({top_y})");
+        }
+
+        // Collapse via Guide disclosure button -> switches to Off and remembers Detailed on expand.
+        app.set_ai_help_mode(AiHelpMode::Detailed);
+        let (_, said_det) = w.settle(&mut app);
+        let (_, said_off) = w.click(&mut app, &said_det, Role::Button, "Guide");
+        assert_eq!(app.prefs.clean_ai_help_mode(), AiHelpMode::Off, "Guide disclosure must collapse Detailed -> Off");
+        let (_, _said_back) = w.click(&mut app, &said_off, Role::Button, "Guide");
+        assert_eq!(app.prefs.clean_ai_help_mode(), AiHelpMode::Detailed, "Guide disclosure must restore Detailed");
+    }
+
+    #[test]
+    fn memories_keyboard_traversal_modes_slots_filters_and_table() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.mode = Mode::Edit;
+        app.view = View::Memories;
+        app.focus = Focus::Tabs;
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| {
+            w.ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 860.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.update(ctx, &mut w.frame),
+            )
+        };
+        let key = |k: egui::Key| egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = step(&mut w, &mut app, vec![]);
+        let _ = step(&mut w, &mut app, vec![]);
+
+        // ArrowRight from Focus::Tabs enters Memories Band 0 (Shooting Mode bank bar).
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]);
+        assert_eq!(app.focus, Focus::Items);
+        assert_eq!(app.cmp_mem.mem_bar_focus.map(|(r, _)| r), Some(0), "ArrowRight must land on Shooting Mode bar (row 0)");
+
+        // Step right across Shooting Mode banks and activate Movie with Space.
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]);
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert!(matches!(app.cmp_mem.mem_bank, crate::pages::memories::MemBank::Mode(_)), "Space must switch Shooting Mode bank: {:?}", app.cmp_mem.mem_bank);
+
+        // Return to Stills bank (row 0, col 0) and press Space.
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Home)]);
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert!(matches!(app.cmp_mem.mem_bank, crate::pages::memories::MemBank::Dial), "Home+Space must return to Dial (M1–M3)");
+
+        // ArrowDown enters slot cards row (row 1 = M1), ArrowRight + Space selects M2, then M3!
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
+        assert_eq!(app.cmp_mem.mem_bar_focus, Some((1, 0)), "ArrowDown from Shooting Mode must land on M1 card");
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]);
+        let id_m2 = app.cmp_mem.mem_bar_focus_id;
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(app.cmp_mem.mem_selected_slot, Some(2), "Space on M2 card must select slot 2");
+        assert_eq!(app.cmp_mem.mem_bar_focus_id, id_m2, "Focus must stay anchored on M2 card after Space");
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]);
+        let id_m3 = app.cmp_mem.mem_bar_focus_id;
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(app.cmp_mem.mem_selected_slot, Some(3), "Space on M3 card must select slot 3");
+        assert_eq!(app.cmp_mem.mem_bar_focus_id, id_m3, "Focus must stay anchored on M3 card after Space");
+
+        // Turn off Only-diff so table rows and category chips exist, then walk down through filters -> categories -> table rows.
+        app.prefs.memories_only_diff = false;
+        let _ = step(&mut w, &mut app, vec![]);
+        for _ in 0..8 {
+            let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
+        }
+        assert!(app.cmp_mem.mem_bar_focus.is_none(), "Downward traversal must reach Memories table (focus={:?})", app.cmp_mem.mem_bar_focus);
+        assert_eq!(app.view, View::Memories);
     }
 }

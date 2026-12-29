@@ -938,8 +938,8 @@ impl App {
     /// Sticky Photographer guide display mode (Brief / Detailed / Off) updated from inspector tabs, View menu, or Settings.
     pub(crate) fn set_ai_help_mode(&mut self, mode: AiHelpMode) {
         let slug = match mode {
-            AiHelpMode::Brief => "brief".into(),
-            AiHelpMode::Detailed => String::new(),
+            AiHelpMode::Brief => String::new(),
+            AiHelpMode::Detailed => "detailed".into(),
             AiHelpMode::Off => "off".into(),
         };
         if self.prefs.ai_help_mode != slug {
@@ -949,11 +949,12 @@ impl App {
         }
     }
 
-    /// Hover help formatted with Design 1 separation: local camera help first (always), then AI guide respecting `ai_help_mode`.
+    /// Hover help formatted with Design 1 separation: local camera help first (always), then deduplicated AI guide respecting `ai_help_mode`.
     pub(crate) fn setting_hover_help(&self, s: &Setting) -> String {
         let mut parts: Vec<String> = Vec::new();
-        if let Some(cam) = s.camera_help() {
-            parts.push(cam.to_string());
+        let cam = s.camera_help();
+        if let Some(cam_txt) = cam {
+            parts.push(cam_txt.to_string());
         }
         let mode = self.prefs.clean_ai_help_mode();
         if mode != AiHelpMode::Off && s.has_ai_help() {
@@ -961,14 +962,20 @@ impl App {
             if !s.affects.is_empty() {
                 ai.push(format!("Affects: {}", s.affects));
             }
-            let brief = s.ai_brief();
-            if !brief.is_empty() {
-                ai.push(brief.to_string());
-            } else if !s.guide.is_empty() {
-                ai.push(s.guide.clone());
-            }
-            if mode == AiHelpMode::Detailed && !s.guide.is_empty() && !brief.is_empty() {
-                ai.push(s.guide.clone());
+            if cam.is_some() {
+                if mode == AiHelpMode::Detailed && !s.guide.is_empty() {
+                    ai.push(s.guide.clone());
+                }
+            } else {
+                let brief = s.ai_brief();
+                if !brief.is_empty() {
+                    ai.push(brief.to_string());
+                } else if !s.guide.is_empty() {
+                    ai.push(s.guide.clone());
+                }
+                if mode == AiHelpMode::Detailed && !s.guide.is_empty() && !brief.is_empty() {
+                    ai.push(s.guide.clone());
+                }
             }
             if !ai.is_empty() {
                 parts.push(format!("Photographer guide (AI)\n{}", ai.join("\n")));
@@ -980,37 +987,96 @@ impl App {
         parts.join("\n\n")
     }
 
-    /// Setting breadcrumb (`tab > group`), heading, Camera help (always first & separate),
-    /// sticky `Photographer guide` box (`Brief | Detailed | Off` + `Affects:` badge), and Expert mapping note.
-    /// Returns `Some(mode)` when the user clicks one of the sticky guide tabs.
-    fn detail_heading_ui(&self, ui: &mut egui::Ui, tab: &str, group: &str, s: &Setting, compact_help: bool) -> Option<AiHelpMode> {
-        self.detail_heading_inner_ui(ui, tab, group, s, compact_help, true)
+    /// Shorten comma-separated camera mode strings (`still image, movie, S&Q` -> `Stills, Movie, S&Q`).
+    pub(crate) fn humanize_modes_chip(modes: &str) -> String {
+        modes
+            .split(',')
+            .map(|part| match part.trim() {
+                "still image" | "still images" | "stills" => "Stills",
+                "movie" | "movies" => "Movie",
+                "S&Q" => "S&Q",
+                other => other,
+            })
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
-    fn detail_heading_inner_ui(&self, ui: &mut egui::Ui, tab: &str, group: &str, s: &Setting, compact_help: bool, show_title: bool) -> Option<AiHelpMode> {
-        ui.label(RichText::new(format!("{tab} > {group}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
-        // the setting's full name, where a camera menu titles its row as the camera draws it ("SteadyShot")
-        if show_title {
-            ui.heading(Self::humanize_flat_name(&self.full_name(s)));
+    /// Single compact inline metadata chip row (`Affects`, shooting modes, `grey_in`, memory storage, plus optional extra tags).
+    fn detail_meta_chips_ui(&self, ui: &mut egui::Ui, s: &Setting, extra: impl FnOnce(&mut egui::Ui)) {
+        let mode = self.prefs.clean_ai_help_mode();
+        let modes_chip = Self::humanize_modes_chip(&s.modes);
+        let show_modes = !modes_chip.is_empty() && !modes_chip.eq_ignore_ascii_case(s.affects.trim());
+        let grey_w = self.grey_in_words(s);
+        let dial = self.schema.camera.dial();
+        let mem_chip = if s.in_sets {
+            if dial.is_empty() {
+                Some(("In memories".to_string(), self.memories_hover()))
+            } else if dial.len() == 1 {
+                Some((format!("M{}", dial[0]), self.memories_hover()))
+            } else {
+                Some((format!("M{}–{}", dial[0], dial[dial.len() - 1]), self.memories_hover()))
+            }
+        } else if s.area == "global" {
+            Some(("Live only".to_string(), "The memories don't keep it".to_string()))
+        } else {
+            None
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if mode != AiHelpMode::Off && !s.affects.is_empty() {
+                Self::affects_chip_ui(ui, &s.affects);
+            }
+            if show_modes {
+                ui.label(RichText::new(modes_chip).small().color(tone::note(ui.visuals())))
+                    .on_hover_text(self.modes_hover());
+            }
+            if let Some(words) = grey_w {
+                ui.label(RichText::new(words).small().color(tone::note(ui.visuals())));
+            }
+            if let Some((lbl, tip)) = mem_chip {
+                ui.label(RichText::new(lbl).small().color(tone::weak(ui.visuals())))
+                    .on_hover_text(tip);
+            }
+            extra(ui);
+        });
+    }
+
+    /// Unified compact setting header: Row 1 (breadcrumb or child title + `▾ Guide: Brief | Detailed | Off`),
+    /// Row 2 (heading when non-compact + single inline metadata chip strip), Row 3 (deduplicated camera/AI guide).
+    #[allow(clippy::too_many_arguments)]
+    fn detail_heading_inner_ui(
+        &self,
+        ui: &mut egui::Ui,
+        tab: &str,
+        group: &str,
+        s: &Setting,
+        compact_help: bool,
+        compact_header: bool,
+        extra_chips: impl FnOnce(&mut egui::Ui),
+    ) -> Option<AiHelpMode> {
+        let title_str = Self::humanize_flat_name(&self.full_name(s));
+        let clicked_mode = if compact_header {
+            self.detail_header_top_row_ui(ui, &title_str, ui.visuals().strong_text_color(), true)
+        } else {
+            let crumb = format!("{tab} > {group}");
+            self.detail_header_top_row_ui(ui, &crumb, tab_ink(ui.visuals(), &self.schema.camera, tab), false)
+        };
+        if !compact_header {
+            ui.heading(title_str);
         }
         if let Some(role) = self.image_quality_role_note(s) {
             ui.label(RichText::new(role).small().color(tone::note(ui.visuals())));
         }
-        // Layer 1: Camera's own In-Camera Guide text (from local private/help/), always first and untouched.
-        if let Some(cam_help) = s.camera_help() {
-            let lbl = if compact_help { RichText::new(cam_help).small() } else { RichText::new(cam_help) };
-            ui.label(lbl).on_hover_text(self.help_hover(true, &self.schema.help_src));
-        }
-        // Layer 2: Separated AI-assisted Photographer guide with non-focusable pointer mini-tabs.
-        let mut clicked_mode = None;
-        if s.has_ai_help() {
-            ui.add_space(4.0);
-            let brief = s.ai_brief();
-            let guide = s.guide.as_str();
-            let affects = s.affects.as_str();
+        self.detail_meta_chips_ui(ui, s, extra_chips);
+        let cam_help = s.camera_help();
+        let brief = s.ai_brief();
+        let guide = s.guide.as_str();
+        if cam_help.is_some() || s.has_ai_help() {
+            ui.add_space(2.0);
             let brief_hover = self.help_hover(false, "");
             let (lead, det) = if !brief.is_empty() { (brief, guide) } else { (guide, "") };
-            clicked_mode = self.photographer_guide_box_ui(ui, affects, lead, det, compact_help, Some(&brief_hover));
+            self.photographer_guide_body_ui(ui, cam_help, lead, det, compact_help, Some(&brief_hover));
         }
         // the note is the mapping team's words: Expert mode only
         if self.expert_tech_details() && !s.note.is_empty() {

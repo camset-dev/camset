@@ -360,6 +360,18 @@ details.walk-list > summary { cursor: pointer; width: fit-content; }
 details.walk-list > summary:hover { color: var(--ink); }
 .title { font-size: 1.6rem; color: var(--strong); margin: 0 0 4px; line-height: 1.2; overflow-wrap: anywhere; }
 .help { color: var(--ink); margin: 0 0 6px; max-width: 75ch; }
+@media (min-width: 760px) {
+  #detail { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+  #detail > h2 { flex: 0 0 auto; }
+  #dhead { flex: 0 0 auto; max-height: 35%; overflow-y: auto; border-bottom: 1px solid var(--rule); padding-bottom: 6px; margin-bottom: 6px; }
+  #dhead[hidden] { display: none; }
+  #dbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 32px; }
+}
+.pv-detail-head .title { font-size: 1.35rem; margin: 0 0 3px; }
+.pv-detail-head .brief-line { margin: 2px 0 0; font-size: .86rem; color: var(--ink); line-height: 1.35; }
+.pv-detail-head .ai-guide-tip { margin-top: 3px; font-size: .84rem; color: var(--muted); line-height: 1.35; }
+.pv-help-tabs .pv-guide-fold { background: transparent; border: 0; padding: 2px 4px; cursor: pointer; color: var(--muted); font: inherit; }
+.pv-help-tabs .pv-guide-fold:hover { color: var(--ink); }
 .pv-help-tabs { display: inline-flex; align-items: center; gap: 2px; font-size: .82rem; color: var(--muted); }
 .pv-help-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 2px 6px; cursor: pointer; color: var(--muted); font: inherit; }
 .pv-help-tabs button:hover { color: var(--ink); border-bottom-color: var(--rule); }
@@ -890,7 +902,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   <button class="button" id="expert" aria-pressed="false" hidden title="Show hidden internal records (working copies, flags) and memory-set-only records in place">Show hidden (+0)</button>
   <div class="modes" role="group" aria-label="View"><button id="m-menu" aria-pressed="true">Menu</button><button id="m-layout" aria-pressed="false">File layout</button></div>
   <div class="menus" id="menus" role="group" aria-label="Camera menu" hidden></div>
-  <div class="pv-help-tabs" id="pv-guide-tabs" role="tablist" aria-label="Photographer guide"><span>Guide:</span><button type="button" role="tab" data-hmode="brief" aria-selected="false" title="Show concise 1-sentence AI summaries (camera help stays on top)">Brief</button><button type="button" role="tab" data-hmode="detailed" aria-selected="true" title="Show summary plus extended photographer tips">Detailed</button><button type="button" role="tab" data-hmode="off" aria-selected="false" title="Hide AI photographer guide (keeps real camera help)">Off</button></div>
+  <div class="pv-help-tabs" id="pv-guide-tabs" role="tablist" aria-label="Photographer guide"><button type="button" class="pv-guide-fold" tabindex="-1" aria-expanded="true" title="Collapse or expand Camset's AI-assisted Photographer guide">▾ Guide:</button><button type="button" role="tab" data-hmode="brief" aria-selected="true" title="Show concise 1-sentence AI summaries (camera help stays on top)">Brief</button><button type="button" role="tab" data-hmode="detailed" aria-selected="false" title="Show summary plus extended photographer tips">Detailed</button><button type="button" role="tab" data-hmode="off" aria-selected="false" title="Hide AI photographer guide (keeps real camera help)">Off</button></div>
   <span class="file" id="file"></span>
   <label class="button" id="openfile" aria-disabled="true" title="Show another camera settings file's values here (read in the browser; nothing is sent anywhere)">Open settings file…<input type="file" id="mainfile" accept=".dat,.DAT" hidden disabled></label>
   <span class="key" id="privacy" hidden></span>
@@ -927,7 +939,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   <div class="split csplit" data-mcol="2" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the groups column"></div>
   <section class="col" id="items" aria-label="Rows"><h2><button class="back" id="back-groups">← Groups</button><span class="ititle-crumb" id="itabcrumb"></span><span id="ititle"></span><button class="button foldall" id="expand-all" hidden></button><span class="key" id="icount"></span></h2><div class="items-head" id="ihead" role="presentation" hidden></div><div class="items" id="ilist"></div></section>
   <div class="split csplit" data-mcol="3" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the rows column"></div>
-  <section class="col" id="detail" tabindex="-1" aria-label="The chosen row"><h2><button class="back" id="back-items">← Rows</button><span></span></h2><div id="dbody"></div></section>
+  <section class="col" id="detail" tabindex="-1" aria-label="The chosen row"><h2><button class="back" id="back-items">← Rows</button><span></span></h2><div id="dhead" class="pv-detail-head" hidden></div><div id="dbody"></div></section>
 </div>
 <div class="lay" id="lay" hidden>
   <section class="col" id="ltree" aria-label="Structure"><h2><span>Structure</span><span class="key">as the definition's container block places it</span></h2><div class="tt" id="tree" role="tree" aria-label="The file's structure"></div></section>
@@ -3332,16 +3344,28 @@ const STATES = { greyed: "Greyed", never: "Not opened by the kit (an action, or 
   button: "A button", unhandled: "Not read by the walk", seen: "Seen on the page, not walked",
   proof: "Known from the proofs' menu paths only: the walk never read this row" };
 function detail(it, tab, group) {
+  const head = $("dhead");
   const body = $("dbody");
-  if (!it) { body.replaceChildren(el("p", { class: "empty" }, "Choose a row.")); return; }
+  if (!it) {
+    if (head) { head.hidden = true; head.replaceChildren(); }
+    body.replaceChildren(el("p", { class: "empty" }, "Choose a row."));
+    return;
+  }
   if (it.allHead) {
+    if (head) {
+      head.hidden = false;
+      head.replaceChildren(el("div", { class: "title" }, it.label));
+    }
     body.replaceChildren(
-      el("div", { class: "title" }, it.label),
       el("p", { class: "empty" }, "A heading in All settings. Enter or Space folds or expands it, Left folds it and Right expands it; Up and Down move through the rows."),
     );
     return;
   }
-  if (it.special) { body.replaceChildren(...specialDetail(it, tab, group).flat().filter(Boolean)); return; }
+  if (it.special) {
+    if (head) { head.hidden = true; head.replaceChildren(); }
+    body.replaceChildren(...specialDetail(it, tab, group).flat().filter(Boolean));
+    return;
+  }
   const ancestors = [];
   const byLineId = new Map(currentLines.filter((l) => l.id).map((l) => [l.id, l]));
   const seenParents = new Set();
@@ -3472,7 +3496,30 @@ function detail(it, tab, group) {
     }
   } else {
     const rs = it.same || [it.rec];
-    out.push(el("div", { class: "title" }, it.rec.n));
+    const r0 = rs[0];
+    if (head && r0) {
+      const mode = aiGuideMode();
+      const camBrief = r0.hs === "camera" ? (r0.help || "").trim() : "";
+      const aiBrief = (r0.own_help || (r0.hs !== "camera" ? r0.help : "") || "").trim();
+      const tip = (r0.guide || "").trim();
+      const headNodes = [el("div", { class: "crumb", style: `color:${color(tab)}` }, crumbKids), el("div", { class: "title" }, r0.n)];
+      const metaNodes = [];
+      if (mode !== "off" && r0.affects) metaNodes.push(el("span", { class: "affects-badge" }, `Affects: ${r0.affects}`));
+      if (metaNodes.length) headNodes.push(el("div", { class: "meta" }, ...metaNodes));
+      if (camBrief) {
+        headNodes.push(el("div", { class: "brief-line" }, camBrief));
+        if (mode === "detailed" && tip) headNodes.push(el("div", { class: "ai-guide-tip" }, tip));
+      } else if (mode !== "off") {
+        const lead = aiBrief || tip;
+        if (lead) headNodes.push(el("div", { class: "brief-line" }, lead));
+        if (mode === "detailed" && tip && aiBrief) headNodes.push(el("div", { class: "ai-guide-tip" }, tip));
+      }
+      head.hidden = false;
+      head.replaceChildren(...headNodes);
+      out.shift();
+    } else {
+      out.push(el("div", { class: "title" }, it.rec.n));
+    }
     for (const r of rs) out.push(record(r, rs.length > 1, it.node || null, ancestors));
     if (DATA.public && rs.some((r) => r.proved)) out.push(el("p", { class: "note" }, NO_PICTURES));
   }
@@ -3526,6 +3573,15 @@ function detail(it, tab, group) {
       if (lists.length) lists[lists.length - 1].append(crossLi);
       else out.push(el("ul", { class: "reclist" }, [crossLi]));
     }
+  }
+  if (head && it.node && !it.rec) {
+    head.hidden = false;
+    head.replaceChildren(
+      el("div", { class: "crumb", style: `color:${color(tab)}` }, crumbKids),
+      el("div", { class: "title" }, it.sub ? `${drawnLabel(it.node)}: ${it.sub.name}` : drawnLabel(it.node)),
+    );
+    out.shift();
+    if (out[0] && out[0].classList && out[0].classList.contains("title")) out.shift();
   }
   body.replaceChildren(...out);
 }
@@ -3835,7 +3891,7 @@ function record(r, several, node = null, ancestors = []) {
   const box = el("div", { class: "rec" },
     several ? el("h3", {}, r.n, el("span", { class: "key" }, r.k)) : null,
     el("div", { class: "meta" }, statusPill, curPill, cmpPill),
-    shortBrief ? el("div", { class: "brief-line" }, shortBrief) : null,
+    (several && shortBrief) ? el("div", { class: "brief-line" }, shortBrief) : null,
     r.x ? el("div", { class: "note" }, "Internal record (hidden by default): a derived working copy, flag, or alternate numbering not shown as a normal camera menu item.") : null,
     r.k.startsWith("set:") ? el("div", { class: "note" }, "Memory-set record (hidden by default): stored inside saved memory sets rather than live settings.") : null,
     r.raw !== undefined ? el("div", { class: "note" }, "Unmapped record (hidden by default): bytes present in the settings file that no definition setting covers yet.") : null,
@@ -4196,21 +4252,37 @@ function helpParts(gids) {
   const gs = (gids || []).map((i) => DATA.guides[i]).filter(Boolean);
   return { gs, seq: gs.flatMap((g) => g.frames.map(([src, cap]) => ({ src, cap }))), differ: gs.filter((g) => g.ocr !== undefined) };
 }
+let pvLastExpandedGuide = "brief";
 function aiGuideMode() {
   try {
     const v = localStorage.getItem("camset_pv_guide");
-    return (v === "brief" || v === "off") ? v : "detailed";
-  } catch { return "detailed"; }
+    return (v === "detailed" || v === "off") ? v : "brief";
+  } catch { return "brief"; }
 }
 function syncPvGuideTabs() {
   const mode = aiGuideMode();
+  if (mode !== "off") pvLastExpandedGuide = mode;
   for (const b of document.querySelectorAll("#pv-guide-tabs button[data-hmode]")) {
     b.setAttribute("aria-selected", String(b.dataset.hmode === mode));
+  }
+  const fold = document.querySelector("#pv-guide-tabs .pv-guide-fold");
+  if (fold) {
+    fold.textContent = mode === "off" ? "▸ Guide:" : "▾ Guide:";
+    fold.setAttribute("aria-expanded", String(mode !== "off"));
   }
 }
 if ($("pv-guide-tabs")) {
   syncPvGuideTabs();
   $("pv-guide-tabs").addEventListener("click", (e) => {
+    const fold = e.target.closest && e.target.closest(".pv-guide-fold");
+    if (fold) {
+      const cur = aiGuideMode();
+      const next = cur !== "off" ? "off" : (pvLastExpandedGuide === "detailed" ? "detailed" : "brief");
+      try { localStorage.setItem("camset_pv_guide", next); } catch {}
+      syncPvGuideTabs();
+      if (typeof draw === "function") draw();
+      return;
+    }
     const b = e.target.closest && e.target.closest("button[data-hmode]");
     if (!b) return;
     try { localStorage.setItem("camset_pv_guide", b.dataset.hmode); } catch {}
@@ -4237,17 +4309,18 @@ if ($("pv-guide-tabs")) {
 function aiGuideBlock(r) {
   const mode = aiGuideMode();
   if (mode === "off") return null;
+  const hasCamHelp = r.hs === "camera" && !!(r.help || "").trim();
   const brief = r.own_help || (r.hs !== "camera" ? r.help : "") || "";
   const guide = r.guide || "";
   const affects = r.affects || "";
-  if (!brief && !guide && !affects) return null;
-  const lead = brief || guide;
+  if (hasCamHelp ? (!guide && !affects) : (!brief && !guide && !affects)) return null;
+  const lead = hasCamHelp ? "" : (brief || guide);
   return el("div", { class: "ai-guide" },
     el("div", { class: "ai-guide-meta" },
       el("span", { title: "Camset's AI-assisted photography guide (separate from the camera's own guide)" }, "Photographer guide (AI)"),
       affects ? el("span", { class: "affects-badge" }, `Affects: ${affects}`) : null),
     lead ? el("div", { class: "help" }, lead) : null,
-    (mode === "detailed" && guide && brief) ? el("div", { class: "ai-guide-tip" }, guide) : null);
+    (mode === "detailed" && guide && (hasCamHelp || brief)) ? el("div", { class: "ai-guide-tip" }, guide) : null);
 }
 function helpBlock(text, gids, who, cls = "help") {
   if (!text) return null;

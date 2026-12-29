@@ -60,8 +60,8 @@ impl MenuOpenMode {
 /// Camera In-Camera Guide text from local `private/help/` always stays visible above it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum AiHelpMode {
-    Brief,
     #[default]
+    Brief,
     Detailed,
     Off,
 }
@@ -69,9 +69,9 @@ pub(crate) enum AiHelpMode {
 impl AiHelpMode {
     pub(crate) fn from_slug(s: &str) -> Self {
         match s.trim() {
-            "brief" => Self::Brief,
+            "detailed" => Self::Detailed,
             "off" => Self::Off,
-            _ => Self::Detailed,
+            _ => Self::Brief,
         }
     }
 
@@ -582,7 +582,7 @@ impl Prefs {
         MenuOpenMode::from_slug(&self.expert_menu_open)
     }
 
-    /// Sticky AI Photographer guide mode, defaulting to `AiHelpMode::Detailed` for unknown or empty values.
+    /// Sticky AI Photographer guide mode (`""`/`"brief"`, `"detailed"`, or `"off"`).
     pub(crate) fn clean_ai_help_mode(&self) -> AiHelpMode {
         AiHelpMode::from_slug(&self.ai_help_mode)
     }
@@ -1427,7 +1427,7 @@ pub(crate) mod prefs_tests {
         assert_eq!((p.window, p.window_pos, p.detail_width), (None, None, None));
         assert!(!p.expert && p.expert_mode_copies && p.expert_all_memories && p.expert_hidden_settings && p.expert_record_pages && p.expert_tech_details && p.expert_unlock_edits && !p.expert_quiet_link && !p.expert_skip_pre_write_read && !p.expert_skip_post_write_verify);
         assert!(p.expert_menu_open.is_empty() && p.expert_camera_menu_open.is_empty() && p.folded_known.is_empty());
-        assert_eq!(p.clean_ai_help_mode(), AiHelpMode::Detailed);
+        assert_eq!(p.clean_ai_help_mode(), AiHelpMode::Brief);
 
         // Preserved non-display preferences
         assert!(p.reopen_last && !p.backup_on_save);

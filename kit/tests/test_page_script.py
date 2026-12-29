@@ -3226,8 +3226,8 @@ console.log(JSON.stringify({ btns, sent }));
         ["Flat list", True],
         ["Move between panes (Sony camera)", True],
         ["Collapse / expand first (Tree view)", False],
-        ["Brief", False],
-        ["Detailed", True],
+        ["Brief", True],
+        ["Detailed", False],
         ["Off", False],
     ]
     assert got["sent"] == [["prefs", {"name": "flat_list", "value": False}]]
@@ -7687,12 +7687,13 @@ def test_design_one_ai_help_tabs_and_camera_separation(tmp_path):
   console.log(JSON.stringify({ unset, brief, detailed, off, items }));
 })();
 """)
-    assert "Doubles total shot time." in got["unset"]["text"]
+    assert "Doubles total shot time." not in got["unset"]["text"]
     assert "Camera guide text." in got["brief"]["text"]
-    assert "Subtracts a dark frame." in got["brief"]["text"]
+    assert "Subtracts a dark frame." not in got["brief"]["text"]
     assert "Affects: RAW & JPEG/HEIF" in got["brief"]["text"]
     assert "Doubles total shot time." not in got["brief"]["text"]
     assert "Doubles total shot time." in got["detailed"]["text"]
+    assert "Subtracts a dark frame." not in got["detailed"]["text"]
     assert "Camera guide text." in got["off"]["text"]
     assert "Subtracts a dark frame." not in got["off"]["text"]
     assert "Affects: RAW & JPEG/HEIF" not in got["off"]["text"]
@@ -8678,7 +8679,7 @@ def test_web_right_pane_keeps_normal_item_above_selectable_options(tmp_path) -> 
   const panelEl = pane.querySelector(".d-custom-panel");
   const inlinePicker = pane.querySelector(".d-inline-picker");
   const hasModal = Boolean(document.querySelector(".func-picker"));
-  const pickerAfterPanel = pane.children.indexOf(inlinePicker) > pane.children.indexOf(panelEl);
+  const pickerAfterPanel = Boolean(inlinePicker && panelEl && inlinePicker.parentNode === panelEl.parentNode && panelEl.parentNode.children.indexOf(inlinePicker) > panelEl.parentNode.children.indexOf(panelEl));
   const hasClasses = pane.classList.contains("has-inline-picker") && ctrl.classList.contains("picking");
   const opt2 = inlinePicker.querySelector('button.fp-opt[data-val="2"]');
   opt2.click();
@@ -8688,10 +8689,11 @@ def test_web_right_pane_keeps_normal_item_above_selectable_options(tmp_path) -> 
   const closedAfterEsc = !pane.querySelector(".d-inline-picker") && !pane.classList.contains("has-inline-picker") && document.activeElement === ctrl;
 
   drawDetailPane(r);
-  const kids = [...pane.children];
-  const guideIdx = kids.findIndex((n) => n.querySelector && n.querySelector(".ai-guide"));
-  const curIdx = kids.findIndex((n) => n.classList && n.classList.contains("d-cur"));
-  const optsIdx = kids.findIndex((n) => n.querySelector && n.querySelector("ul.dopts"));
+  const pinnedHead = pane.querySelector(".d-pinned-head");
+  const scrollBody = pane.querySelector(".d-scroll-body");
+  const hasGuideInHead = Boolean(pinnedHead && pinnedHead.querySelector(".cam-help, .ai-guide"));
+  const hasOptsInBody = Boolean(scrollBody && scrollBody.querySelector("ul.dopts"));
+  const headBeforeBody = pane.children.indexOf(pinnedHead) < pane.children.indexOf(scrollBody);
   console.log(JSON.stringify({
     hasInlinePicker: Boolean(inlinePicker),
     hasModal,
@@ -8699,7 +8701,7 @@ def test_web_right_pane_keeps_normal_item_above_selectable_options(tmp_path) -> 
     hasClasses,
     sentSet,
     closedAfterEsc,
-    orderOk: guideIdx >= 0 && curIdx > guideIdx && optsIdx > curIdx,
+    orderOk: hasGuideInHead && hasOptsInBody && headBeforeBody,
   }));
 })();
 """)

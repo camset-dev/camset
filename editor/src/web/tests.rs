@@ -5803,18 +5803,18 @@ fn web_ai_help_mode_and_design_one_fields() {
     assert_eq!(r["guide"], json!("Detailed shooting advice."));
     assert_eq!(r["affects"], json!("RAW & JPEG/HEIF"));
 
-    assert_eq!(ask(&mut app, "state", json!({}))["ai_help_mode"], json!("detailed"));
-    assert_eq!(answer(&mut app, "ai_help_mode", json!({ "mode": "bogus" })).status, 400);
-    let brief = ask(&mut app, "ai_help_mode", json!({ "mode": "brief" }));
-    assert_eq!(brief["ai_help_mode"], json!("brief"));
-    assert_eq!(brief["prefs"]["ai_help_mode"], json!("brief"));
     assert_eq!(ask(&mut app, "state", json!({}))["ai_help_mode"], json!("brief"));
+    assert_eq!(answer(&mut app, "ai_help_mode", json!({ "mode": "bogus" })).status, 400);
+    let det = ask(&mut app, "ai_help_mode", json!({ "mode": "detailed" }));
+    assert_eq!(det["ai_help_mode"], json!("detailed"));
+    assert_eq!(det["prefs"]["ai_help_mode"], json!("detailed"));
+    assert_eq!(ask(&mut app, "state", json!({}))["ai_help_mode"], json!("detailed"));
 
     let off = ask(&mut app, "ai_help_mode", json!({ "mode": "off" }));
     assert_eq!(off["ai_help_mode"], json!("off"));
 
     let reset = ask(&mut app, "reset_display_prefs", json!({}));
-    assert_eq!(reset["prefs"]["ai_help_mode"], json!("detailed"));
+    assert_eq!(reset["prefs"]["ai_help_mode"], json!("brief"));
 }
 
 #[test]

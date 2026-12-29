@@ -70,6 +70,42 @@ impl App {
         }
         let mut chosen = cur;
         let mut next_ai_mode: Option<AiHelpMode> = None;
+        Self::with_pane_focus(ui, top_focused, |ui| {
+            let head_rect = ui.max_rect();
+            let head_cap = (avail * 0.32).max(68.0);
+            let head_wrap_w = (ui.available_width() - 8.0).max(64.0);
+            egui::ScrollArea::vertical()
+                .id_salt(("detail_hybrid_pin_head", s.key.as_str()))
+                .max_height(head_cap)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.set_max_width(head_wrap_w);
+                    if let Some(m) = self.detail_heading_inner_ui(ui, tab, group, s, true, false, |_| {}) {
+                        next_ai_mode = Some(m);
+                    }
+                });
+            if !self.modal_open() && !ui.ctx().memory(|m| m.any_popup_open()) {
+                let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
+                if press_pos.is_some_and(|p| head_rect.contains(p) && !self.pointer_in_active_flyout(ui.ctx(), p)) {
+                    self.detail_nav.detail_next_focus.set(Some((Focus::Detail, false)));
+                }
+            }
+            ui.separator();
+        });
+        let avail = ui.available_height();
+        let min_h = 64.0_f32.min((avail * 0.35).max(40.0));
+        let max_h = (avail - 100.0).max(min_h);
+        let auto_cap = (avail * 0.52).clamp(min_h, max_h);
+        let def_h = prev_nat
+            .map_or((avail * 0.42).clamp(min_h, auto_cap), |nh| (nh + 10.0).clamp(min_h, auto_cap));
+        if !manual {
+            if let Some(mut ps) = egui::containers::panel::PanelState::load(ui.ctx(), split_id) {
+                if (ps.rect.height() - def_h).abs() > 1.5 {
+                    ps.rect.max.y = ps.rect.min.y + def_h;
+                    ui.ctx().data_mut(|d| d.insert_persisted(split_id, ps));
+                }
+            }
+        }
         egui::TopBottomPanel::top("detail_split_top")
             .resizable(true)
             .default_height(def_h)
@@ -77,7 +113,7 @@ impl App {
             .max_height(max_h)
             .frame(egui::Frame::NONE)
             .show_inside(ui, |ui| {
-                Self::with_pane_focus(ui, top_focused, |ui| {
+                Self::with_muted_selection(ui, top_focused, |ui| {
                 let top_rect = ui.max_rect();
                 if !self.modal_open() && !ui.ctx().memory(|m| m.any_popup_open()) {
                     let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
@@ -91,20 +127,6 @@ impl App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.set_max_width(top_wrap_w);
-                        if let Some(m) = self.detail_heading_ui(ui, tab, group, s, true) {
-                            next_ai_mode = Some(m);
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            if !s.modes.is_empty() {
-                                ui.label(RichText::new(format!("Applies in: {}", s.modes)).small().color(tone::note(ui.visuals()))).on_hover_text(self.modes_hover());
-                            }
-                            if let Some(words) = self.grey_in_words(s) {
-                                ui.label(RichText::new(words).small().color(tone::note(ui.visuals())));
-                            }
-                            if s.in_sets {
-                                ui.label(RichText::new("Kept in the memories too").small().color(tone::weak(ui.visuals()))).on_hover_text(self.memories_hover());
-                            }
-                        });
                         self.detail_access_notices_ui(ui, linked, DetailAccessCtx { editable, foreign: foreign.as_deref(), locked: locked.as_ref(), space_after_locked: false }, actions);
                         self.detail_grey_notices_ui(ui, s, editable, false, actions);
                         self.not_offered_ui(ui, s);
@@ -1222,24 +1244,19 @@ impl App {
     ) {
         let DetailTarget { tab, group, linked, group_rows, editable } = target;
         let s = &linked[0];
-        let draw_header = |app: &mut Self, ui: &mut egui::Ui, show_title: bool| {
+        let has_interactive_ctl = self.doc.as_ref().is_some_and(|doc| {
+            let eff_scalar = self.effective_scalar_in(s, self.target);
+            let cur = doc.value(self.target, s.slot());
+            let arr_rec = (!eff_scalar && s.index.is_none() && s.text.is_none())
+                && doc.edited.sections.get(self.target).and_then(|sec| sec.get(s.id)).is_some_and(|r| r.count > 1);
+            s.text.is_some()
+                || (self.edit_range_in(self.target, s).is_some() && cur.is_some())
+                || (eff_scalar && s.values.len() >= 2)
+                || arr_rec
+        });
+        let draw_header = |app: &mut Self, ui: &mut egui::Ui| {
             Self::with_muted_selection(ui, top_focused, |ui| {
-                if let Some(m) = app.detail_heading_inner_ui(ui, tab, group, s, compact_header, show_title) {
-                    app.set_ai_help_mode(m);
-                }
-                ui.horizontal_wrapped(|ui| {
-                    if !s.modes.is_empty() {
-                        ui.label(RichText::new(format!("Applies in: {}", s.modes)).small().color(tone::note(ui.visuals()))).on_hover_text(app.modes_hover());
-                    }
-                    // where the camera greys it whatever the file holds (`grey_in`)
-                    if let Some(words) = app.grey_in_words(s) {
-                        ui.label(RichText::new(words).small().color(tone::note(ui.visuals())));
-                    }
-                    if s.in_sets {
-                        ui.label(RichText::new("Kept in the memories too").small().color(tone::weak(ui.visuals()))).on_hover_text(app.memories_hover());
-                    } else if app.expert_tech_details() && s.area == "global" {
-                        ui.label(RichText::new("Live settings only").small().color(tone::weak(ui.visuals()))).on_hover_text("The memories don't keep it");
-                    }
+                if let Some(m) = app.detail_heading_inner_ui(ui, tab, group, s, compact_header, compact_header, |ui| {
                     if app.expert_tech_details() {
                         ui.label(RichText::new(format!("record 0x{:04x}", s.id)).small().color(tone::weak(ui.visuals())));
                     }
@@ -1270,23 +1287,25 @@ impl App {
                             },
                         }
                     } else if s.not_on_camera() {
-                        // with the proof line off, the one plain fact it carries
                         ui.label(RichText::new("Not on this camera's menu").small().color(tone::weak(ui.visuals())));
                     }
-                });
+                }) {
+                    app.set_ai_help_mode(m);
+                }
             });
         };
-        if !compact_header {
-            draw_header(self, ui, true);
-        } else {
-            Self::with_muted_selection(ui, top_focused, |ui| {
-                ui.add(egui::Label::new(RichText::new(Self::humanize_flat_name(&self.full_name(s))).strong()).truncate());
-            });
-        }
         if self.doc.is_none() {
-            if compact_header {
-                draw_header(self, ui, false);
-            }
+            let head_cap = (ui.available_height() * 0.35).max(68.0);
+            let head_wrap_w = (ui.available_width() - 8.0).max(64.0);
+            egui::ScrollArea::vertical()
+                .id_salt(("detail_pin_head", s.key.as_str(), compact_header))
+                .max_height(head_cap)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.set_max_width(head_wrap_w);
+                    draw_header(self, ui);
+                });
+            ui.separator();
             Self::with_muted_selection(ui, top_focused, |ui| {
                 self.not_offered_ui(ui, s);
                 if !s.display_rule.is_empty() {
@@ -1296,63 +1315,6 @@ impl App {
             ui.label("Open a settings file to see and edit this value.");
             return;
         }
-        let draw_current_bar = |app: &Self, ui: &mut egui::Ui, actions: &mut Vec<Action>| -> Option<(Option<i64>, Option<i64>, bool)> {
-            let doc = app.doc.as_ref()?;
-            let cur = doc.value(app.target, s.slot());
-            let orig = doc.original_value(app.target, s.slot());
-            let changed = cur != orig;
-            ui.add_space(if compact_header { 2.0 } else { 4.0 });
-            Self::with_muted_selection(ui, top_focused, |ui| {
-                if let Some(_rule) = &s.text {
-                    let cur_text = doc.edited.sections.get(app.target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
-                    let orig_text = doc.original.sections.get(app.target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Current:").small().color(tone::weak(ui.visuals())));
-                        let mut t = RichText::new(if cur_text.is_empty() { "—" } else { cur_text.as_str() }).strong();
-                        if cur_text != orig_text {
-                            t = t.color(tone::edit(ui.visuals()));
-                        }
-                        ui.label(t);
-                        if cur_text != orig_text {
-                            let in_custom = app.detail_nav.detail_sub_kind.get() == DetailSubKind::CustomPanel;
-                            let rb = ui.add_enabled(editable, egui::Button::new("Revert").small())
-                                .on_hover_text(format!("Revert to {orig_text}"))
-                                .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.");
-                            crate::window::widgets::record_detail_custom_widget(ui, in_custom, &rb);
-                            if rb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom, rb.id) {
-                                actions.push(Action::Revert(app.target, (s.id, None)));
-                            }
-                        }
-                    });
-                } else {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Current:").small().color(tone::weak(ui.visuals())));
-                        let cur_shown = if !app.effective_scalar_in(s, app.target) && s.index.is_none() && cur.is_none() {
-                            Self::describe_in_set(&doc.edited, app.target, s)
-                        } else {
-                            Self::describe(s, cur)
-                        };
-                        let mut t = RichText::new(cur_shown).strong();
-                        if changed {
-                            t = t.color(tone::edit(ui.visuals()));
-                        }
-                        ui.label(t);
-                        if changed {
-                            let in_custom = app.detail_nav.detail_sub_kind.get() == DetailSubKind::CustomPanel;
-                            let rb = ui.add_enabled(editable, egui::Button::new("Revert").small())
-                                .on_hover_text(format!("Revert to {}", Self::describe(s, orig)))
-                                .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.");
-                            crate::window::widgets::record_detail_custom_widget(ui, in_custom, &rb);
-                            if rb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom, rb.id) {
-                                actions.extend(app.revert_actions(std::slice::from_ref(s), app.target));
-                            }
-                        }
-                    });
-                }
-                ui.separator();
-            });
-            Some((cur, orig, changed))
-        };
         let in_custom_body = sub_kind == DetailSubKind::CustomPanel;
         let entered_via_key = if in_custom_body {
             crate::window::widgets::clear_detail_custom_widgets(ui.ctx());
@@ -1360,9 +1322,86 @@ impl App {
         } else {
             false
         };
-        let Some(sticky_state) = draw_current_bar(self, ui, actions) else {
+        let sticky_state = self.doc.as_ref().map(|doc| {
+            let cur = doc.value(self.target, s.slot());
+            let orig = doc.original_value(self.target, s.slot());
+            (cur, orig, cur != orig)
+        });
+        let Some(sticky_state) = sticky_state else {
             return;
         };
+        let head_cap = (ui.available_height() * 0.35).max(68.0);
+        let head_wrap_w = (ui.available_width() - 8.0).max(64.0);
+        egui::ScrollArea::vertical()
+            .id_salt(("detail_pin_head", s.key.as_str(), compact_header))
+            .max_height(head_cap)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.set_max_width(head_wrap_w);
+                draw_header(self, ui);
+                let (cur, orig, changed) = sticky_state;
+                let doc = self.doc.as_ref().unwrap();
+                Self::with_muted_selection(ui, top_focused, |ui| {
+                    if let Some(_rule) = &s.text {
+                        let cur_text = doc.edited.sections.get(self.target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
+                        let orig_text = doc.original.sections.get(self.target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
+                        let text_changed = cur_text != orig_text;
+                        if text_changed || !has_interactive_ctl {
+                            ui.add_space(2.0);
+                            ui.horizontal_wrapped(|ui| {
+                                if !has_interactive_ctl {
+                                    ui.label(RichText::new("Current:").small().color(tone::weak(ui.visuals())));
+                                    let mut t = RichText::new(if cur_text.is_empty() { "—" } else { cur_text.as_str() }).strong();
+                                    if text_changed {
+                                        t = t.color(tone::edit(ui.visuals()));
+                                    }
+                                    ui.label(t);
+                                } else {
+                                    ui.label(RichText::new(format!("Original: {}", if orig_text.is_empty() { "—" } else { orig_text.as_str() })).small().color(tone::weak(ui.visuals())));
+                                }
+                                if text_changed {
+                                    let rb = ui.add_enabled(editable, egui::Button::new("Revert").small())
+                                        .on_hover_text(format!("Revert to {orig_text}"))
+                                        .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.");
+                                    crate::window::widgets::record_detail_custom_widget(ui, in_custom_body, &rb);
+                                    if rb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom_body, rb.id) {
+                                        actions.push(Action::Revert(self.target, (s.id, None)));
+                                    }
+                                }
+                            });
+                        }
+                    } else if changed || !has_interactive_ctl {
+                        ui.add_space(2.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if !has_interactive_ctl {
+                                ui.label(RichText::new("Current:").small().color(tone::weak(ui.visuals())));
+                                let cur_shown = if !self.effective_scalar_in(s, self.target) && s.index.is_none() && cur.is_none() {
+                                    Self::describe_in_set(&doc.edited, self.target, s)
+                                } else {
+                                    Self::describe(s, cur)
+                                };
+                                let mut t = RichText::new(cur_shown).strong();
+                                if changed {
+                                    t = t.color(tone::edit(ui.visuals()));
+                                }
+                                ui.label(t);
+                            } else {
+                                ui.label(RichText::new(format!("Original: {}", Self::describe(s, orig))).small().color(tone::weak(ui.visuals())));
+                            }
+                            if changed {
+                                let rb = ui.add_enabled(editable, egui::Button::new("Revert").small())
+                                    .on_hover_text(format!("Revert to {}", Self::describe(s, orig)))
+                                    .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.");
+                                crate::window::widgets::record_detail_custom_widget(ui, in_custom_body, &rb);
+                                if rb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom_body, rb.id) {
+                                    actions.extend(self.revert_actions(std::slice::from_ref(s), self.target));
+                                }
+                            }
+                        });
+                    }
+                });
+            });
+        ui.separator();
         let mut pending_go_to: Option<Setting> = None;
         // Scrollable bottom editor
         let detail_wrap_w = (ui.available_width() - 10.0).max(64.0);
@@ -1592,19 +1631,11 @@ impl App {
                                 self.array_slots_ui(ui, doc, s, rec, (arr_can_edit, None), actions);
                             } else {
                                 Self::with_muted_selection(ui, top_focused, |ui| {
-                                    let cur_shown = Self::describe_in_set(&doc.edited, self.target, s);
-                                    ui.label(RichText::new(cur_shown).strong());
                                     ui.label(RichText::new("Can't be changed here: only one value is known.").small().color(tone::weak(ui.visuals())));
                                 });
                             }
                         } else {
                             Self::with_muted_selection(ui, top_focused, |ui| {
-                                let cur_shown = if !eff_scalar && s.index.is_none() && cur.is_none() {
-                                    Self::describe_in_set(&doc.edited, self.target, s)
-                                } else {
-                                    Self::describe(s, cur)
-                                };
-                                ui.label(RichText::new(cur_shown).strong());
                                 if let Some(dl) = self.shoot_mode_dial_state(doc, s, self.target).filter(|d| d.locked_by_dial) {
                                     ui.add(egui::Label::new(RichText::new("Controlled by the camera's physical Mode Dial (the camera applies the hardware dial position when a settings file is loaded).").small().color(tone::weak(ui.visuals()))).wrap());
                                     if let Some(ds) = dl.setup_dial_setting {
@@ -1730,10 +1761,6 @@ impl App {
                 }
                 }
 
-                if compact_header {
-                    ui.add_space(8.0);
-                    draw_header(self, ui, false);
-                }
                 if let Some(doc) = &self.doc {
                     Self::with_muted_selection(ui, top_focused, |ui| {
                         ui.add_space(12.0);

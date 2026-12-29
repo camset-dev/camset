@@ -1596,21 +1596,40 @@ impl App {
 
     pub(super) fn no_record_detail_ui(&mut self, ui: &mut egui::Ui, tab: &str, gname: &str, label: &str, open_ftp: &mut bool) {
         self.detail_nav.detail_ctx_custom_head.borrow_mut().take();
-        ui.label(RichText::new(format!("{tab} > {gname}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
-        ui.heading(label);
-        let chip = egui::Frame::new().corner_radius(8.0).inner_margin(egui::Margin::symmetric(6, 2))
-            .fill(ui.visuals().widgets.inactive.bg_fill);
-        ui.horizontal_wrapped(|ui| {
-            chip.show(ui, |ui| {
-                ui.label(RichText::new(menu_rows::CAMERA_ONLY).small().color(tone::weak(ui.visuals())));
-            });
-        });
-        ui.add_space(4.0);
         let guide = guides::no_record_photographer_guide(tab, gname, label);
-        if let Some(m) = self.photographer_guide_box_ui(ui, &guide.affects, &guide.brief, &guide.detailed, false, None) {
+        let mut clicked_mode = None;
+        let head_cap = (ui.available_height() * 0.35).max(68.0);
+        let head_wrap_w = (ui.available_width() - 8.0).max(64.0);
+        egui::ScrollArea::vertical()
+            .id_salt(("norec_pin_head", tab, gname, label))
+            .max_height(head_cap)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.set_max_width(head_wrap_w);
+                clicked_mode = self.detail_header_top_row_ui(
+                    ui,
+                    &format!("{tab} > {gname}"),
+                    tab_ink(ui.visuals(), &self.schema.camera, tab),
+                    false,
+                );
+                ui.heading(label);
+                let chip = egui::Frame::new().corner_radius(2.0).inner_margin(egui::Margin::symmetric(5, 1))
+                    .fill(ui.visuals().widgets.inactive.bg_fill);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    chip.show(ui, |ui| {
+                        ui.label(RichText::new(menu_rows::CAMERA_ONLY).small().color(tone::weak(ui.visuals())));
+                    });
+                    if self.prefs.clean_ai_help_mode() != AiHelpMode::Off && !guide.affects.is_empty() {
+                        Self::affects_chip_ui(ui, &guide.affects);
+                    }
+                });
+                ui.add_space(2.0);
+                self.photographer_guide_body_ui(ui, None, &guide.brief, &guide.detailed, false, None);
+            });
+        if let Some(m) = clicked_mode {
             self.set_ai_help_mode(m);
         }
-        ui.add_space(6.0);
         ui.separator();
 
         let n_lbl = menu_rows::norm(label);
@@ -1731,16 +1750,37 @@ impl App {
 
         let mut clicked_mode = None;
         let mut picked_child_item: Option<(String, String)> = None;
+        let head_cap = (ui.available_height() * 0.35).max(68.0);
+        let head_wrap_w = (ui.available_width() - 8.0).max(64.0);
+        egui::ScrollArea::vertical()
+            .id_salt(("head_pin_head", tab, gname, label))
+            .max_height(head_cap)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.set_max_width(head_wrap_w);
+                clicked_mode = self.detail_header_top_row_ui(
+                    ui,
+                    &format!("{tab} > {gname}"),
+                    tab_ink(ui.visuals(), &self.schema.camera, tab),
+                    false,
+                );
+                ui.heading(label);
+                if self.prefs.clean_ai_help_mode() != AiHelpMode::Off && !guide.affects.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        Self::affects_chip_ui(ui, &guide.affects);
+                    });
+                }
+                ui.add_space(2.0);
+                self.photographer_guide_body_ui(ui, None, &guide.brief, &guide.detailed, false, None);
+            });
+        ui.separator();
         let scroll_max_w = (ui.available_width() - 4.0).max(64.0);
         egui::ScrollArea::vertical()
             .id_salt(("head_detail", tab, gname, label))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_max_width(scroll_max_w);
-                ui.label(RichText::new(format!("{tab} > {gname}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
-                ui.heading(label);
-                ui.add_space(4.0);
-                clicked_mode = self.photographer_guide_box_ui(ui, &guide.affects, &guide.brief, &guide.detailed, false, None);
                 if label == "Image Quality Settings" && self.prefs.clean_ai_help_mode() != AiHelpMode::Off && !is_custom {
                     if let Some(rm) = rec_media_iq {
                         ui.add_space(10.0);
