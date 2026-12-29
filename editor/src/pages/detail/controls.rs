@@ -924,12 +924,17 @@ impl App {
         };
         let range = if s.prefers_named_values() { None } else { s.range.or(raw_bounds).filter(|(lo, hi)| lo <= hi) };
         let slot_editable = can_edit && (offered.len() >= 2 || range.is_some());
+        let in_custom = self.detail_nav.detail_sub_kind.get() == DetailSubKind::CustomPanel;
         let any_changed = slot_indices.iter().any(|&i| doc.value(self.target, (s.id, Some(i as u16))) != doc.original_value(self.target, (s.id, Some(i as u16))));
-        if any_changed && slot_editable && ui.button("Revert all items").clicked() {
-            for &i in &slot_indices {
-                if let Some(ov) = doc.original_value(self.target, (s.id, Some(i as u16))) {
-                    if doc.value(self.target, (s.id, Some(i as u16))) != Some(ov) {
-                        actions.push(Action::Set(self.target, (s.id, Some(i as u16)), ov));
+        if any_changed && slot_editable {
+            let rb = ui.button("Revert all items");
+            crate::window::widgets::record_detail_custom_widget(ui, in_custom, &rb);
+            if rb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom, rb.id) {
+                for &i in &slot_indices {
+                    if let Some(ov) = doc.original_value(self.target, (s.id, Some(i as u16))) {
+                        if doc.value(self.target, (s.id, Some(i as u16))) != Some(ov) {
+                            actions.push(Action::Set(self.target, (s.id, Some(i as u16)), ov));
+                        }
                     }
                 }
             }
@@ -968,7 +973,7 @@ impl App {
                         let mut chosen = cur_i;
                         ui.horizontal(|ui| {
                             ui.add_enabled_ui(slot_editable, |ui| {
-                                egui::ComboBox::from_id_salt(("arr_slot", s.key.as_str(), self.target, i))
+                                let cb = egui::ComboBox::from_id_salt(("arr_slot", s.key.as_str(), self.target, i))
                                     .width(190.0)
                                     .selected_text(Self::describe(s, cur_i))
                                     .show_ui(ui, |ui| {
@@ -979,6 +984,7 @@ impl App {
                                             }
                                         });
                                     });
+                                crate::window::widgets::record_detail_custom_combo(ui, in_custom, &cb.response);
                             });
                         });
                         if chosen != cur_i {
@@ -988,9 +994,10 @@ impl App {
                         }
                     } else if let (Some((lo, hi)), Some(mut v)) = (range, cur_i) {
                         if slot_editable {
-                            ui.add(number_box(s, &mut v, lo, hi, step));
+                            let nr = ui.add(number_box(s, &mut v, lo, hi, step));
+                            crate::window::widgets::record_detail_custom_edit(ui, in_custom, &nr);
                             let snapped = snap_to_step(v, lo, hi, step);
-                            if Some(snapped) != cur_i {
+                            if nr.changed() && Some(snapped) != cur_i {
                                 actions.push(Action::Set(self.target, (s.id, Some(i as u16)), snapped));
                             }
                         } else {
@@ -1004,7 +1011,9 @@ impl App {
                             ui.label(RichText::new(format!("was {}", Self::describe(s, orig_i))).small().color(tone::weak(ui.visuals())));
                             if slot_editable {
                                 if let Some(ov) = orig_i {
-                                    if ui.small_button("↺").on_hover_text(format!("Revert to {}", Self::describe(s, orig_i))).clicked() {
+                                    let rb = ui.small_button("↺").on_hover_text(format!("Revert to {}", Self::describe(s, orig_i)));
+                                    crate::window::widgets::record_detail_custom_widget(ui, in_custom, &rb);
+                                    if rb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom, rb.id) {
                                         actions.push(Action::Set(self.target, (s.id, Some(i as u16)), ov));
                                     }
                                 }
@@ -1020,7 +1029,9 @@ impl App {
             let exp_id = egui::Id::new(("array_slots_all", s.key.as_str(), self.target));
             let show_all = ui.ctx().data(|d| d.get_temp::<bool>(exp_id).unwrap_or(false));
             let btn_lbl = if show_all { "Show first 12 items".to_string() } else { format!("Show all {count} items") };
-            if ui.small_button(btn_lbl).clicked() {
+            let btn = ui.small_button(btn_lbl);
+            crate::window::widgets::record_detail_custom_widget(ui, in_custom, &btn);
+            if btn.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom, btn.id) {
                 ui.ctx().data_mut(|d| d.insert_temp(exp_id, !show_all));
             }
         }

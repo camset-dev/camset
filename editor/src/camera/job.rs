@@ -977,8 +977,9 @@ impl App {
         let dir = Self::camera_dir();
         let _ = private_dir(&dir);
         // a write keeps the camera's settings from just before it, which "Put the camera back" writes: the copy the
-        // Write window read (`before`), else it reads the camera first (unless skipped in Expert mode)
-        let skip_pre_read = kind == JobKind::Send && before.is_none() && self.expert_skip_pre_write_read();
+        // Write window read (`before`), else it reads the camera first (unless skipped in Settings > Camera or via Skip read)
+        let skip_once = kind == JobKind::Send && std::mem::take(&mut self.link_ui.skip_pre_read_once);
+        let skip_pre_read = kind == JobKind::Send && before.is_none() && (self.expert_skip_pre_write_read() || skip_once);
         let skip_verify = kind == JobKind::Send && self.expert_skip_post_write_verify();
         let read_first = kind == JobKind::Send && before.is_none() && !skip_pre_read;
         let backup = match kind {

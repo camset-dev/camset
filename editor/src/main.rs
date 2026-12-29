@@ -778,6 +778,11 @@ struct DetailKeyState {
     detail_panel_rect: std::cell::Cell<Option<egui::Rect>>,
     detail_prev_widget: std::cell::Cell<Option<egui::Id>>,
     detail_first_widget: std::cell::Cell<Option<egui::Id>>,
+    detail_custom_cursor: std::cell::Cell<Option<egui::Id>>,
+    detail_custom_arrow_frame: std::cell::Cell<bool>,
+    detail_editing_widget: std::cell::Cell<Option<egui::Id>>,
+    detail_ctx_custom_head: std::cell::RefCell<Option<Vec<String>>>,
+    detail_action_focus: std::cell::Cell<Option<egui::Id>>,
 }
 
 #[derive(Default)]
@@ -881,6 +886,13 @@ struct CompareAndMemState {
     cmp_solo: bool,
     cmp_preset_save_open: bool,
     cmp_preset_name: String,
+    /// Roving keyboard focus over Compare header bars (`Files:`/`Order:`, `Presets:`, `Columns:`), excluding `Collapse all`/`Expand all`.
+    cmp_bar_focus: Option<(usize, usize)>,
+    cmp_bar_rows: std::cell::RefCell<Vec<Vec<egui::Id>>>,
+    cmp_bar_activate: std::cell::Cell<Option<egui::Id>>,
+    cmp_presets_row_idx: std::cell::Cell<usize>,
+    cmp_matrix_has_rows: std::cell::Cell<bool>,
+    cmp_at_top_stop: std::cell::Cell<bool>,
     /// Opt-in toggle for cross-file `Copy ALL settings` to include per-body `Set File Name`, `Title Name`, and `Exposure Std. Adjust`.
     include_per_body_copy: bool,
 }
@@ -926,6 +938,8 @@ struct CameraLinkState {
     camera_backup: Option<(String, PathBuf)>,
     /// True when the most recent Send job skipped the pre-write camera read (no fresh backup kept).
     last_send_skipped_pre_read: bool,
+    /// One-shot override set by clicking the inline `Skip read` button while a `BeforeWrite` read is spinning.
+    skip_pre_read_once: bool,
     show_sdk_setup: bool,
     sdk_setup: SdkSetupState,
     discovered: Vec<Discovered>,
@@ -1442,6 +1456,12 @@ impl App {
                 cmp_solo: false,
                 cmp_preset_save_open: false,
                 cmp_preset_name: String::new(),
+                cmp_bar_focus: None,
+                cmp_bar_rows: std::cell::RefCell::new(Vec::new()),
+                cmp_bar_activate: std::cell::Cell::new(None),
+                cmp_presets_row_idx: std::cell::Cell::new(0),
+                cmp_matrix_has_rows: std::cell::Cell::new(false),
+                cmp_at_top_stop: std::cell::Cell::new(false),
                 include_per_body_copy: false,
             },
             link_ui: CameraLinkState {
@@ -1468,6 +1488,7 @@ impl App {
                 before_write: None,
                 camera_backup: None,
                 last_send_skipped_pre_read: false,
+                skip_pre_read_once: false,
                 show_sdk_setup: false,
                 sdk_setup: SdkSetupState::default(),
                 discovered: Vec::new(),

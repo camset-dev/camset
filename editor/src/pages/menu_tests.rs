@@ -1686,10 +1686,18 @@ pub(crate) mod facts_tests {
         assert!(app.folded.contains(&key), "Space folds it");
         w.key(&mut app, egui::Key::Enter);
         assert!(!app.folded.contains(&key), "Enter shows it");
+        // Default fold_arrow_mode ("camera") moves straight to Groups without folding.
+        w.key(&mut app, egui::Key::ArrowLeft);
+        assert!(!app.folded.contains(&key) && app.focus == Focus::Groups, "Default Sony camera mode moves straight to Groups without folding");
+        w.key(&mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items);
+        // Opt-in "tree" mode folds on first Left while staying in Focus::Items.
+        app.prefs.fold_arrow_mode = "tree".into();
         w.key(&mut app, egui::Key::ArrowLeft);
         assert!(app.folded.contains(&key) && app.focus == Focus::Items, "Left folds it, the column stays");
         w.key(&mut app, egui::Key::ArrowRight);
         assert!(!app.folded.contains(&key), "Right shows it");
+        app.prefs.fold_arrow_mode.clear();
         assert_eq!(app.item_head.as_ref(), Some(path), "still chosen: {label}");
         w.key(&mut app, egui::Key::ArrowDown);
         assert_eq!(app.item_key.as_deref(), Some(next.key.as_str()), "Down goes on to the row under it");

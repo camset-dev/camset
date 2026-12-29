@@ -867,7 +867,8 @@ impl App {
         let CheckboxCell { row_idx, line_idx, label, on_val, off_val, editable_override, foreign_override, force_disabled_title } = cell;
         let editable = editable_override.unwrap_or(ctx.editable);
         let foreign = foreign_override.unwrap_or(ctx.foreign);
-        let MenuPanelCtx { current, active_line, moved, active_rows, actions, pick_item, pick_line, .. } = &mut *ctx;
+        let MenuPanelCtx { tab, current, active_line, moved, active_rows, actions, pick_item, pick_line, .. } = &mut *ctx;
+        let in_detail = tab.starts_with("__detail");
         let (current, active_line, moved) = (*current, *active_line, *moved);
         let actions: &mut Vec<Action> = actions;
         let pick_item: &mut Option<(String, String)> = pick_item;
@@ -892,7 +893,11 @@ impl App {
             } else if let Some(tip) = lock_tip.as_deref() {
                 cb = cb.on_disabled_hover_text(tip);
             }
-            if cb.changed() {
+            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &cb);
+            if cb.changed() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, cb.id) {
+                if !cb.changed() {
+                    checked = !checked;
+                }
                 actions.push(Action::Set(self.target, s.slot(), if checked { on_val } else { off_val }));
                 *pick_item = Some((s.name.clone(), s.key.clone()));
                 *pick_line = line_idx;
@@ -905,10 +910,15 @@ impl App {
                 rt = rt.weak();
             }
             let r = ui.selectable_label(selected, rt).on_hover_text(&s.name);
-            if r.clicked() {
+            if !can_edit {
+                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
+            }
+            if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
                 *pick_item = Some((s.name.clone(), s.key.clone()));
                 *pick_line = line_idx;
-                self.focus = Focus::Items;
+                if !in_detail {
+                    self.focus = Focus::Items;
+                }
             }
             if selected && moved {
                 r.scroll_to_me(None);
@@ -923,8 +933,9 @@ impl App {
         row_idx: usize,
         dimmed: bool,
         ctx: &mut MenuPanelCtx<'_>,
-    ) {
-        let MenuPanelCtx { editable, active_rows, actions, pick_item, current, moved, .. } = &mut *ctx;
+    ) -> bool {
+        let MenuPanelCtx { tab, editable, active_rows, actions, pick_item, current, moved, .. } = &mut *ctx;
+        let in_detail = tab.starts_with("__detail");
         let (editable, current, moved) = (*editable, *current, *moved);
         let actions: &mut Vec<Action> = actions;
         let pick_item: &mut Option<(String, String)> = pick_item;
@@ -969,7 +980,8 @@ impl App {
                         if let Some(tip) = lock_tip.as_deref() {
                             r = r.on_disabled_hover_text(tip);
                         }
-                        if is_sel {
+                        crate::window::widgets::record_detail_custom_combo(ui, in_detail, &r);
+                        if is_sel && !in_detail {
                             paint_focus_ring(ui, &r);
                             if moved {
                                 r.scroll_to_me(None);
@@ -984,18 +996,25 @@ impl App {
                     *pick_item = Some((s.name.clone(), s.key.clone()));
                 }
             }
+            can_edit
         } else {
             let mut rt = RichText::new(cur_lbl).small();
             if dimmed {
                 rt = rt.weak();
             }
             if !dimmed {
-                if ui.selectable_label(false, rt).on_hover_text(&s.name).clicked() {
+                let r = ui.selectable_label(false, rt).on_hover_text(&s.name);
+                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
+                if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
                     *pick_item = Some((s.name.clone(), s.key.clone()));
-                    self.focus = Focus::Items;
+                    if !in_detail {
+                        self.focus = Focus::Items;
+                    }
                 }
+                true
             } else {
                 ui.add_enabled(false, egui::Label::new(rt)).on_disabled_hover_text("Enable the parent checkbox to change this setting");
+                false
             }
         }
     }
@@ -1007,7 +1026,8 @@ impl App {
         dimmed: bool,
         ctx: &mut MenuPanelCtx<'_>,
     ) {
-        let MenuPanelCtx { editable, active_rows, actions, pick_item, current, moved, .. } = &mut *ctx;
+        let MenuPanelCtx { tab, editable, active_rows, actions, pick_item, current, moved, .. } = &mut *ctx;
+        let in_detail = tab.starts_with("__detail");
         let (editable, current, moved) = (*editable, *current, *moved);
         let actions: &mut Vec<Action> = actions;
         let pick_item: &mut Option<(String, String)> = pick_item;
@@ -1047,13 +1067,14 @@ impl App {
                 if let Some(tip) = lock_tip.as_deref() {
                     resp = resp.on_disabled_hover_text(tip);
                 }
-                if is_sel {
+                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &resp);
+                if is_sel && !in_detail {
                     paint_focus_ring(ui, &resp);
                     if moved {
                         resp.scroll_to_me(None);
                     }
                 }
-                if resp.clicked() {
+                if resp.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, resp.id) {
                     actions.push(Action::Set(self.target, s.slot(), if active { it.off_val } else { it.on_val }));
                     *pick_item = Some((s.name.clone(), s.key.clone()));
                 }
@@ -1073,15 +1094,26 @@ impl App {
             return;
         }
         ui.add_space(2.0);
+        let in_detail = ctx.tab.starts_with("__detail");
         for &li in extra_lines {
             if let Line::Row { index, .. } = lines[li] {
-                let s = &ctx.active_rows[index][0];
+                let (s_name, s_key) = {
+                    let s = &ctx.active_rows[index][0];
+                    (s.name.clone(), s.key.clone())
+                };
                 ui.horizontal(|ui| {
-                    if ui.selectable_label(ctx.current == Some(index), &s.name).clicked() {
-                        *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
-                        self.focus = Focus::Items;
+                    let r = ui.selectable_label(ctx.current == Some(index), &s_name);
+                    let clicked = r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id);
+                    if clicked {
+                        *ctx.pick_item = Some((s_name.clone(), s_key.clone()));
+                        if !in_detail {
+                            self.focus = Focus::Items;
+                        }
                     }
-                    self.draw_compact_row_control(ui, (tag, index), index, false, ctx);
+                    let enabled = self.draw_compact_row_control(ui, (tag, index), index, false, ctx);
+                    if !enabled {
+                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
+                    }
                 });
             }
         }
@@ -1105,6 +1137,7 @@ impl App {
             return;
         }
         let indent = INDENT * (depth + 1) as f32;
+        let in_detail = ctx.tab.starts_with("__detail");
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 2, bottom: 4 })
             .show(ui, |ui| {
@@ -1112,6 +1145,19 @@ impl App {
                     ui.label(RichText::new("Target Img (Rating)").small().weak());
                 }
                 self.draw_star_bar_inline(ui, &block.items, false, ctx);
+                if in_detail && !block.items.iter().any(|it| {
+                    let s = &ctx.active_rows[it.row_idx][0];
+                    ctx.editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none()
+                }) {
+                    if let Some(first) = block.items.first() {
+                        let s = &ctx.active_rows[first.row_idx][0];
+                        let r = ui.selectable_label(false, RichText::new("Inspect star rating details").small().weak());
+                        crate::window::widgets::record_detail_custom_widget(ui, true, &r);
+                        if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, true, r.id) {
+                            *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
+                        }
+                    }
+                }
                 self.render_extra_lines(ui, &block.extra_lines, lines, "star_ext", ctx);
             });
     }
@@ -1288,12 +1334,16 @@ impl App {
                                     }
                                 });
                             } else if let Some(arr_idx) = c.card_array_idx {
+                                let in_detail = ctx.tab.starts_with("__detail");
                                 let s = &active_rows[arr_idx][0];
                                 let r = ui.selectable_label(ctx.current == Some(arr_idx), RichText::new("Selected on camera card").small().weak())
                                     .on_hover_text("Camera-selected card dates/folders; click to inspect raw slots");
-                                if r.clicked() {
+                                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
+                                if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
                                     *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
-                                    self.focus = Focus::Items;
+                                    if !in_detail {
+                                        self.focus = Focus::Items;
+                                    }
                                 }
                             } else {
                                 ui.label("");
@@ -1320,13 +1370,20 @@ impl App {
                         .open(if tab.starts_with("__detail") { self.detail_nav.inline_fold_cmd.get() } else { None })
                         .show(ui, |ui| {
                             for ri in edited_flags {
+                                let in_detail = tab.starts_with("__detail");
                                 let s = &active_rows[ri][0];
                                 ui.horizontal(|ui| {
-                                    if ui.selectable_label(ctx.current == Some(ri), RichText::new(&s.name).small()).clicked() {
+                                    let r = ui.selectable_label(ctx.current == Some(ri), RichText::new(&s.name).small());
+                                    if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
                                         *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
-                                        self.focus = Focus::Items;
+                                        if !in_detail {
+                                            self.focus = Focus::Items;
+                                        }
                                     }
-                                    self.draw_compact_row_control(ui, ("pfc_ext", ri), ri, false, ctx);
+                                    let enabled = self.draw_compact_row_control(ui, ("pfc_ext", ri), ri, false, ctx);
+                                    if !enabled {
+                                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
+                                    }
                                 });
                             }
                         });
@@ -1356,20 +1413,27 @@ impl App {
         let fold_id = menu_rows::fold_id(path, at);
         let indent = INDENT * (depth + 1) as f32;
         let draw_sel_row = |app: &mut Self, ui: &mut egui::Ui, salt: usize, lbl: &str, ri: usize, ctx: &mut MenuPanelCtx<'_>| {
+            let in_detail = ctx.tab.starts_with("__detail");
             let s = &active_rows[ri][0];
             let edited = active_rows[ri].iter().any(|l| app.changed(l));
             let mut rt = RichText::new(if edited { format!("{EDIT_MARK} {lbl}") } else { lbl.to_string() });
             if edited {
                 rt = rt.color(tone::edit(ui.visuals())).strong();
             }
-            ui.scope(|ui| {
+            let r = ui.scope(|ui| {
                 ui.set_min_width(136.0);
-                if ui.selectable_label(ctx.current == Some(ri), rt).on_hover_text(&s.name).clicked() {
-                    *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
+                ui.selectable_label(ctx.current == Some(ri), rt).on_hover_text(&s.name)
+            }).inner;
+            if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
+                *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
+                if !in_detail {
                     app.focus = Focus::Items;
                 }
-            });
-            app.draw_compact_row_control(ui, ("copy_val", salt), ri, false, ctx);
+            }
+            let enabled = app.draw_compact_row_control(ui, ("copy_val", salt), ri, false, ctx);
+            if !enabled {
+                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
+            }
             ui.end_row();
         };
         let copy_rating_active = block.entries.iter().find_map(|e| match e {

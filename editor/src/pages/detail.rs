@@ -223,6 +223,7 @@ pub(crate) fn paint_range_gauge(
 /// A number box for `s`'s stored number `v` within `lo..=hi`, in steps of `step`: shown as the definition says
 /// (`shown_as`, then `unit`: 7500 as "75 %"), typed in those terms and stored multiplied back (`Setting::stored_number`).
 pub(crate) fn number_box<'a>(s: &'a Setting, v: &'a mut i64, lo: i64, hi: i64, step: i64) -> egui::DragValue<'a> {
+    *v = (*v).clamp(lo, hi);
     let d = egui::DragValue::new(v).range(lo..=hi).speed(0.2 * step as f64)
         .suffix(if s.unit.is_empty() { String::new() } else { format!(" {}", s.unit) });
     if s.effective_shown_as().is_none() {
@@ -1033,23 +1034,28 @@ impl App {
             ui.add(egui::Label::new(RichText::new(self.view_only_why(false)).color(tone::bad(ui.visuals()))).wrap());
         }
         // a setting no menu of the camera writes: view only outside Expert mode, and why (`locked_why`)
+        let in_custom = self.detail_nav.detail_sub_kind.get() == DetailSubKind::CustomPanel;
         if let Some((why, hover)) = locked {
             ui.add(egui::Label::new(RichText::new(why).small().color(tone::note(ui.visuals()))).wrap()).on_hover_text(hover);
             if self.doc.as_ref().is_some_and(|d| self.offers_edit_draft(d))
                 && linked.iter().any(|l| self.is_draft_unlockable(l, self.target))
-                && ui.small_button("Edit draft anyway…")
-                    .on_hover_text("Unlock draft definition settings in this file for editing outside Expert mode")
-                    .clicked()
             {
-                self.open_draft_unlock.set(true);
+                let btn = ui.small_button("Edit draft anyway…")
+                    .on_hover_text("Unlock draft definition settings in this file for editing outside Expert mode");
+                crate::window::widgets::record_detail_custom_widget(ui, in_custom, &btn);
+                if btn.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom, btn.id) {
+                    self.open_draft_unlock.set(true);
+                }
             } else if editable
                 && foreign.is_none()
                 && linked.iter().any(|l| self.is_unproved_unlockable(l, self.target))
-                && ui.small_button("Unlock unverified settings")
-                    .on_hover_text("Allow editing settings not yet verified on a camera body (Save and Write to camera still flag unchecked values)")
-                    .clicked()
             {
-                self.unlock_unproved_req.set(true);
+                let btn = ui.small_button("Unlock unverified settings")
+                    .on_hover_text("Allow editing settings not yet verified on a camera body (Save and Write to camera still flag unchecked values)");
+                crate::window::widgets::record_detail_custom_widget(ui, in_custom, &btn);
+                if btn.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom, btn.id) {
+                    self.unlock_unproved_req.set(true);
+                }
             }
             if space_after_locked {
                 ui.add_space(4.0);
@@ -1064,9 +1070,11 @@ impl App {
         let btn_lbl = format!("Activate (set {name} to {label})");
         let btn = if framed { egui::Button::new(btn_lbl) } else { egui::Button::new(btn_lbl).small() };
         let lock_why = self.activate_blocked_why(sec, slot, unlock);
+        let in_custom = self.detail_nav.detail_sub_kind.get() == DetailSubKind::CustomPanel;
         let resp = ui.add_enabled(lock_why.is_none(), btn);
         let resp = if let Some(why) = lock_why { resp.on_disabled_hover_text(why) } else { resp };
-        if resp.clicked() {
+        crate::window::widgets::record_detail_custom_widget(ui, in_custom, &resp);
+        if resp.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom, resp.id) {
             actions.push(Action::Set(sec, slot, unlock));
         }
     }

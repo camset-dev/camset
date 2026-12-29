@@ -353,7 +353,8 @@ impl App {
                 }
                 {
                     let is_foc = w_idx == card_i;
-                    let r = Self::welcome_card(ui, "📂 Open a settings file", &open_sub, false, is_foc);
+                    let r = Self::welcome_card(ui, "📂 Open a settings file", &open_sub, false, is_foc)
+                        .on_hover_text(format!("Open a settings file saved by the camera ({})", format_shortcut(ui.ctx(), &KEY_OPEN)));
                     if is_foc && want_scroll { r.scroll_to_me(Some(egui::Align::Center)); }
                     if r.clicked() || (is_foc && w_activate) { open = true; self.welcome_idx = card_i; }
                     card_i += 1;

@@ -870,7 +870,7 @@ mod menus_window_tests {
         app.select(None, Some(group.into()), Some((&cl.name, &cl.key)));
         let _ = run_sized(&mut w, &mut app, vec![]);
         let (drawn_cl, said_cl, _) = run_sized(&mut w, &mut app, vec![]);
-        assert!(!drawn_cl.iter().any(|t| (t.contains('…') || t.ends_with("...")) && t != "Open…" && t != "Save As…"), "no truncated inline labels at 1200x800: {drawn_cl:?}");
+        assert!(!drawn_cl.iter().any(|t| (t.contains('…') || t.ends_with("...")) && t != "Open…" && t != "Save As…" && t != "🔍 Search settings…"), "no truncated inline labels at 1200x800: {drawn_cl:?}");
         assert_eq!(buttons(&said_cl, "Open in center pane").len(), 1);
         assert_eq!(buttons(&said_cl, "Compare all").len(), 1);
         let frame = &mut w.frame;
@@ -1697,6 +1697,15 @@ mod menus_window_tests {
         press(&mut w, &mut app, egui::Key::ArrowUp, egui::Modifiers::NONE);
         let tab_key = app.cmp_mem.cmp_head.clone().expect("expected Tab heading above first Group");
         assert!(tab_key.1.is_empty(), "expected Tab heading key: {tab_key:?}");
+        // Default fold_arrow_mode ("camera") moves straight to Menu without folding the Tab heading.
+        press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
+        assert!(!app.cmp_mem.matrix_closed.contains(&tab_key) && app.focus == Focus::Tabs, "Default Sony camera mode moves straight to Menu without collapsing Tab heading");
+        press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
+        app.cmp_mem.cmp_head = Some(tab_key.clone());
+        app.cmp_mem.diff_cursor = None;
+        let _ = step_empty(&mut w, &mut app);
+        // Opt-in "tree" mode folds on first Left, returns to Menu on second Left.
+        app.prefs.fold_arrow_mode = "tree".into();
         press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
         assert!(app.cmp_mem.matrix_closed.contains(&tab_key) && app.focus == Focus::Items, "Left folds open Tab heading");
         press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
@@ -1709,6 +1718,7 @@ mod menus_window_tests {
         assert_eq!(app.cmp_mem.cmp_head.as_ref(), Some(&grp_key), "Right on open Tab steps into first Group");
         press(&mut w, &mut app, egui::Key::ArrowDown, egui::Modifiers::NONE);
         assert!(app.cmp_mem.cmp_head.is_none() && app.cmp_mem.diff_cursor == Some(first_ri), "Down returns to first row");
+        app.prefs.fold_arrow_mode.clear();
 
         // 3. PageDown/End/Home move vertically, and Left/Right step horizontally across columns.
         press(&mut w, &mut app, egui::Key::End, egui::Modifiers::NONE);
@@ -2868,11 +2878,20 @@ mod menus_window_tests {
         assert_eq!(app.focus, Focus::Detail, "second Right enters Detail");
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
         assert_eq!(app.focus, Focus::Items, "Left returns from Detail to Items");
+        // Default fold_arrow_mode ("camera") steps straight to Groups without folding own-row.
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Groups, "Default Sony camera mode moves straight to Groups");
+        assert!(!app.folded.contains(&own_fk), "Default Sony camera mode must not fold own-row on Left");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items);
+        // Opt-in "tree" mode folds own-row on first Left, steps to Groups on second Left.
+        app.prefs.fold_arrow_mode = "tree".into();
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
         assert_eq!(app.focus, Focus::Items, "Left on unfolded own-row folds it");
         assert!(app.folded.contains(&own_fk), "own-row fold key re-added after Left");
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
         assert_eq!(app.focus, Focus::Groups, "Left on folded own-row steps back to Groups");
+        app.prefs.fold_arrow_mode.clear();
 
         // 2. Focus Area Line::Screen: ArrowRight opens screen (with 3-orientation table); ArrowRight -> Detail; ArrowLeft -> closes screen.
         let (scr_tab, scr_group, scr_s) = app.schema.tabs.iter().find_map(|t| {
@@ -7525,10 +7544,10 @@ mod menus_window_tests {
         let old_prefs: Prefs = serde_json::from_str(r#"{"nav_rail_pinned": false, "tabs_rail_pinned": true, "groups_rail_pinned": false}"#).expect("unknown keys ignored cleanly");
         assert_eq!((old_prefs.tabs_rail_mode, old_prefs.groups_rail_mode), (None, None));
 
-        // 2. Laptop (1280px, 1100..1439px): ONLY Menu defaults to PinnedCollapsed (48px), Subgroups stays PinnedOpen.
+        // 2. Laptop (1280px, 1100..1439px): ONLY Menu defaults to AutoExpand (48px), Subgroups stays PinnedOpen.
         let _ = step(&mut w, &mut app, 1280.0, 2.0, vec![]);
         let out_1280 = step(&mut w, &mut app, 1280.0, 2.05, vec![]);
-        assert_eq!(app.tabs_rail_mode(&w.ctx), RailMode::PinnedCollapsed, "1280px viewport should default Menu to PinnedCollapsed");
+        assert_eq!(app.tabs_rail_mode(&w.ctx), RailMode::AutoExpand, "1280px viewport should default Menu to AutoExpand");
         assert_eq!(app.groups_rail_mode(&w.ctx), RailMode::PinnedOpen, "1280px viewport must keep Subgroups PinnedOpen");
         let a11y_1280_rects: Vec<(String, egui::Rect)> = out_1280.platform_output.accesskit_update.as_ref()
             .into_iter()
@@ -7575,12 +7594,15 @@ mod menus_window_tests {
         app.prefs.detail_width = None;
         app.prefs.tabs_rail_mode = None;
 
-        // 3. Narrow (1024px < 1100px): BOTH Menu and Subgroups default to PinnedCollapsed (camera-style: never pop wide on arrows/hover).
+        // 3. Narrow (1024px < 1100px): BOTH Menu and Subgroups default to AutoExpand; explicitly test PinnedCollapsed too.
         let _ = step(&mut w, &mut app, 1024.0, 3.0, vec![]);
         let _ = step(&mut w, &mut app, 1024.0, 3.05, vec![]);
-        assert_eq!(app.tabs_rail_mode(&w.ctx), RailMode::PinnedCollapsed, "1024px should default Menu to PinnedCollapsed");
-        assert_eq!(app.groups_rail_mode(&w.ctx), RailMode::PinnedCollapsed, "1024px should default Subgroups to PinnedCollapsed");
+        assert_eq!(app.tabs_rail_mode(&w.ctx), RailMode::AutoExpand, "1024px should default Menu to AutoExpand");
+        assert_eq!(app.groups_rail_mode(&w.ctx), RailMode::AutoExpand, "1024px should default Subgroups to AutoExpand");
         assert!(app.tabs_rail_collapsed(&w.ctx) && app.groups_rail_collapsed(&w.ctx));
+        app.set_tabs_rail_mode(&w.ctx, RailMode::PinnedCollapsed);
+        app.set_groups_rail_mode(&w.ctx, RailMode::PinnedCollapsed);
+        let _ = step(&mut w, &mut app, 1024.0, 3.08, vec![]);
         let key_ev = |key| egui::Event::Key {
             key,
             physical_key: None,
@@ -10686,5 +10708,724 @@ mod menus_window_tests {
             .expect("Stills Shoot Mode");
         assert!(app.effective_scalar_in(&sm_s, 0), "Set with Menu unlocks Stills Live Shoot Mode");
         assert!(app.tile_changes_in_place(&sm_s, 0), "Main Shoot Mode tile becomes directly editable");
+    }
+
+    #[test]
+    fn all_16_definitions_right_pane_keyboard_entry_traversal_and_exit() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        let samples: Vec<(String, String)> = app.defs.samples().into_iter().map(|(i, _)| {
+            let s = &app.defs.list[i];
+            (s.model.clone(), s.firmware().to_string())
+        }).collect();
+        assert!(samples.len() >= 16, "expected >= 16 shipped camera definitions, got {}", samples.len());
+
+        let mut custom_panels_tested = 0usize;
+        let mut iq_panels_tested = 0usize;
+        let mut row_panes_tested = 0usize;
+        let mut norec_panes_tested = 0usize;
+        let mut w = Window::new();
+
+        for (model, fw) in &samples {
+            for unlocked in [false, true] {
+                app.open_sample_by_camera_now(model, fw);
+                app.recovered.clear();
+                app.show_draft_unlock = false;
+                app.show_unchecked = false;
+                app.mode = Mode::Edit;
+                app.prefs.flat_list = false;
+                app.prefs.expert = false;
+                if let Some(d) = app.doc.as_mut() {
+                    d.draft_ok = unlocked;
+                }
+                app.allow_unobserved = unlocked;
+                app.sync_expert_state();
+                if let Some(first_menu) = app.menus().first().map(|m| m.name.clone()) {
+                    app.set_menu(&first_menu);
+                }
+
+                let mut seen_sigs = std::collections::HashSet::<&'static str>::new();
+                let mut seen_norec_ftp = false;
+                let mut seen_norec_plain = false;
+                for tab in app.menu_tabs() {
+                    for (gname, is_fam, rows) in app.tab_groups(&tab) {
+                        if is_fam {
+                            continue;
+                        }
+                        let lines = app.view_lines(&tab, &gname, &rows);
+                        let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                        let rec_media_iq = app.cached_rec_media_iq();
+
+                        // 1. Test 100% of CustomBlock headings in this group.
+                        let mut custom_heads: Vec<(String, Vec<String>)> = Vec::new();
+                        for li in 0..lines.len() {
+                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                                let fid = menu_rows::fold_id(&entry.path, &entry.at);
+                                if !custom_heads.iter().any(|(_, p)| p == &fid) {
+                                    custom_heads.push((entry.label, fid));
+                                }
+                            }
+                        }
+                        for (lbl, fid) in custom_heads {
+                            app.select(Some(View::Tab(tab.clone())), Some(gname.clone()), None);
+                            app.item_head = Some(fid.clone());
+                            app.item_no_record = None;
+                            app.focus = Focus::Items;
+                            let _ = sized_step(&mut w, &mut app, vec![]);
+                            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+                            assert_eq!(
+                                app.focus,
+                                Focus::Detail,
+                                "{model} {fw} (unlocked={unlocked}) {tab} > {gname} > {lbl}: ArrowRight must enter Focus::Detail"
+                            );
+                            assert!(
+                                !typing(&w.ctx),
+                                "{model} {fw} (unlocked={unlocked}) {tab} > {gname} > {lbl}: entering CustomPanel must not trap in text input"
+                            );
+                            let widgets = crate::window::widgets::detail_custom_widgets(&w.ctx);
+                            let pr = app.detail_nav.detail_panel_rect.get();
+                            let grouped = crate::window::widgets::group_detail_custom_rows(&widgets, pr);
+                            if lbl == "Image Quality Settings" {
+                                iq_panels_tested += 1;
+                                assert!(
+                                    !grouped.is_empty(),
+                                    "{model} {fw} (unlocked={unlocked}): Image Quality Settings must expose focusable controls in right pane"
+                                );
+                            }
+                            if !grouped.is_empty() {
+                                let cur_id = app.detail_nav.detail_custom_cursor.get();
+                                assert!(
+                                    cur_id.is_some_and(|cid| grouped.iter().flat_map(|r| r.iter()).any(|dw| dw.id == cid)),
+                                    "{model} {fw} (unlocked={unlocked}) {tab} > {gname} > {lbl}: focus cursor {cur_id:?} must be a real rendered widget in right pane"
+                                );
+                                if let Some(foc) = w.ctx.memory(|m| m.focused()) {
+                                    assert!(
+                                        grouped.iter().flat_map(|r| r.iter()).any(|dw| dw.id == foc),
+                                        "{model} {fw} (unlocked={unlocked}) {tab} > {gname} > {lbl}: egui focus {foc:?} must match a registered CustomPanel widget (never a ghost ID or guide mini-tab)"
+                                    );
+                                }
+                                if grouped.len() >= 2 {
+                                    let before = cur_id;
+                                    let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+                                    assert_eq!(app.focus, Focus::Detail, "{model} {fw} {lbl}: ArrowDown must stay in Focus::Detail");
+                                    assert!(!typing(&w.ctx), "{model} {fw} {lbl}: ArrowDown must not trap in text input");
+                                    let after = app.detail_nav.detail_custom_cursor.get();
+                                    assert_ne!(after, before, "{model} {fw} (unlocked={unlocked}) {lbl}: ArrowDown must advance to next row");
+                                    let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
+                                }
+                            }
+                            let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+                            assert_eq!(
+                                app.focus,
+                                Focus::Items,
+                                "{model} {fw} (unlocked={unlocked}) {tab} > {gname} > {lbl}: Escape must return to Focus::Items"
+                            );
+                            custom_panels_tested += 1;
+                        }
+
+                        // 2. Test representative NoRecord rows (all FTP/Server + one plain).
+                        for l in &lines {
+                            if let Line::NoRecord { label, depth, at, .. } = l {
+                                let is_ftp = gname.to_ascii_lowercase().contains("ftp")
+                                    || label.to_ascii_lowercase().contains("ftp")
+                                    || label.to_ascii_lowercase().contains("server setting");
+                                if (is_ftp && !seen_norec_ftp) || (!is_ftp && !seen_norec_plain) {
+                                    if is_ftp {
+                                        seen_norec_ftp = true;
+                                    } else {
+                                        seen_norec_plain = true;
+                                    }
+                                    app.select(Some(View::Tab(tab.clone())), Some(gname.clone()), None);
+                                    app.item_head = None;
+                                    app.item_no_record = Some((label.clone(), *depth, *at));
+                                    app.focus = Focus::Items;
+                                    let _ = sized_step(&mut w, &mut app, vec![]);
+                                    let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+                                    assert_eq!(app.focus, Focus::Detail, "{model} {fw} {label}: ArrowRight must enter NoRecord detail");
+                                    if is_ftp {
+                                        assert!(
+                                            !crate::window::widgets::detail_custom_widgets(&w.ctx).is_empty(),
+                                            "{model} {fw} {label}: FTP NoRecord detail must register Open FTP Settings button"
+                                        );
+                                    }
+                                    let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+                                    assert_eq!(app.focus, Focus::Items, "{model} {fw} {label}: Escape must return to Focus::Items");
+                                    norec_panes_tested += 1;
+                                }
+                            }
+                        }
+
+                        // 3. Test every distinct row right-pane signature once per (model, unlocked) + all Image Quality/Rec & Media rows.
+                        let in_iq_or_media = gname == "Image Quality/Rec" || gname == "Media";
+                        let in_lines: std::collections::HashSet<usize> = menu_rows::order(&lines).into_iter().collect();
+                        for (ri, row) in rows.iter().enumerate() {
+                            if !in_lines.contains(&ri) {
+                                continue;
+                            }
+                            let s = &row[0];
+                            let eff = app.effective_scalar_in(s, app.target);
+                            let locked = row.iter().any(|l| app.locked_why(l, app.target).is_some());
+                            let sig: &'static str = if !app.drill_pages(s).is_empty() {
+                                "hybrid"
+                            } else if s.text.is_some() {
+                                if locked { "text_locked" } else { "text" }
+                            } else if app.edit_range_in(app.target, s).is_some() {
+                                if locked { "range_locked" } else { "range" }
+                            } else if !eff && s.index.is_none() {
+                                "array"
+                            } else if s.option_tree().is_some() {
+                                "tree"
+                            } else if !app.beside(s).is_empty() {
+                                "sub_choices"
+                            } else if matches!(s.row.first().map(String::as_str), Some("Focus Area" | "AF Area Registration")) {
+                                "orientations"
+                            } else if s.values.len() >= 2 && locked {
+                                "choice_locked"
+                            } else if s.values.len() >= 2 {
+                                "choice"
+                            } else {
+                                "single"
+                            };
+                            if !in_iq_or_media && !seen_sigs.insert(sig) {
+                                continue;
+                            }
+                            app.select(Some(View::Tab(tab.clone())), Some(gname.clone()), Some((&s.name, &s.key)));
+                            app.item_head = None;
+                            app.item_no_record = None;
+                            app.focus = Focus::Items;
+                            let _ = sized_step(&mut w, &mut app, vec![]);
+                            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+                            if app.focus == Focus::Items {
+                                // First ArrowRight unfolds a collapsed own_row_fold_id / Line::Screen; second enters Detail.
+                                let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+                            }
+                            assert_eq!(
+                                app.focus,
+                                Focus::Detail,
+                                "{model} {fw} (unlocked={unlocked}) {tab} > {gname} > {} ({sig}): ArrowRight must enter Focus::Detail",
+                                s.name
+                            );
+                            assert!(
+                                !typing(&w.ctx),
+                                "{model} {fw} (unlocked={unlocked}) {} ({sig}): entering right pane must not auto-focus text editor",
+                                s.name
+                            );
+                            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+                            assert_eq!(app.focus, Focus::Detail, "{model} {fw} {} ({sig}): ArrowDown must stay in Focus::Detail", s.name);
+                            let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+                            if app.focus == Focus::Detail {
+                                // Two-step Escape from a sub-pane or context card returns to Focus::Items on the second press.
+                                let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+                            }
+                            assert_eq!(
+                                app.focus,
+                                Focus::Items,
+                                "{model} {fw} (unlocked={unlocked}) {} ({sig}): Escape must return to Focus::Items",
+                                s.name
+                            );
+                            row_panes_tested += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(custom_panels_tested >= 100, "expected >= 100 custom panels tested, got {custom_panels_tested}");
+        assert!(iq_panels_tested >= 16, "expected Image Quality Settings tested across definitions, got {iq_panels_tested}");
+        assert!(row_panes_tested >= 200, "expected >= 200 row right-panes tested, got {row_panes_tested}");
+        assert!(norec_panes_tested >= 10, "expected >= 10 NoRecord right-panes tested, got {norec_panes_tested}");
+    }
+
+    #[test]
+    fn image_quality_settings_right_pane_keyboard_full_interaction() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.mode = Mode::Edit;
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        app.set_menu("Still");
+
+        let (iq_tab, iq_grp, iq_fid) = app.menu_tabs().into_iter().find_map(|tab| {
+            app.tab_groups(&tab).into_iter().find_map(|(gname, is_fam, rows)| {
+                if is_fam {
+                    return None;
+                }
+                let lines = app.view_lines(&tab, &gname, &rows);
+                let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                let rm = app.cached_rec_media_iq();
+                (0..lines.len()).find_map(|li| {
+                    crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rm.as_ref(), li)
+                        .filter(|e| e.label == "Image Quality Settings")
+                        .map(|e| (tab.clone(), gname.clone(), menu_rows::fold_id(&e.path, &e.at)))
+                })
+            })
+        }).expect("ILCE-1M2 Image Quality Settings CustomEntry");
+
+        let mut w = Window::new();
+        app.select(Some(View::Tab(iq_tab)), Some(iq_grp), None);
+        app.item_head = Some(iq_fid);
+        app.focus = Focus::Items;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Detail);
+        assert_eq!(app.detail_nav.detail_sub_kind.get(), DetailSubKind::CustomPanel);
+
+        let widgets = crate::window::widgets::detail_custom_widgets(&w.ctx);
+        let rows = crate::window::widgets::group_detail_custom_rows(&widgets, app.detail_nav.detail_panel_rect.get());
+        assert!(rows.len() >= 3, "Image Quality Settings must have multiple navigable widget rows, got {}", rows.len());
+        let first_id = rows[0][0].id;
+        assert_eq!(app.detail_nav.detail_custom_cursor.get(), Some(first_id));
+
+        // Walk all the way down to the bottom row (Rec. Media Settings ›) and confirm cursor moves every step.
+        let mut visited = vec![first_id];
+        for _ in 1..rows.len() {
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+            let _ = sized_settle(&mut w, &mut app);
+            assert_eq!(app.focus, Focus::Detail);
+            let cid = app.detail_nav.detail_custom_cursor.get().expect("active widget after ArrowDown");
+            assert!(!visited.contains(&cid), "ArrowDown got stuck revisiting {cid:?}");
+            visited.push(cid);
+        }
+
+        // Pressing Enter on the final row ("Rec. Media Settings ›") jumps to Rec. Media Settings.
+        let _ = sized_key(&mut w, &mut app, egui::Key::Enter);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.group.as_deref(), Some("Media"), "Enter on Rec. Media Settings › must jump to Media group");
+
+        // Re-open Image Quality Settings, enter, and verify ArrowLeft from column 0 exits to Focus::Items.
+        app.pending_cross_jump = Some(PendingCrossJump::ImageQualitySettings);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Items);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Detail);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Items, "ArrowLeft from column 0 of Image Quality Settings must exit to Focus::Items");
+    }
+
+    #[test]
+    fn custom_panel_to_context_card_enter_picks_option_and_escape_returns_to_panel() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.mode = Mode::Edit;
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        app.set_menu("Still");
+
+        let (fn_tab, fn_grp, fn_fid) = app.menu_tabs().into_iter().find_map(|tab| {
+            app.tab_groups(&tab).into_iter().find_map(|(gname, is_fam, rows)| {
+                if is_fam {
+                    return None;
+                }
+                let lines = app.view_lines(&tab, &gname, &rows);
+                let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                let rm = app.cached_rec_media_iq();
+                (0..lines.len()).find_map(|li| {
+                    crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rm.as_ref(), li)
+                        .filter(|e| matches!(e.block, crate::pages::menu_view::CustomBlock::FnGrid(..)))
+                        .map(|e| (tab.clone(), gname.clone(), menu_rows::fold_id(&e.path, &e.at)))
+                })
+            })
+        }).expect("ILCE-1M2 Fn Menu Settings CustomEntry");
+
+        let mut w = Window::new();
+        app.select(Some(View::Tab(fn_tab)), Some(fn_grp), None);
+        app.item_head = Some(fn_fid.clone());
+        app.focus = Focus::Items;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Detail);
+        assert_eq!(app.detail_nav.detail_sub_kind.get(), DetailSubKind::CustomPanel);
+
+        // Move down from Fn set pills to the first tile if Fn set strip is present, then press Enter to open child options.
+        for _ in 0..3 {
+            if app.item.is_some() {
+                break;
+            }
+            let _ = sized_key(&mut w, &mut app, egui::Key::Enter);
+            let _ = sized_settle(&mut w, &mut app);
+            if app.item.is_none() {
+                let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+                let _ = sized_settle(&mut w, &mut app);
+            }
+        }
+        assert!(app.item.is_some(), "Enter on an Fn tile must open child setting options");
+        assert_eq!(app.focus, Focus::Detail);
+        assert_eq!(
+            w.ctx.memory(|m| m.focused()),
+            None,
+            "transitioning from CustomPanel to DetailContextCard::Custom must release egui focus so Enter/Space work in the option picker"
+        );
+        // First Escape closes child options back to parent Fn Menu panel in Focus::Detail.
+        let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Detail, "first Escape must return to parent CustomPanel");
+        assert_eq!(app.item_head.as_ref(), Some(&fn_fid));
+        // Second Escape exits to Focus::Items.
+        let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Items, "second Escape must return to Focus::Items");
+    }
+
+    #[test]
+    fn detail_range_text_array_and_locked_action_keyboard_interaction() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.mode = Mode::Edit;
+        app.prefs.flat_list = true;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        let mut w = Window::new();
+
+        // 1. Numeric range: ArrowUp / + increment, Enter starts typing, Escape leaves typing before leaving Focus::Detail.
+        let in_non_family_group = |app: &App, s: &Setting| {
+            let grp = app.shown_group_of(s);
+            app.tab_groups(&s.tab).into_iter().any(|(n, is_fam, rows)| {
+                !is_fam && n == grp && rows.iter().any(|r| r.iter().any(|x| x.key == s.key))
+            })
+        };
+        let range_s = app.schema.settings.iter().find(|s| {
+            s.placed() && !app.is_family(s) && in_non_family_group(&app, s)
+                && app.edit_range_in(0, s).is_some_and(|(lo, hi)| hi > lo)
+                && app.locked_why(s, 0).is_none()
+                && app.effective_scalar_in(s, 0)
+        }).cloned().expect("editable numeric range setting");
+        let range_grp = app.shown_group_of(&range_s);
+        app.select(Some(View::Tab(range_s.tab.clone())), Some(range_grp), Some((&range_s.name, &range_s.key)));
+        app.focus = Focus::Items;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Detail);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Enter);
+        let _ = sized_settle(&mut w, &mut app);
+        assert!(typing(&w.ctx), "Enter on range setting must focus DragValue for typing");
+        let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Detail, "first Escape from DragValue editing must stay in Focus::Detail");
+        let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Items, "second Escape must exit to Focus::Items");
+
+        // 2. Text setting: Enter enters typing mode, Enter commits & exits typing mode.
+        let text_s = app.schema.settings.iter().find(|s| {
+            s.placed() && !app.is_family(s) && in_non_family_group(&app, s)
+                && s.text.is_some() && app.locked_why(s, 0).is_none()
+                && app.doc.as_ref().is_some_and(|d| d.edited.sections.first().and_then(|sec| sec.get(s.id)).is_some())
+        }).cloned().expect("editable text setting");
+        let text_grp = app.shown_group_of(&text_s);
+        app.select(Some(View::Tab(text_s.tab.clone())), Some(text_grp), Some((&text_s.name, &text_s.key)));
+        app.focus = Focus::Items;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Detail);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Enter);
+        let _ = sized_settle(&mut w, &mut app);
+        assert!(typing(&w.ctx), "Enter on text setting must focus TextEdit for typing");
+        let _ = sized_key(&mut w, &mut app, egui::Key::Enter);
+        let _ = sized_settle(&mut w, &mut app);
+        assert!(!typing(&w.ctx), "Enter in TextEdit must exit typing mode cleanly");
+
+        // 3. Locked physical Mode Dial Shoot Mode: Enter activates "Open Shooting Mode Dial in Setup ›".
+        app.prefs.flat_list = false;
+        app.set_menu("Still");
+        let sm_s = app.schema.settings.iter().find(|x| x.area == "global" && x.name == "Exposure mode (P/A/S/M)").cloned().expect("Stills Shoot Mode");
+        app.select(Some(View::Tab(sm_s.tab.clone())), Some(sm_s.group.clone()), Some((&sm_s.name, &sm_s.key)));
+        app.focus = Focus::Items;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, Focus::Detail);
+        assert_eq!(app.detail_nav.detail_sub_kind.get(), DetailSubKind::CustomPanel);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Enter);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.view, View::Tab("Setup".into()), "Enter on dial-locked Shoot Mode action button must jump to Setup");
+    }
+
+    #[test]
+    fn compare_presets_bar_roving_nav_f6_and_less_than_two_cols_entry() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        let b = app.doc.as_ref().unwrap().edited.clone();
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        app.mode = Mode::Compare;
+        app.cols = vec![Col::a(0), Col::b(0)];
+        app.cmp_mem.matrix_only_diff = false;
+        let mut w = Window::new();
+        let _ = sized_settle(&mut w, &mut app);
+
+        assert!(
+            app.cmp_mem.cmp_bar_rows.borrow().iter().any(|v| !v.is_empty()),
+            "Compare must register Presets/Columns rows for keyboard roving nav"
+        );
+        app.focus = Focus::Items;
+        app.cmp_mem.cmp_bar_focus = None;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Home);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
+        assert!(app.cmp_mem.cmp_bar_focus.is_some(), "ArrowUp from top of Compare matrix must enter Columns/Presets bar");
+
+        let start = app.cmp_mem.cmp_bar_focus.unwrap();
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_ne!(app.cmp_mem.cmp_bar_focus, Some(start), "ArrowRight inside Compare bar moves to next slot");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.cmp_mem.cmp_bar_focus, Some(start), "ArrowLeft inside Compare bar moves back");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
+        if let Some((r_up, _)) = app.cmp_mem.cmp_bar_focus {
+            assert!(r_up < start.0, "ArrowUp moves to previous Compare bar row");
+        }
+        // Reset to matrix and verify F6 cycle reaches cmp_bar_focus.
+        app.focus = Focus::Items;
+        app.cmp_mem.cmp_bar_focus = None;
+        let _ = sized_settle(&mut w, &mut app);
+        let mut hit_bar = false;
+        for _ in 0..5 {
+            let _ = sized_key(&mut w, &mut app, egui::Key::F6);
+            if app.cmp_mem.cmp_bar_focus.is_some() {
+                hit_bar = true;
+                break;
+            }
+        }
+        assert!(hit_bar, "F6 cycle in Compare must reach Presets/Columns bar");
+
+        // With < 2 columns, ArrowRight from Focus::Tabs lands on Presets row instead of stalling.
+        app.cols = vec![Col::a(0)];
+        app.focus = Focus::Tabs;
+        app.cmp_mem.cmp_bar_focus = None;
+        let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items);
+        assert_eq!(
+            app.cmp_mem.cmp_bar_focus,
+            Some((app.cmp_mem.cmp_presets_row_idx.get(), 0)),
+            "With < 2 columns, ArrowRight from Menu must land on Presets row"
+        );
+    }
+
+    #[test]
+    fn auto_expand_left_rails_open_while_settings_open_and_ignore_settings_hover() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.mode = Mode::Edit;
+        app.prefs.flat_list = false;
+        app.show_settings = true;
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App, t: f64, events: Vec<egui::Event>| {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))),
+                time: Some(t),
+                events,
+                ..Default::default()
+            };
+            w.ctx.run(input, |ctx| app.update(ctx, frame))
+        };
+        let _ = step(&mut w, &mut app, 1.0, vec![]);
+        let _ = step(&mut w, &mut app, 1.05, vec![]);
+        assert!(!app.blocking_modal_open() && app.modal_open(), "Settings is floating, not a blocking modal");
+        assert_eq!(app.tabs_rail_mode(&w.ctx), RailMode::AutoExpand);
+
+        // Keyboard focus into Tabs still opens the AutoExpand flyout while Settings is open.
+        app.focus = Focus::Tabs;
+        app.nav_rail.kbd_expand_tabs = true;
+        let _ = step(&mut w, &mut app, 1.1, vec![]);
+        assert!(app.tabs_flyout_open(&w.ctx), "AutoExpand Tabs flyout must open via keyboard while Settings is open");
+
+        // Hover over unobstructed Tabs rail opens flyout after >= 200 ms even with Settings open.
+        app.nav_rail.kbd_expand_tabs = false;
+        app.focus = Focus::Items;
+        let _ = step(&mut w, &mut app, 1.2, vec![]);
+        let tabs_pt = app.nav_rail.tabs_rect.expect("tabs_rect").center();
+        let _ = step(&mut w, &mut app, 1.3, vec![egui::Event::PointerMoved(tabs_pt)]);
+        let _ = step(&mut w, &mut app, 1.6, vec![egui::Event::PointerMoved(tabs_pt)]);
+        assert!(app.tabs_flyout_open(&w.ctx), "Hover on unobstructed Tabs rail must still open AutoExpand flyout while Settings is open");
+
+        // Points inside the floating Settings window are filtered out by pointer_over_floating_window.
+        let settings_center = egui::pos2(640.0, 400.0);
+        assert!(app.pointer_over_floating_window(&w.ctx, settings_center), "center of floating Settings window must be ignored for rail hover");
+    }
+
+    #[test]
+    fn connect_read_window_keyboard_navigation_and_cancel() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        let orig_name = app.display_name_for(Src::A);
+        let run_key = |ctx: &egui::Context, app: &mut App, key: Option<egui::Key>| {
+            let mut inp = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 768.0))),
+                ..Default::default()
+            };
+            if let Some(k) = key {
+                inp.events.push(egui::Event::Key {
+                    key: k,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            let _ = ctx.run(inp, |ctx| app.connect_read_window(ctx));
+        };
+
+        // Initial focus lands on card 1; 3x ArrowDown steps card 1 -> 2 -> 3 -> Cancel; Enter cancels safely.
+        let ctx = egui::Context::default();
+        app.link_ui.connect_read_ask = true;
+        run_key(&ctx, &mut app, None);
+        run_key(&ctx, &mut app, None);
+        let c1 = egui::Id::new("connect_read_card_1");
+        let c2 = egui::Id::new("connect_read_card_2");
+        let c3 = egui::Id::new("connect_read_card_3");
+        assert_eq!(ctx.memory(|m| m.focused()), Some(c1), "connect_read_window focuses card 1 initially");
+        run_key(&ctx, &mut app, Some(egui::Key::ArrowDown));
+        run_key(&ctx, &mut app, None);
+        assert_eq!(ctx.memory(|m| m.focused()), Some(c2));
+        run_key(&ctx, &mut app, Some(egui::Key::ArrowDown));
+        run_key(&ctx, &mut app, None);
+        assert_eq!(ctx.memory(|m| m.focused()), Some(c3));
+        run_key(&ctx, &mut app, Some(egui::Key::ArrowDown));
+        run_key(&ctx, &mut app, None);
+        let cancel_foc = ctx.memory(|m| m.focused());
+        assert!(cancel_foc.is_some() && cancel_foc != Some(c1) && cancel_foc != Some(c2) && cancel_foc != Some(c3), "fourth stop must be Cancel button");
+        run_key(&ctx, &mut app, Some(egui::Key::Enter));
+        assert!(!app.link_ui.connect_read_ask, "Enter on Cancel must close connect_read_window");
+        assert_eq!(app.display_name_for(Src::A), orig_name);
+
+        // Re-open and press Enter on card 1 ("Select camera only").
+        app.link_ui.connect_read_ask = true;
+        run_key(&ctx, &mut app, None);
+        run_key(&ctx, &mut app, None);
+        run_key(&ctx, &mut app, Some(egui::Key::Enter));
+        assert!(!app.link_ui.connect_read_ask, "Enter on card 1 must close connect_read_window");
+        assert_eq!(app.display_name_for(Src::A), orig_name);
+        assert!(app.status.contains("kept"), "status should note File A was kept: {}", app.status);
+
+        // Re-open and press Escape.
+        app.link_ui.connect_read_ask = true;
+        run_key(&ctx, &mut app, Some(egui::Key::Escape));
+        assert!(!app.link_ui.connect_read_ask);
+        assert_eq!(app.display_name_for(Src::A), orig_name);
+    }
+
+    #[test]
+    fn write_window_inline_skip_read_and_expert_restore_remembered_folds() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+
+        // 1. Turning on Expert mode with no remembered folds leaves Sony menus expanded.
+        app.prefs.flat_list = false;
+        app.prefs.expert = true;
+        app.sync_expert_state();
+        app.prefs.folded = Default::default();
+        app.prefs.folded_known.clear();
+        app.folded = app.restore_remembered_folds();
+        assert_eq!(app.folded, app.all_expanded_fold_keys(), "restore_remembered_folds must fall back to expanded menus");
+
+        // 2. Inline "Skip read" button inside Write to camera clears the spinning BeforeWrite job and sets skip_pre_read_once.
+        app.prefs.expert_skip_pre_write_read = false;
+        app.link_ui.skip_pre_read_once = false;
+        app.pending = Some((Review::Send, app.write_issues()));
+        app.review_rev = app.revision();
+        let result = std::sync::Arc::new(std::sync::Mutex::new(None));
+        app.link_ui.camera_job = Some(CameraJob {
+            kind: JobKind::BeforeWrite,
+            started: std::time::Instant::now(),
+            result,
+            backup: None,
+            agreed: None,
+            as_b: false,
+            timing: app.job_timing(),
+            target: app.current_write_target(),
+            skip_pre_read: false,
+            skip_verify: false,
+        });
+        let mut w = Window::new();
+        let (_, said) = w.settle(&mut app);
+        let _ = w.click(&mut app, &said, Role::Button, "Skip read");
+        let _ = w.settle(&mut app);
+        assert!(app.link_ui.skip_pre_read_once, "Skip read must set skip_pre_read_once");
+        assert!(app.link_ui.camera_job.is_none(), "Skip read must clear the spinning BeforeWrite job");
+        assert!(app.link_ui.before_write.is_none(), "Skip read must clear any stale before_write snapshot");
+    }
+
+    #[test]
+    fn clicking_left_pane_collapse_and_hovering_groups_never_deadlocks() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.mode = Mode::Edit;
+        app.prefs.flat_list = false;
+        app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
+        app.prefs.groups_rail_mode = Some(RailMode::PinnedOpen);
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App, t: f64, events: Vec<egui::Event>| {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
+                time: Some(t),
+                events,
+                ..Default::default()
+            };
+            w.ctx.run(input, |ctx| app.update(ctx, frame))
+        };
+        let _ = step(&mut w, &mut app, 1.0, vec![]);
+        let out = step(&mut w, &mut app, 1.05, vec![]);
+        let find_btn = |out: &egui::FullOutput, prefix: &str| -> egui::Pos2 {
+            out.platform_output.accesskit_update.as_ref()
+                .into_iter()
+                .flat_map(|u| u.nodes.iter())
+                .find_map(|(_, n)| {
+                    if n.role() != Role::Button { return None; }
+                    let lbl = n.label()?;
+                    if !lbl.starts_with(prefix) { return None; }
+                    let b = n.bounds()?;
+                    Some(egui::pos2(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32))
+                })
+                .unwrap_or_else(|| panic!("missing button starting with {prefix:?}"))
+        };
+        let click_at = |w: &mut Window, app: &mut App, t: f64, pos: egui::Pos2| {
+            let _ = step(w, app, t, vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+            ]);
+            let _ = step(w, app, t + 0.02, vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+            ]);
+            step(w, app, t + 0.05, vec![egui::Event::PointerMoved(pos)])
+        };
+
+        // 1. Click Menu collapse button (previously deadlocked inside ui.input -> pointer_over_floating_window).
+        let menu_col = find_btn(&out, "Collapse Menu pane");
+        let out2 = click_at(&mut w, &mut app, 1.1, menu_col);
+        assert_eq!(app.prefs.tabs_rail_mode, Some(RailMode::PinnedCollapsed));
+
+        // 2. Click Subgroups collapse button and hover Subgroups pane.
+        let grp_col = find_btn(&out2, "Collapse Subgroups pane");
+        let out3 = click_at(&mut w, &mut app, 1.2, grp_col);
+        assert_eq!(app.prefs.groups_rail_mode, Some(RailMode::PinnedCollapsed));
+        if let Some(gr) = app.nav_rail.groups_rect {
+            let _ = step(&mut w, &mut app, 1.3, vec![egui::Event::PointerMoved(gr.center())]);
+        }
+
+        // 3. Re-open Menu & Subgroups with floating Settings open and click inside both panes.
+        app.show_settings = true;
+        let menu_exp = find_btn(&out3, "Expand & pin Menu pane open");
+        let out4 = click_at(&mut w, &mut app, 1.4, menu_exp);
+        let grp_exp = find_btn(&out4, "Expand & pin Subgroups pane open");
+        let _ = click_at(&mut w, &mut app, 1.5, grp_exp);
+        assert_eq!(app.prefs.tabs_rail_mode, Some(RailMode::PinnedOpen));
+        assert_eq!(app.prefs.groups_rail_mode, Some(RailMode::PinnedOpen));
     }
 }

@@ -844,6 +844,7 @@ impl App {
             return;
         }
         let (tab, gname, active_rows, current, moved, editable, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.editable, ctx.foreign);
+        let in_detail = tab.starts_with("__detail");
         let fold_id = menu_rows::fold_id(path, at);
         let all_id = egui::Id::new(("iq_show_all", tab, gname, &fold_id, self.target));
         let mut show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
@@ -863,20 +864,25 @@ impl App {
                         if let Some(ref rm) = block.rec_media {
                             let rm_sel = current.is_none() && self.item_key.as_deref() == Some(rm.key.as_str());
                             let rm_tip = self.setting_hover_help(rm);
+                            let cur_rm = self.doc.as_ref().and_then(|d| d.value(self.target, rm.slot()));
+                            let rm_edited = self.changed(rm);
+                            let can_rm = editable && rm.scalar && self.shape_ok(rm) && self.locked_why(rm, self.target).is_none();
                             let mut lbl_resp = ui.selectable_label(rm_sel, RichText::new("Recording Media:").small());
                             if !rm_tip.is_empty() {
                                 lbl_resp = lbl_resp.on_hover_text(&rm_tip);
                             }
+                            if !can_rm {
+                                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &lbl_resp);
+                            }
                             if rm_sel && ctx.moved {
                                 lbl_resp.scroll_to_me(None);
                             }
-                            if lbl_resp.clicked() {
+                            if lbl_resp.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, lbl_resp.id) {
                                 *ctx.pick_item = Some((rm.name.clone(), rm.key.clone()));
-                                self.focus = Focus::Items;
+                                if !in_detail {
+                                    self.focus = Focus::Items;
+                                }
                             }
-                            let cur_rm = self.doc.as_ref().and_then(|d| d.value(self.target, rm.slot()));
-                            let rm_edited = self.changed(rm);
-                            let can_rm = editable && rm.scalar && self.shape_ok(rm) && self.locked_why(rm, self.target).is_none();
                             let mut next_rm = cur_rm;
                             let lbl_str = Self::describe(rm, cur_rm);
                             let mut rt = RichText::new(if rm_edited { format!("{EDIT_MARK} {lbl_str}") } else { lbl_str }).small();
@@ -903,6 +909,7 @@ impl App {
                                 if !rm_tip.is_empty() {
                                     cb.response = cb.response.on_hover_text(&rm_tip);
                                 }
+                                crate::window::widgets::record_detail_custom_combo(ui, in_detail, &cb.response);
                                 cb_clicked = cb.response.clicked();
                             });
                             if !tab.starts_with("__detail") && (cb_clicked || next_rm != cur_rm) {
@@ -919,10 +926,18 @@ impl App {
                             ui.label(RichText::new(tag).small().color(tone::weak(&v)));
                         }
                         if block.has_dual_slots {
-                            ui.checkbox(&mut show_all, RichText::new("All columns").small());
+                            let cb = ui.checkbox(&mut show_all, RichText::new("All columns").small());
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &cb);
+                            if crate::window::widgets::take_detail_custom_activate(ui, in_detail, cb.id) {
+                                show_all = !show_all;
+                            }
                             ui.ctx().data_mut(|d| d.insert_temp(all_id, show_all));
                         } else if show_jh_toggle {
-                            ui.checkbox(&mut show_all, RichText::new("Show JPEG & HEIF").small());
+                            let cb = ui.checkbox(&mut show_all, RichText::new("Show JPEG & HEIF").small());
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &cb);
+                            if crate::window::widgets::take_detail_custom_activate(ui, in_detail, cb.id) {
+                                show_all = !show_all;
+                            }
                             ui.ctx().data_mut(|d| d.insert_temp(all_id, show_all));
                         }
                     });
@@ -981,12 +996,25 @@ impl App {
                             };
                             let first_ri = row_idxs.iter().flatten().copied().next();
                             let sel = first_ri.is_some_and(|fi| current == Some(fi));
+                            let any_cell_enabled = row_idxs.iter().enumerate().any(|(ci, opt_ri)| {
+                                opt_ri.is_some_and(|ri| {
+                                    let s = &active_rows[ri][0];
+                                    let (_, raw_ok, jh_ok) = cols[ci];
+                                    let gated_off = foreign || (is_raw_row && !raw_ok) || (is_jh_row && !jh_ok);
+                                    !gated_off && editable && s.scalar && s.values.len() >= 2 && self.shape_ok(s) && self.locked_why(s, self.target).is_none()
+                                })
+                            });
                             if let Some(fi) = first_ri {
                                 let lbl_r = ui.selectable_label(sel, RichText::new(&r.label).small())
                                     .on_hover_text(&active_rows[fi][0].name);
-                                if lbl_r.clicked() {
+                                if !any_cell_enabled {
+                                    crate::window::widgets::record_detail_custom_widget(ui, in_detail, &lbl_r);
+                                }
+                                if lbl_r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, lbl_r.id) {
                                     *ctx.pick_item = Some((active_rows[fi][0].name.clone(), active_rows[fi][0].key.clone()));
-                                    self.focus = Focus::Items;
+                                    if !in_detail {
+                                        self.focus = Focus::Items;
+                                    }
                                 }
                                 if sel && moved {
                                     lbl_r.scroll_to_me(None);
@@ -1001,16 +1029,16 @@ impl App {
                                 };
                                 let (_, raw_ok, jh_ok) = cols[ci];
                                 let gated_off = foreign || (is_raw_row && !raw_ok) || (is_jh_row && !jh_ok);
-                                self.draw_compact_iq_cell(ui, ("iq_c", ri, ci), ri, gated_off, ctx);
+                                let _ = self.draw_compact_iq_cell(ui, ("iq_c", ri, ci), ri, gated_off, ctx);
                             }
                             ui.end_row();
                         }
                         if block.has_dual_slots && block.rec_media.is_some() {
                             ui.label(RichText::new("Rec. Media Settings").small());
-                            if ui.small_button("Rec. Media Settings ›")
-                                .on_hover_text("Open Shooting › Media › Rec. Media Settings")
-                                .clicked()
-                            {
+                            let btn = ui.small_button("Rec. Media Settings ›")
+                                .on_hover_text("Open Shooting › Media › Rec. Media Settings");
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &btn);
+                            if btn.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, btn.id) {
                                 self.pending_cross_jump = Some(PendingCrossJump::RecMediaSettings);
                             }
                             for _ in 1..cols.len() {
@@ -1067,6 +1095,7 @@ impl App {
         if !self.menu_collapsible_heading_with_summary_ui(ui, heading, summary_ref, ctx) {
             return;
         }
+        let in_detail = ctx.tab.starts_with("__detail");
         let fold_id = menu_rows::fold_id(path, at);
         let indent = INDENT * (depth + 1) as f32;
         let rm_cnt = block.row_indices.iter().filter(|&&ri| {
@@ -1082,7 +1111,7 @@ impl App {
                     .spacing([14.0, 4.0])
                     .show(ui, |ui| {
                         for &ri in &block.row_indices {
-                            let (s_name, s_key, lbl, edited) = {
+                            let (s_name, s_key, lbl, edited, cell_enabled) = {
                                 let s = &ctx.active_rows[ri][0];
                                 let is_rm = s.name.starts_with("Recording Media") || s.row.last().map(String::as_str) == Some("Recording Media");
                                 let lbl = if is_rm && rm_cnt >= 2 {
@@ -1097,7 +1126,8 @@ impl App {
                                     s.row.last().filter(|l| *l != "Rec. Media Settings").cloned().unwrap_or_else(|| self.setting_title(s))
                                 };
                                 let edited = ctx.active_rows[ri].iter().any(|l| self.changed(l));
-                                (s.name.clone(), s.key.clone(), lbl, edited)
+                                let cell_enabled = !ctx.foreign && ctx.editable && s.scalar && s.values.len() >= 2 && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+                                (s.name.clone(), s.key.clone(), lbl, edited, cell_enabled)
                             };
                             let mut rt = RichText::new(if edited { format!("{EDIT_MARK} {lbl}") } else { lbl }).small();
                             if edited {
@@ -1105,22 +1135,27 @@ impl App {
                             }
                             let sel = ctx.current == Some(ri);
                             let lbl_r = ui.selectable_label(sel, rt).on_hover_text(&s_name);
-                            if lbl_r.clicked() {
+                            if !cell_enabled {
+                                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &lbl_r);
+                            }
+                            if lbl_r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, lbl_r.id) {
                                 *ctx.pick_item = Some((s_name, s_key));
-                                self.focus = Focus::Items;
+                                if !in_detail {
+                                    self.focus = Focus::Items;
+                                }
                             }
                             if sel && ctx.moved {
                                 lbl_r.scroll_to_me(None);
                             }
-                            self.draw_compact_iq_cell(ui, ("rm_c", ri, 0), ri, ctx.foreign, ctx);
+                            let _ = self.draw_compact_iq_cell(ui, ("rm_c", ri, 0), ri, ctx.foreign, ctx);
                             ui.end_row();
                         }
                         if self.has_rec_media_iq_link() {
                             ui.label(RichText::new("Image Quality Settings").small());
-                            if ui.small_button("Image Quality Settings ›")
-                                .on_hover_text("Open Shooting › Image Quality/Rec › Image Quality Settings")
-                                .clicked()
-                            {
+                            let btn = ui.small_button("Image Quality Settings ›")
+                                .on_hover_text("Open Shooting › Image Quality/Rec › Image Quality Settings");
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &btn);
+                            if btn.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, btn.id) {
                                 self.pending_cross_jump = Some(PendingCrossJump::ImageQualitySettings);
                             }
                             ui.end_row();
@@ -1151,6 +1186,7 @@ impl App {
             return;
         }
         let (tab, gname, active_rows, current, moved, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.foreign);
+        let in_detail = tab.starts_with("__detail");
         let fold_id = menu_rows::fold_id(path, at);
         let all_id = egui::Id::new(("codec_show_all", tab, gname, &fold_id, self.target));
         let mut show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
@@ -1184,7 +1220,11 @@ impl App {
                             });
                     }
                     if has_tagged && (hidden_count > 0 || show_all) {
-                        ui.checkbox(&mut show_all, RichText::new("All codecs").small());
+                        let cb = ui.checkbox(&mut show_all, RichText::new("All codecs").small());
+                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &cb);
+                        if crate::window::widgets::take_detail_custom_activate(ui, in_detail, cb.id) {
+                            show_all = !show_all;
+                        }
                         ui.ctx().data_mut(|d| d.insert_temp(all_id, show_all));
                     }
                 });
@@ -1220,15 +1260,21 @@ impl App {
                                 if edited {
                                     rt = rt.color(tone::edit(&v)).strong();
                                 }
+                                let cell_enabled = !foreign && ctx.editable && s.scalar && s.values.len() >= 2 && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
                                 let r = ui.selectable_label(sel, rt).on_hover_text(&s.name);
-                                if r.clicked() {
+                                if !cell_enabled {
+                                    crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
+                                }
+                                if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
                                     *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
-                                    self.focus = Focus::Items;
+                                    if !in_detail {
+                                        self.focus = Focus::Items;
+                                    }
                                 }
                                 if sel && moved {
                                     r.scroll_to_me(None);
                                 }
-                                self.draw_compact_iq_cell(ui, ("codec_c", ri, 0), ri, foreign, ctx);
+                                let _ = self.draw_compact_iq_cell(ui, ("codec_c", ri, 0), ri, foreign, ctx);
                                 ui.end_row();
                             }
                         });
@@ -1254,8 +1300,9 @@ impl App {
         row_idx: usize,
         dimmed: bool,
         ctx: &mut MenuPanelCtx<'_>,
-    ) {
-        let MenuPanelCtx { editable, active_rows, actions, pick_item, .. } = &mut *ctx;
+    ) -> bool {
+        let MenuPanelCtx { tab, editable, active_rows, actions, pick_item, .. } = &mut *ctx;
+        let in_detail = tab.starts_with("__detail");
         let editable = *editable;
         let actions: &mut Vec<Action> = actions;
         let pick_item: &mut Option<(String, String)> = pick_item;
@@ -1302,6 +1349,7 @@ impl App {
                         if dimmed {
                             cb.response = cb.response.on_hover_text(format!("{}\nInactive for current File Format", s.name));
                         }
+                        crate::window::widgets::record_detail_custom_combo(ui, in_detail, &cb.response);
                     });
                 });
             });
@@ -1311,15 +1359,21 @@ impl App {
                     *pick_item = Some((s.name.clone(), s.key.clone()));
                 }
             }
+            can_edit
         } else {
             let mut rt = RichText::new(cur_lbl).small();
             if dimmed {
                 rt = rt.weak();
             }
-            if ui.selectable_label(false, rt).on_hover_text(&s.name).clicked() {
+            let r = ui.selectable_label(false, rt).on_hover_text(&s.name);
+            crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
+            if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
                 *pick_item = Some((s.name.clone(), s.key.clone()));
-                self.focus = Focus::Items;
+                if !in_detail {
+                    self.focus = Focus::Items;
+                }
             }
+            true
         }
     }
 
@@ -1330,13 +1384,24 @@ impl App {
         row_idx: usize,
         ctx: &mut MenuPanelCtx<'_>,
     ) {
-        let s = &ctx.active_rows[row_idx][0];
+        let in_detail = ctx.tab.starts_with("__detail");
+        let (s_name, s_key, cell_enabled) = {
+            let s = &ctx.active_rows[row_idx][0];
+            let cell_enabled = !ctx.foreign && ctx.editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+            (s.name.clone(), s.key.clone(), cell_enabled)
+        };
         ui.horizontal(|ui| {
-            if ui.selectable_label(ctx.current == Some(row_idx), RichText::new(&s.name).small()).clicked() {
-                *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
-                self.focus = Focus::Items;
+            let r = ui.selectable_label(ctx.current == Some(row_idx), RichText::new(&s_name).small());
+            if !cell_enabled {
+                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
             }
-            self.draw_compact_iq_cell(ui, (id_tag.0, id_tag.1, 0), row_idx, false, ctx);
+            if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
+                *ctx.pick_item = Some((s_name.clone(), s_key.clone()));
+                if !in_detail {
+                    self.focus = Focus::Items;
+                }
+            }
+            let _ = self.draw_compact_iq_cell(ui, (id_tag.0, id_tag.1, 0), row_idx, false, ctx);
         });
     }
 

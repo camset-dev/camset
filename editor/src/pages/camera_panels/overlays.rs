@@ -228,6 +228,7 @@ impl App {
             return;
         }
         let (tab, gname, active_rows, current, moved, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.foreign);
+        let in_detail = tab.starts_with("__detail");
         let (is_lower, sv, rv, lv) = block.state(self, active_rows);
         let visible = block.visible_rows(self, active_rows);
         let indent = INDENT * (depth + 1) as f32;
@@ -263,14 +264,19 @@ impl App {
                                 rt = rt.color(tone::edit(&v)).strong();
                             }
                             let lr = ui.selectable_label(sel, rt).on_hover_text(&s.name);
-                            if lr.clicked() {
+                            if lr.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, lr.id) {
                                 *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
-                                self.focus = Focus::Items;
+                                if !in_detail {
+                                    self.focus = Focus::Items;
+                                }
                             }
                             if sel && moved {
                                 lr.scroll_to_me(None);
                             }
-                            self.draw_panel_choice_cell(ui, ("zb_c", ri, 0), ri, foreign, ctx);
+                            let enabled = self.draw_panel_choice_cell(ui, ("zb_c", ri, 0), ri, foreign, ctx);
+                            if !enabled {
+                                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &lr);
+                            }
                             ui.end_row();
                         }
                     });
@@ -477,6 +483,7 @@ impl App {
             return;
         }
         let (tab, gname, active_rows, current, moved, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.foreign);
+        let in_detail = tab.starts_with("__detail");
         let preview = block.preview_text(self, active_rows);
         let indent = INDENT * (depth + 1) as f32;
         let fold_id = menu_rows::fold_id(path, at);
@@ -527,14 +534,19 @@ impl App {
                                         rt = rt.color(tone::edit(&v)).strong();
                                     }
                                     let lr = ui.selectable_label(sel, rt).on_hover_text(&s.name);
-                                    if lr.clicked() {
+                                    if lr.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, lr.id) {
                                         *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
-                                        self.focus = Focus::Items;
+                                        if !in_detail {
+                                            self.focus = Focus::Items;
+                                        }
                                     }
                                     if sel && moved {
                                         lr.scroll_to_me(None);
                                     }
-                                    self.draw_panel_choice_cell(ui, ("fp_c", ri, 0), ri, foreign, ctx);
+                                    let enabled = self.draw_panel_choice_cell(ui, ("fp_c", ri, 0), ri, foreign, ctx);
+                                    if !enabled {
+                                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &lr);
+                                    }
                                     ui.end_row();
                                 }
                                 FilePreviewItem::NoRecord { label, depth, at } => {
@@ -543,9 +555,12 @@ impl App {
                                         .small()
                                         .color(if selected_norec { tone::chosen_text(&v) } else { tone::weak(&v) });
                                     let lr = ui.selectable_label(selected_norec, txt).on_hover_text(menu_rows::NO_RECORD_HOVER);
-                                    if lr.clicked() {
+                                    crate::window::widgets::record_detail_custom_widget(ui, in_detail, &lr);
+                                    if lr.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, lr.id) {
                                         *ctx.pick_norec = Some((label.clone(), *depth, *at));
-                                        self.focus = Focus::Items;
+                                        if !in_detail {
+                                            self.focus = Focus::Items;
+                                        }
                                     }
                                     if selected_norec && moved {
                                         lr.scroll_to_me(None);
@@ -579,8 +594,8 @@ impl App {
         row_idx: usize,
         dimmed: bool,
         ctx: &mut MenuPanelCtx<'_>,
-    ) {
-        self.draw_panel_choice_cell_styled(ui, id_tag, row_idx, dimmed, dimmed, ctx);
+    ) -> bool {
+        self.draw_panel_choice_cell_styled(ui, id_tag, row_idx, dimmed, dimmed, ctx)
     }
 
     pub(super) fn draw_panel_choice_cell_styled(
@@ -591,7 +606,7 @@ impl App {
         disabled: bool,
         muted: bool,
         ctx: &mut MenuPanelCtx<'_>,
-    ) {
+    ) -> bool {
         let MenuPanelCtx { tab, editable, active_rows, actions, pick_item, .. } = &mut *ctx;
         let in_detail = tab.starts_with("__detail");
         let editable = *editable;
@@ -613,19 +628,21 @@ impl App {
                 ui.push_id((id_tag.0, id_tag.1, id_tag.2, &s.key), |ui| {
                     ui.add_enabled_ui(can, |ui| {
                         let te = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(110.0).char_limit(rule.max_len));
-                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &te);
+                        crate::window::widgets::record_detail_custom_edit(ui, in_detail, &te);
                         if rule.uppercase {
                             buf = buf.to_uppercase();
                         }
                         if rule.check(&buf).is_ok() && buf != cur_text && (te.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                             actions.push(Action::SetText(self.target, s.id, buf.clone()));
-                            *pick_item = Some((s.name.clone(), s.key.clone()));
+                            if !in_detail {
+                                *pick_item = Some((s.name.clone(), s.key.clone()));
+                            }
                         }
                     });
                 });
             });
             ui.ctx().data_mut(|d| d.insert_temp(id, buf));
-            return;
+            return can;
         }
         let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
         let lock = self.locked_why(s, self.target);
@@ -644,7 +661,8 @@ impl App {
         let edited = row.iter().any(|l| self.changed(l));
         if let (Some((lo, hi)), Some(cur_v)) = (self.edit_range_in(self.target, s), cur) {
             let step = s.step.unwrap_or(1).max(1);
-            let mut next_v = cur_v;
+            let mut next_v = cur_v.clamp(lo, hi);
+            let mut edited_here = false;
             ui.horizontal(|ui| {
                 ui.set_min_height(row_h);
                 ui.push_id((id_tag.0, id_tag.1, id_tag.2, &s.key), |ui| {
@@ -653,17 +671,19 @@ impl App {
                         if let Some(tip) = lock_tip {
                             r = r.on_disabled_hover_text(tip).on_hover_text(tip);
                         }
-                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
-                        let _ = r;
+                        edited_here |= r.changed();
+                        crate::window::widgets::record_detail_custom_edit(ui, in_detail, &r);
                     });
                 });
             });
             next_v = snap_to_step(next_v, lo, hi, step);
-            if next_v != cur_v {
+            if edited_here && next_v != cur_v {
                 actions.push(Action::Set(self.target, s.slot(), next_v));
-                *pick_item = Some((s.name.clone(), s.key.clone()));
+                if !in_detail {
+                    *pick_item = Some((s.name.clone(), s.key.clone()));
+                }
             }
-            return;
+            return can_edit;
         }
         let cur_lbl = Self::describe(s, cur);
         let grey_dim = self.grey(s, self.target, self.menu_shown().as_deref()).dim;
@@ -691,7 +711,7 @@ impl App {
                                     }
                                 });
                             });
-                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &cb.response);
+                        crate::window::widgets::record_detail_custom_combo(ui, in_detail, &cb.response);
                         if let Some(tip) = lock_tip {
                             cb.response.on_disabled_hover_text(tip).on_hover_text(tip);
                         }
@@ -701,9 +721,12 @@ impl App {
             if next != cur {
                 if let Some(val) = next {
                     actions.push(Action::Set(self.target, s.slot(), val));
-                    *pick_item = Some((s.name.clone(), s.key.clone()));
+                    if !in_detail {
+                        *pick_item = Some((s.name.clone(), s.key.clone()));
+                    }
                 }
             }
+            can_edit
         } else {
             let mut rt = RichText::new(cur_lbl).small();
             if disabled || muted || grey_dim {
@@ -713,6 +736,7 @@ impl App {
                 ui.set_min_height(row_h);
                 ui.label(rt);
             });
+            false
         }
     }
 }

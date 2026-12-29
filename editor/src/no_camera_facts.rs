@@ -479,3 +479,78 @@ fn the_guard_reads_code_strings_and_comments_apart() {
     assert_eq!(ids_in("a == 0X02cf || b == 0x02cfu16 || c == 0x02cf_u16"), vec!["0X02cf", "0x02cf", "0x02cf"]);
     assert!(ids_in("a == 0x02cf00 || b == 0x02cf_foo").is_empty());
 }
+
+/// Guard against reentrant `egui::Context` RwLock deadlocks (e.g. calling `pointer_over_floating_window`,
+/// `layer_id_at`, or another `ctx.`/`ui.` lock method inside `ui.input(|i| ...)` / `ctx.memory(|m| ...)`).
+#[test]
+fn no_nested_egui_context_locks() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut sources = Vec::new();
+    let mut stack = vec![root.clone()];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if !name.ends_with("_tests.rs") && name != "test_support.rs" && name != "tests.rs" && name != "no_camera_facts.rs" {
+                    sources.push(p);
+                }
+            }
+        }
+    }
+    let lock_methods = ["input", "input_mut", "memory", "memory_mut", "data", "data_mut", "fonts", "output", "output_mut"];
+    let mut hits = Vec::new();
+    let find_lock_call = |code: &str, from: usize| -> Option<(usize, usize, &'static str)> {
+        let mut best: Option<(usize, usize, &'static str)> = None;
+        for recv in ["ctx.", "ui."] {
+            for meth in lock_methods {
+                let needle = format!("{recv}{meth}(");
+                if let Some(rel) = code[from..].find(&needle) {
+                    let abs = from + rel;
+                    let prev_ok = abs == 0 || !code.as_bytes()[abs - 1].is_ascii_alphanumeric() && code.as_bytes()[abs - 1] != b'_';
+                    if prev_ok && best.is_none_or(|(b, _, _)| abs < b) {
+                        best = Some((abs, abs + needle.len(), meth));
+                    }
+                }
+            }
+        }
+        best
+    };
+    for path in sources {
+        let text = std::fs::read_to_string(&path).unwrap();
+        let code_lines = outside_tests(rust_lines(&text));
+        let joined: String = code_lines.iter().map(|l| format!("{}\n", l.code)).collect();
+        let mut pos = 0;
+        while let Some((start, open_after, outer_meth)) = find_lock_call(&joined, pos) {
+            let bytes = joined.as_bytes();
+            let mut depth = 1usize;
+            let mut i = open_after;
+            while i < bytes.len() && depth > 0 {
+                match bytes[i] {
+                    b'(' => depth += 1,
+                    b')' => depth -= 1,
+                    _ => {}
+                }
+                i += 1;
+            }
+            if depth == 0 {
+                let body = &joined[open_after..i - 1];
+                let bad_helper = body.contains("pointer_over_floating_window(") || body.contains("layer_id_at(");
+                let bad_nested = find_lock_call(body, 0).map(|(_, _, m)| m);
+                if bad_helper || bad_nested.is_some() {
+                    let line_no = joined[..start].bytes().filter(|&b| b == b'\n').count() + 1;
+                    hits.push(format!(
+                        "{}:{} outer={outer_meth} inner={}",
+                        path.strip_prefix(&root).unwrap_or(&path).display(),
+                        line_no,
+                        if bad_helper { "pointer_over_floating_window/layer_id_at" } else { bad_nested.unwrap() },
+                    ));
+                }
+            }
+            pos = open_after;
+        }
+    }
+    assert!(hits.is_empty(), "Nested egui::Context lock hazard(s) found (drop outer lock first):\n{}", hits.join("\n"));
+}

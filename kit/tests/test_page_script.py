@@ -3221,7 +3221,15 @@ const asCam = menuCard ? menuCard.querySelectorAll("button.sel").find((b) => b.t
 if (asCam) asCam.click();
 console.log(JSON.stringify({ btns, sent }));
 """)
-    assert got["btns"] == [["As on the camera", False], ["Flat list", True], ["Brief", False], ["Detailed", True], ["Off", False]]
+    assert got["btns"] == [
+        ["As on the camera", False],
+        ["Flat list", True],
+        ["Move between panes (Sony camera)", True],
+        ["Collapse / expand first (Tree view)", False],
+        ["Brief", False],
+        ["Detailed", True],
+        ["Off", False],
+    ]
     assert got["sent"] == [["prefs", {"name": "flat_list", "value": False}]]
 
 
@@ -3451,12 +3459,14 @@ console.log(JSON.stringify({
   emptyOverviewOmitted: !memEmptySummary.querySelector("details.mem-overview"),
 }));
 """)
-    assert got["labelsCount"] == 16
-    assert any("Skip camera connection popups" in s for s in got["labels"])
-    assert any("Skip pre-write camera read and change check" in s for s in got["labels"])
-    assert any("Skip post-write read-back verification" in s for s in got["labels"])
+    assert got["labelsCount"] == 12
+    assert any("Unlock unverified and view-only settings" in s for s in got["labels"])
+    assert any("Offer untested option values" in s for s in got["labels"])
+    assert any("Allow raw numeric edits on unnamed records" in s for s in got["labels"])
+    assert any("Show off-menu & internal camera records" in s for s in got["labels"])
+    assert any("Show camera verification badges" in s for s in got["labels"])
     assert any("Show raw values" in s for s in got["appearLabels"])
-    assert got["headers"] == ["Layout & data", "Mapping & diagnostics", "Editing overrides (use with care)"]
+    assert got["headers"] == ["Editing overrides (use with care)", "Mapping & diagnostics"]
     assert "Unmapped records" not in got["sideHidden"] and "known settings" not in got["sideHidden"]
     assert "Mapping note" not in got["detailOff"] and "Show in record map" not in got["detailOff"]
     assert "Unmapped records" in got["sideWithPages"] and "Record map" in got["sideWithPages"]
@@ -5668,7 +5678,11 @@ const foldedBeforeRight = drvRow.classList.contains("folded");
 grpBody.dispatchEvent({ type: "keydown", key: "ArrowRight", target: drvName });
 const foldedAfterRight = grpBody.querySelector('[data-key="k:drv"]').classList.contains("folded");
 grpBody.dispatchEvent({ type: "keydown", key: "ArrowLeft", target: drvName });
+const foldedAfterCameraLeft = grpBody.querySelector('[data-key="k:drv"]').classList.contains("folded");
+state.prefs = { ...(state.prefs || {}), fold_arrow_mode: "tree" };
+grpBody.dispatchEvent({ type: "keydown", key: "ArrowLeft", target: drvName });
 const foldedAfterLeft = grpBody.querySelector('[data-key="k:drv"]').classList.contains("folded");
+state.prefs.fold_arrow_mode = "camera";
 
 const orientSelects = $("content").querySelectorAll(".af-orient-inline select").length;
 drawDetailPane(focusGrp.rows[2]);
@@ -5720,7 +5734,7 @@ const crossCompareText = $("content").querySelectorAll(".ck-mode-bar button.sel"
 
 console.log(JSON.stringify({
   varShutterText, wbTitle, wbCoords,
-  foldedBeforeRight, foldedAfterRight, foldedAfterLeft,
+  foldedBeforeRight, foldedAfterRight, foldedAfterCameraLeft, foldedAfterLeft,
   orientSelects, orientDetailSelects, pfzRows, falCols, falSummary,
   dialTblRows, myDialRows, crossCompareText,
 }));
@@ -5730,6 +5744,7 @@ console.log(JSON.stringify({
     assert got["wbCoords"] == "(A1, M0.5)"
     assert got["foldedBeforeRight"] is True
     assert got["foldedAfterRight"] is False
+    assert got["foldedAfterCameraLeft"] is False
     assert got["foldedAfterLeft"] is True
     assert got["orientSelects"] == 0
     assert got["orientDetailSelects"] == 3
@@ -7222,6 +7237,7 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
 
   const settingsCheckboxes = [];
   const settingsButtons = [];
+  xp.camera = {{ link: "usb", ip: "", busy: false, msg: "", detail: "", text: "", found: [], found_line: "", known: [], learned: "", steps: [], checks: [], steps_open: false, helper: "camset_probe", probe_custom: false, login_saved: false, login_allowed: false, sdk: null }};
   for (let tab = 0; tab < 6; tab++) {{
     xp.windows.settings = true;
     xp.settingsTab = tab;
@@ -7274,24 +7290,23 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
 
     # All 24 authenticated Web settings toggles are enabled in Settings when ftp_allowed is true.
     for substr in (
-        "Show each setting's record number",
-        "Show whether each setting was proved",
+        "Show record IDs inline beside setting names",
+        "Show camera verification badges",
         "Show raw values",
         "Show rows the file does not hold",
         "Compare starts with only the rows that differ",
         "Compare starts with a second shooting mode's memories",
-        "Show every memory set",
-        "Show settings not on the camera's menu",
+        "Show off-menu & internal camera records",
         "Show Unmapped records and Record map pages",
-        "Skip camera connection popups",
-        "Skip pre-write camera read and change check",
-        "Skip post-write read-back verification",
-        "Expert mode (master switch",
-        "Separate shooting-mode copies",
-        "Show mapping notes, record addresses",
-        "Unlock view-only, unverified, and protected settings",
-        "Offer values not checked on the camera yet",
-        "Allow changing the stored number",
+        "Quiet camera status",
+        "Skip pre-write camera read & backup",
+        "Skip post-write verification",
+        "Expert mode",
+        "Separate shooting-mode copies in Edit",
+        "Show mapping notes, Open with…, and diagnostic logs",
+        "Unlock unverified and view-only settings",
+        "Offer untested option values",
+        "Allow raw numeric edits on unnamed records",
         "Keep a copy of a file before Save As",
         "Reopen the last files, mode and page at start",
         "Turn the web page on when the editor starts",
@@ -7305,6 +7320,110 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
         {"text": "All tabs", "disabled": False},
         {"text": "This tab", "disabled": False},
     ], got["scopeBtns"]
+
+
+@needs_node
+def test_web_compare_setup_row_f6_and_fold_arrow_mode(tmp_path):
+    """Web Compare supports 2D arrow nav across .cmp-setup-row, ArrowUp from table row 0 into setup row,
+    F6 reaching .cmp-setup-row, and fold_arrow_mode ('camera' default vs 'tree') on .cmp-fold."""
+    got = run(tmp_path, r"""
+(() => {
+  view.mode = "compare";
+  $("app").hidden = false;
+  $("app").classList.remove("nofile");
+  state.prefs = { ...(state.prefs || {}), fold_arrow_mode: "camera" };
+  let sideFocused = 0;
+  const origSide = webFocusSideCurrent;
+  webFocusSideCurrent = () => { sideFocused += 1; };
+
+  const btnScope = el("button", { type: "button" }, "All");
+  const btnOrder = el("button", { type: "button" }, "Pair");
+  const btnPreset = el("button", { type: "button" }, "Live");
+  const btnClear = el("button", { type: "button" }, "Clear");
+  const scopeRow = el("div", { class: "cmp-presets-scope cmp-setup-row" }, btnScope, btnOrder);
+  const presetRow = el("div", { class: "cmp-presets cmp-setup-row" }, btnPreset, btnClear);
+  let foldClicks = 0;
+  const foldSpan = el("span", { class: "cmp-fold", role: "button", tabindex: "0", "data-fold": "t\u0000Shoot", onclick: () => { foldClicks += 1; } }, "⏷ Shoot");
+  const foldTr = el("tr", { class: "cmp-tabhead" }, el("td", {}, foldSpan));
+  const dataCell = el("td", { class: "cmp-name", tabindex: "-1" }, "ISO");
+  const dataTr = el("tr", { "data-i": "0" }, dataCell);
+  const tbl = el("table", { class: "egrid cmp" }, el("tbody", {}, foldTr, dataTr));
+  const central = $("central");
+  central.replaceChildren(scopeRow, presetRow, tbl);
+
+  const origFocus = (n) => {
+    const old = n.focus.bind(n);
+    n.focus = () => { document.activeElement = n; return old(); };
+  };
+  for (const n of [btnScope, btnOrder, btnPreset, btnClear, foldSpan, dataCell]) origFocus(n);
+  cmp.folded.clear();
+
+  // 1. webFocusCentralStart focuses first table stop (foldSpan).
+  webFocusCentralStart();
+  const startAt = document.activeElement === foldSpan ? "fold" : "other";
+
+  // 2. ArrowUp from first Compare table row steps into last .cmp-setup-row (btnPreset).
+  const sendKey = (key, target, shiftKey = false) => webPaneArrowKey({ key, target, shiftKey, preventDefault() {} });
+  sendKey("ArrowUp", foldSpan);
+  const upToSetup = document.activeElement === btnPreset;
+
+  // 3. 2D roving inside .cmp-setup-row: Right -> btnClear, Up -> btnOrder, Left -> btnScope, Left -> #side.
+  sendKey("ArrowRight", btnPreset);
+  const setupRight = document.activeElement === btnClear;
+  sendKey("ArrowUp", btnClear);
+  const setupUp = document.activeElement === btnOrder;
+  sendKey("ArrowLeft", btnOrder);
+  const setupLeft = document.activeElement === btnScope;
+  sendKey("ArrowLeft", btnScope);
+  const leftToSide = sideFocused;
+
+  // 4. Down from bottom setup row enters Compare table row 0 (foldSpan).
+  sendKey("ArrowDown", btnPreset);
+  const downToTable = document.activeElement === foldSpan;
+
+  // 5. fold_arrow_mode: default "camera" moves straight to #side without folding.
+  sendKey("ArrowLeft", foldSpan);
+  const camFoldClicks = foldClicks;
+  const camSideFocused = sideFocused;
+
+  // 6. Opt-in "tree" folds open .cmp-fold without leaving.
+  state.prefs.fold_arrow_mode = "tree";
+  sendKey("ArrowLeft", foldSpan);
+  const treeFoldClicks = foldClicks;
+  const treeSideFocused = sideFocused;
+
+  // 7. F6 reaches .cmp-setup-row when starting from workspace (Shift+F6 enters last region = cmp-setup).
+  sendKey("F6", foldSpan, true);
+  const shiftF6AtPreset = document.activeElement === btnPreset;
+
+  // 8. When < 2 columns (no table rows), webFocusCentralStart lands on Presets row.
+  central.replaceChildren(scopeRow, presetRow);
+  webFocusCentralStart();
+  const emptyLandsOnPreset = document.activeElement === btnPreset;
+
+  webFocusSideCurrent = origSide;
+  console.log(JSON.stringify({
+    startAt, upToSetup, setupRight, setupUp, setupLeft, leftToSide,
+    downToTable, camFoldClicks, camSideFocused, treeFoldClicks, treeSideFocused,
+    shiftF6AtPreset, emptyLandsOnPreset,
+  }));
+})();
+""")
+    assert got == {
+        "startAt": "fold",
+        "upToSetup": True,
+        "setupRight": True,
+        "setupUp": True,
+        "setupLeft": True,
+        "leftToSide": 1,
+        "downToTable": True,
+        "camFoldClicks": 0,
+        "camSideFocused": 2,
+        "treeFoldClicks": 1,
+        "treeSideFocused": 2,
+        "shiftF6AtPreset": True,
+        "emptyLandsOnPreset": True,
+    }, got
 
 
 @needs_node
@@ -7446,6 +7565,7 @@ def test_connect_camera_card_order_and_progressive_folding(tmp_path):
     assert got["settingsEmpty"] == [
         ["Connection", None],
         ["Network address and camera login", None],
+        ["Writing to the camera", None],
         ["Camera setup checklist", False],
         ["Known cameras", False],
         ["Camera link program · ✔\ufe0e Ready", False],
@@ -7453,6 +7573,7 @@ def test_connect_camera_card_order_and_progressive_folding(tmp_path):
     assert got["settingsKnown"] == [
         ["Connection", None],
         ["Network address and camera login", None],
+        ["Writing to the camera", None],
         ["Camera setup checklist", False],
         ["Known cameras (1)", True],
         ["Camera link program · ✔\ufe0e Ready", False],
@@ -7505,19 +7626,13 @@ def test_view_menu_fold_entire_file_and_per_camera_open_policy(tmp_path):
   foldEntireFile(false, true);
   const afterExpand = { mode: xp.foldMode, tabsClosed: [...allTabsClosed] };
 
-  // settingsEditing renders Menu state when opening a file + per-camera override select.
+  // settingsEditing no longer renders removed Menu state when opening a file / per-camera overrides.
   const editNode = el("div", {}, ...settingsEditing());
   const editText = editNode.textContent;
+  const appearNode = el("div", {}, ...settingsAppearance());
+  const appearText = appearNode.textContent;
   const sel = editNode.querySelectorAll("select").find((s) => s.getAttribute("aria-label") === "Menu state for Studio Body (Network)");
-  if (sel) { sel.value = "expanded"; sel.dispatchEvent({ type: "change" }); }
-  const offState = (() => {
-    state.prefs.expert = false;
-    const node = el("div", {}, ...settingsEditing());
-    const s = node.querySelectorAll("select").find((x) => x.getAttribute("aria-label") === "Menu state for Studio Body (Network)");
-    return s ? !!s.disabled : null;
-  })();
-
-  console.log(JSON.stringify({ editLabels, cmpLabels, restored, afterCollapse, afterExpand, editText, offDisabled: offState, sent }));
+  console.log(JSON.stringify({ editLabels, cmpLabels, restored, afterCollapse, afterExpand, editText, appearText, hasPerCamSelect: !!sel, sent }));
 })();
 """)
     assert "Expand entire file (all tabs)" in got["editLabels"]
@@ -7528,12 +7643,12 @@ def test_view_menu_fold_entire_file_and_per_camera_open_policy(tmp_path):
     assert got["restored"] == ["Image Quality"]
     assert got["afterCollapse"] == {"mode": "all-closed", "tabsClosed": ["Shooting", "Setup"]}
     assert got["afterExpand"] == {"mode": "all-open", "tabsClosed": []}
-    assert "Menu state when opening a file:" in got["editText"]
-    assert "Studio Body (Network)" in got["editText"]
-    assert got["offDisabled"] is True
+    assert "Menu state when opening a file:" not in got["editText"]
+    assert "Studio Body (Network)" not in got["editText"]
+    assert got["hasPerCamSelect"] is False
+    assert "Left / Right keys on collapsible rows:" in got["appearText"]
     assert ["fold_entire_file", {"collapse": True}] in got["sent"]
     assert ["fold_entire_file", {"collapse": False}] in got["sent"]
-    assert ["menu_open", {"camera": "cam:0123456789abcdef", "mode": "expanded"}] in got["sent"]
 
 
 @needs_node

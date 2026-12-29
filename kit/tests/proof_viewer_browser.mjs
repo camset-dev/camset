@@ -669,16 +669,18 @@ try {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const tabsCompact = document.body.classList.contains("tabs-compact");
       const groupsCompact = document.body.classList.contains("groups-compact");
-      const tState = document.getElementById("rail-collapse")?.dataset.state;
+      const pinBtn = document.getElementById("rail-pin");
       const gState = document.getElementById("grp-rail-collapse")?.dataset.state;
-      const sameBaseline = Math.abs(document.getElementById("rail-collapse").getBoundingClientRect().top - document.getElementById("grp-rail-collapse").getBoundingClientRect().top) <= 2;
+      const tabsDefaultAuto = Boolean(pinBtn && !pinBtn.hidden && pinBtn.dataset.pinned === "false" && document.getElementById("rail-collapse")?.hidden);
+      const sameBaseline = Math.abs(pinBtn.getBoundingClientRect().top - document.getElementById("grp-rail-collapse").getBoundingClientRect().top) <= 2;
       const menuW = document.getElementById("menu").getBoundingClientRect().width;
       const groupsW = document.getElementById("groups").getBoundingClientRect().width;
       const docW = document.documentElement.scrollWidth;
       const vw = window.innerWidth;
 
-      // Responsive Push (>= 1100px): switch Tabs to AutoExpand via #pv-rail-ctx (also check ArrowDown + Escape focus restore),
-      // then verify 200ms hover pushes #items inline (position: relative, boxShadow: none) and focuses active tab,
+      // Responsive Push (>= 1100px): verify #pv-rail-ctx (ArrowDown + Escape restore) on #rail-pin,
+      // confirm Pinned collapsed sets #rail-collapse data-state="closed", then switch back to AutoExpand
+      // and verify 200ms hover pushes #items inline (position: relative, boxShadow: none) and focuses active tab,
       // and 250ms leave closes and restores prior focus.
       const waitUntil = async (fn, limitMs = 1500) => {
         const deadline = Date.now() + limitMs;
@@ -688,7 +690,7 @@ try {
         }
         return !!fn();
       };
-      const colBtn = document.getElementById("rail-collapse");
+      const colBtn = pinBtn;
       colBtn.focus();
       colBtn.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
       await new Promise((r) => requestAnimationFrame(r));
@@ -701,6 +703,13 @@ try {
       const ctxEscRestored = !document.getElementById("pv-rail-ctx") && document.activeElement === colBtn;
 
       colBtn.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await new Promise((r) => requestAnimationFrame(r));
+      const pinColOpt = [...(document.getElementById("pv-rail-ctx")?.querySelectorAll("button") || [])].find((b) => b.textContent.includes("Pinned collapsed"));
+      pinColOpt?.click();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const tState = document.getElementById("rail-collapse")?.dataset.state;
+
+      document.getElementById("rail-collapse").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
       await new Promise((r) => requestAnimationFrame(r));
       const autoBtn = [...(document.getElementById("pv-rail-ctx")?.querySelectorAll("button") || [])].find((b) => b.textContent.includes("Expandable (flyout)"));
       autoBtn?.click();
@@ -783,26 +792,25 @@ try {
         }
       }
 
-      // Reset Tabs rail pref back to default (auto/responsive) so tablet audit starts clean.
-      localStorage.removeItem("camset-viewer-tabs-mode");
-      document.getElementById("rail-pin")?.click(); // open
-      const colAfter = document.getElementById("rail-collapse");
+      // Reset Tabs rail pref back to default ("auto") so tablet audit starts clean.
+      const colAfter = !document.getElementById("rail-collapse")?.hidden ? document.getElementById("rail-collapse") : document.getElementById("rail-pin");
       colAfter?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
       await new Promise((r) => requestAnimationFrame(r));
-      const colBtnOpt = [...(document.getElementById("pv-rail-ctx")?.querySelectorAll("button") || [])].find((b) => b.textContent.includes("Pinned collapsed"));
-      colBtnOpt?.click();
+      const autoResetOpt = [...(document.getElementById("pv-rail-ctx")?.querySelectorAll("button") || [])].find((b) => b.textContent.includes("Expandable (flyout)"));
+      autoResetOpt?.click();
       localStorage.removeItem("camset-viewer-tabs-mode");
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
       return {
-        tabsCompact, groupsCompact, tState, gState, sameBaseline, menuW, groupsW, docW, vw,
+        tabsCompact, groupsCompact, tabsDefaultAuto, tState, gState, sameBaseline, menuW, groupsW, docW, vw,
         ctxMoved, ctxEscRestored, pushOpened, pushInline, pushShiftedItems, pushFocusedTab, pushClosed, pushRestoredFocus, hoverKeptTopFocus,
         enteredTop, topMoved, f6Returned, guideChanged: guideStart === 1 && guideAfterLeft === 0, offContrastOk,
       };
     })()`);
     assert.equal(laptop.tabsCompact, true, "Expected ONLY Tabs compact at 1280px laptop viewport");
     assert.equal(laptop.groupsCompact, false, "Expected Groups to remain expanded at 1280px so subgroup names stay visible");
-    assert.equal(laptop.tState, "closed", "1280px #rail-collapse should have data-state=closed");
+    assert.equal(laptop.tabsDefaultAuto, true, "Expected 1280px Tabs to default to AutoExpand");
+    assert.equal(laptop.tState, "closed", "1280px Pinned collapsed #rail-collapse should have data-state=closed");
     assert.equal(laptop.gState, "open", "1280px #grp-rail-collapse should have data-state=open");
     assert.equal(laptop.sameBaseline, true, "1280px collapsed #rail-collapse and open #grp-rail-collapse must align at identical height");
     assert.ok(laptop.menuW >= 40 && laptop.menuW <= 56, `Expected compact #menu ~48px at 1280px, got ${laptop.menuW}`);
@@ -823,8 +831,8 @@ try {
     assert.equal(laptop.guideChanged, true, "#pv-guide-tabs ArrowLeft must switch from Detailed to Brief");
     assert.equal(laptop.offContrastOk, true, "Selected .item.off must use --sel-ink instead of --muted grey");
 
-    // Audit 2b: Tablet (1024x800) — BOTH Tabs (48px) and Groups (42px) default to PinnedCollapsed;
-    // right-click context menu switches to AutoExpand zero-shift flyouts (ΔX == 0 on #items).
+    // Audit 2b: Tablet (1024x800) — BOTH Tabs (48px) and Groups (42px) default to AutoExpand;
+    // test AutoExpand default, pin Groups open, collapse to PinnedCollapsed, and verify zero-shift flyouts (ΔX == 0 on #items).
     await browser.cdp("Emulation.setDeviceMetricsOverride", {
       width: 1024,
       height: 800,
@@ -836,19 +844,39 @@ try {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const tabsOn = document.body.classList.contains("tabs-compact");
       const groupsOn = document.body.classList.contains("groups-compact");
+      const defaultAuto = Boolean(
+        !document.getElementById("rail-pin")?.hidden
+        && document.getElementById("rail-pin")?.dataset.pinned === "false"
+        && document.getElementById("rail-collapse")?.hidden
+        && !document.getElementById("grp-rail-pin")?.hidden
+        && document.getElementById("grp-rail-pin")?.dataset.pinned === "false"
+        && document.getElementById("grp-rail-collapse")?.hidden
+      );
       const menuW = document.getElementById("menu").getBoundingClientRect().width;
       const groupsW = document.getElementById("groups").getBoundingClientRect().width;
       const itemsLeftCompact = document.getElementById("items").getBoundingClientRect().left;
       const docWCompact = document.documentElement.scrollWidth;
-      // Independent Groups pin via #grp-rail-collapse: expands Groups inline (pushing #items right) while Tabs stays 48px compact!
-      document.getElementById("grp-rail-collapse")?.click();
+      // Independent Groups pin via #grp-rail-pin (visible in AutoExpand): expands Groups inline (pushing #items right) while Tabs stays 48px compact!
+      document.getElementById("grp-rail-pin")?.click();
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const tabsStillCompact = document.body.classList.contains("tabs-compact");
       const groupsPinnedOpen = !document.body.classList.contains("groups-compact");
       const itemsLeftAfterGrpPin = document.getElementById("items").getBoundingClientRect().left;
       const docWGrpPin = document.documentElement.scrollWidth;
-      // Collapse Groups back to PinnedCollapsed.
+      // Collapse Groups to PinnedCollapsed via #grp-rail-collapse, and switch Tabs to PinnedCollapsed via #pv-rail-ctx.
       document.getElementById("grp-rail-collapse")?.click();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const setModeViaCtx = async (btnId, labelPart) => {
+        document.getElementById(btnId)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+        await new Promise((r) => requestAnimationFrame(r));
+        const ctx = document.getElementById("pv-rail-ctx");
+        const target = [...(ctx?.querySelectorAll("button") || [])].find((b) => b.textContent.includes(labelPart));
+        if (!target) return false;
+        target.click();
+        await new Promise((r) => requestAnimationFrame(r));
+        return !document.getElementById("pv-rail-ctx");
+      };
+      await setModeViaCtx("rail-pin", "Pinned collapsed");
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       // In PinnedCollapsed, ArrowLeft moves 2px top focus bar across panes WITHOUT opening flyouts.
       const firstItem = document.querySelector("#ilist .item");
@@ -938,7 +966,7 @@ try {
       document.getElementById("groups").dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
       const hoverClosedMenu = await waitUntil(() => !document.body.classList.contains("tabs-flyout-open") && !document.body.classList.contains("groups-flyout-open"));
       return {
-        tabsOn, groupsOn, menuW, groupsW, itemsLeftCompact,
+        tabsOn, groupsOn, defaultAuto, menuW, groupsW, itemsLeftCompact,
         tabsStillCompact, groupsPinnedOpen, itemsLeftAfterGrpPin,
         colNoFlyoutGrp, colNoFlyoutMenu,
         focusBarGroups, focusBarMenu, focusBarItems, focusBarDetail, focusBarBackToItems,
@@ -950,6 +978,7 @@ try {
     })()`);
     assert.equal(tablet.tabsOn, true, "Expected Tabs compact at 1024px tablet viewport");
     assert.equal(tablet.groupsOn, true, "Expected Groups compact at 1024px tablet viewport");
+    assert.equal(tablet.defaultAuto, true, "Expected both rails to default to AutoExpand at 1024px");
     assert.ok(tablet.menuW >= 40 && tablet.menuW <= 56, `Expected compact #menu ~48px, got ${tablet.menuW}`);
     assert.ok(tablet.groupsW >= 36 && tablet.groupsW <= 50, `Expected compact #groups ~42px, got ${tablet.groupsW}`);
     assert.equal(tablet.tabsStillCompact, true, "Pinning Groups open must leave Tabs independently compact");
@@ -1006,6 +1035,83 @@ try {
     assert.ok(mobile.docW2 <= mobile.vw + 2, `Mobile detail overflow: ${mobile.docW2} > ${mobile.vw}`);
     assert.equal(mobile.detailVisible, true, "Expected #detail visible after tapping item on mobile");
     assert.equal(mobile.backVisible, true, "Expected visible .back button in mobile #detail view");
+
+    // Audit 4: Desktop right-pane keyboard entry, traversal & exit on submenu (.reclist) + single-record (.opts / tabs)
+    await browser.cdp("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 860,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    const detailKbd = await browser.evalJs(`(async () => {
+      window.dispatchEvent(new Event("resize"));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const press = (el, key) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      const tabBtns = [...document.querySelectorAll("#tabs button.sel")];
+      if (tabBtns.length) { tabBtns[0].click(); await new Promise((r) => requestAnimationFrame(r)); }
+      let iqFound = false, iqFirstIsReclist = false, iqMoved = false, iqEscBack = false;
+      for (const gb of [...document.querySelectorAll("#glist button.sel")]) {
+        gb.click();
+        await new Promise((r) => requestAnimationFrame(r));
+        const iqItem = [...document.querySelectorAll("#ilist .item")].find((el) => el.textContent.includes("Image Quality Settings"));
+        if (iqItem) {
+          iqFound = true;
+          iqItem.click();
+          await new Promise((r) => requestAnimationFrame(r));
+          const active = document.querySelector('#ilist .item[aria-current="true"]') || iqItem;
+          active.focus();
+          press(active, "Tab");
+          await new Promise((r) => requestAnimationFrame(r));
+          const a1 = document.activeElement;
+          iqFirstIsReclist = !!(a1 && a1.closest(".reclist") && !a1.classList.contains("crumb-btn") && !a1.classList.contains("back"));
+          const reclistCount = document.querySelectorAll("#dbody .reclist button:not(:disabled)").length;
+          if (reclistCount >= 2) {
+            press(a1, "ArrowDown");
+            await new Promise((r) => requestAnimationFrame(r));
+            iqMoved = document.activeElement !== a1 && !!document.activeElement.closest(".reclist");
+          } else {
+            iqMoved = true;
+          }
+          press(document.activeElement, "Escape");
+          await new Promise((r) => requestAnimationFrame(r));
+          iqEscBack = !!(document.activeElement && document.activeElement.closest("#ilist"));
+          break;
+        }
+      }
+      // Also verify single-record .opts ArrowUp reaches .rtabs tab button and ArrowDown returns.
+      let tabNavOk = false;
+      const leaf = [...document.querySelectorAll("#ilist .item:not(.foldable)")][0];
+      if (leaf) {
+        leaf.click();
+        await new Promise((r) => requestAnimationFrame(r));
+        const cur = document.querySelector('#ilist .item[aria-current="true"]') || leaf;
+        cur.focus();
+        press(cur, "ArrowRight");
+        await new Promise((r) => requestAnimationFrame(r));
+        const opts = [...document.querySelectorAll("#dbody .opts li.has")];
+        if (opts.length) {
+          opts[0].focus();
+          press(opts[0], "ArrowUp");
+          await new Promise((r) => requestAnimationFrame(r));
+          const onTab = !!(document.activeElement && document.activeElement.closest(".rtabs"));
+          press(document.activeElement, "ArrowDown");
+          await new Promise((r) => requestAnimationFrame(r));
+          const backOpt = !!(document.activeElement && document.activeElement.closest(".opts"));
+          tabNavOk = onTab && backOpt;
+          press(document.activeElement, "ArrowLeft");
+          await new Promise((r) => requestAnimationFrame(r));
+        } else {
+          tabNavOk = true;
+        }
+      }
+      return { iqFound, iqFirstIsReclist, iqMoved, iqEscBack, tabNavOk };
+    })()`);
+    if (detailKbd.iqFound) {
+      assert.equal(detailKbd.iqFirstIsReclist, true, "ArrowRight on Image Quality Settings must land on first .reclist button, never .crumb-btn");
+      assert.equal(detailKbd.iqMoved, true, "ArrowDown inside Image Quality Settings .reclist must move to next row");
+      assert.equal(detailKbd.iqEscBack, true, "Escape from Image Quality Settings detail must return focus to #ilist");
+    }
+    assert.equal(detailKbd.tabNavOk, true, "ArrowUp from first .opts row must reach active .rtabs button and ArrowDown must return to .opts");
 
     assert.deepEqual(browser.errors, [], `Browser console/runtime errors in Proof Viewer: ${browser.errors.join("; ")}`);
     console.log(`PASS: Proof Viewer real Chromium layout, resize, glyph (${desktopCheck.checkedCount} chars), and mobile checks`);

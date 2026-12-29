@@ -705,7 +705,7 @@ impl App {
     /// Plain-words guidance on leaving the camera powered on after confirming a write (shared by desktop and web).
     pub(crate) fn leave_on_words(&self) -> String {
         if self.expert_skip_post_write_verify() {
-            "Leave the camera on until it finishes restarting (post-write read-back verification is turned off in Expert mode).".to_string()
+            "Leave the camera on until it finishes restarting (post-write read-back verification is turned off in Settings > Camera).".to_string()
         } else {
             format!("{}.", check_words(&self.job_timing()))
         }
@@ -756,12 +756,13 @@ impl App {
             return None;
         };
         let sending = what == Review::Send;
-        let skip_pre = self.expert_skip_pre_write_read();
+        let skip_pre = self.expert_skip_pre_write_read() || self.link_ui.skip_pre_read_once;
         let mut actions = Vec::new();
         let mut go = false;
         let mut cancel = false;
         let mut recheck = false;
-        // a write reads the camera first unless skipped in Expert mode; Write to camera waits for that read
+        let mut skip_read_now = false;
+        // a write reads the camera first unless skipped in Settings > Camera or via Skip read; Write to camera waits for that read
         let reading = sending && self.link_ui.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite);
         let unreg_slots = if sending && !reading {
             self.unregistered_edited_slots_on_camera(self.review_src)
@@ -859,6 +860,12 @@ impl App {
                             ui.horizontal(|ui| {
                                 busy_spinner(ui);
                                 ui.label(RichText::new("Reading the camera, to list what this write changes…").strong());
+                                if ui.small_button("Skip read")
+                                    .on_hover_text("Skip reading the camera first and proceed without a pre-write backup (can be set permanently in Settings > Camera)")
+                                    .clicked()
+                                {
+                                    skip_read_now = true;
+                                }
                             });
                             ui.label(RichText::new(format!("Usually about {}. Nothing is written until you press Write to camera.", self.read_words())).small().color(tone::weak(&v)));
                         } else if let Some(changes) = &review.changes {
@@ -1047,7 +1054,14 @@ impl App {
             // the window's own Revert changed the file it checks: that is the file to write now
             self.review_rev = self.revision();
         }
-        if recheck {
+        if skip_read_now {
+            self.link_ui.skip_pre_read_once = true;
+            self.link_ui.camera_job = None;
+            self.link_ui.before_write = None;
+            self.pending = Some((Review::Send, self.write_issues()));
+            self.status = "Skipped pre-write camera read for this write.".into();
+        } else if recheck {
+            self.link_ui.skip_pre_read_once = false;
             self.allow_unreg_write = false;
             self.link_ui.before_write = None;
             self.run_job(JobKind::BeforeWrite, None, None, None);
@@ -1057,6 +1071,7 @@ impl App {
                 self.status = "Re-checking the camera to confirm memory slot registration…".into();
             }
         } else if cancel {
+            self.link_ui.skip_pre_read_once = false;
             self.pending = None;
             self.review_rev = None;
             self.review_in_place = false;

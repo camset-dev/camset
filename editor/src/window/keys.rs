@@ -487,6 +487,7 @@ impl App {
 
     /// Arrow keys and `Tab` / `Shift+Tab` pane traversal in Edit mode (`Focus::Tabs` ↔ `Groups` ↔ `Items` ↔ `Detail`).
     pub(crate) fn keyboard_nav(&mut self, ctx: &egui::Context) {
+        self.detail_nav.detail_custom_arrow_frame.set(false);
         if ctx.input(|i| i.pointer.any_pressed()) {
             self.nav_rail.show_collapsed_pill = false;
         }
@@ -948,10 +949,14 @@ impl App {
                     Focus::Groups => self.focus = Focus::Items,
                     Focus::Items => {
                         if can_detail {
+                            self.release_non_text_focus(ctx);
                             self.focus = Focus::Detail;
                             self.detail_nav.detail_pane_sub.set(false);
                             self.detail_nav.detail_cursor.set(None);
                             self.detail_nav.detail_sub_cursor.set(None);
+                            self.detail_nav.detail_custom_cursor.set(None);
+                            self.detail_nav.detail_prev_widget.set(None);
+                            self.detail_nav.detail_action_focus.set(None);
                             self.detail_nav.detail_scroll_cursor.set(true);
                         } else {
                             self.focus = Focus::Tabs;
@@ -970,6 +975,9 @@ impl App {
                             self.detail_nav.detail_pane_sub.set(false);
                             self.detail_nav.detail_cursor.set(None);
                             self.detail_nav.detail_sub_cursor.set(None);
+                            self.detail_nav.detail_custom_cursor.set(None);
+                            self.detail_nav.detail_prev_widget.set(None);
+                            self.detail_nav.detail_action_focus.set(None);
                         }
                     }
                 }
@@ -995,12 +1003,16 @@ impl App {
                             self.detail_nav.detail_pane_sub.set(false);
                             self.detail_nav.detail_cursor.set(None);
                             self.detail_nav.detail_sub_cursor.set(None);
+                            self.detail_nav.detail_custom_cursor.set(None);
+                            self.detail_nav.detail_prev_widget.set(None);
+                            self.detail_nav.detail_action_focus.set(None);
                         }
                     }
                     Focus::Items => self.focus = if is_all { Focus::Tabs } else { Focus::Groups },
                     Focus::Groups => self.focus = Focus::Tabs,
                     Focus::Tabs => {
                         if has_sub {
+                            self.release_non_text_focus(ctx);
                             self.focus = Focus::Detail;
                             self.detail_nav.detail_pane_sub.set(true);
                             if self.detail_nav.detail_sub_cursor.get().is_none() {
@@ -1009,10 +1021,14 @@ impl App {
                             self.detail_nav.detail_sub_scroll.set(true);
                             self.detail_nav.detail_scroll_cursor.set(true);
                         } else if can_detail {
+                            self.release_non_text_focus(ctx);
                             self.focus = Focus::Detail;
                             self.detail_nav.detail_pane_sub.set(false);
                             self.detail_nav.detail_cursor.set(None);
                             self.detail_nav.detail_sub_cursor.set(None);
+                            self.detail_nav.detail_custom_cursor.set(None);
+                            self.detail_nav.detail_prev_widget.set(None);
+                            self.detail_nav.detail_action_focus.set(None);
                             self.detail_nav.detail_scroll_cursor.set(true);
                         } else {
                             self.focus = Focus::Items;
@@ -1068,7 +1084,7 @@ impl App {
                             self.all_closed.insert(key);
                         }
                     } else if p_left {
-                        if self.all_closed.contains(&key) {
+                        if !self.prefs.tree_fold_arrows() || self.all_closed.contains(&key) {
                             self.focus = Focus::Tabs;
                         } else {
                             self.all_closed.insert(key);
@@ -1079,10 +1095,14 @@ impl App {
                 } else if p_left {
                     self.focus = Focus::Tabs;
                 } else if (p_right || enter_or_space) && (self.item.is_some() || self.item_head.is_some() || self.item_no_record.is_some()) {
+                    self.release_non_text_focus(ctx);
                     self.focus = Focus::Detail;
                     self.item_strip = None;
                     self.detail_nav.detail_cursor.set(None);
                     self.detail_nav.detail_sub_cursor.set(None);
+                    self.detail_nav.detail_custom_cursor.set(None);
+                    self.detail_nav.detail_prev_widget.set(None);
+                    self.detail_nav.detail_action_focus.set(None);
                     self.detail_nav.detail_scroll_cursor.set(true);
                     self.detail_nav.detail_pane_sub.set(false);
                 }
@@ -1114,8 +1134,14 @@ impl App {
                         let enter = free && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
                         if right || enter {
                             let _ = take_plain_keys(ctx, [egui::Key::ArrowRight]);
+                            self.release_non_text_focus(ctx);
                             self.focus = Focus::Detail;
                             self.item_strip = None;
+                            self.detail_nav.detail_cursor.set(None);
+                            self.detail_nav.detail_sub_cursor.set(None);
+                            self.detail_nav.detail_custom_cursor.set(None);
+                            self.detail_nav.detail_prev_widget.set(None);
+                            self.detail_nav.detail_action_focus.set(None);
                             self.detail_nav.detail_pane_sub.set(false);
                             self.detail_nav.detail_scroll_cursor.set(true);
                             return;
@@ -1139,6 +1165,11 @@ impl App {
                         let keys: Vec<String> = fold_ids.iter().map(|fid| Self::fold_key(tab_name, &g, fid)).collect();
                         let folded = keys.iter().all(|k| self.folded.contains(k));
                         let toggle = free && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
+                        if !self.prefs.tree_fold_arrows() && left {
+                            self.focus = Focus::Groups;
+                            self.item_strip = None;
+                            return;
+                        }
                         if toggle || (left && !folded) || (right && folded) {
                             if folded {
                                 for k in &keys { self.folded.remove(k); }
@@ -1186,6 +1217,11 @@ impl App {
                                                         i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
                                                             || i.consume_key(egui::Modifiers::NONE, egui::Key::Space)
                                                     });
+                                                    if !self.prefs.tree_fold_arrows() && left {
+                                                        self.focus = Focus::Groups;
+                                                        self.item_strip = None;
+                                                        return;
+                                                    }
                                                     if toggle || (left && !folded) || (right && folded) {
                                                         if folded { self.folded.remove(&key); } else { self.folded.insert(key); }
                                                         self.remember_folds();
@@ -1204,6 +1240,11 @@ impl App {
                                                 i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
                                                     || i.consume_key(egui::Modifiers::NONE, egui::Key::Space)
                                             });
+                                            if !self.prefs.tree_fold_arrows() && left {
+                                                self.focus = Focus::Groups;
+                                                self.item_strip = None;
+                                                return;
+                                            }
                                             if toggle || (left && !folded) || (right && folded) {
                                                 if is_open { self.folded.remove(&sc_key); } else { self.folded.insert(sc_key); }
                                                 self.remember_folds();
@@ -1220,57 +1261,150 @@ impl App {
             }
         }
         if in_custom_detail {
-            // Let egui traverse 2D widgets inside the right-pane CustomPanel while keeping Tab/Escape
-            // under pane navigation, and exit cleanly to Focus::Items when ArrowLeft hits the left edge.
-            if let Some(fid) = ctx.memory(|m| m.focused()) {
-                self.detail_nav.detail_prev_widget.set(Some(fid));
-                ctx.memory_mut(|m| {
-                    m.set_focus_lock_filter(
-                        fid,
-                        egui::EventFilter {
-                            tab: true,
-                            horizontal_arrows: false,
-                            vertical_arrows: false,
-                            escape: true,
-                        },
-                    );
-                });
-                let cur_rect = ctx.read_response(fid).map(|r| r.rect);
-                if left && self.detail_nav.detail_panel_rect.get().is_some() {
-                    let prev_focused = fid;
-                    let has_left = cur_rect.is_some_and(|cr| {
-                        // Look for any other focusable widget rendered inside the right pane strictly to the left.
-                        let panel_r = self.detail_nav.detail_panel_rect.get().unwrap_or(egui::Rect::NOTHING);
-                        ctx.data(|d| {
-                            d.get_temp::<Vec<(egui::Id, egui::Rect)>>(egui::Id::new("camset_detail_custom_widgets"))
-                                .is_some_and(|ws| {
-                                    ws.iter().any(|(id, r)| {
-                                        let overlap_y = r.bottom().min(cr.bottom()) - r.top().max(cr.top());
-                                        let min_h = r.height().min(cr.height());
-                                        *id != prev_focused
-                                            && panel_r.intersects(*r)
-                                            && min_h > 0.0
-                                            && overlap_y >= 0.4 * min_h
-                                            && r.center().x < cr.left() - 2.0
-                                    })
-                                })
+            // Deterministic row-grouped 2D navigation over registered CustomPanel widgets (no ±45° cone traps,
+            // no ghost seed ID, and no auto-focus trapping on DragValue/TextEdit).
+            const ALL_LOCKED: egui::EventFilter = egui::EventFilter {
+                tab: true,
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                escape: true,
+            };
+            let [p_left, p_right, p_up, p_down, p_home, p_end] = take_plain_keys(
+                ctx,
+                [
+                    egui::Key::ArrowLeft,
+                    egui::Key::ArrowRight,
+                    egui::Key::ArrowUp,
+                    egui::Key::ArrowDown,
+                    egui::Key::Home,
+                    egui::Key::End,
+                ],
+            );
+            let any_arrow = p_left || p_right || p_up || p_down || p_home || p_end;
+            if any_arrow {
+                self.detail_nav.detail_custom_arrow_frame.set(true);
+                self.release_non_text_focus(ctx);
+                ctx.request_repaint();
+            }
+            let focused_now = ctx.memory(|m| m.focused());
+            if let Some(fid) = focused_now {
+                ctx.memory_mut(|m| m.set_focus_lock_filter(fid, ALL_LOCKED));
+            }
+            let widgets = crate::window::widgets::detail_custom_widgets(ctx);
+            let rows = crate::window::widgets::group_detail_custom_rows(&widgets, self.detail_nav.detail_panel_rect.get());
+            if rows.is_empty() {
+                if p_left {
+                    self.release_non_text_focus(ctx);
+                    self.detail_nav.detail_prev_widget.set(None);
+                    self.detail_nav.detail_custom_cursor.set(None);
+                    self.detail_nav.detail_cursor.set(None);
+                    self.detail_nav.detail_sub_cursor.set(None);
+                    self.detail_nav.detail_action_focus.set(None);
+                    self.detail_nav.detail_pane_sub.set(false);
+                    self.focus = Focus::Items;
+                }
+                return;
+            }
+            let cur_id = self.detail_nav.detail_custom_cursor.get().or(focused_now);
+            let (mut r_idx, mut c_idx) = cur_id
+                .and_then(|cid| {
+                    rows.iter().enumerate().find_map(|(ri, row)| {
+                        row.iter().position(|w| w.id == cid).map(|ci| (ri, ci))
+                    })
+                })
+                .unwrap_or((0, 0));
+            let moved = if p_left {
+                if c_idx > 0 {
+                    c_idx -= 1;
+                    true
+                } else {
+                    self.release_non_text_focus(ctx);
+                    self.detail_nav.detail_prev_widget.set(None);
+                    self.detail_nav.detail_custom_cursor.set(None);
+                    self.detail_nav.detail_cursor.set(None);
+                    self.detail_nav.detail_sub_cursor.set(None);
+                    self.detail_nav.detail_action_focus.set(None);
+                    self.detail_nav.detail_pane_sub.set(false);
+                    self.focus = Focus::Items;
+                    return;
+                }
+            } else if p_right {
+                if c_idx + 1 < rows[r_idx].len() {
+                    c_idx += 1;
+                    true
+                } else {
+                    false
+                }
+            } else if p_up || p_down {
+                let target_r = if p_up { r_idx.saturating_sub(1) } else { (r_idx + 1).min(rows.len() - 1) };
+                if target_r != r_idx {
+                    let cur_rect = rows[r_idx][c_idx].rect;
+                    let cur_cx = cur_rect.center().x;
+                    let best_c = rows[target_r]
+                        .iter()
+                        .enumerate()
+                        .max_by(|(_, a), (_, b)| {
+                            let ov_a = (a.rect.right().min(cur_rect.right()) - a.rect.left().max(cur_rect.left())).max(0.0);
+                            let ov_b = (b.rect.right().min(cur_rect.right()) - b.rect.left().max(cur_rect.left())).max(0.0);
+                            let dist_a = (a.rect.center().x - cur_cx).abs();
+                            let dist_b = (b.rect.center().x - cur_cx).abs();
+                            ov_a.total_cmp(&ov_b).then_with(|| dist_b.total_cmp(&dist_a))
                         })
-                    });
-                    if !has_left {
-                        let _ = take_plain_keys(ctx, [egui::Key::ArrowLeft]);
-                        self.release_non_text_focus(ctx);
-                        self.detail_nav.detail_prev_widget.set(None);
-                        self.detail_nav.detail_cursor.set(None);
-                        self.detail_nav.detail_sub_cursor.set(None);
-                        self.detail_nav.detail_pane_sub.set(false);
-                        self.focus = Focus::Items;
-                        return;
+                        .map_or(0, |(i, _)| i);
+                    r_idx = target_r;
+                    c_idx = best_c;
+                    true
+                } else {
+                    false
+                }
+            } else if p_home {
+                let changed = r_idx != 0 || c_idx != 0;
+                r_idx = 0;
+                c_idx = 0;
+                changed
+            } else if p_end {
+                let target_r = rows.len() - 1;
+                let changed = r_idx != target_r || c_idx != 0;
+                r_idx = target_r;
+                c_idx = 0;
+                changed
+            } else {
+                false
+            };
+            let target = rows[r_idx][c_idx];
+            self.detail_nav.detail_custom_cursor.set(Some(target.id));
+            match target.kind {
+                crate::window::widgets::DetailCustomWidgetKind::EditOnActivate => {
+                    self.release_non_text_focus(ctx);
+                    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
+                        crate::window::widgets::set_detail_custom_activate(ctx, Some(target.id));
                     }
                 }
-            } else if left {
-                let _ = take_plain_keys(ctx, [egui::Key::ArrowLeft]);
-                self.detail_nav.detail_prev_widget.set(None);
-                self.focus = Focus::Items;
+                crate::window::widgets::DetailCustomWidgetKind::FocusDirect => {
+                    if moved {
+                        self.detail_nav.detail_prev_widget.set(None);
+                    }
+                    if !any_arrow {
+                        ctx.memory_mut(|m| {
+                            if !m.has_focus(target.id) {
+                                m.request_focus(target.id);
+                            }
+                            m.set_focus_lock_filter(target.id, ALL_LOCKED);
+                        });
+                    }
+                    if focused_now != Some(target.id) {
+                        if any_arrow {
+                            ctx.request_repaint();
+                        }
+                        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
+                            crate::window::widgets::set_detail_custom_activate(ctx, Some(target.id));
+                        }
+                    } else if target.is_combo
+                        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+                    {
+                        crate::window::widgets::set_detail_custom_activate(ctx, Some(target.id));
+                    }
+                }
             }
             return;
         }
@@ -1307,6 +1441,9 @@ impl App {
                         _ => {
                             self.detail_nav.detail_cursor.set(None);
                             self.detail_nav.detail_sub_cursor.set(None);
+                            self.detail_nav.detail_custom_cursor.set(None);
+                            self.detail_nav.detail_prev_widget.set(None);
+                            self.detail_nav.detail_action_focus.set(None);
                             self.detail_nav.detail_pane_sub.set(false);
                             Focus::Items
                         }
@@ -1330,11 +1467,15 @@ impl App {
                     self.items_has_grid_row.set(false);
                 }
                 Focus::Items if !in_family && self.item_head.is_none() && (self.item.is_some() || self.item_no_record.is_some()) => {
+                    self.release_non_text_focus(ctx);
                     self.focus = Focus::Detail;
                     self.item_strip = None;
                     self.items_has_grid_row.set(false);
                     self.detail_nav.detail_cursor.set(None);
                     self.detail_nav.detail_sub_cursor.set(None);
+                    self.detail_nav.detail_custom_cursor.set(None);
+                    self.detail_nav.detail_prev_widget.set(None);
+                    self.detail_nav.detail_action_focus.set(None);
                     self.detail_nav.detail_scroll_cursor.set(true);
                     self.detail_nav.detail_pane_sub.set(false);
                 }
@@ -1384,7 +1525,9 @@ impl App {
                 if sub { self.detail_nav.detail_sub_scroll.set(true); } else { self.detail_nav.detail_scroll_cursor.set(true); }
                 if kind == DetailSubKind::Categorized && sub { self.detail_nav.detail_scroll_cursor.set(true); }
             }
-            if sub && matches!(kind, DetailSubKind::HybridParams | DetailSubKind::SubChoices | DetailSubKind::Orientations) {
+            if (sub && matches!(kind, DetailSubKind::HybridParams | DetailSubKind::SubChoices | DetailSubKind::Orientations))
+                || kind == DetailSubKind::None
+            {
                 if val_minus {
                     self.detail_nav.detail_key_val_step.set(self.detail_nav.detail_key_val_step.get() - 1);
                 }
@@ -1431,29 +1574,35 @@ impl App {
         if ctx.input(|i| i.modifiers.alt || i.modifiers.command || i.modifiers.ctrl) {
             return;
         }
-        let free = ctx.memory(|m| m.focused().is_none());
-        if free || self.top_mode_focused(ctx) {
-            let (plain_tab, shift_tab) = consume_pane_tab(ctx);
-            if plain_tab || shift_tab {
-                self.keep_or_release_top_mode_focus(ctx);
-                if self.focus == Focus::Tabs {
-                    self.focus = Focus::Items;
+        let (plain_tab, shift_tab) = consume_pane_tab(ctx);
+        if plain_tab || shift_tab {
+            self.release_non_text_focus(ctx);
+            if self.focus == Focus::Tabs {
+                self.focus = Focus::Items;
+                if self.cmp_mem.cmp_matrix_has_rows.get() {
+                    self.cmp_mem.cmp_bar_focus = None;
                     self.cmp_mem.cmp_enter_matrix = true;
                 } else {
-                    self.focus = Focus::Tabs;
+                    self.cmp_mem.cmp_bar_focus = Some((self.cmp_mem.cmp_presets_row_idx.get(), 0));
                 }
-                return;
+            } else {
+                self.cmp_mem.cmp_bar_focus = None;
+                self.focus = Focus::Tabs;
             }
+            return;
         }
         if self.focus == Focus::Tabs {
             let right = take_plain_keys(ctx, [egui::Key::ArrowRight])[0];
-            let enter = free && take_plain_keys(ctx, [egui::Key::Enter])[0];
-            if right {
-                self.keep_or_release_top_mode_focus(ctx);
-            }
+            let enter = take_plain_keys(ctx, [egui::Key::Enter])[0];
             if right || enter {
+                self.release_non_text_focus(ctx);
                 self.focus = Focus::Items;
-                self.cmp_mem.cmp_enter_matrix = true;
+                if self.cmp_mem.cmp_matrix_has_rows.get() {
+                    self.cmp_mem.cmp_bar_focus = None;
+                    self.cmp_mem.cmp_enter_matrix = true;
+                } else {
+                    self.cmp_mem.cmp_bar_focus = Some((self.cmp_mem.cmp_presets_row_idx.get(), 0));
+                }
             }
             return;
         }
@@ -1470,18 +1619,79 @@ impl App {
                 egui::Key::End,
             ],
         );
-        let enter_or_space = free && {
+        let enter_or_space = {
             let [enter, space] = take_plain_keys(ctx, [egui::Key::Enter, egui::Key::Space]);
             enter || space
         };
         if left || right || up || down || pg_up || pg_dn || home || end {
-            self.keep_or_release_top_mode_focus(ctx);
+            self.release_non_text_focus(ctx);
+        }
+        if let Some((mut r, mut c)) = self.cmp_mem.cmp_bar_focus {
+            let rows_snap = self.cmp_mem.cmp_bar_rows.borrow().clone();
+            let non_empty: Vec<usize> = rows_snap.iter().enumerate().filter_map(|(i, v)| (!v.is_empty()).then_some(i)).collect();
+            if non_empty.is_empty() {
+                self.cmp_mem.cmp_bar_focus = None;
+                self.focus = Focus::Tabs;
+                return;
+            }
+            if !non_empty.contains(&r) {
+                r = non_empty[0];
+                c = 0;
+            }
+            let pos_r = non_empty.iter().position(|&x| x == r).unwrap_or(0);
+            let row_len = rows_snap[r].len();
+            c = c.min(row_len.saturating_sub(1));
+            if left {
+                if c > 0 {
+                    c -= 1;
+                    self.cmp_mem.cmp_bar_focus = Some((r, c));
+                } else {
+                    self.cmp_mem.cmp_bar_focus = None;
+                    self.focus = Focus::Tabs;
+                }
+            } else if right {
+                if c + 1 < row_len {
+                    self.cmp_mem.cmp_bar_focus = Some((r, c + 1));
+                }
+            } else if home {
+                self.cmp_mem.cmp_bar_focus = Some((r, 0));
+            } else if end {
+                self.cmp_mem.cmp_bar_focus = Some((r, row_len.saturating_sub(1)));
+            } else if up {
+                if pos_r > 0 {
+                    let prev_r = non_empty[pos_r - 1];
+                    let prev_c = c.min(rows_snap[prev_r].len().saturating_sub(1));
+                    self.cmp_mem.cmp_bar_focus = Some((prev_r, prev_c));
+                } else {
+                    self.cmp_mem.cmp_bar_focus = None;
+                    self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Items, true);
+                }
+            } else if down {
+                if pos_r + 1 < non_empty.len() {
+                    let next_r = non_empty[pos_r + 1];
+                    let next_c = c.min(rows_snap[next_r].len().saturating_sub(1));
+                    self.cmp_mem.cmp_bar_focus = Some((next_r, next_c));
+                } else if self.cmp_mem.cmp_matrix_has_rows.get() {
+                    self.cmp_mem.cmp_bar_focus = None;
+                    self.cmp_mem.cmp_enter_matrix = true;
+                }
+            } else if enter_or_space {
+                self.cmp_mem.cmp_bar_activate.set(Some(rows_snap[r][c]));
+            }
+            return;
+        }
+        if up && (self.cmp_mem.cmp_at_top_stop.get() || !self.cmp_mem.cmp_matrix_has_rows.get()) {
+            let last_r = self.cmp_mem.cmp_bar_rows.borrow().iter().rposition(|v| !v.is_empty());
+            if let Some(lr) = last_r {
+                self.cmp_mem.cmp_bar_focus = Some((lr, 0));
+                return;
+            }
         }
         if left {
-            if self.cols.len() < 2 {
+            if self.cols.len() < 2 || !self.cmp_mem.cmp_matrix_has_rows.get() {
                 self.focus = Focus::Tabs;
             } else if let Some(key) = self.cmp_mem.cmp_head.clone() {
-                if self.cmp_mem.matrix_closed.contains(&key) {
+                if !self.prefs.tree_fold_arrows() || self.cmp_mem.matrix_closed.contains(&key) {
                     self.focus = Focus::Tabs;
                 } else {
                     self.cmp_mem.matrix_closed.insert(key);
@@ -1708,8 +1918,18 @@ impl App {
                 let f6 = !sf6 && i.consume_key(egui::Modifiers::NONE, egui::Key::F6);
                 (f6, sf6)
             });
+            let in_cmp_presets = self.mode == Mode::Compare && !self.cmp_mem.compare_records && self.focus == Focus::Items && self.cmp_mem.cmp_bar_focus.is_some();
+            let has_cmp_presets = self.mode == Mode::Compare && !self.cmp_mem.compare_records && self.cmp_mem.cmp_bar_rows.borrow().iter().any(|v| !v.is_empty());
             if f6 {
                 match self.top_bar_focus.map(|t| t.row) {
+                    None if in_cmp_presets => {
+                        self.cmp_mem.cmp_bar_focus = None;
+                        if self.cmp_mem.cmp_matrix_has_rows.get() {
+                            self.cmp_mem.cmp_enter_matrix = true;
+                        } else {
+                            self.focus = Focus::Tabs;
+                        }
+                    }
                     None => self.enter_top_bar(ctx, TopBarRow::Row1, self.focus, false),
                     Some(TopBarRow::Row1) if !self.top_row2_ids.borrow().is_empty() => {
                         if let Some(mut tb) = self.top_bar_focus {
@@ -1719,10 +1939,24 @@ impl App {
                             self.focus_top_bar_slot(ctx);
                         }
                     }
+                    Some(_) if has_cmp_presets => {
+                        self.exit_top_bar(ctx);
+                        self.focus = Focus::Items;
+                        self.cmp_mem.cmp_bar_focus = Some((self.cmp_mem.cmp_presets_row_idx.get(), 0));
+                    }
                     Some(_) => self.exit_top_bar(ctx),
                 }
             } else if sf6 {
                 match self.top_bar_focus.map(|t| t.row) {
+                    None if in_cmp_presets => {
+                        self.cmp_mem.cmp_bar_focus = None;
+                        self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Items, false);
+                    }
+                    None if has_cmp_presets => {
+                        self.release_non_text_focus(ctx);
+                        self.focus = Focus::Items;
+                        self.cmp_mem.cmp_bar_focus = Some((self.cmp_mem.cmp_presets_row_idx.get(), 0));
+                    }
                     None => self.enter_top_bar(ctx, TopBarRow::Row2, self.focus, false),
                     Some(TopBarRow::Row2) if !self.top_row1_ids.borrow().is_empty() => {
                         if let Some(mut tb) = self.top_bar_focus {
@@ -1737,7 +1971,17 @@ impl App {
             }
         }
         // an open menu, dropdown, or context menu takes Esc itself (never also closing Settings or background state)
-        if !self.any_popup_or_menu_open(ctx) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        if !self.any_popup_or_menu_open(ctx)
+            && self.mode == Mode::Edit
+            && self.focus == Focus::Detail
+            && self.detail_nav.detail_editing_widget.get().is_some()
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape) && i.modifiers.is_none())
+        {
+            // Leave Key::Escape in input events for this frame so DragValue/TextEdit cancels uncommitted text cleanly,
+            // while remaining in Focus::Detail (a second Escape returns to Focus::Items).
+            self.detail_nav.detail_editing_widget.set(None);
+            self.release_non_text_focus(ctx);
+        } else if !self.any_popup_or_menu_open(ctx) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             if self.show_settings && self.settings_reset_ask.is_some() {
                 self.settings_reset_ask = None;
             }
@@ -1760,6 +2004,13 @@ impl App {
                 ctx.memory_mut(|m| m.surrender_focus(egui::Id::new(SEARCH_ID)));
                 if self.view == View::Search { self.view = View::Main; }
             }
+            else if self.mode == Mode::Compare && self.focus == Focus::Items && self.cmp_mem.cmp_bar_focus.take().is_some() {
+                if self.cmp_mem.cmp_matrix_has_rows.get() {
+                    self.cmp_mem.cmp_enter_matrix = true;
+                } else {
+                    self.focus = Focus::Tabs;
+                }
+            }
             else if self.mode == Mode::Edit && self.focus == Focus::Detail {
                 if self.detail_nav.detail_pane_sub.get()
                     && matches!(self.detail_nav.detail_sub_kind.get(), DetailSubKind::HybridParams | DetailSubKind::SubChoices | DetailSubKind::Categorized | DetailSubKind::Orientations)
@@ -1770,12 +2021,30 @@ impl App {
                     } else {
                         self.detail_nav.detail_scroll_cursor.set(true);
                     }
+                } else if self.detail_nav.detail_ctx_custom_head.borrow().is_some() {
+                    let fold_id = self.detail_nav.detail_ctx_custom_head.borrow_mut().take().expect("checked is_some");
+                    self.release_non_text_focus(ctx);
+                    self.item = None;
+                    self.item_key = None;
+                    self.item_line = None;
+                    self.item_no_record = None;
+                    self.item_head = Some(fold_id);
+                    self.detail_nav.detail_pane_sub.set(false);
+                    self.detail_nav.detail_cursor.set(None);
+                    self.detail_nav.detail_sub_cursor.set(None);
+                    self.detail_nav.detail_custom_cursor.set(None);
+                    self.detail_nav.detail_prev_widget.set(None);
+                    self.detail_nav.detail_action_focus.set(None);
+                    self.detail_nav.detail_scroll_cursor.set(true);
+                    ctx.request_repaint();
                 } else {
                     self.release_non_text_focus(ctx);
                     self.focus = Focus::Items;
                     self.detail_nav.detail_prev_widget.set(None);
+                    self.detail_nav.detail_custom_cursor.set(None);
                     self.detail_nav.detail_cursor.set(None);
                     self.detail_nav.detail_sub_cursor.set(None);
+                    self.detail_nav.detail_action_focus.set(None);
                     self.detail_nav.detail_pane_sub.set(false);
                 }
             }
@@ -1797,6 +2066,13 @@ impl App {
                 self.focus = Focus::Items;
             }
         }
+        self.detail_nav.detail_editing_widget.set(
+            if self.mode == Mode::Edit && self.focus == Focus::Detail && typing(ctx) {
+                ctx.memory(|m| m.focused())
+            } else {
+                None
+            },
+        );
     }
 
     /// Edit mode: go to the next (`dir` 1) or previous (-1) edited setting of the set being edited, in menu order. Where

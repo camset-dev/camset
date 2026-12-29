@@ -435,6 +435,27 @@ impl App {
             });
         }
 
+        Self::settings_card(ui, "Writing to the camera", |ui| {
+            if ui.checkbox(&mut self.prefs.expert_skip_pre_write_read, "Skip pre-write camera read & backup")
+                .on_hover_text("Open the Write confirmation immediately (~10 s faster) without downloading a pre-write backup from the camera first. Local checks and flagged-value warnings still run, but no pre-write backup is saved for Put the camera back.")
+                .changed()
+            {
+                out.changed = true;
+            }
+            if ui.checkbox(&mut self.prefs.expert_skip_post_write_verify, "Skip post-write verification")
+                .on_hover_text("Finish as soon as the upload completes instead of waiting for the camera to restart and reading settings back to verify every record.")
+                .changed()
+            {
+                out.changed = true;
+            }
+            if ui.checkbox(&mut self.prefs.expert_quiet_link, "Quiet camera status")
+                .on_hover_text("Show camera read/write progress and results in the bottom status bar instead of opening a blocking popup. Click the bottom camera pill anytime for the full report or Retry controls.")
+                .changed()
+            {
+                out.changed = true;
+            }
+        });
+
         self.follow_steps_rule();
         let mut shown = self.link_ui.steps_shown;
         Self::settings_card_folding(ui, "Camera setup checklist", &mut shown, |ui| self.setup_steps_ui(ui));
@@ -1100,41 +1121,143 @@ impl App {
         let cam_label = self.prefs.current_camera()
             .and_then(|i| camera_words(&self.prefs.cameras[i].name, Some(&self.defs.model_words(&self.prefs.cameras[i].model))))
             .unwrap_or_else(|| "the selected camera".to_string());
+        let actions_spec = [
+            (1u8, "Select camera only", format!("Keep File A open so you can inspect it or write it to {cam_label}.")),
+            (2u8, "Compare with camera", format!("Read {cam_label} into File B and open Compare side by side.")),
+            (3u8, "Read camera into File A", format!("Replace File A with {cam_label}'s current live settings.")),
+        ];
+        let card_ids: [egui::Id; 3] = [
+            egui::Id::new("connect_read_card_1"),
+            egui::Id::new("connect_read_card_2"),
+            egui::Id::new("connect_read_card_3"),
+        ];
+        let cancel_key = egui::Id::new("connect_read_cancel_widget");
+        let sel_key = egui::Id::new("connect_read_sel_idx");
+        let cancel_id = ctx.data(|d| d.get_temp::<egui::Id>(cancel_key)).unwrap_or(cancel_key);
+        const LOCK_ARROWS_ESC: egui::EventFilter = egui::EventFilter {
+            tab: false,
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            escape: true,
+        };
+        let (up, down) = ctx.input_mut(|i| {
+            let u = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
+            let d = i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
+            (u, d)
+        });
+        let mut sel_idx = ctx.data(|d| d.get_temp::<usize>(sel_key)).unwrap_or(0).min(3);
+        if up || down {
+            sel_idx = if down { (sel_idx + 1).min(3) } else { sel_idx.saturating_sub(1) };
+            ctx.data_mut(|d| d.insert_temp(sel_key, sel_idx));
+            ctx.memory_mut(|m| {
+                if let Some(f) = m.focused() {
+                    m.surrender_focus(f);
+                }
+            });
+            ctx.request_repaint();
+        }
         egui::Window::new("File already open")
             .collapsible(false)
             .resizable(false)
-            .default_width(520.0)
+            .default_width(480.0)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                modal_window_scope(ui, "connect_read_ask", None, |ui| {
-                ui.add(egui::Label::new(format!("{name} is open as File A. What would you like to do with {cam_label}?")).wrap());
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button("Select camera only (keep file open)")
-                        .on_hover_text("Keep File A open so you can inspect it or write it to the camera with Write…")
-                        .clicked()
-                    {
-                        choice = Some(1);
+                modal_window_scope(ui, "connect_read_ask", Some(card_ids[0]), |ui| {
+                    let tab_pressed = ui.input(|i| i.key_pressed(egui::Key::Tab));
+                    if !up && !down && !tab_pressed && !ui.is_sizing_pass() {
+                        let stops = [card_ids[0], card_ids[1], card_ids[2], cancel_id];
+                        if let Some(pos) = ui.memory(|m| m.focused()).and_then(|f| stops.iter().position(|id| *id == f)) {
+                            if pos != sel_idx {
+                                sel_idx = pos;
+                                ui.ctx().data_mut(|d| d.insert_temp(sel_key, sel_idx));
+                            }
+                        }
                     }
-                    if ui.button("Compare with camera (open as File B)")
-                        .on_hover_text("Read the camera's live settings into File B beside File A in Compare")
-                        .clicked()
-                    {
-                        choice = Some(2);
+                    ui.set_min_width(440.0);
+                    ui.add(egui::Label::new(RichText::new(format!("{name} is open as File A.")).strong()).wrap());
+                    ui.add(egui::Label::new(RichText::new(format!("Choose how to proceed with {cam_label}:")).color(tone::weak(ui.visuals()))).wrap());
+                    ui.add_space(10.0);
+                    let v = ui.visuals().clone();
+                    for (idx, (code, title, desc)) in actions_spec.iter().enumerate() {
+                        let id = card_ids[idx];
+                        let w = ui.available_width().max(260.0);
+                        let is_foc = sel_idx == idx;
+                        let bg = if is_foc { tone::raised(&v) } else { tone::boxed(&v) };
+                        let frame_resp = egui::Frame::new()
+                            .fill(bg)
+                            .stroke(v.widgets.noninteractive.bg_stroke)
+                            .corner_radius(4.0)
+                            .inner_margin(egui::Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.set_min_width(w - 26.0);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    ui.label(RichText::new(*title).strong());
+                                    ui.add(egui::Label::new(RichText::new(desc.as_str()).small().color(tone::weak(&v))).wrap());
+                                });
+                            });
+                        let resp = ui.interact(frame_resp.response.rect, id, egui::Sense::click().union(egui::Sense::focusable_noninteractive()))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        let resp = named(resp, &format!("{title}: {desc}"));
+                        if resp.hovered() && !is_foc {
+                            ui.painter().rect_stroke(frame_resp.response.rect, 4.0, v.widgets.hovered.bg_stroke, egui::StrokeKind::Inside);
+                        }
+                        if is_foc {
+                            crate::window::widgets::paint_focus_ring_rect(ui, frame_resp.response.rect);
+                        }
+                        let kbd_act = is_foc && ui.input_mut(|i| {
+                            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                                || i.consume_key(egui::Modifiers::NONE, egui::Key::Space)
+                        });
+                        if resp.clicked() || kbd_act {
+                            choice = Some(*code);
+                        }
+                        if idx + 1 < actions_spec.len() {
+                            ui.add_space(6.0);
+                        }
                     }
-                    if ui.button("Read camera (replace File A)")
-                        .on_hover_text("Download the camera's live settings into File A (asks first if File A has unsaved edits)")
-                        .clicked()
-                    {
-                        choice = Some(3);
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(4.0);
+                    let mut cancel_btn_id = cancel_id;
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let cancel_btn = ui.add(egui::Button::new("Cancel").min_size(egui::vec2(84.0, 26.0)));
+                        cancel_btn_id = cancel_btn.id;
+                        ui.ctx().data_mut(|d| d.insert_temp(cancel_key, cancel_btn.id));
+                        let cancel_foc = sel_idx == 3;
+                        if cancel_foc {
+                            crate::window::widgets::paint_focus_ring(ui, &cancel_btn);
+                        }
+                        let cancel_kbd = cancel_foc && ui.input_mut(|i| {
+                            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                                || i.consume_key(egui::Modifiers::NONE, egui::Key::Space)
+                        });
+                        if cancel_btn.clicked() || cancel_kbd {
+                            choice = Some(0);
+                        }
+                    });
+                    if !up && !down && !ui.is_sizing_pass() {
+                        let stops = [card_ids[0], card_ids[1], card_ids[2], cancel_btn_id];
+                        if tab_pressed {
+                            if let Some(pos) = ui.memory(|m| m.focused()).and_then(|f| stops.iter().position(|id| *id == f)) {
+                                sel_idx = pos;
+                                ui.ctx().data_mut(|d| d.insert_temp(sel_key, sel_idx));
+                            }
+                            ui.ctx().request_repaint();
+                        } else {
+                            let target_id = stops[sel_idx];
+                            ui.memory_mut(|m| {
+                                if !m.has_focus(target_id) {
+                                    m.request_focus(target_id);
+                                }
+                                m.set_focus_lock_filter(target_id, LOCK_ARROWS_ESC);
+                            });
+                        }
                     }
-                    if ui.button("Cancel").clicked() {
-                        choice = Some(0);
-                    }
-                });
                 });
             });
         if let Some(c) = choice {
+            ctx.data_mut(|d| d.remove_temp::<usize>(sel_key));
             clear_modal_open_marker(ctx, "connect_read_ask");
             self.link_ui.connect_read_ask = false;
             match c {

@@ -2426,13 +2426,14 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const app = document.getElementById("app");
             const side = document.getElementById("side");
             const central = document.getElementById("central");
-            const colBtn = side.querySelector(".rail-collapse");
+            let colBtn = side.querySelector(".rail-collapse");
             const vw = window.innerWidth;
             const autoCompact = vw < 1440;
             const initCompact = app.classList.contains("rail-compact");
             const initW = side.getBoundingClientRect().width;
-            const initState = colBtn?.dataset.state || "";
-            const hasSvg = Boolean(colBtn?.querySelector("svg.rail-ico"));
+            let initState = colBtn?.dataset.state || "";
+            let hasSvg = Boolean(colBtn?.querySelector("svg.rail-ico"));
+            const initMode = typeof webRailEffectiveMode === "function" ? webRailEffectiveMode() : "";
             const tabBtn = side.querySelector('[data-ctl="tab:Shooting"]');
             const iconKind = tabBtn?.getAttribute("data-icon") || "";
             const svgRect = tabBtn?.querySelector("svg.rail-svg")?.getBoundingClientRect();
@@ -2446,9 +2447,14 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             let autoKbdFlyout = false, autoHoverFlyout = false, autoFlyShift = 999, autoHoverShift = 999, autoIconDx = 999, autoIconDy = 999;
             let autoBothOpen = false, autoSideBySideOk = false, autoHoverKeepBoth = false, autoHoverLeaveClosed = false;
             if (initCompact) {
-              // 1. PinnedCollapsed (default < 1440px): never widens on keyboard focus or hover.
+              // 1. PinnedCollapsed (switch explicitly since default < 1440px is AutoExpand): never widens on keyboard focus or hover.
               const cLeftBefore = central.getBoundingClientRect().left;
               const colSvgBefore = side.querySelector('[data-ctl="tab:Shooting"] svg.rail-svg')?.getBoundingClientRect();
+              webSetRailMode("collapsed");
+              await new Promise((r) => requestAnimationFrame(r));
+              colBtn = side.querySelector(".rail-collapse");
+              initState = colBtn?.dataset.state || "";
+              hasSvg = Boolean(colBtn?.querySelector("svg.rail-ico"));
               webRailSetKbdOpen(true);
               await new Promise((r) => requestAnimationFrame(r));
               colKbdFlyout = app.classList.contains("rail-flyout-open");
@@ -2524,7 +2530,7 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const h1Rect = side.querySelector("h1.menu-title")?.getBoundingClientRect();
             const pinTopRight = Boolean(pinRect && pinRect.right >= sideRect.right - 24 && (!h1Rect || Math.abs(pinRect.top - h1Rect.top) <= 6));
             return {
-              autoCompact, initCompact, initW, initState, hasSvg, iconKind, compactSvgVisible, compactTileTinted,
+              autoCompact, initCompact, initMode, initW, initState, hasSvg, iconKind, compactSvgVisible, compactTileTinted,
               compactCrumbShown, expandedCrumbHidden, expandedSvgVisible, expandedIconTinted, expandedGroupBadgeTinted, cleanText,
               colKbdFlyout, colHoverFlyout, autoKbdFlyout, autoHoverFlyout, autoFlyShift, autoHoverShift, autoIconDx, autoIconDy,
               autoBothOpen, autoSideBySideOk, autoHoverKeepBoth, autoHoverLeaveClosed,
@@ -2535,6 +2541,7 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
           assert.equal(railCheck.iconKind, "camera-still", `${vpName}: Shooting tab missing data-icon="camera-still"`);
           assert.ok(railCheck.cleanText.startsWith("Shooting"), `${vpName}: tab textContent polluted by icon: ${railCheck.cleanText}`);
           if (railCheck.autoCompact) {
+            assert.equal(railCheck.initMode, "auto", `${vpName}: default rail mode below 1440px must be AutoExpand ("auto")`);
             assert.equal(railCheck.initCompact, true, `${vpName}: expected compact rail below 1440px`);
             assert.ok(railCheck.initW >= 44 && railCheck.initW <= 60, `${vpName}: expected ~52px compact rail, got ${railCheck.initW}`);
             assert.equal(railCheck.initState, "closed", `${vpName}: collapsed icon should have data-state=closed`);
@@ -3981,6 +3988,108 @@ test("workstream 4: custom panels, AF split, responsive push rails, top-row rovi
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         const menuClosed = !document.querySelector(".cmp-menu");
 
+        // 5. Right-pane (#detail) keyboard entry, traversal & exit across Image Quality Settings,
+        //    [role="toolbar"] (Fn Menu / Custom Key), and Interval Shoot Func. number inputs.
+        const detailChecks = { iqEntered: false, iqMoved: false, iqEscReturned: false, fnToolbarDownOk: false, fnCol0LeftOk: false, ivNumHNavOk: false };
+        const shootingTab = [...document.querySelectorAll('#side .mi button[data-ctl^="tab:"]')].find((b) => /shooting/i.test(b.getAttribute("data-ctl") || ""));
+        if (shootingTab) {
+          shootingTab.click();
+          await waitIdle();
+          const iqGrp = [...document.querySelectorAll("#groups .gi button")].find((b) => /image quality/i.test(b.getAttribute("data-group") || b.textContent || ""));
+          if (iqGrp) {
+            iqGrp.click();
+            await waitIdle();
+            const iqRow = [...document.querySelectorAll("#central .grid > .row")].find((r) => (r.textContent || "").includes("Image Quality Settings"));
+            if (iqRow) {
+              focusWebRow(iqRow);
+              await waitIdle();
+              key(iqRow, "ArrowRight");
+              await waitIdle();
+              const detEl = document.getElementById("detail");
+              const a1 = document.activeElement;
+              detailChecks.iqEntered = !!(detEl && detEl.contains(a1) && !a1.classList.contains("help-tab"));
+              key(a1 || detEl, "ArrowDown");
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const a2 = document.activeElement;
+              detailChecks.iqMoved = !!(detEl && detEl.contains(a2) && a2 !== a1);
+              key(a2 || detEl, "Escape");
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+              detailChecks.iqEscReturned = !!(document.getElementById("central")?.contains(document.activeElement));
+            }
+          }
+          // Interval Shoot Func. horizontal ArrowRight/ArrowLeft across <input type="number"> inside [data-nav-stop].
+          const driveGrp = [...document.querySelectorAll("#groups .gi button")].find((b) => /drive|shutter|release|shooting mode/i.test(b.getAttribute("data-group") || b.textContent || ""));
+          if (driveGrp) {
+            driveGrp.click();
+            await waitIdle();
+            const ivRow = [...document.querySelectorAll("#central .grid > .row")].find((r) => (r.textContent || "").includes("Interval Shoot Func."));
+            if (ivRow) {
+              focusWebRow(ivRow);
+              await waitIdle();
+              key(ivRow, "ArrowRight");
+              await waitIdle();
+              const detEl = document.getElementById("detail");
+              const ivStop = [...(detEl?.querySelectorAll(".d-custom-panel [data-nav-stop]") || [])].find((st) => st.querySelectorAll('input[type="number"]:not(:disabled), button:not(:disabled)').length >= 2);
+              if (ivStop) {
+                focusWebRow(ivStop);
+                key(ivStop, "ArrowRight");
+                await new Promise((r) => requestAnimationFrame(r));
+                const c1 = document.activeElement;
+                key(c1, "ArrowRight");
+                await new Promise((r) => requestAnimationFrame(r));
+                const c2 = document.activeElement;
+                key(c2, "ArrowLeft");
+                await new Promise((r) => requestAnimationFrame(r));
+                const cBack = document.activeElement;
+                detailChecks.ivNumHNavOk = !!(c1 && c2 && c2 !== c1 && ivStop.contains(c2) && cBack === c1);
+                key(cBack, "Escape");
+              } else {
+                detailChecks.ivNumHNavOk = true;
+              }
+            } else {
+              detailChecks.ivNumHNavOk = true;
+            }
+          }
+        }
+        const setupTab = [...document.querySelectorAll('#side .mi button[data-ctl^="tab:"]')].find((b) => /setup/i.test(b.getAttribute("data-ctl") || ""));
+        if (setupTab) {
+          setupTab.click();
+          await waitIdle();
+          const grpBtns = [...document.querySelectorAll("#groups .gi button")];
+          const preferred = grpBtns.find((b) => /^(fn menu|operation customize)$/i.test((b.getAttribute("data-group") || b.textContent || "").trim()));
+          const orderedGrps = preferred ? [preferred, ...grpBtns.filter((b) => b !== preferred)] : grpBtns;
+          for (const gBtn of orderedGrps) {
+            gBtn.click();
+            await waitIdle();
+            const fnRow = [...document.querySelectorAll("#central .grid > .row")].find((r) => (r.textContent || "").includes("Fn Menu Settings"));
+            if (!fnRow) continue;
+            focusWebRow(fnRow);
+            await waitIdle();
+            key(fnRow, "ArrowRight");
+            await waitIdle();
+            const detEl = document.getElementById("detail");
+            const tbBtn = detEl && detEl.querySelector('[role="toolbar"] button.sel[tabindex="0"]');
+            if (tbBtn) {
+              tbBtn.focus();
+              key(tbBtn, "ArrowDown");
+              await new Promise((r) => requestAnimationFrame(r));
+              detailChecks.fnToolbarDownOk = !!(document.activeElement && document.activeElement !== tbBtn && detEl.contains(document.activeElement));
+            } else {
+              detailChecks.fnToolbarDownOk = true;
+            }
+            const col0Tile = detEl && detEl.querySelector('button.fn-tile[data-slot="0"]');
+            if (col0Tile) {
+              col0Tile.focus();
+              key(col0Tile, "ArrowLeft");
+              await new Promise((r) => requestAnimationFrame(r));
+              detailChecks.fnCol0LeftOk = !!(document.getElementById("central")?.contains(document.activeElement));
+            } else {
+              detailChecks.fnCol0LeftOk = true;
+            }
+            break;
+          }
+        }
+
         const cmpModeBtn = document.getElementById("b-compare");
         let cmpPickCheck = { skipped: true };
         if (cmpModeBtn) {
@@ -4007,6 +4116,7 @@ test("workstream 4: custom panels, AF split, responsive push rails, top-row rovi
           push: { grpRight: grpRect.right, cenLeft: cenRect.left, pushOk },
           topNav,
           fileMenu: { menuFocused, menuFocusBg, menuWarm, menuClosed, hasFocus: document.hasFocus(), activeTag: document.activeElement?.tagName },
+          detailChecks,
           cmpPickCheck,
         };
       })()`);
@@ -4038,6 +4148,12 @@ test("workstream 4: custom panels, AF split, responsive push rails, top-row rovi
       assert.equal(res.fileMenu.menuFocused, true, "Clicking File menu must immediately focus menu item");
       assert.equal(res.fileMenu.menuWarm, true, `Focused File menu item must be Sony orange, got ${res.fileMenu.menuFocusBg}`);
       assert.equal(res.fileMenu.menuClosed, true, "Escape must close File menu");
+      assert.equal(res.detailChecks.iqEntered, true, `ArrowRight on Image Quality Settings must focus inside #detail: ${JSON.stringify(res.detailChecks)}`);
+      assert.equal(res.detailChecks.iqMoved, true, `ArrowDown inside Image Quality Settings #detail must advance focus: ${JSON.stringify(res.detailChecks)}`);
+      assert.equal(res.detailChecks.iqEscReturned, true, `Escape inside Image Quality Settings #detail must return to #central: ${JSON.stringify(res.detailChecks)}`);
+      assert.equal(res.detailChecks.fnToolbarDownOk, true, `ArrowDown from [role="toolbar"] inside #detail Fn Menu must move into grid: ${JSON.stringify(res.detailChecks)}`);
+      assert.equal(res.detailChecks.fnCol0LeftOk, true, `ArrowLeft from col-0 Fn tile inside #detail must return to #central: ${JSON.stringify(res.detailChecks)}`);
+      assert.equal(res.detailChecks.ivNumHNavOk, true, `ArrowRight/ArrowLeft must navigate inline controls in Interval Shoot Func.: ${JSON.stringify(res.detailChecks)}`);
       if (!res.cmpPickCheck.skipped) {
         assert.equal(res.cmpPickCheck.pFocused, true, "Clicking Compare cell must immediately focus .cmp-picker");
         assert.equal(res.cmpPickCheck.pClosed, true, "Escape must close .cmp-picker");

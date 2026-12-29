@@ -197,9 +197,12 @@ impl App {
                                 } else if edited {
                                     txt = txt.color(tone::edit(ui.visuals())).strong();
                                 }
-                                if ui.selectable_label(selected, txt).clicked() {
+                                let in_detail_ext = tab.starts_with("__detail");
+                                let er = ui.selectable_label(selected, txt);
+                                crate::window::widgets::record_detail_custom_widget(ui, in_detail_ext, &er);
+                                if er.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail_ext, er.id) {
                                     *pick_item = Some((s.name.clone(), s.key.clone()));
-                                    if !tab.starts_with("__detail") {
+                                    if !in_detail_ext {
                                         self.focus = Focus::Items;
                                     }
                                 }
@@ -281,7 +284,7 @@ impl App {
                                     r.scroll_to_me(None);
                                 }
                             }
-                            if r.clicked() {
+                            if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
                                 active_idx = gi;
                                 ui.ctx().data_mut(|d| d.insert_temp(tab_state_id, active_idx));
                                 if !in_detail {
@@ -395,6 +398,7 @@ impl App {
                                             resp.scroll_to_me(None);
                                         }
                                         let activated = resp.clicked()
+                                            || crate::window::widgets::take_detail_custom_activate(ui, in_detail, resp.id)
                                             || (resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)));
                                         if activated {
                                             *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
@@ -488,7 +492,7 @@ impl App {
                                     ui.selectable_label(selected, vt).on_hover_text(format!("{}\nCurrent: {val_str}\nClick to choose function", s.name))
                                 }).inner;
                                 crate::window::widgets::record_detail_custom_widget(ui, in_detail, &resp);
-                                if resp.clicked() {
+                                if resp.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, resp.id) {
                                     *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
                                     if !in_detail {
                                         self.focus = Focus::Items;
@@ -575,7 +579,10 @@ impl App {
                             if sep_sel && ctx.moved {
                                 resp.scroll_to_me(None);
                             }
-                            if resp.changed() {
+                            if resp.changed() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, resp.id) {
+                                if !resp.changed() {
+                                    chk = !chk;
+                                }
                                 ctx.actions.push(Action::Set(self.target, s.slot(), if chk { on_v } else { off_v }));
                                 *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
                             }
@@ -634,7 +641,7 @@ impl App {
                                 ui.selectable_label(selected, vt).on_hover_text(hover)
                             }).inner;
                             crate::window::widgets::record_detail_custom_widget(ui, in_detail, &resp);
-                            if resp.clicked() {
+                            if resp.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, resp.id) {
                                 *pick_item = Some((s.name.clone(), s.key.clone()));
                                 if !in_detail {
                                     app.focus = Focus::Items;
@@ -726,7 +733,7 @@ impl App {
                                 r_all.scroll_to_me(None);
                             }
                         }
-                        if r_all.clicked() {
+                        if r_all.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r_all.id) {
                             active_surf = None;
                             ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
                             if !in_detail {
@@ -744,7 +751,7 @@ impl App {
                                     r.scroll_to_me(None);
                                 }
                             }
-                            if r.clicked() {
+                            if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
                                 active_surf = Some(sf);
                                 ui.ctx().data_mut(|d| d.insert_temp(surf_id, active_surf));
                                 if !in_detail {
@@ -795,7 +802,11 @@ impl App {
                                     .on_hover_text(&val_str)
                             }).inner;
                             crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r2);
-                            if r1.clicked() || r2.clicked() {
+                            if r1.clicked()
+                                || r2.clicked()
+                                || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r1.id)
+                                || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r2.id)
+                            {
                                 *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
                                 if !in_detail {
                                     self.focus = Focus::Items;

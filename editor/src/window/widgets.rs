@@ -537,34 +537,172 @@ pub(crate) fn focused_context_menu(
     })
 }
 
+/// Interaction model for a widget registered inside a right-pane `CustomPanel`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DetailCustomWidgetKind {
+    /// Standard interactive control (`ComboBox`, `Button`, `Checkbox`, `SelectableLabel`):
+    /// receives `egui` focus so `Enter`/`Space` natively clicks/opens/toggles it.
+    FocusDirect,
+    /// `DragValue` or `TextEdit`: highlighted by the custom cursor without stealing `egui` focus
+    /// during arrow traversal (preventing `typing(ctx)` traps); `Enter`/`Space` enters edit mode.
+    EditOnActivate,
+}
+
+/// Entry tracked inside `camset_detail_custom_widgets` for deterministic row-grouped 2D navigation.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DetailCustomWidget {
+    pub(crate) id: egui::Id,
+    pub(crate) rect: egui::Rect,
+    pub(crate) kind: DetailCustomWidgetKind,
+    pub(crate) is_combo: bool,
+}
+
+const DETAIL_CUSTOM_WIDGETS_KEY: &str = "camset_detail_custom_widgets";
+const DETAIL_CUSTOM_ACTIVATE_KEY: &str = "camset_detail_custom_activate_id";
+
 /// Clear the list of interactive widgets rendered inside a right-pane `CustomPanel` for the current frame.
 pub(crate) fn clear_detail_custom_widgets(ctx: &egui::Context) {
     ctx.data_mut(|d| {
-        d.insert_temp::<Vec<(egui::Id, egui::Rect)>>(egui::Id::new("camset_detail_custom_widgets"), Vec::new());
+        d.insert_temp::<Vec<DetailCustomWidget>>(egui::Id::new(DETAIL_CUSTOM_WIDGETS_KEY), Vec::new());
     });
 }
 
-/// Record an enabled interactive widget rendered inside a right-pane `CustomPanel` for edge-exit and initial focus.
-pub(crate) fn record_detail_custom_widget(ui: &egui::Ui, in_detail: bool, resp: &egui::Response) {
+fn push_detail_custom_widget(
+    ui: &egui::Ui,
+    in_detail: bool,
+    resp: &egui::Response,
+    kind: DetailCustomWidgetKind,
+    is_combo: bool,
+) {
     if !in_detail || !resp.enabled() {
         return;
     }
     ui.ctx().data_mut(|d| {
-        let key = egui::Id::new("camset_detail_custom_widgets");
-        let mut list = d.get_temp::<Vec<(egui::Id, egui::Rect)>>(key).unwrap_or_default();
-        list.push((resp.id, resp.rect));
+        let key = egui::Id::new(DETAIL_CUSTOM_WIDGETS_KEY);
+        let mut list = d.get_temp::<Vec<DetailCustomWidget>>(key).unwrap_or_default();
+        list.push(DetailCustomWidget { id: resp.id, rect: resp.rect, kind, is_combo });
         d.insert_temp(key, list);
     });
 }
 
-/// Paint a crisp focus outline around a widget that currently holds egui focus.
-pub(crate) fn paint_focus_ring(ui: &egui::Ui, resp: &egui::Response) {
+/// Record an enabled standard interactive widget (`Button`, `Checkbox`, `SelectableLabel`) inside a right-pane `CustomPanel`.
+pub(crate) fn record_detail_custom_widget(ui: &egui::Ui, in_detail: bool, resp: &egui::Response) {
+    push_detail_custom_widget(ui, in_detail, resp, DetailCustomWidgetKind::FocusDirect, false);
+}
+
+/// Record an enabled `ComboBox` inside a right-pane `CustomPanel` so `Enter`/`Space` opens its popup immediately.
+pub(crate) fn record_detail_custom_combo(ui: &egui::Ui, in_detail: bool, resp: &egui::Response) {
+    push_detail_custom_widget(ui, in_detail, resp, DetailCustomWidgetKind::FocusDirect, true);
+}
+
+/// Record an enabled `DragValue` or `TextEdit` inside a right-pane `CustomPanel` without auto-focusing it on arrow traversal.
+pub(crate) fn record_detail_custom_edit(ui: &egui::Ui, in_detail: bool, resp: &egui::Response) {
+    push_detail_custom_widget(ui, in_detail, resp, DetailCustomWidgetKind::EditOnActivate, false);
+}
+
+/// Retrieve the widgets recorded during the last right-pane `CustomPanel` render pass.
+pub(crate) fn detail_custom_widgets(ctx: &egui::Context) -> Vec<DetailCustomWidget> {
+    ctx.data(|d| d.get_temp::<Vec<DetailCustomWidget>>(egui::Id::new(DETAIL_CUSTOM_WIDGETS_KEY))).unwrap_or_default()
+}
+
+/// Store a one-shot activation request for a `CustomPanel` widget (when `Enter`/`Space` fired before `egui` focus settled).
+pub(crate) fn set_detail_custom_activate(ctx: &egui::Context, id: Option<egui::Id>) {
+    ctx.data_mut(|d| {
+        let key = egui::Id::new(DETAIL_CUSTOM_ACTIVATE_KEY);
+        d.insert_temp::<Option<egui::Id>>(key, id);
+    });
+}
+
+/// Peek the pending one-shot activation ID inside a right-pane `CustomPanel`.
+pub(crate) fn peek_detail_custom_activate(ctx: &egui::Context) -> Option<egui::Id> {
+    ctx.data(|d| d.get_temp::<Option<egui::Id>>(egui::Id::new(DETAIL_CUSTOM_ACTIVATE_KEY))).flatten()
+}
+
+/// Consume the pending one-shot activation request if it matches `id`.
+pub(crate) fn take_detail_custom_activate(ui: &egui::Ui, in_detail: bool, id: egui::Id) -> bool {
+    if !in_detail {
+        return false;
+    }
+    let key = egui::Id::new(DETAIL_CUSTOM_ACTIVATE_KEY);
+    ui.ctx().data_mut(|d| {
+        if d.get_temp::<Option<egui::Id>>(key).flatten() == Some(id) {
+            d.insert_temp::<Option<egui::Id>>(key, None);
+            true
+        } else {
+            false
+        }
+    })
+}
+
+/// Group `CustomPanel` widgets into visual rows sorted top-to-bottom, left-to-right.
+/// Only filters horizontally by `panel_rect` so offscreen scrolled widgets below the fold remain reachable via `ArrowDown`.
+pub(crate) fn group_detail_custom_rows(
+    widgets: &[DetailCustomWidget],
+    panel_rect: Option<egui::Rect>,
+) -> Vec<Vec<DetailCustomWidget>> {
+    let mut dedup: Vec<DetailCustomWidget> = Vec::with_capacity(widgets.len());
+    for &w in widgets {
+        if !(w.rect.width() > 1.0 && w.rect.height() > 2.0) {
+            continue;
+        }
+        if panel_rect.is_some_and(|pr| w.rect.right() <= pr.left() + 1.0 || w.rect.left() >= pr.right() - 1.0) {
+            continue;
+        }
+        if let Some(pos) = dedup.iter().position(|existing| existing.id == w.id) {
+            dedup[pos] = w;
+        } else {
+            dedup.push(w);
+        }
+    }
+    let mut indexed: Vec<(usize, DetailCustomWidget)> = dedup.into_iter().enumerate().collect();
+    indexed.sort_by(|(ia, a), (ib, b)| {
+        a.rect.center().y.total_cmp(&b.rect.center().y).then_with(|| ia.cmp(ib))
+    });
+    let mut rows: Vec<(f32, f32, Vec<DetailCustomWidget>)> = Vec::new();
+    for (_, w) in indexed {
+        let cy = w.rect.center().y;
+        let placed = if let Some((row_top, row_bot, items)) = rows.last_mut() {
+            let row_h = (*row_bot - *row_top).max(1.0);
+            let row_mid = 0.5 * (*row_top + *row_bot);
+            let overlap = w.rect.bottom().min(*row_bot) - w.rect.top().max(*row_top);
+            let min_h = w.rect.height().min(row_h);
+            let same_row = overlap >= 0.4 * min_h || (cy - row_mid).abs() <= 0.45 * row_h.max(w.rect.height()).max(14.0);
+            if same_row {
+                *row_top = row_top.min(w.rect.top());
+                *row_bot = row_bot.max(w.rect.bottom());
+                items.push(w);
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if !placed {
+            rows.push((w.rect.top(), w.rect.bottom(), vec![w]));
+        }
+    }
+    rows.into_iter()
+        .map(|(_, _, mut items)| {
+            items.sort_by(|a, b| a.rect.left().total_cmp(&b.rect.left()).then_with(|| a.rect.center().x.total_cmp(&b.rect.center().x)));
+            items
+        })
+        .collect()
+}
+
+/// Paint a crisp focus outline around `rect`.
+pub(crate) fn paint_focus_ring_rect(ui: &egui::Ui, rect: egui::Rect) {
     ui.painter().rect_stroke(
-        resp.rect,
+        rect,
         2.0_f32,
         egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())),
         egui::StrokeKind::Inside,
     );
+}
+
+/// Paint a crisp focus outline around a widget that currently holds egui focus.
+pub(crate) fn paint_focus_ring(ui: &egui::Ui, resp: &egui::Response) {
+    paint_focus_ring_rect(ui, resp.rect);
 }
 
 /// Modal window lifecycle helper: traps `Tab` / `Arrow` focus on the window's layer, focuses
@@ -585,7 +723,7 @@ pub(crate) fn modal_window_scope<R>(
     if default_focus_id.is_none() && (focused_now.is_none() || focused_now == Some(seed_id)) {
         let _ = ui.interact(top_rect, seed_id, egui::Sense::focusable_noninteractive());
     }
-    if !is_init {
+    if !is_init && !ui.is_sizing_pass() {
         ui.ctx().data_mut(|d| d.insert_temp(state_id, true));
         if let Some(fid) = default_focus_id {
             ui.ctx().memory_mut(|m| m.request_focus(fid));

@@ -879,12 +879,13 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
     <select id="pv-highlight" aria-label="Highlight color" title="Highlight color"><option value="orange">Orange</option><option value="theme">Theme</option><option value="custom">Custom</option></select>
     <input id="pv-hi-color" type="color" value="#f2762e" aria-label="Custom highlight color" title="Custom highlight color" hidden>
     <select id="pv-density" aria-label="Row density" title="Row density"><option value="std">Standard</option><option value="compact">Compact</option></select>
-    <button class="button" id="pv-zoom-dec" type="button" title="Smaller text (Cmd/Ctrl -)" aria-label="Smaller text">−</button>
+    <select id="pv-fold-arrows" aria-label="Collapsible row arrow keys" title="Left/Right arrow behavior on collapsible rows"><option value="camera">Arrows: Sony</option><option value="tree">Arrows: Tree</option></select>
+    <button class="button" id="pv-zoom-dec" type="button" title="Smaller text (Cmd/Ctrl −)" aria-label="Smaller text">−</button>
     <span class="key" id="pv-zoom-pct">100%</span>
     <button class="button" id="pv-zoom-inc" type="button" title="Larger text (Cmd/Ctrl +)" aria-label="Larger text">+</button>
   </div>
   <div class="find">
-    <input id="q" type="search" placeholder="Search every setting, group or value" aria-label="Search" autocomplete="off">
+    <input id="q" type="search" placeholder="Search settings…" title="Search settings, menu groups, or option values" aria-label="Search" autocomplete="off">
     <span class="pv-scope" role="group" aria-label="Search scope"><button class="button" id="q-scope-all" type="button" aria-pressed="true" title="Search across all tabs">All tabs</button><button class="button" id="q-scope-this" type="button" aria-pressed="false" title="Search within the current tab only">This tab</button></span>
     <div class="chips" id="chips" role="group" aria-label="Show"></div>
   </div>
@@ -922,7 +923,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
 <div class="box" id="box" role="dialog" aria-modal="true" aria-label="Frame">
   <img id="big" alt="" tabindex="-1">
   <div class="cap" id="cap"></div>
-  <div class="bar2"><button id="prev">← Prev</button><a id="file-link" target="_blank" rel="noopener">Open file</a><button id="next">Next →</button><button id="close">Close</button></div>
+  <div class="bar2"><button id="prev" title="Previous image (←)">← Prev</button><a id="file-link" target="_blank" rel="noopener">Open file</a><button id="next" title="Next image (→)">Next →</button><button id="close" title="Close viewer (Esc)">Close</button></div>
 </div>
 <script type="module">
 "use strict";
@@ -2100,13 +2101,13 @@ const pvOnTopKey = (e) => {
 function pvTabsEffectiveMode() {
   const vw = typeof window !== "undefined" ? window.innerWidth : 1480;
   if (vw < 760) return "open";
-  return pvTabsModePref || (vw < TABS_RAIL_BREAKPOINT ? "collapsed" : "open");
+  return pvTabsModePref || (vw < TABS_RAIL_BREAKPOINT ? "auto" : "open");
 }
 
 function pvGroupsEffectiveMode() {
   const vw = typeof window !== "undefined" ? window.innerWidth : 1480;
   if (vw < 760) return "open";
-  return pvGroupsModePref || (vw < GROUPS_RAIL_BREAKPOINT ? "collapsed" : "open");
+  return pvGroupsModePref || (vw < GROUPS_RAIL_BREAKPOINT ? "auto" : "open");
 }
 
 function pvTabsBaseCompact() {
@@ -2338,8 +2339,9 @@ function pvRailApply() {
       colBtn.title = `Expand & pin ${colName} pane open (${sc})`;
     }
   };
-  syncHdr("Tabs", tMode, tabsFlyout, $("rail-collapse"), $("rail-pin"), "Cmd/Ctrl+\\");
-  syncHdr("Groups", gMode, groupsFlyout, $("grp-rail-collapse"), $("grp-rail-pin"), "Cmd/Ctrl+Shift+\\");
+  const pvMod = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "") ? "⌘" : "Ctrl+";
+  syncHdr("Tabs", tMode, tabsFlyout, $("rail-collapse"), $("rail-pin"), `${pvMod}\\`);
+  syncHdr("Groups", gMode, groupsFlyout, $("grp-rail-collapse"), $("grp-rail-pin"), `${pvMod === "⌘" ? "⇧⌘" : "Ctrl+Shift+"}\\`);
 }
 
 function pvToggleTabsRail() {
@@ -2629,7 +2631,12 @@ function initPvRail() {
     show("detail");
     setPvPaneFocus("detail");
     const dbody = $("dbody");
-    const target = (dbody && [...dbody.querySelectorAll(".opts li.on, .opts li.has, button:not(:disabled), a[href], [tabindex='0']")].find(isVisibleDetailEl)) || $("detail");
+    const target = (dbody && (
+      [...dbody.querySelectorAll(".opts li.on, .opts li.has")].find(isVisibleDetailEl)
+      || [...dbody.querySelectorAll(".reclist button:not(:disabled)")].find(isVisibleDetailEl)
+      || [...dbody.querySelectorAll(".rtab-pane:not([hidden]) button:not(:disabled), .rtab-pane:not([hidden]) summary, .rtab-pane:not([hidden]) a[href], .rtab-pane:not([hidden]) [tabindex='0'], .tools button:not(:disabled)")].find((n) => !n.classList.contains("crumb-btn") && isVisibleDetailEl(n))
+      || [...dbody.querySelectorAll(".rtabs button[aria-selected='true'], .rtabs button:not(:disabled)")].find(isVisibleDetailEl)
+    )) || $("detail");
     if (target) target.focus({ preventScroll: false });
   };
   $("detail").addEventListener("keydown", (e) => {
@@ -2648,16 +2655,50 @@ function initPvRail() {
       return;
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      const opts = [...$("dbody").querySelectorAll(".opts li.has")].filter(isVisibleDetailEl);
-      if (!opts.length) return;
-      const inOpts = e.target && e.target.closest && e.target.closest(".opts");
-      if (!inOpts && e.target !== $("detail")) return;
+      const dbody = $("dbody");
+      if (!dbody) return;
+      const opts = [...dbody.querySelectorAll(".opts li.has")].filter(isVisibleDetailEl);
+      const inOpts = Boolean(e.target && e.target.closest && e.target.closest(".opts"));
+      if (opts.length && (inOpts || e.target === $("detail"))) {
+        e.preventDefault();
+        let curIdx = opts.indexOf(e.target);
+        if (curIdx < 0) curIdx = opts.findIndex((li) => li.classList.contains("on"));
+        if (e.key === "ArrowUp" && curIdx <= 0) {
+          const activeTab = [...dbody.querySelectorAll(".rtabs button[aria-selected='true']")].find(isVisibleDetailEl);
+          if (activeTab) { activeTab.focus({ preventScroll: false }); return; }
+        }
+        const nextIdx = Math.max(0, Math.min(opts.length - 1, (curIdx >= 0 ? curIdx : 0) + (e.key === "ArrowDown" ? 1 : -1)));
+        const nextOpt = opts[nextIdx];
+        if (nextOpt) { nextOpt.click(); nextOpt.focus({ preventScroll: false }); }
+        return;
+      }
+      const rawStops = [...dbody.querySelectorAll(".rtabs button[aria-selected='true'], .reclist button:not(:disabled), .tools button:not(:disabled), .rtab-pane:not([hidden]) button:not(:disabled), .rtab-pane:not([hidden]) details > summary, .rtab-pane:not([hidden]) a[href], .rtab-pane:not([hidden]) [tabindex='0'], .opts li.has")]
+        .filter((n) => !n.classList.contains("crumb-btn") && isVisibleDetailEl(n));
+      const seen = new Set();
+      const stops = rawStops.filter((n) => {
+        if (seen.has(n)) return false;
+        seen.add(n);
+        return true;
+      });
+      if (!stops.length) return;
       e.preventDefault();
-      let curIdx = opts.indexOf(e.target);
-      if (curIdx < 0) curIdx = opts.findIndex((li) => li.classList.contains("on"));
-      const nextIdx = Math.max(0, Math.min(opts.length - 1, (curIdx >= 0 ? curIdx : 0) + (e.key === "ArrowDown" ? 1 : -1)));
-      const nextOpt = opts[nextIdx];
-      if (nextOpt) { nextOpt.click(); nextOpt.focus({ preventScroll: false }); }
+      let curIdx = stops.indexOf(e.target);
+      if (curIdx < 0 && e.target && e.target.closest && e.target.closest(".rtabs")) {
+        curIdx = stops.findIndex((n) => n.matches(".rtabs button[aria-selected='true']"));
+      }
+      if (curIdx >= 0 && stops[curIdx].matches(".rtabs button[aria-selected='true']") && e.key === "ArrowDown" && opts.length) {
+        const optTarget = opts.find((li) => li.classList.contains("on")) || opts[0];
+        optTarget.focus({ preventScroll: false });
+        return;
+      }
+      const nextIdx = curIdx < 0
+        ? 0
+        : Math.max(0, Math.min(stops.length - 1, curIdx + (e.key === "ArrowDown" ? 1 : -1)));
+      const nextStop = stops[nextIdx];
+      if (nextStop) {
+        nextStop.focus({ preventScroll: false });
+        if (nextStop.scrollIntoView) nextStop.scrollIntoView({ block: "nearest" });
+      }
     }
   });
   const stepNavList = (container, dir) => {
@@ -4883,6 +4924,10 @@ document.addEventListener("keydown", (e) => {
       if (ci >= 0) {
         const nextId = panes[(ci + (e.shiftKey ? -1 : 1) + panes.length) % panes.length];
         e.preventDefault();
+        if (nextId === "detail") {
+          pvFocusDetail();
+          return;
+        }
         setPvPaneFocus(nextId);
         const nxt = $(nextId).querySelector('button.sel[aria-current="true"], .item[aria-current="true"], button:not(:disabled), [tabindex="0"]') || $(nextId);
         if (nxt && nxt.focus) nxt.focus();
@@ -4892,7 +4937,7 @@ document.addEventListener("keydown", (e) => {
   }
   if ($("cols").hidden || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target && e.target.closest && e.target.closest("#top, #menus, input, select, textarea, .rail, #menu, #groups, #detail")) return;
-  if (!["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter"].includes(e.key)) return;
+  if (!["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter", " "].includes(e.key)) return;
   const items = [...$("ilist").querySelectorAll(".item")];
   if (!items.length) {
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && pvStepItemsGroupOrWrap(e.key === "ArrowDown" ? 1 : -1)) {
@@ -4906,7 +4951,8 @@ document.addEventListener("keydown", (e) => {
   const curEl = items[curIdx];
   const curId = curEl.getAttribute("data-id");
   const curLine = currentLines.find((x) => x.id === curId);
-  if (e.key === "Enter") {
+  if (e.key === "Enter" || e.key === " ") {
+    if (e.key === " " && curLine && !curLine.allToggle && !curLine.toggle) return;
     e.preventDefault();
     if (!$("ilist").classList.contains("main-tiles") && curLine && curLine.allToggle) {
       if (state.allClosed.has(curLine.allToggle)) state.allClosed.delete(curLine.allToggle);
@@ -5023,14 +5069,15 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "ArrowLeft" && curLine) {
-    if (curLine.allToggle && curLine.open && !state.q.trim()) {
+    const pvTreeArrows = typeof pvGetFoldArrows === "function" && pvGetFoldArrows() === "tree";
+    if (pvTreeArrows && curLine.allToggle && curLine.open && !state.q.trim()) {
       e.preventDefault();
       state.allClosed.add(curLine.allToggle);
       state.item = curId;
       draw();
       intoView("ilist");
       refocusItem(curId);
-    } else if (curLine.toggle && curLine.open && !state.q.trim()) {
+    } else if (pvTreeArrows && curLine.toggle && curLine.open && !state.q.trim()) {
       e.preventDefault();
       state.open.delete(curLine.toggle);
       state.item = curId;
@@ -6879,6 +6926,7 @@ $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout
 if ($("q-scope-all")) $("q-scope-all").addEventListener("click", () => { state.searchScope = "all"; draw(); });
 if ($("q-scope-this")) $("q-scope-this").addEventListener("click", () => { state.searchScope = "this"; draw(); });
 const PV_THEME_KEY = "camset-viewer-theme", PV_DENSITY_KEY = "camset-viewer-density", PV_SCALE_KEY = "camset-viewer-scale";
+const PV_FOLD_ARROWS_KEY = "camset_pv_fold_arrows";
 const PV_HIGHLIGHT_KEY = "camset-viewer-highlight", PV_HI_COLOR_KEY = "camset-viewer-hi-color";
 const PV_HI_VARS = ["--sel", "--sel-ink", "--sel-muted", "--sel-muted-ink", "--focus", "--accent"];
 function pvApplyHighlight() {
@@ -6959,10 +7007,26 @@ function pvSetDensity(d) {
   document.body.classList.toggle("density-compact", v === "compact");
   if ($("pv-density")) $("pv-density").value = v;
 }
+function pvGetFoldArrows() {
+  return store.get(PV_FOLD_ARROWS_KEY) === "tree" ? "tree" : "camera";
+}
+function pvSetFoldArrows(m) {
+  const v = m === "tree" ? "tree" : "camera";
+  store.set(PV_FOLD_ARROWS_KEY, v);
+  if ($("pv-fold-arrows")) $("pv-fold-arrows").value = v;
+}
 pvSetTheme(store.get(PV_THEME_KEY) || "auto");
 pvSetDensity(store.get(PV_DENSITY_KEY) || "std");
+pvSetFoldArrows(store.get(PV_FOLD_ARROWS_KEY) || "camera");
 pvSetScale(pvGetScale());
+if (typeof navigator !== "undefined") {
+  const pvMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
+  if ($("pv-zoom-dec")) $("pv-zoom-dec").title = pvMac ? "Smaller text (⌘−)" : "Smaller text (Ctrl−)";
+  if ($("pv-zoom-inc")) $("pv-zoom-inc").title = pvMac ? "Larger text (⌘+)" : "Larger text (Ctrl+)";
+  if ($("strip-rail-pin")) $("strip-rail-pin").title = pvMac ? "Collapse Tabs to Sony-style icon rail (⌘\\)" : "Collapse Tabs to Sony-style icon rail (Ctrl+\\)";
+}
 if ($("pv-theme")) $("pv-theme").addEventListener("change", (e) => pvSetTheme(e.target.value));
+if ($("pv-fold-arrows")) $("pv-fold-arrows").addEventListener("change", (e) => pvSetFoldArrows(e.target.value));
 if ($("pv-highlight")) $("pv-highlight").addEventListener("change", (e) => { store.set(PV_HIGHLIGHT_KEY, e.target.value); pvApplyHighlight(); });
 if ($("pv-hi-color")) $("pv-hi-color").addEventListener("input", (e) => { store.set(PV_HI_COLOR_KEY, e.target.value); store.set(PV_HIGHLIGHT_KEY, "custom"); pvApplyHighlight(); });
 if (window.matchMedia) {

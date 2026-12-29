@@ -1098,9 +1098,9 @@ impl App {
         let has_doc = self.doc.is_some();
         if has_doc || self.ftp.ftp_doc.is_some() {
             let side_rect = ui.max_rect();
-            if !self.modal_open()
+            if !self.blocking_modal_open()
                 && !ui.ctx().memory(|m| m.any_popup_open())
-                && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| side_rect.contains(p)))
+                && self.primary_press_in_unobscured_rect(ui, side_rect)
             {
                 self.focus = Focus::Tabs;
                 self.item_strip = None;
@@ -1316,9 +1316,9 @@ impl App {
         let bar_menu = (!any_mode).then(|| self.compare_menu()).flatten();
         let (_differences, entries) = self.cached_compare_sidebar(&cols, any_mode, bar_menu.as_deref());
         let side_rect = ui.max_rect();
-        if !self.modal_open()
+        if !self.blocking_modal_open()
             && !ui.ctx().memory(|m| m.any_popup_open())
-            && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| side_rect.contains(p)))
+            && self.primary_press_in_unobscured_rect(ui, side_rect)
         {
             self.focus = Focus::Tabs;
         }
@@ -1895,24 +1895,56 @@ impl App {
         out
     }
 
-    /// Effective 3-mode setting for the left Menu (`Tabs`) column (`None` defaults to `PinnedOpen` on `>= 1440 pt`, else `PinnedCollapsed`).
+    /// True when `pos` sits over a floating window (such as Settings) rather than the workspace or a rail flyout.
+    pub(crate) fn pointer_over_floating_window(&self, ctx: &egui::Context, pos: egui::Pos2) -> bool {
+        let tabs_fly = egui::Id::new("tabs_flyout");
+        let grp_fly = egui::Id::new("groups_flyout");
+        let grp_cmp_fly = egui::Id::new("groups_compact_flyout");
+        ctx.memory(|m| {
+            let top = m.layer_ids().filter(|layer| {
+                !matches!(layer.order, egui::Order::Background | egui::Order::Tooltip | egui::Order::Debug)
+                    && m.area_rect(layer.id).is_some_and(|r| r.contains(pos))
+            }).last();
+            top.is_some_and(|layer| {
+                layer.order == egui::Order::Middle
+                    || (layer.order == egui::Order::Foreground
+                        && layer.id != tabs_fly
+                        && layer.id != grp_fly
+                        && layer.id != grp_cmp_fly)
+            })
+        })
+    }
+
+    /// Lock-safe check: drops `ui.input`'s `ContextImpl` write lock before querying `ctx.layer_id_at` (read lock).
+    pub(crate) fn primary_press_in_unobscured_rect(&self, ui: &egui::Ui, rect: egui::Rect) -> bool {
+        let pt = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
+        pt.is_some_and(|p| rect.contains(p) && !self.pointer_over_floating_window(ui.ctx(), p))
+    }
+
+    /// Lock-safe check: drops `ui.input`'s `ContextImpl` write lock before querying `ctx.layer_id_at` (read lock).
+    pub(crate) fn hover_in_unobscured_rect(&self, ui: &egui::Ui, rect: egui::Rect) -> bool {
+        let pt = ui.input(|i| i.pointer.hover_pos());
+        pt.is_some_and(|p| rect.contains(p) && !self.pointer_over_floating_window(ui.ctx(), p))
+    }
+
+    /// Effective 3-mode setting for the left Menu (`Tabs`) column (`None` defaults to `PinnedOpen` on `>= 1440 pt`, else `AutoExpand`).
     pub(crate) fn tabs_rail_mode(&self, ctx: &egui::Context) -> RailMode {
         match self.prefs.tabs_rail_mode {
             Some(m) => m,
             None => if ctx.screen_rect().width() < TABS_RAIL_AUTO_BREAKPOINT {
-                RailMode::PinnedCollapsed
+                RailMode::AutoExpand
             } else {
                 RailMode::PinnedOpen
             },
         }
     }
 
-    /// Effective 3-mode setting for the left Subgroups (`Groups`) column (`None` defaults to `PinnedOpen` on `>= 1100 pt`, else `PinnedCollapsed`).
+    /// Effective 3-mode setting for the left Subgroups (`Groups`) column (`None` defaults to `PinnedOpen` on `>= 1100 pt`, else `AutoExpand`).
     pub(crate) fn groups_rail_mode(&self, ctx: &egui::Context) -> RailMode {
         match self.prefs.groups_rail_mode {
             Some(m) => m,
             None => if ctx.screen_rect().width() < GROUPS_RAIL_AUTO_BREAKPOINT {
-                RailMode::PinnedCollapsed
+                RailMode::AutoExpand
             } else {
                 RailMode::PinnedOpen
             },
@@ -1949,14 +1981,14 @@ impl App {
 
     /// Whether the Menu (`Tabs`) flyout overlay is currently expanded over its compact rail.
     pub(crate) fn tabs_flyout_open(&self, ctx: &egui::Context) -> bool {
-        !self.modal_open()
+        !self.blocking_modal_open()
             && self.tabs_rail_mode(ctx) == RailMode::AutoExpand
             && ((self.nav_rail.kbd_expand_tabs && self.focus == Focus::Tabs) || self.nav_rail.hover_expand_tabs)
     }
 
     /// Whether the Subgroups (`Groups`) flyout overlay is currently expanded over its compact rail.
     pub(crate) fn groups_flyout_open(&self, ctx: &egui::Context) -> bool {
-        !self.modal_open()
+        !self.blocking_modal_open()
             && self.mode == Mode::Edit
             && matches!(self.view, View::Tab(_))
             && self.groups_rail_mode(ctx) == RailMode::AutoExpand
@@ -2223,7 +2255,7 @@ impl App {
         }
         self.nav_rail.last_viewport_w = Some(vw);
 
-        if !show_left_nav || self.modal_open() {
+        if !show_left_nav || self.blocking_modal_open() {
             self.nav_rail.clear_temp();
             return;
         }
@@ -2236,7 +2268,8 @@ impl App {
             self.nav_rail.kbd_expand_groups = false;
         }
         let now = ctx.input(|i| i.time);
-        let pos = ctx.input(|i| i.pointer.hover_pos());
+        let pos = ctx.input(|i| i.pointer.hover_pos())
+            .filter(|&p| !self.pointer_over_floating_window(ctx, p));
         let popup_open = ctx.memory(|m| m.any_popup_open());
         let step_hover = |auto_mode: bool,
                           enter_rect: Option<egui::Rect>,
@@ -2496,7 +2529,7 @@ impl App {
 
     /// Paint non-interactive tooltip pills beside keyboard-focused tiles when a rail is locked in `PinnedCollapsed`.
     pub(crate) fn draw_collapsed_rail_pills(&self, ctx: &egui::Context) {
-        if !self.nav_rail.show_collapsed_pill || self.modal_open() {
+        if !self.nav_rail.show_collapsed_pill || self.blocking_modal_open() {
             return;
         }
         let paint_pill = |id: &str, tile_rect: egui::Rect, rail_right: f32, label: &str| {
@@ -3152,9 +3185,9 @@ impl App {
     pub(crate) fn compact_tabs_rail(&mut self, ui: &mut egui::Ui) {
         if !self.tabs_flyout_open(ui.ctx()) {
             let rail_rect = ui.max_rect();
-            if !self.modal_open()
+            if !self.blocking_modal_open()
                 && !ui.ctx().memory(|m| m.any_popup_open())
-                && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| rail_rect.contains(p)))
+                && self.primary_press_in_unobscured_rect(ui, rail_rect)
             {
                 self.focus = Focus::Tabs;
                 self.item_strip = None;
@@ -3289,9 +3322,9 @@ impl App {
     pub(crate) fn compact_compare_rail(&mut self, ui: &mut egui::Ui) {
         if !self.tabs_flyout_open(ui.ctx()) {
             let rail_rect = ui.max_rect();
-            if !self.modal_open()
+            if !self.blocking_modal_open()
                 && !ui.ctx().memory(|m| m.any_popup_open())
-                && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| rail_rect.contains(p)))
+                && self.primary_press_in_unobscured_rect(ui, rail_rect)
             {
                 self.focus = Focus::Tabs;
             }
@@ -3349,9 +3382,9 @@ impl App {
     ) {
         if !self.groups_flyout_open(ui.ctx()) {
             let rail_rect = ui.max_rect();
-            if !self.modal_open()
+            if !self.blocking_modal_open()
                 && !ui.ctx().memory(|m| m.any_popup_open())
-                && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| rail_rect.contains(p)))
+                && self.primary_press_in_unobscured_rect(ui, rail_rect)
             {
                 *focus_groups = true;
             }
@@ -3402,9 +3435,9 @@ impl App {
     ) {
         let group_focused = self.workspace_pane_focused(ui.ctx(), Focus::Groups);
         let rail_rect = ui.max_rect();
-        if !self.modal_open()
+        if !self.blocking_modal_open()
             && !ui.ctx().memory(|m| m.any_popup_open())
-            && ui.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| rail_rect.contains(p)))
+            && self.primary_press_in_unobscured_rect(ui, rail_rect)
         {
             *focus_groups = true;
         }
@@ -3491,8 +3524,8 @@ impl App {
         if auto_inline {
             self.nav_rail.groups_flyout_rect = Some(resp.response.rect);
         }
-        if !hide_docked && !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) {
-            let hovered_groups = ui.input(|i| i.pointer.hover_pos().is_some_and(|p| resp.response.rect.contains(p)));
+        if !hide_docked && !self.blocking_modal_open() && !self.any_popup_or_menu_open(ui.ctx()) {
+            let hovered_groups = self.hover_in_unobscured_rect(ui, resp.response.rect);
             if hovered_groups {
                 let dy = ui.input(|i| i.raw_scroll_delta.y);
                 if dy.abs() > 0.01 {

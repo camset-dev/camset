@@ -264,6 +264,7 @@ impl App {
         out["write_safety_seen"] = json!(p.write_safety_seen);
         out["expert_menu_open"] = json!(p.clean_menu_open().slug());
         out["ai_help_mode"] = json!(p.clean_ai_help_mode().slug());
+        out["fold_arrow_mode"] = json!(p.fold_arrow_slug());
         out["camera_menu_open"] = json!(self.web_camera_open_targets());
         out["compare_presets"] = json!(p.compare_presets);
         out
@@ -401,6 +402,20 @@ impl App {
     pub(super) fn web_set_pref(&mut self, name: &str, value: &Value, peer: &str) -> Result<String, (u16, String)> {
         if !WEB_EDITABLE_PREFS.contains(&name) {
             return Err((400, "That is set in the desktop app.".into()));
+        }
+        if name == "fold_arrow_mode" {
+            let Some(raw) = value.as_str() else { return Err((400, "Choose camera or tree.".into())) };
+            let norm = match raw.trim() {
+                "" | "camera" => "",
+                "tree" => "tree",
+                _ => return Err((400, "Choose camera or tree.".into())),
+            };
+            self.prefs.fold_arrow_mode = norm.into();
+            self.prefs.save();
+            return Ok(format!(
+                "Collapsible row arrow keys: {}",
+                if norm == "tree" { "collapse/expand first (Tree view)" } else { "move between panes (Sony camera)" }
+            ));
         }
         let Some(v) = value.as_bool() else { return Err((400, "Send true or false.".into())) };
         let said = match name {
@@ -551,6 +566,7 @@ impl App {
         self.prefs.expert_menu_open = d.expert_menu_open;
         self.prefs.expert_camera_menu_open = d.expert_camera_menu_open;
         self.prefs.ai_help_mode = d.ai_help_mode;
+        self.prefs.fold_arrow_mode = d.fold_arrow_mode;
         self.caches.rows_cache.borrow_mut().clear();
         self.sync_expert_state();
         if self.doc.is_some() {

@@ -804,7 +804,8 @@ fn expert_pages_follow_the_pref() {
     assert_eq!(ask(&mut app, "prefs", json!({ "name": "expert", "value": false }))["ok"], true);
     assert!(!app.prefs.expert);
     for name in WEB_EDITABLE_PREFS {
-        assert_eq!(ask(&mut app, "prefs", json!({ "name": name, "value": true }))["ok"], true, "{name}");
+        let val = if name == "fold_arrow_mode" { json!("tree") } else { json!(true) };
+        assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": val })).status, 200, "{name}");
     }
 }
 
@@ -3026,10 +3027,16 @@ fn granular_expert_web_prefs_and_guards() {
     }
     let page_sets = st["prefs"]["page_sets"].as_array().unwrap();
     assert!(page_sets.contains(&json!("expert_mode_copies")) && page_sets.contains(&json!("expert_tech_details")) && page_sets.contains(&json!("expert_unlock_edits")));
+    assert!(page_sets.contains(&json!("fold_arrow_mode")));
     for name in ["expert_mode_copies", "expert_tech_details", "expert_unlock_edits"] {
         assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": false })).status, 200, "{name} editable from authenticated web");
         assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": true })).status, 200, "{name} restore");
     }
+    assert_eq!(answer(&mut app, "prefs", json!({ "name": "fold_arrow_mode", "value": "bogus" })).status, 400);
+    assert_eq!(answer(&mut app, "prefs", json!({ "name": "fold_arrow_mode", "value": "tree" })).status, 200);
+    assert_eq!(app.prefs.fold_arrow_mode, "tree");
+    assert_eq!(answer(&mut app, "prefs", json!({ "name": "fold_arrow_mode", "value": "camera" })).status, 200);
+    assert_eq!(app.prefs.fold_arrow_mode, "");
 
     app.prefs.expert = true;
     app.prefs.show_proof = true;

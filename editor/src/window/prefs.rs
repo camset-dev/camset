@@ -275,7 +275,7 @@ pub(crate) struct Prefs {
     /// Expert feature: show each shooting-mode copy as its own row and edit copies independently.
     #[serde(default = "default_true")]
     pub(crate) expert_mode_copies: bool,
-    /// Expert feature: show every memory set in Editing and Compare's column picker.
+    /// Legacy Expert flag kept for config backwards-compatibility (Compare now shows all banks outside Expert).
     #[serde(default = "default_true")]
     pub(crate) expert_all_memories: bool,
     /// Expert feature: show internal, derived, and split settings.
@@ -358,12 +358,16 @@ pub(crate) struct Prefs {
     /// Local camera help from `private/help/` always renders first regardless of this setting.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) ai_help_mode: String,
-    /// Left Tabs rail mode: `None` = auto (`PinnedOpen` on windows `>= 1440 px`, else `PinnedCollapsed`).
+    /// Left Tabs rail mode: `None` = auto (`PinnedOpen` on windows `>= 1440 px`, else `AutoExpand`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tabs_rail_mode: Option<RailMode>,
-    /// Left Groups rail mode: `None` = auto (`PinnedOpen` on windows `>= 1100 px`, else `PinnedCollapsed`).
+    /// Left Groups rail mode: `None` = auto (`PinnedOpen` on windows `>= 1100 px`, else `AutoExpand`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) groups_rail_mode: Option<RailMode>,
+    /// Arrow-key behavior on collapsible rows/headings: `""` / `"camera"` (Sony camera: Left moves panes immediately)
+    /// or `"tree"` (first Left collapses open heading, second Left moves panes).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) fold_arrow_mode: String,
 }
 
 impl Default for Prefs {
@@ -435,6 +439,7 @@ impl Default for Prefs {
             ai_help_mode: String::new(),
             tabs_rail_mode: None,
             groups_rail_mode: None,
+            fold_arrow_mode: String::new(),
         }
     }
 }
@@ -580,6 +585,16 @@ impl Prefs {
     /// Sticky AI Photographer guide mode, defaulting to `AiHelpMode::Detailed` for unknown or empty values.
     pub(crate) fn clean_ai_help_mode(&self) -> AiHelpMode {
         AiHelpMode::from_slug(&self.ai_help_mode)
+    }
+
+    /// True when `ArrowLeft` collapses an open collapsible heading/row before moving left to the prior pane.
+    pub(crate) fn tree_fold_arrows(&self) -> bool {
+        self.fold_arrow_mode.trim() == "tree"
+    }
+
+    /// Canonical slug for `fold_arrow_mode` (`"camera"` default or `"tree"`).
+    pub(crate) fn fold_arrow_slug(&self) -> &'static str {
+        if self.tree_fold_arrows() { "tree" } else { "camera" }
     }
 
     /// Per-camera or per-definition override for `expert_menu_open`, if explicitly configured.
@@ -1207,7 +1222,7 @@ pub(crate) mod prefs_tests {
     }
 
     #[test]
-    fn expert_quiet_link_opt_in_and_gated_by_expert_mode() {
+    fn expert_quiet_link_opt_in_works_outside_expert_mode() {
         let mut p = Prefs::default();
         assert!(!p.expert_quiet_link);
         let empty: Prefs = serde_json::from_str("{}").unwrap();
@@ -1219,13 +1234,13 @@ pub(crate) mod prefs_tests {
         assert!(round.expert_quiet_link);
 
         let mut app = App::new(vec![], round);
-        assert!(!app.expert_quiet_link(), "requires master Expert mode on");
+        assert!(app.expert_quiet_link(), "works independently of master Expert mode");
         app.prefs.expert = true;
         assert!(app.expert_quiet_link());
     }
 
     #[test]
-    fn expert_fast_write_prefs_opt_in_and_gated_by_expert_mode() {
+    fn expert_fast_write_prefs_opt_in_works_outside_expert_mode() {
         let mut p = Prefs::default();
         assert!(!p.expert_skip_pre_write_read && !p.expert_skip_post_write_verify);
         let empty: Prefs = serde_json::from_str("{}").unwrap();
@@ -1238,7 +1253,7 @@ pub(crate) mod prefs_tests {
         assert!(round.expert_skip_pre_write_read && round.expert_skip_post_write_verify);
 
         let mut app = App::new(vec![], round);
-        assert!(!app.expert_skip_pre_write_read() && !app.expert_skip_post_write_verify(), "requires master Expert mode on");
+        assert!(app.expert_skip_pre_write_read() && app.expert_skip_post_write_verify(), "works independently of master Expert mode");
         app.prefs.expert = true;
         assert!(app.expert_skip_pre_write_read() && app.expert_skip_post_write_verify());
     }
@@ -1328,6 +1343,7 @@ pub(crate) mod prefs_tests {
             matrix_only_diff: false,
             memories_only_diff: false,
             flat_list: true,
+            fold_arrow_mode: "tree".into(),
             show_no_record: false,
             search_all_tabs: false,
             search_tab: Some("Shooting".into()),

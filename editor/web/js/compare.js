@@ -794,7 +794,7 @@ function cmpPicker(j, perModeLive = true) {
     return toggles;
   };
   const allRow = files.length >= 2
-    ? el("div", { class: "cmp-pick-all" },
+    ? el("div", { class: "cmp-pick-all cmp-setup-row" },
       el("strong", { class: "cmp-src-all", title: "Toggle a slot or mode across every open file" }, "All files:"),
       el("div", { class: "cmp-pick-btns" }, ...buildToggles("all", "All files", true)))
     : null;
@@ -802,7 +802,7 @@ function cmpPicker(j, perModeLive = true) {
     const extra = (j.cols || []).filter((col) => col.src === src && !isRepresented(col));
     const toggles = buildToggles(src, letter, false);
     const labelText = `${letter} ${name || ""}:`;
-    return el("div", { class: "cmp-pick" },
+    return el("div", { class: "cmp-pick cmp-setup-row" },
       el("strong", { class: "cmp-src-" + src, title: labelText }, labelText),
       el("div", { class: "cmp-pick-btns" },
         ...toggles,
@@ -954,7 +954,7 @@ function cmpPresetsBar(j) {
       else redrawCompare();
     });
     groupBtn.title = "Keep all columns of each file grouped together (A 1, A 2 │ B 1, B 2)";
-    scopeBar = el("div", { class: "cmp-presets-scope" },
+    scopeBar = el("div", { class: "cmp-presets-scope cmp-setup-row" },
       el("strong", {}, "Files:"),
       ...scopes.map(([scId, label, srcs]) => {
         const b = selButton(activeScope === scId, label, () => {
@@ -1084,7 +1084,7 @@ function cmpPresetsBar(j) {
     onclick: () => applyPreset([]),
   }, "Clear");
 
-  const presetsRow = el("div", { class: "cmp-presets" },
+  const presetsRow = el("div", { class: "cmp-presets cmp-setup-row" },
     el("strong", {}, "Presets:"),
     ...presets.map(([label, title, target]) => {
       const b = selButton(isOn(target), label, () => applyPreset(target));
@@ -1126,18 +1126,29 @@ function cmpToolbarCopy(dir) {
   act("copy", cmpWhere({ from: cmpColTuple(pair.from), to: cmpColTuple(pair.to), key: row.key }));
 }
 
+function cmpShortcutLabels() {
+  const mac = typeof onMac !== "undefined" && onMac;
+  return {
+    left: mac ? "⌥←" : "Alt+←",
+    right: mac ? "⌥→" : "Alt+→",
+    prev: mac ? "⇧F3 or ⌥↑" : "Shift+F3 or Alt+↑",
+    next: mac ? "F3 or ⌥↓" : "F3 or Alt+↓",
+  };
+}
+
 function cmpUpdateCopyButtons(j) {
   const { left, right } = cmpActiveCopyPairs(j);
+  const keys = cmpShortcutLabels();
   const lb = document.querySelector('[data-ctl="cmp-copy-left"]');
   if (lb) {
-    const tip = left ? `Copy selected row: ${left.from.name} → ${left.to.name} (Alt+Left)` : "";
-    greyOut(lb, left ? "" : "Select a diff row with an editable left column to copy left (Alt+Left)");
+    const tip = left ? `Copy selected row: ${left.from.name} → ${left.to.name} (${keys.left})` : "";
+    greyOut(lb, left ? "" : `Select a diff row with an editable left column to copy left (${keys.left})`);
     if (tip) lb.title = tip;
   }
   const rb = document.querySelector('[data-ctl="cmp-copy-right"]');
   if (rb) {
-    const tip = right ? `Copy selected row: ${right.from.name} → ${right.to.name} (Alt+Right)` : "";
-    greyOut(rb, right ? "" : "Select a diff row with an editable right column to copy right (Alt+Right)");
+    const tip = right ? `Copy selected row: ${right.from.name} → ${right.to.name} (${keys.right})` : "";
+    greyOut(rb, right ? "" : `Select a diff row with an editable right column to copy right (${keys.right})`);
     if (tip) rb.title = tip;
   }
 }
@@ -1223,14 +1234,15 @@ function drawCompare() {
   const copyBtn = copyItems.length ? el("button", { "aria-haspopup": "menu", "aria-expanded": "false", "data-ctl": "cmp-copy-all",
     title: "Copy shown rows, entire columns, or recall/register a Dial Memory", onclick: (e) => openCmpTriggerMenu(e.currentTarget, cmpCopyAllItems(j)) }, "Copy all ▾") : null;
   const { left: bcL, right: bcR } = cmpActiveCopyPairs(j);
+  const keys = cmpShortcutLabels();
   const copyLeftBtn = offButton({ "data-ctl": "cmp-copy-left", "aria-keyshortcuts": "Alt+ArrowLeft",
-    title: bcL ? `Copy selected row: ${bcL.from.name} → ${bcL.to.name} (Alt+Left)` : "" },
+    title: bcL ? `Copy selected row: ${bcL.from.name} → ${bcL.to.name} (${keys.left})` : "" },
   "← Copy Left", () => cmpToolbarCopy(-1),
-  bcL ? "" : "Select a diff row with an editable left column to copy left (Alt+Left)");
+  bcL ? "" : `Select a diff row with an editable left column to copy left (${keys.left})`);
   const copyRightBtn = offButton({ "data-ctl": "cmp-copy-right", "aria-keyshortcuts": "Alt+ArrowRight",
-    title: bcR ? `Copy selected row: ${bcR.from.name} → ${bcR.to.name} (Alt+Right)` : "" },
+    title: bcR ? `Copy selected row: ${bcR.from.name} → ${bcR.to.name} (${keys.right})` : "" },
   "Copy Right →", () => cmpToolbarCopy(1),
-  bcR ? "" : "Select a diff row with an editable right column to copy right (Alt+Right)");
+  bcR ? "" : `Select a diff row with an editable right column to copy right (${keys.right})`);
   out.push(el("div", { class: "cmp-tools" },
     el("span", {}, `${j.shown} of ${j.total} settings shown`),
     // a search that finds settings only the memories keep, none shown with these columns: why (the editor's words)
@@ -1241,9 +1253,9 @@ function drawCompare() {
     copyLeftBtn,
     copyRightBtn,
     el("span", { class: "vsep" }),
-    offButton({ title: "Previous difference (Shift+F3 or Alt+Up)", "aria-label": "Previous difference", "aria-keyshortcuts": "Shift+F3 Alt+ArrowUp", "data-ctl": "cmp-prev" },
+    offButton({ title: `Previous difference (${keys.prev})`, "aria-label": "Previous difference", "aria-keyshortcuts": "Shift+F3 Alt+ArrowUp", "data-ctl": "cmp-prev" },
       "⏶ Previous", () => cmpStep(-1), none),
-    offButton({ title: "Next difference (F3 or Alt+Down)", "aria-label": "Next difference", "aria-keyshortcuts": "F3 Alt+ArrowDown", "data-ctl": "cmp-next" },
+    offButton({ title: `Next difference (${keys.next})`, "aria-label": "Next difference", "aria-keyshortcuts": "F3 Alt+ArrowDown", "data-ctl": "cmp-next" },
       "⏷ Next", () => cmpStep(1), none),
     el("span", { id: "cmp-at" }, cmpAtText())));
   const { table, marks } = cmpTable(j);

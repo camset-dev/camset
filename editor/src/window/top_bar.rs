@@ -571,8 +571,9 @@ impl App {
                     let _ = self.register_top_bar_slot(ui, TopBarRow::Row2, &cb_resp);
                 }
                 ui.separator();
-                let search_w = (ui.available_width() - 480.0).clamp(150.0, 260.0);
-                let resp = named(ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::new(SEARCH_ID)).hint_text(RichText::new("🔍 Search settings, groups or values").color(tone::weak(ui.visuals()))).desired_width(search_w)), "Search settings, groups or values");
+                let search_w = (ui.available_width() - 280.0).clamp(175.0, 260.0);
+                let search_tip = format!("Search settings, menu groups, or option values ({})", format_shortcut(ui.ctx(), &KEY_FIND));
+                let resp = named(ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::new(SEARCH_ID)).hint_text(RichText::new("🔍 Search settings…").color(tone::weak(ui.visuals()))).desired_width(search_w)), "Search settings, groups or values").on_hover_text(search_tip);
                 let _ = self.register_top_bar_slot(ui, TopBarRow::Row2, &resp);
                 // the pages that filter their own rows keep the search on them
                 if resp.changed() && !self.search.trim().is_empty() && !matches!(self.view, View::Records | View::Unmapped | View::Memories) {
@@ -655,7 +656,8 @@ impl App {
                     ui.separator();
                 }
                 // which settings are compared is the Menu's on the left (`compare_side_bar`), as in Edit
-                let s_resp = named(ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::new(SEARCH_ID)).hint_text(RichText::new("🔍 Search settings or values").color(tone::weak(ui.visuals()))).desired_width(220.0)), "Search settings or values");
+                let search_tip = format!("Search settings, menu groups, or option values ({})", format_shortcut(ui.ctx(), &KEY_FIND));
+                let s_resp = named(ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::new(SEARCH_ID)).hint_text(RichText::new("🔍 Search settings…").color(tone::weak(ui.visuals()))).desired_width(200.0)), "Search settings, groups or values").on_hover_text(search_tip);
                 let _ = self.register_top_bar_slot(ui, TopBarRow::Row2, &s_resp);
                 ui.separator();
                 let cur_filter = self.diff_filter();

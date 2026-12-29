@@ -336,10 +336,32 @@ impl App {
         }
     }
 
+    fn register_cmp_bar_slot(&self, ui: &egui::Ui, row_idx: usize, resp: &egui::Response) -> bool {
+        let col_idx = {
+            let mut rows = self.cmp_mem.cmp_bar_rows.borrow_mut();
+            while rows.len() <= row_idx {
+                rows.push(Vec::new());
+            }
+            let idx = rows[row_idx].len();
+            rows[row_idx].push(resp.id);
+            idx
+        };
+        if self.workspace_pane_focused(ui.ctx(), Focus::Items) && self.cmp_mem.cmp_bar_focus == Some((row_idx, col_idx)) {
+            crate::window::widgets::paint_focus_ring(ui, resp);
+            resp.scroll_to_me(None);
+        }
+        if self.cmp_mem.cmp_bar_activate.get() == Some(resp.id) {
+            self.cmp_mem.cmp_bar_activate.set(None);
+            return true;
+        }
+        false
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn picker_section_toggle(
         &mut self,
         ui: &mut egui::Ui,
+        row_idx: usize,
         src: Src,
         section: usize,
         short_lbl: &str,
@@ -358,7 +380,9 @@ impl App {
         } else {
             RichText::new(short_lbl)
         };
-        if named(ui.toggle_value(&mut on, btn_lbl), &a11y).on_hover_text(tip).changed() {
+        let r = named(ui.toggle_value(&mut on, btn_lbl), &a11y).on_hover_text(tip);
+        let act = self.register_cmp_bar_slot(ui, row_idx, &r);
+        if r.changed() || act {
             let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
             let solo = alt || self.cmp_mem.cmp_solo;
             let targets = if shift && open_sources.len() >= 2 { open_sources } else { std::slice::from_ref(&src) };
@@ -370,6 +394,7 @@ impl App {
     fn picker_live_mode_toggle(
         &mut self,
         ui: &mut egui::Ui,
+        row_idx: usize,
         src: Src,
         menu_idx: usize,
         menu_name: &str,
@@ -385,7 +410,9 @@ impl App {
         let tip = format!("{}\nAlt-click (or Solo): show only this · Shift-click: all open files", self.col_hover(c));
         let live_short = self.schema.camera.short_name(0);
         let a11y = format!("{} {menu_name} {live_short}", src.letter());
-        if named(ui.toggle_value(&mut on, &live_short), &a11y).on_hover_text(tip).changed() {
+        let r = named(ui.toggle_value(&mut on, &live_short), &a11y).on_hover_text(tip);
+        let act = self.register_cmp_bar_slot(ui, row_idx, &r);
+        if r.changed() || act {
             let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
             let solo = alt || self.cmp_mem.cmp_solo;
             let targets = if shift && open_sources.len() >= 2 { open_sources } else { std::slice::from_ref(&src) };
@@ -397,6 +424,7 @@ impl App {
     fn picker_mode_group_toggle(
         &mut self,
         ui: &mut egui::Ui,
+        row_idx: usize,
         prefix: &str,
         mode: &str,
         slots: &[(usize, Option<usize>)],
@@ -427,10 +455,10 @@ impl App {
             format!("Toggle all {mode} columns for {prefix}\nAlt-click (or Solo): show only these · Shift-click: all open files")
         };
         let a11y = format!("{prefix} {mode} group");
-        if named(ui.toggle_value(&mut grp_on, RichText::new(format!("{mode}:")).small()), &a11y)
-            .on_hover_text(tip)
-            .changed()
-        {
+        let r = named(ui.toggle_value(&mut grp_on, RichText::new(format!("{mode}:")).small()), &a11y)
+            .on_hover_text(tip);
+        let act = self.register_cmp_bar_slot(ui, row_idx, &r);
+        if r.changed() || act {
             let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
             let solo = alt || self.cmp_mem.cmp_solo;
             let targets = if all_row || (shift && open_sources.len() >= 2) { open_sources } else { sources };
@@ -471,7 +499,10 @@ impl App {
             .min(max_label_cap);
         let row_h = ui.spacing().interact_size.y;
 
+        let mut cur_bar_row = self.cmp_mem.cmp_bar_rows.borrow().len();
         if show_all_row {
+            let row_idx = cur_bar_row;
+            cur_bar_row += 1;
             let (standalone_live, groups) = self.schema.camera.compare_mode_groups(&sections, &menus, per_mode_live);
             let unpinned_mi = if standalone_live { None } else { self.unpinned_live_menu_idx() };
             ui.horizontal_top(|ui| {
@@ -489,10 +520,10 @@ impl App {
                     if standalone_live {
                         let mut on = sources.iter().all(|&s| self.cols.contains(&Col::with_mode(s, 0, None)));
                         let a11y = format!("All files {live_lbl}");
-                        if named(ui.toggle_value(&mut on, &live_lbl), &a11y)
-                            .on_hover_text("Toggle Live across all open files\nAlt-click (or Solo): show only these")
-                            .changed()
-                        {
+                        let r = named(ui.toggle_value(&mut on, &live_lbl), &a11y)
+                            .on_hover_text("Toggle Live across all open files\nAlt-click (or Solo): show only these");
+                        let act = self.register_cmp_bar_slot(ui, row_idx, &r);
+                        if r.changed() || act {
                             let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
                             self.apply_slot_toggle(&sources, &[(0, None)], &sections, per_mode_live, solo, true);
                         }
@@ -510,17 +541,17 @@ impl App {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 3.0;
                                     ui.label(RichText::new("│").small().color(tone::weak(ui.visuals())));
-                                    self.picker_mode_group_toggle(ui, "All files", mode, &grp_slots, &sources, &sources, &sections, per_mode_live, true);
+                                    self.picker_mode_group_toggle(ui, row_idx, "All files", mode, &grp_slots, &sources, &sources, &sections, per_mode_live, true);
                                     if let Some((mi, m_name)) = &g.live_menu {
                                         let mut on = sources.iter().all(|&s| {
                                             self.cols.contains(&Col::with_mode(s, 0, Some(*mi)))
                                                 || (unpinned_mi == Some(*mi) && self.cols.contains(&Col::with_mode(s, 0, None)))
                                         });
                                         let a11y = format!("All files {m_name} {live_lbl}");
-                                        if named(ui.toggle_value(&mut on, &live_lbl), &a11y)
-                                            .on_hover_text(format!("Toggle {m_name} {live_lbl} across all open files\nAlt-click (or Solo): show only these"))
-                                            .changed()
-                                        {
+                                        let r = named(ui.toggle_value(&mut on, &live_lbl), &a11y)
+                                            .on_hover_text(format!("Toggle {m_name} {live_lbl} across all open files\nAlt-click (or Solo): show only these"));
+                                        let act = self.register_cmp_bar_slot(ui, row_idx, &r);
+                                        if r.changed() || act {
                                             let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
                                             self.apply_slot_toggle(&sources, &[(0, Some(*mi))], &sections, per_mode_live, solo, true);
                                         }
@@ -540,10 +571,10 @@ impl App {
                                         if all_empty {
                                             tip.push_str(&format!("\n\n{}", Self::EMPTY_MEMORY_SLOT_TIP));
                                         }
-                                        if named(ui.toggle_value(&mut on, btn_lbl), &a11y)
-                                            .on_hover_text(tip)
-                                            .changed()
-                                        {
+                                        let r = named(ui.toggle_value(&mut on, btn_lbl), &a11y)
+                                            .on_hover_text(tip);
+                                        let act = self.register_cmp_bar_slot(ui, row_idx, &r);
+                                        if r.changed() || act {
                                             let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
                                             self.apply_slot_toggle(&sources, &[(*section, None)], &sections, per_mode_live, solo, true);
                                         }
@@ -555,10 +586,10 @@ impl App {
                                     let full_short = self.schema.camera.short_name(*section);
                                     let mut on = sources.iter().filter(|&&s| *section < self.n_sections_for(s)).all(|&s| self.cols.contains(&Col::with_mode(s, *section, None)));
                                     let a11y = format!("All files {full_short}");
-                                    if named(ui.toggle_value(&mut on, short), &a11y)
-                                        .on_hover_text(format!("Toggle {full_short} across all open files\nAlt-click (or Solo): show only these"))
-                                        .changed()
-                                    {
+                                    let r = named(ui.toggle_value(&mut on, short), &a11y)
+                                        .on_hover_text(format!("Toggle {full_short} across all open files\nAlt-click (or Solo): show only these"));
+                                    let act = self.register_cmp_bar_slot(ui, row_idx, &r);
+                                    if r.changed() || act {
                                         let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
                                         self.apply_slot_toggle(&sources, &[(*section, None)], &sections, per_mode_live, solo, true);
                                     }
@@ -571,6 +602,8 @@ impl App {
         }
 
         for (src, full_label) in src_labels {
+            let row_idx = cur_bar_row;
+            cur_bar_row += 1;
             let max_sec = self.n_sections_for(src);
             let avail: Vec<usize> = sections.iter().copied().filter(|&s| s < max_sec).collect();
             let (standalone_live, groups) = self.schema.camera.compare_mode_groups(&avail, &menus, per_mode_live);
@@ -603,7 +636,7 @@ impl App {
                 );
                 ui.horizontal_wrapped(|ui| {
                     if standalone_live {
-                        self.picker_section_toggle(ui, src, 0, &live_lbl, &sources, &sections, per_mode_live);
+                        self.picker_section_toggle(ui, row_idx, src, 0, &live_lbl, &sources, &sections, per_mode_live);
                     }
                     for g in &groups {
                         match &g.label {
@@ -618,18 +651,18 @@ impl App {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 3.0;
                                     ui.label(RichText::new("│").small().color(tone::weak(ui.visuals())));
-                                    self.picker_mode_group_toggle(ui, src.letter(), mode, &grp_slots, std::slice::from_ref(&src), &sources, &sections, per_mode_live, false);
+                                    self.picker_mode_group_toggle(ui, row_idx, src.letter(), mode, &grp_slots, std::slice::from_ref(&src), &sources, &sections, per_mode_live, false);
                                     if let Some((mi, m_name)) = &g.live_menu {
-                                        self.picker_live_mode_toggle(ui, src, *mi, m_name, unpinned_mi, &sources, &sections, per_mode_live);
+                                        self.picker_live_mode_toggle(ui, row_idx, src, *mi, m_name, unpinned_mi, &sources, &sections, per_mode_live);
                                     }
                                     for (section, slot_lbl) in &g.sections {
-                                        self.picker_section_toggle(ui, src, *section, slot_lbl, &sources, &sections, per_mode_live);
+                                        self.picker_section_toggle(ui, row_idx, src, *section, slot_lbl, &sources, &sections, per_mode_live);
                                     }
                                 });
                             }
                             None => {
                                 for (section, short) in &g.sections {
-                                    self.picker_section_toggle(ui, src, *section, short, &sources, &sections, per_mode_live);
+                                    self.picker_section_toggle(ui, row_idx, src, *section, short, &sources, &sections, per_mode_live);
                                 }
                             }
                         }
@@ -639,10 +672,10 @@ impl App {
                         .collect();
                     for ec in extra {
                         let lbl = self.col_name(ec);
-                        if ui.selectable_label(true, RichText::new(format!("{lbl} ×")).small())
-                            .on_hover_text("Click to remove column")
-                            .clicked()
-                        {
+                        let r = ui.selectable_label(true, RichText::new(format!("{lbl} ×")).small())
+                            .on_hover_text("Click to remove column");
+                        let act = self.register_cmp_bar_slot(ui, row_idx, &r);
+                        if r.clicked() || act {
                             self.cols.retain(|x| *x != ec);
                             self.cmp_mem.diff_cursor = None;
                             self.cmp_mem.cmp_head = None;
@@ -1106,14 +1139,17 @@ impl App {
         let (standalone_live, mode_groups) = self.schema.camera.compare_mode_groups(&all_secs, self.menus(), per_mode_live);
         let groups_with_secs = mode_groups.iter().filter(|g| !g.sections.is_empty()).count();
 
+        let mut next_row = 0usize;
         if open_sources.len() >= 2 {
+            let row_idx = next_row;
+            next_row += 1;
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new("Files:").strong());
                 for (sc, label, srcs) in self.available_cmp_scopes() {
-                    if ui.selectable_label(active_scope == sc, label)
-                        .on_hover_text("Apply presets across these open files (also re-projects the currently selected slots)")
-                        .clicked()
-                    {
+                    let r = ui.selectable_label(active_scope == sc, label)
+                        .on_hover_text("Apply presets across these open files (also re-projects the currently selected slots)");
+                    let act = self.register_cmp_bar_slot(ui, row_idx, &r);
+                    if r.clicked() || act {
                         self.cmp_mem.cmp_scope = sc;
                         let mut slots: Vec<(usize, Option<usize>)> = Vec::new();
                         for &c in &self.cols {
@@ -1131,20 +1167,20 @@ impl App {
                 }
                 ui.separator();
                 ui.label(RichText::new("Order:").small().strong().color(tone::weak(ui.visuals())));
-                if ui.selectable_label(self.cmp_mem.cmp_pair_by_slot, "Pair by slot")
-                    .on_hover_text("Place matching slots side by side across files (A 1 │ B 1) so copy arrows connect them directly")
-                    .clicked()
-                {
+                let pr = ui.selectable_label(self.cmp_mem.cmp_pair_by_slot, "Pair by slot")
+                    .on_hover_text("Place matching slots side by side across files (A 1 │ B 1) so copy arrows connect them directly");
+                let pact = self.register_cmp_bar_slot(ui, row_idx, &pr);
+                if pr.clicked() || pact {
                     self.cmp_mem.cmp_pair_by_slot = true;
                     if self.cols.len() >= 2 {
                         let next = self.order_compare_cols(self.cols.clone(), &all_secs, per_mode_live, true);
                         self.apply_compare_cols(next);
                     }
                 }
-                if ui.selectable_label(!self.cmp_mem.cmp_pair_by_slot, "Group by file")
-                    .on_hover_text("Keep all columns of each file grouped together (A 1, A 2 │ B 1, B 2)")
-                    .clicked()
-                {
+                let gr = ui.selectable_label(!self.cmp_mem.cmp_pair_by_slot, "Group by file")
+                    .on_hover_text("Keep all columns of each file grouped together (A 1, A 2 │ B 1, B 2)");
+                let gact = self.register_cmp_bar_slot(ui, row_idx, &gr);
+                if gr.clicked() || gact {
                     self.cmp_mem.cmp_pair_by_slot = false;
                     if self.cols.len() >= 2 {
                         let next = self.order_compare_cols(self.cols.clone(), &all_secs, per_mode_live, false);
@@ -1154,14 +1190,16 @@ impl App {
             });
         }
 
+        let presets_row = next_row;
+        self.cmp_mem.cmp_presets_row_idx.set(presets_row);
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Presets:").strong());
             if scope_sources.len() >= 2 {
                 let target = self.expand_slots_for_sources(&scope_sources, &[(0, None)], &all_secs, per_mode_live);
-                if ui.selectable_label(self.cols == target, "Live")
-                    .on_hover_text("Compare Live settings across the scoped files")
-                    .clicked()
-                {
+                let r = ui.selectable_label(self.cols == target, "Live")
+                    .on_hover_text("Compare Live settings across the scoped files");
+                let act = self.register_cmp_bar_slot(ui, presets_row, &r);
+                if r.clicked() || act {
                     self.apply_compare_cols(target);
                 }
             }
@@ -1178,10 +1216,10 @@ impl App {
                 } else {
                     ("Live vs Memories", "Compare Live settings against the saved memory slots")
                 };
-                if ui.selectable_label(self.cols == target, lvd_lbl)
-                    .on_hover_text(lvd_tip)
-                    .clicked()
-                {
+                let r = ui.selectable_label(self.cols == target, lvd_lbl)
+                    .on_hover_text(lvd_tip);
+                let act = self.register_cmp_bar_slot(ui, presets_row, &r);
+                if r.clicked() || act {
                     self.apply_compare_cols(target);
                 }
                 let dial_slots: Vec<(usize, Option<usize>)> = dial_secs.iter().map(|&s| (s, None)).collect();
@@ -1192,10 +1230,10 @@ impl App {
                     } else {
                         (if dial_secs == [1, 2, 3] { "Memories 1–3" } else { "Memories only" }, "Compare the saved memory slots without Live")
                     };
-                    if ui.selectable_label(self.cols == dial_target, dial_lbl)
-                        .on_hover_text(dial_tip)
-                        .clicked()
-                    {
+                    let r = ui.selectable_label(self.cols == dial_target, dial_lbl)
+                        .on_hover_text(dial_tip);
+                    let act = self.register_cmp_bar_slot(ui, presets_row, &r);
+                    if r.clicked() || act {
                         self.apply_compare_cols(dial_target);
                     }
                 }
@@ -1204,10 +1242,10 @@ impl App {
                 let label = menus.join(" · ");
                 let slots: Vec<(usize, Option<usize>)> = (0..menus.len()).map(|mi| (0, Some(mi))).collect();
                 let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
-                if ui.selectable_label(self.cols == target, format!("Live modes ({label})"))
-                    .on_hover_text("Compare live non-memory settings across shooting modes side by side")
-                    .clicked()
-                {
+                let r = ui.selectable_label(self.cols == target, format!("Live modes ({label})"))
+                    .on_hover_text("Compare live non-memory settings across shooting modes side by side");
+                let act = self.register_cmp_bar_slot(ui, presets_row, &r);
+                if r.clicked() || act {
                     self.apply_compare_cols(target);
                 }
             }
@@ -1220,11 +1258,13 @@ impl App {
                             slots.push((*sec, None));
                         }
                         let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
-                        if target.len() >= 2 && ui.selectable_label(self.cols == target, format!("{mode_lbl} all"))
-                            .on_hover_text(format!("Compare all {mode_lbl} Live and memory columns"))
-                            .clicked()
-                        {
-                            self.apply_compare_cols(target);
+                        if target.len() >= 2 {
+                            let r = ui.selectable_label(self.cols == target, format!("{mode_lbl} all"))
+                                .on_hover_text(format!("Compare all {mode_lbl} Live and memory columns"));
+                            let act = self.register_cmp_bar_slot(ui, presets_row, &r);
+                            if r.clicked() || act {
+                                self.apply_compare_cols(target);
+                            }
                         }
                     }
                 }
@@ -1236,10 +1276,10 @@ impl App {
                     ("All memories", "Compare Live settings and every memory bank")
                 };
                 let target = self.all_modes_and_memories_cols(&all_secs, &scope_sources);
-                if ui.selectable_label(self.cols == target, label)
-                    .on_hover_text(tip)
-                    .clicked()
-                {
+                let r = ui.selectable_label(self.cols == target, label)
+                    .on_hover_text(tip);
+                let act = self.register_cmp_bar_slot(ui, presets_row, &r);
+                if r.clicked() || act {
                     self.apply_compare_cols(target);
                 }
             }
@@ -1257,16 +1297,16 @@ impl App {
                 };
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 1.0;
-                    if ui.add_enabled_ui(ok, |ui| ui.selectable_label(active, format!("★ {}", preset.name))).inner
-                        .on_hover_text(hover)
-                        .clicked()
-                    {
+                    let pr = ui.add_enabled_ui(ok, |ui| ui.selectable_label(active, format!("★ {}", preset.name))).inner
+                        .on_hover_text(hover);
+                    let pact = ok && self.register_cmp_bar_slot(ui, presets_row, &pr);
+                    if pr.clicked() || pact {
                         self.apply_compare_cols(resolved);
                     }
-                    if named(ui.small_button("×"), &format!("Delete saved preset {}", preset.name))
-                        .on_hover_text(format!("Delete saved preset \"{}\"", preset.name))
-                        .clicked()
-                    {
+                    let dr = named(ui.small_button("×"), &format!("Delete saved preset {}", preset.name))
+                        .on_hover_text(format!("Delete saved preset \"{}\"", preset.name));
+                    let dact = self.register_cmp_bar_slot(ui, presets_row, &dr);
+                    if dr.clicked() || dact {
                         delete_name = Some(preset.name);
                     }
                 });
@@ -1284,6 +1324,10 @@ impl App {
                         .desired_width(130.0)
                         .hint_text("Preset name"),
                 );
+                let focus_save_id = egui::Id::new("cmp_preset_save_focus_once");
+                if ui.ctx().data_mut(|d| d.remove_temp::<bool>(focus_save_id)).unwrap_or(false) {
+                    resp.request_focus();
+                }
                 let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
                 let save_clicked = ui.small_button("Save").clicked();
@@ -1306,21 +1350,29 @@ impl App {
                     self.cmp_mem.cmp_preset_save_open = false;
                     self.cmp_mem.cmp_preset_name.clear();
                 }
-            } else if ui.add_enabled(self.cols.len() >= 2, egui::Button::new("+ Save preset…"))
-                .on_hover_text("Save the current Compare columns and order as a reusable 1-click preset")
-                .clicked()
-            {
-                self.cmp_mem.cmp_preset_save_open = true;
-                self.cmp_mem.cmp_preset_name.clear();
+            } else {
+                let can_save = self.cols.len() >= 2;
+                let sr = ui.add_enabled(can_save, egui::Button::new("+ Save preset…"))
+                    .on_hover_text("Save the current Compare columns and order as a reusable 1-click preset");
+                let sact = can_save && self.register_cmp_bar_slot(ui, presets_row, &sr);
+                if sr.clicked() || sact {
+                    self.cmp_mem.cmp_preset_save_open = true;
+                    self.cmp_mem.cmp_preset_name.clear();
+                    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("cmp_preset_save_focus_once"), true));
+                }
             }
 
             ui.separator();
-            ui.toggle_value(&mut self.cmp_mem.cmp_solo, "Solo")
+            let solo_r = ui.toggle_value(&mut self.cmp_mem.cmp_solo, "Solo")
                 .on_hover_text("When on, clicking any slot or mode isolates only that selection (same as Alt-click)");
-            if ui.add_enabled(!self.cols.is_empty(), egui::Button::new("Clear"))
-                .on_hover_text("Clear all selected Compare columns")
-                .clicked()
-            {
+            if self.register_cmp_bar_slot(ui, presets_row, &solo_r) {
+                self.cmp_mem.cmp_solo = !self.cmp_mem.cmp_solo;
+            }
+            let can_clear = !self.cols.is_empty();
+            let clr_r = ui.add_enabled(can_clear, egui::Button::new("Clear"))
+                .on_hover_text("Clear all selected Compare columns");
+            let clr_act = can_clear && self.register_cmp_bar_slot(ui, presets_row, &clr_r);
+            if clr_r.clicked() || clr_act {
                 self.apply_compare_cols(Vec::new());
             }
         });
@@ -1370,19 +1422,12 @@ impl App {
     /// Resolve this frame's matrix entry or vertical keyboard step across visible Compare headings and rows.
     fn apply_compare_nav(&mut self, shown: &[&Row], shown_subs: &[Option<String>], ncols: usize) {
         self.cmp_mem.cmp_col = self.cmp_mem.cmp_col.min(ncols.saturating_sub(1));
-        if !self.cmp_mem.cmp_enter_matrix && self.cmp_mem.cmp_nav_y == 0 && self.cmp_mem.cmp_head.is_none() {
-            return;
-        }
         let stops = self.compare_nav_stops(shown, shown_subs);
+        self.cmp_mem.cmp_matrix_has_rows.set(!stops.is_empty());
         if let Some(hk) = &self.cmp_mem.cmp_head {
             if !stops.iter().any(|st| st.head_key().as_ref() == Some(hk)) {
                 self.cmp_mem.cmp_head = None;
             }
-        }
-        if stops.is_empty() {
-            self.cmp_mem.cmp_enter_matrix = false;
-            self.cmp_mem.cmp_nav_y = 0;
-            return;
         }
         let find_pos = |app: &App| {
             if let Some(hk) = &app.cmp_mem.cmp_head {
@@ -1391,6 +1436,16 @@ impl App {
                 app.cmp_mem.diff_cursor.and_then(|ri| stops.iter().position(|st| matches!(st, CmpStop::Row(r) if *r == ri)))
             }
         };
+        if stops.is_empty() {
+            self.cmp_mem.cmp_enter_matrix = false;
+            self.cmp_mem.cmp_nav_y = 0;
+            self.cmp_mem.cmp_at_top_stop.set(false);
+            return;
+        }
+        if !self.cmp_mem.cmp_enter_matrix && self.cmp_mem.cmp_nav_y == 0 && self.cmp_mem.cmp_head.is_none() {
+            self.cmp_mem.cmp_at_top_stop.set(find_pos(self) == Some(0));
+            return;
+        }
         if self.cmp_mem.cmp_enter_matrix {
             self.cmp_mem.cmp_enter_matrix = false;
             if find_pos(self).is_none() {
@@ -1434,6 +1489,7 @@ impl App {
             }
             self.cmp_mem.cmp_scroll_soft = true;
         }
+        self.cmp_mem.cmp_at_top_stop.set(find_pos(self) == Some(0));
     }
 
     /// Plain-language status message when the user presses Enter on a read-only or absent Compare cell.
@@ -1531,11 +1587,17 @@ impl App {
     /// Previous/Next difference navigation buttons shared between matrix views.
     fn diff_nav_buttons_ui(&mut self, ui: &mut egui::Ui, diff_rows: &[usize]) {
         ui.separator();
+        let is_mac = is_mac_os(ui.ctx());
+        let (prev_tip, next_tip) = if is_mac {
+            ("Previous difference (⇧F3 or ⌥↑)", "Next difference (F3 or ⌥↓)")
+        } else {
+            ("Previous difference (Shift+F3 or Alt+↑)", "Next difference (F3 or Alt+↓)")
+        };
         let at = self.cmp_mem.diff_cursor.and_then(|c| diff_rows.iter().position(|i| *i == c));
-        if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏶ Previous")).on_hover_text("Previous difference (Shift+F3 or Alt+Up)").clicked() {
+        if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏶ Previous")).on_hover_text(prev_tip).clicked() {
             self.cmp_mem.diff_step = -1;
         }
-        if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏷ Next")).on_hover_text("Next difference (F3 or Alt+Down)").clicked() {
+        if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏷ Next")).on_hover_text(next_tip).clicked() {
             self.cmp_mem.diff_step = 1;
         }
         ui.label(match at {
@@ -1739,6 +1801,9 @@ impl App {
             self.cmp_mem.mm_rows.clear();
             return actions;
         }
+        self.cmp_mem.cmp_bar_rows.borrow_mut().clear();
+        self.cmp_mem.cmp_matrix_has_rows.set(false);
+        self.cmp_mem.cmp_at_top_stop.set(false);
         self.compare_presets_bar(ui);
         self.column_picker(ui);
         ui.label(RichText::new("The other columns are compared with the first: values that differ from it are shaded, edits are orange with a pencil, and — means that setting is not kept in that column. Arrows between columns copy values in the direction they point; click an editable value to change it; drag column headers (or use the ▾ menu / right-click) to reorder or remove columns.").small().color(tone::weak(ui.visuals())));
@@ -1884,9 +1949,11 @@ impl App {
             if has_copy_all {
                 self.copy_all_menu_ui(ui, &cols, &editable_cols, &shown, &mut actions);
             }
+            let is_mac = is_mac_os(ui.ctx());
+            let (left_sc, right_sc) = if is_mac { ("⌥←", "⌥→") } else { ("Alt+←", "Alt+→") };
             let left_tip = bc_left.map_or_else(
-                || "Select a row with an editable left column to copy left (Alt+Left)".to_string(),
-                |(from, to)| format!("Copy selected row: {} → {} (Alt+Left)", self.col_name(from), self.col_name(to)),
+                || format!("Select a row with an editable left column to copy left ({left_sc})"),
+                |(from, to)| format!("Copy selected row: {} → {} ({left_sc})", self.col_name(from), self.col_name(to)),
             );
             if ui.add_enabled(bc_left.is_some(), egui::Button::new("← Copy Left"))
                 .on_hover_text(&left_tip)
@@ -1898,8 +1965,8 @@ impl App {
                 }
             }
             let right_tip = bc_right.map_or_else(
-                || "Select a row with an editable right column to copy right (Alt+Right)".to_string(),
-                |(from, to)| format!("Copy selected row: {} → {} (Alt+Right)", self.col_name(from), self.col_name(to)),
+                || format!("Select a row with an editable right column to copy right ({right_sc})"),
+                |(from, to)| format!("Copy selected row: {} → {} ({right_sc})", self.col_name(from), self.col_name(to)),
             );
             if ui.add_enabled(bc_right.is_some(), egui::Button::new("Copy Right →"))
                 .on_hover_text(&right_tip)

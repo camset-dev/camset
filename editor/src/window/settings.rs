@@ -371,14 +371,14 @@ impl App {
     /// Expert feature: unlock view-only, unproved, disputed, and protected settings for editing.
     pub(crate) fn expert_unlock_edits(&self) -> bool { self.prefs.expert && self.prefs.expert_unlock_edits }
 
-    /// Expert feature: suppress automatic Camera link popups and surface status in the bottom bar pill instead.
-    pub(crate) fn expert_quiet_link(&self) -> bool { self.prefs.expert && self.prefs.expert_quiet_link }
+    /// Suppress automatic Camera link popups and surface status in the bottom bar pill instead (in Settings > Camera).
+    pub(crate) fn expert_quiet_link(&self) -> bool { self.prefs.expert_quiet_link }
 
-    /// Expert feature: skip downloading the camera's current settings before opening/confirming Write to camera.
-    pub(crate) fn expert_skip_pre_write_read(&self) -> bool { self.prefs.expert && self.prefs.expert_skip_pre_write_read }
+    /// Skip downloading the camera's current settings before opening/confirming Write to camera (in Settings > Camera).
+    pub(crate) fn expert_skip_pre_write_read(&self) -> bool { self.prefs.expert_skip_pre_write_read }
 
-    /// Expert feature: skip waiting for restart and reading the camera back after an upload completes.
-    pub(crate) fn expert_skip_post_write_verify(&self) -> bool { self.prefs.expert && self.prefs.expert_skip_post_write_verify }
+    /// Skip waiting for restart and reading the camera back after an upload completes (in Settings > Camera).
+    pub(crate) fn expert_skip_post_write_verify(&self) -> bool { self.prefs.expert_skip_post_write_verify }
 
     /// Sync runtime flags and active pages/columns after toggling Expert mode or any individual Expert setting.
     pub(crate) fn sync_expert_state(&mut self) {
@@ -771,6 +771,25 @@ impl App {
                                             changed = true;
                                         }
                                     });
+                                    ui.add_space(4.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label("Left / Right keys on collapsible rows:");
+                                        let is_tree = self.prefs.tree_fold_arrows();
+                                        if ui.selectable_label(!is_tree, "Move between panes (Sony camera)")
+                                            .on_hover_text("Left moves straight to the pane on its left without collapsing open sections. Enter or Space toggles collapse/expand.")
+                                            .clicked() && is_tree
+                                        {
+                                            self.prefs.fold_arrow_mode.clear();
+                                            changed = true;
+                                        }
+                                        if ui.selectable_label(is_tree, "Collapse / expand first (Tree view)")
+                                            .on_hover_text("First Left collapses an open section; second Left moves to the pane on its left.")
+                                            .clicked() && !is_tree
+                                        {
+                                            self.prefs.fold_arrow_mode = "tree".into();
+                                            changed = true;
+                                        }
+                                    });
                                 });
 
                                 Self::settings_card(ui, "Keyboard shortcuts", |ui| {
@@ -972,65 +991,53 @@ impl App {
                                                 .clicked()
                                             {
                                                 self.prefs.expert_mode_copies = false;
-                                                self.prefs.expert_all_memories = false;
                                                 self.prefs.expert_hidden_settings = false;
                                                 self.prefs.expert_record_pages = false;
                                                 self.prefs.expert_tech_details = false;
                                                 self.prefs.expert_unlock_edits = false;
-                                                self.prefs.expert_quiet_link = false;
-                                                self.prefs.expert_skip_pre_write_read = false;
-                                                self.prefs.expert_skip_post_write_verify = false;
                                                 self.prefs.show_record_ids = false;
                                                 self.prefs.show_proof = false;
                                                 self.prefs.allow_unobserved = false;
                                                 self.prefs.allow_raw_edits = false;
-                                                let had_open_mode = !self.prefs.expert_menu_open.is_empty();
-                                                self.prefs.expert_menu_open.clear();
                                                 self.sync_expert_state();
-                                                if had_open_mode && self.doc.is_some() {
-                                                    self.apply_open_fold_policy();
-                                                }
                                                 changed = true;
                                             }
                                             if ui.small_button("Defaults")
-                                                .on_hover_text("Enable the standard Expert views while keeping raw value codes and editing overrides off")
+                                                .on_hover_text("Reset Expert switches to their defaults (safe overrides off, diagnostic views on)")
                                                 .clicked()
                                             {
                                                 self.prefs.expert_mode_copies = true;
-                                                self.prefs.expert_all_memories = true;
                                                 self.prefs.expert_hidden_settings = true;
                                                 self.prefs.expert_record_pages = true;
                                                 self.prefs.expert_tech_details = true;
                                                 self.prefs.expert_unlock_edits = true;
-                                                self.prefs.expert_quiet_link = false;
-                                                self.prefs.expert_skip_pre_write_read = false;
-                                                self.prefs.expert_skip_post_write_verify = false;
                                                 self.prefs.show_record_ids = false;
                                                 self.prefs.show_proof = false;
                                                 self.prefs.allow_unobserved = false;
                                                 self.prefs.allow_raw_edits = false;
-                                                let had_open_mode = !self.prefs.expert_menu_open.is_empty();
-                                                self.prefs.expert_menu_open.clear();
                                                 self.sync_expert_state();
-                                                if had_open_mode && self.doc.is_some() {
-                                                    self.apply_open_fold_policy();
-                                                }
                                                 changed = true;
                                             }
                                         }
                                     });
                                     ui.indent("expert_indented", |ui| {
                                         ui.add_enabled_ui(self.prefs.expert, |ui| {
-                                            ui.label(RichText::new("Layout & data").small().strong().color(tone::weak(ui.visuals())));
-                                            if ui.checkbox(&mut self.prefs.expert_mode_copies, "Separate shooting-mode copies (show and edit each mode's copy independently)").changed() {
+                                            ui.label(RichText::new("Editing overrides (use with care)").small().strong().color(tone::weak(ui.visuals())));
+                                            if ui.checkbox(&mut self.prefs.expert_unlock_edits, "Unlock unverified and view-only settings").changed() {
                                                 self.sync_expert_state();
                                                 changed = true;
                                             }
-                                            if ui.checkbox(&mut self.prefs.expert_all_memories, "Show every memory set in Editing and Compare").changed() {
-                                                self.sync_expert_state();
+                                            if ui.checkbox(&mut self.prefs.allow_unobserved, "Offer untested option values").changed() {
+                                                self.allow_unobserved = self.prefs.expert && self.prefs.allow_unobserved;
                                                 changed = true;
                                             }
-                                            if ui.checkbox(&mut self.prefs.expert_hidden_settings, "Show settings not on the camera's menu (off-menu & internal records)").changed() {
+                                            if ui.checkbox(&mut self.prefs.allow_raw_edits, "Allow raw numeric edits on unnamed records").changed() {
+                                                self.allow_raw_edits = self.prefs.expert && self.prefs.allow_raw_edits;
+                                                changed = true;
+                                            }
+                                            ui.add_space(4.0);
+                                            ui.label(RichText::new("Mapping & diagnostics").small().strong().color(tone::weak(ui.visuals())));
+                                            if ui.checkbox(&mut self.prefs.expert_hidden_settings, "Show off-menu & internal camera records").changed() {
                                                 self.sync_expert_state();
                                                 changed = true;
                                             }
@@ -1038,136 +1045,18 @@ impl App {
                                                 self.sync_expert_state();
                                                 changed = true;
                                             }
-                                            ui.add_space(4.0);
-                                            ui.label("Menu state when opening a file:")
-                                                .on_hover_text("Choose whether menus start expanded, collapsed, or as last left when opening a file");
-                                            let cur_open = self.prefs.clean_menu_open();
-                                            ui.horizontal_wrapped(|ui| {
-                                                for mode in [MenuOpenMode::Remember, MenuOpenMode::Expanded, MenuOpenMode::Collapsed] {
-                                                    if ui.selectable_label(cur_open == mode, mode.label()).clicked() {
-                                                        self.prefs.expert_menu_open = if mode == MenuOpenMode::Remember {
-                                                            String::new()
-                                                        } else {
-                                                            mode.slug().to_string()
-                                                        };
-                                                        if self.doc.is_some() {
-                                                            self.apply_open_fold_policy();
-                                                        }
-                                                        changed = true;
-                                                    }
-                                                }
-                                            });
-                                            let mut cam_targets: Vec<(String, String)> = Vec::new();
-                                            for k in &self.prefs.cameras {
-                                                let key = k.scope_key();
-                                                if cam_targets.iter().any(|(ek, _)| ek == &key) {
-                                                    continue;
-                                                }
-                                                let base = if !k.name.trim().is_empty() {
-                                                    k.name.trim().to_string()
-                                                } else {
-                                                    self.defs.model_words(&k.model)
-                                                };
-                                                let link = k.link_text();
-                                                let label = if link.is_empty() { base } else { format!("{base} ({link})") };
-                                                cam_targets.push((key, label));
-                                            }
-                                            if let Some(def) = self.fold_def_id() {
-                                                if self.active_known_camera_for(None).is_none()
-                                                    && !cam_targets.iter().any(|(ek, _)| ek == &def)
-                                                {
-                                                    let label = format!("{} (fw {}, file definition)", self.schema.model_words(), self.schema.firmware());
-                                                    cam_targets.push((def, label));
-                                                }
-                                            }
-                                            for key in self.prefs.expert_camera_menu_open.keys() {
-                                                if !cam_targets.iter().any(|(ek, _)| ek == key) {
-                                                    cam_targets.push((key.clone(), key.clone()));
-                                                }
-                                            }
-                                            if cam_targets.is_empty() {
-                                                ui.indent("cam_menu_open_empty", |ui| {
-                                                    ui.label(RichText::new("Connect a camera or open a file to set per-camera overrides.").small().color(tone::weak(ui.visuals())));
-                                                });
-                                            } else {
-                                                ui.indent("cam_menu_open_rows", |ui| {
-                                                    ui.label(RichText::new("Per-camera overrides").small().color(tone::weak(ui.visuals())));
-                                                    for (key, label) in cam_targets {
-                                                        let current = self.prefs.camera_menu_open_override(&key);
-                                                        let shown = current.map_or("Follow default", MenuOpenMode::label);
-                                                        let mut picked: Option<&'static str> = None;
-                                                        ui.horizontal(|ui| {
-                                                            ui.label(RichText::new(&label).small());
-                                                            egui::ComboBox::from_id_salt(("cam_menu_open", &key))
-                                                                .selected_text(shown)
-                                                                .show_ui(ui, |ui| {
-                                                                    full_width_combo_menu(ui, |ui| {
-                                                                        if ui.selectable_label(current.is_none(), "Follow default").clicked() {
-                                                                            picked = Some("");
-                                                                        }
-                                                                        for m in [MenuOpenMode::Remember, MenuOpenMode::Expanded, MenuOpenMode::Collapsed] {
-                                                                            if ui.selectable_label(current == Some(m), m.label()).clicked() {
-                                                                                picked = Some(m.slug());
-                                                                            }
-                                                                        }
-                                                                    });
-                                                                });
-                                                        });
-                                                        if let Some(slug) = picked {
-                                                            self.prefs.set_camera_menu_open_override(&key, slug);
-                                                            if self.doc.is_some() {
-                                                                self.apply_open_fold_policy();
-                                                            }
-                                                            changed = true;
-                                                        }
-                                                    }
-                                                });
-                                            }
-                                            ui.add_space(4.0);
-                                            ui.label(RichText::new("Mapping & diagnostics").small().strong().color(tone::weak(ui.visuals())));
-                                            if ui.checkbox(&mut self.prefs.expert_tech_details, "Show mapping notes, record addresses, Open with…, and diagnostic logs").changed() {
+                                            if ui.checkbox(&mut self.prefs.expert_tech_details, "Show mapping notes, Open with…, and diagnostic logs").changed() {
                                                 self.sync_expert_state();
                                                 changed = true;
                                             }
-                                            if ui.checkbox(&mut self.prefs.show_record_ids, "Show each setting's record number beside its name (for mapping work)").changed() {
-                                                changed = true;
-                                            }
-                                            if ui.checkbox(&mut self.prefs.show_proof, "Show whether each setting was proved on the camera (e.g. Proved on the camera (3/3))").changed() {
-                                                changed = true;
-                                            }
-                                            if ui.checkbox(&mut self.prefs.expert_quiet_link, "Skip camera connection popups (show live status in the bottom bar instead)")
-                                                .on_hover_text("Reads, writes, and connection failures update the bottom status bar pill instead of opening a blocking popup. Click the bottom camera pill whenever you want the full report or Retry controls.")
-                                                .changed()
-                                            {
+                                            if ui.checkbox(&mut self.prefs.expert_mode_copies, "Separate shooting-mode copies in Edit").changed() {
                                                 self.sync_expert_state();
                                                 changed = true;
                                             }
-                                            ui.add_space(4.0);
-                                            ui.label(RichText::new("Editing overrides (use with care)").small().strong().color(tone::weak(ui.visuals())));
-                                            if ui.checkbox(&mut self.prefs.expert_unlock_edits, "Unlock view-only, unverified, and protected settings for editing").changed() {
-                                                self.sync_expert_state();
+                                            if ui.checkbox(&mut self.prefs.show_record_ids, "Show record IDs inline beside setting names").changed() {
                                                 changed = true;
                                             }
-                                            if ui.checkbox(&mut self.prefs.allow_unobserved, "Offer values not checked on the camera yet (the camera may refuse a file holding one)").changed() {
-                                                self.allow_unobserved = self.prefs.expert && self.prefs.allow_unobserved;
-                                                changed = true;
-                                            }
-                                            if ui.checkbox(&mut self.prefs.allow_raw_edits, "Allow changing the stored number of the settings without a name yet").changed() {
-                                                self.allow_raw_edits = self.prefs.expert && self.prefs.allow_raw_edits;
-                                                changed = true;
-                                            }
-                                            if ui.checkbox(&mut self.prefs.expert_skip_pre_write_read, "Skip pre-write camera read and change check (opens instant confirmation; no automatic backup)")
-                                                .on_hover_text("Opens the Write to camera confirmation immediately without downloading the camera's current settings first (~10 s faster). Local file checks and flagged-value warnings still run, but no pre-write backup is saved for Put the camera back and live firmware/NTSC-PAL differences are not checked before uploading.")
-                                                .changed()
-                                            {
-                                                self.sync_expert_state();
-                                                changed = true;
-                                            }
-                                            if ui.checkbox(&mut self.prefs.expert_skip_post_write_verify, "Skip post-write read-back verification after the camera restarts")
-                                                .on_hover_text("Finishes as soon as the camera accepts the upload instead of waiting for the camera to restart and reading its settings back to verify every record.")
-                                                .changed()
-                                            {
-                                                self.sync_expert_state();
+                                            if ui.checkbox(&mut self.prefs.show_proof, "Show camera verification badges").changed() {
                                                 changed = true;
                                             }
                                         });

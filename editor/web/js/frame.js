@@ -866,7 +866,8 @@ function openRailModeMenu(anchor, isTabs) {
 function webRailCollapseBtn(isTabs) {
   const mode = isTabs ? webRailEffectiveMode() : webGroupsEffectiveMode();
   const colName = isTabs ? "Menu" : "Subgroups";
-  const sc = isTabs ? "Cmd/Ctrl+\\" : "Cmd/Ctrl+Shift+\\";
+  const mac = typeof onMac !== "undefined" && onMac;
+  const sc = isTabs ? (mac ? "⌘\\" : "Ctrl+\\") : (mac ? "⇧⌘\\" : "Ctrl+Shift+\\");
   const expanded = mode !== "collapsed";
   const tip = expanded ? `Collapse ${colName} pane to compact rail (${sc})` : `Expand & pin ${colName} pane open (${sc})`;
   const btn = el("button", { class: "small rail-collapse", type: "button", "data-state": expanded ? "open" : "closed", title: tip, "aria-label": tip,
@@ -986,12 +987,12 @@ let webPriorWorkspaceFocus = null;
 
 function webRailEffectiveMode() {
   if (window.innerWidth <= 760) return "open";
-  return webRailModePref || (window.innerWidth < WEB_RAIL_BREAKPOINT ? "collapsed" : "open");
+  return webRailModePref || (window.innerWidth < WEB_RAIL_BREAKPOINT ? "auto" : "open");
 }
 
 function webGroupsEffectiveMode() {
   if (window.innerWidth <= 760) return "open";
-  return webGroupsRailModePref || (window.innerWidth < WEB_GROUPS_RAIL_BREAKPOINT ? "collapsed" : "open");
+  return webGroupsRailModePref || (window.innerWidth < WEB_GROUPS_RAIL_BREAKPOINT ? "auto" : "open");
 }
 
 function webRailIsCompact() {
@@ -1690,6 +1691,61 @@ function webFocusTopToolbar(preferBottom = true) {
   return webFocusToolbarBar(preferBottom ? bars[bars.length - 1] : bars[0], true);
 }
 
+function cmpSetupRows(central) {
+  if (!central) return [];
+  const rows = [];
+  for (const row of central.querySelectorAll(".cmp-setup-row")) {
+    const ctls = [...row.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled)")].filter((n) => {
+      if (n.hidden || n.disabled) return false;
+      return !n.getClientRects || n.getClientRects().length > 0;
+    });
+    if (ctls.length) rows.push({ row, ctls });
+  }
+  return rows;
+}
+
+function cmpNavRows(cmpTable) {
+  if (!cmpTable) return [];
+  return [...cmpTable.querySelectorAll("tbody tr")].filter((tr) => (tr.hasAttribute("data-i") || !!tr.querySelector(".cmp-fold")) && webStopVisible(tr));
+}
+
+function cmpFocusNavRow(tr, colIdx = 0) {
+  if (!tr) return false;
+  const foldEl = !tr.hasAttribute("data-i") ? tr.querySelector(".cmp-fold") : null;
+  if (foldEl) {
+    foldEl.focus({ preventScroll: false });
+    if (foldEl.scrollIntoView) foldEl.scrollIntoView({ block: "nearest" });
+    return true;
+  }
+  const cells = [...tr.querySelectorAll("td.cmp-name, td.cmp-v[data-c]")];
+  const targetCell = cells[Math.min(colIdx, Math.max(0, cells.length - 1))] || tr;
+  if (!targetCell.hasAttribute("tabindex")) targetCell.setAttribute("tabindex", "-1");
+  if (typeof cmp !== "undefined" && tr.dataset.i !== undefined) {
+    cmp.cursor = Number(tr.dataset.i);
+    if (typeof cmp.last === "object" && cmp.last && typeof cmpSelectCursor === "function") cmpSelectCursor(cmp.last, cmp.cursor);
+  }
+  if (targetCell.dataset && targetCell.dataset.c !== undefined && typeof cmp !== "undefined") cmp.col = Number(targetCell.dataset.c);
+  targetCell.focus({ preventScroll: false });
+  if (targetCell.scrollIntoView) targetCell.scrollIntoView({ block: "nearest" });
+  return true;
+}
+
+function cmpFocusSetupStart(central, preferLast = false) {
+  const rows = cmpSetupRows(central);
+  if (!rows.length) return false;
+  if (!preferLast) {
+    const presetRow = rows.find((r) => r.row.classList.contains("cmp-presets"));
+    const pick = presetRow ? presetRow.ctls[0] : rows[0].ctls[0];
+    pick.focus({ preventScroll: false });
+    if (pick.scrollIntoView) pick.scrollIntoView({ block: "nearest" });
+    return true;
+  }
+  const pick = rows[rows.length - 1].ctls[0];
+  pick.focus({ preventScroll: false });
+  if (pick.scrollIntoView) pick.scrollIntoView({ block: "nearest" });
+  return true;
+}
+
 function webFocusCentralStart() {
   clearTimeout(webRailHoverIn);
   clearTimeout(webRailHoverOut);
@@ -1702,6 +1758,16 @@ function webFocusCentralStart() {
   setWebPaneFocus("central");
   const central = $("central");
   if (!central) return;
+  if (view.mode === "compare") {
+    const cmpTable = central.querySelector("table.egrid.cmp");
+    const cmpRows = cmpNavRows(cmpTable);
+    if (cmpRows.length) {
+      const cur = cmpRows.find((tr) => tr.classList.contains("cmp-cursor") || tr.classList.contains("cursor")) || cmpRows[0];
+      cmpFocusNavRow(cur, 0);
+      return;
+    }
+    if (cmpFocusSetupStart(central, false)) return;
+  }
   if (view.mode === "edit" && view.page === "main") {
     const tiles = [...central.querySelectorAll(".tiles .tile")];
     if (tiles.length) {
@@ -1795,16 +1861,28 @@ function webPaneArrowKey(e) {
 
   if (e.key === "F6") {
     const bars = webActiveTopBars();
-    if (!bars.length) return false;
-    const inBar = bars.findIndex((id) => $(id) && $(id).contains(target));
+    const centralF6 = $("central");
+    const hasCmpSetup = view.mode === "compare" && cmpSetupRows(centralF6).length > 0;
+    const regions = hasCmpSetup ? [...bars, "cmp-setup"] : bars;
+    if (!regions.length) return false;
+    const inSetup = hasCmpSetup && target && target.closest && !!target.closest(".cmp-setup-row");
+    const inRegion = inSetup ? regions.length - 1 : bars.findIndex((id) => $(id) && $(id).contains(target));
+    const focusRegion = (regId, fromWorkspace) => {
+      if (regId === "cmp-setup") {
+        if (fromWorkspace) webSaveWorkspaceFocus();
+        setWebPaneFocus("central");
+        return cmpFocusSetupStart(centralF6, false);
+      }
+      return webFocusToolbarBar(regId, fromWorkspace);
+    };
     e.preventDefault();
-    if (inBar < 0) {
-      webFocusToolbarBar(e.shiftKey ? bars[bars.length - 1] : bars[0], true);
+    if (inRegion < 0) {
+      focusRegion(e.shiftKey ? regions[regions.length - 1] : regions[0], true);
     } else if (!e.shiftKey) {
-      if (inBar + 1 < bars.length) webFocusToolbarBar(bars[inBar + 1], false);
+      if (inRegion + 1 < regions.length) focusRegion(regions[inRegion + 1], false);
       else webRestoreWorkspaceFocus();
     } else {
-      if (inBar - 1 >= 0) webFocusToolbarBar(bars[inBar - 1], false);
+      if (inRegion - 1 >= 0) focusRegion(regions[inRegion - 1], false);
       else webRestoreWorkspaceFocus();
     }
     return true;
@@ -1855,14 +1933,55 @@ function webPaneArrowKey(e) {
     }
     return false;
   }
-  if (target && target.closest && target.closest("#windows, .func-picker, [role='toolbar']")) return false;
+  if (target && target.closest && target.closest("#windows, .func-picker")) return false;
+  if (target && target.closest) {
+    const tb = target.closest("[role='toolbar']");
+    if (tb) {
+      if (e.key === "ArrowRight" || e.key === "Home" || e.key === "End") return false;
+      if (e.key === "ArrowLeft") {
+        const ctrls = [...tb.querySelectorAll('button.sel, input[type="checkbox"]')];
+        const ci = ctrls.indexOf(target);
+        if (ci > 0) return false;
+      }
+      // ArrowUp, ArrowDown, Escape, and left-edge ArrowLeft fall through to pane navigation.
+    }
+  }
 
-  // Escape inside a row control returns focus to its row so arrow navigation continues seamlessly.
+  // Escape inside a row control returns focus to its row; Escape inside #detail closes an inline picker
+  // back to the parent custom panel, or exits #detail back to the active row in #central.
   if (e.key === "Escape" && target && target.closest) {
+    if (view.mode === "compare" && target.closest(".cmp-setup-row") && !(typeof textBox === "function" && textBox(target))) {
+      e.preventDefault();
+      const centralEsc = $("central");
+      const cmpRows = cmpNavRows(centralEsc && centralEsc.querySelector("table.egrid.cmp"));
+      if (cmpRows.length) cmpFocusNavRow(cmpRows[0], 0);
+      else webFocusSideCurrent(true);
+      return true;
+    }
     const row = target.closest(WEB_STOP_SEL);
     if (row && target !== row) {
       e.preventDefault();
       focusWebRow(row);
+      return true;
+    }
+    const detEsc = $("detail");
+    if (detEsc && !detEsc.hidden && detEsc.contains(target)) {
+      const closeBtn = detEsc.querySelector('button[aria-label="Close options"]:not(:disabled)');
+      if (closeBtn) {
+        e.preventDefault();
+        closeBtn.click();
+        webFocusDetailStart();
+        return true;
+      }
+      e.preventDefault();
+      const centralEsc = $("central");
+      const kbdRow = centralEsc && centralEsc.querySelector(".row.kbd-focus");
+      const curRow = (kbdRow && ((!view.selKey && !view.selMdKey) || kbdRow.dataset.key === view.selKey || kbdRow.dataset.mdKey === view.selMdKey) ? kbdRow : null)
+        || (view.selMdKey && centralEsc && [...centralEsc.querySelectorAll(".grid > .row.custom-md-row")].find((n) => n.dataset.mdKey === view.selMdKey))
+        || (view.selKey && centralEsc && centralEsc.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
+        || kbdRow;
+      if (curRow) focusWebRow(curRow);
+      else webFocusCentralStart();
       return true;
     }
     return false;
@@ -1898,7 +2017,11 @@ function webPaneArrowKey(e) {
     }
   }
   // Horizontal arrow navigation across inline enabled controls inside a custom [data-nav-stop] row (central or detail).
-  if ((inCentral || inDetail) && (e.key === "ArrowLeft" || e.key === "ArrowRight") && (tag === "SELECT" || (tag === "INPUT" && target.type === "checkbox") || tag === "BUTTON")) {
+  const isTextLike = tag === "INPUT" && (target.type === "text" || target.type === "search" || target.type === "password");
+  const atLeftEdge = !isTextLike || target.selectionStart === 0;
+  const atRightEdge = !isTextLike || target.selectionEnd === target.value.length;
+  const canStepRowH = tag === "SELECT" || tag === "BUTTON" || (tag === "INPUT" && ((e.key === "ArrowLeft" && atLeftEdge) || (e.key === "ArrowRight" && atRightEdge)));
+  if ((inCentral || inDetail) && (e.key === "ArrowLeft" || e.key === "ArrowRight") && canStepRowH) {
     const navStop = target.closest && target.closest("[data-nav-stop]");
     if (navStop && target !== navStop) {
       const ctls = [...navStop.querySelectorAll("select:not(:disabled), input:not(:disabled), button:not(:disabled), a[href]")].filter((c) => !c.closest("details:not([open])") && (!c.getClientRects || c.getClientRects().length > 0));
@@ -2033,12 +2156,20 @@ function webPaneArrowKey(e) {
       return true;
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      const rawStops = det ? [...det.querySelectorAll(".dopt:not(:disabled), details.af-orient > summary, .af-orient-wrap button:not(:disabled), .af-orient-wrap select:not(:disabled), .d-custom-panel [data-nav-stop], .d-custom-panel select:not(:disabled), .d-custom-panel input:not(:disabled), .d-custom-panel button:not(:disabled), .d-sec details > summary, .d-sec select:not(:disabled), .d-sec input:not(:disabled), .d-sec button:not(:disabled), .d-actions button:not(:disabled), .d-cur button:not(:disabled)")].filter((n) => webNodeVisibleIn(n, det) && !n.classList.contains("help-tab")) : [];
+      const rawStops = det ? [...det.querySelectorAll(".dopt:not(:disabled), details.af-orient > summary, .af-orient-wrap button:not(:disabled), .af-orient-wrap select:not(:disabled), .d-custom-panel [data-nav-stop], .d-custom-panel select:not(:disabled), .d-custom-panel input:not(:disabled), .d-custom-panel button:not(:disabled), .d-sec details > summary, .d-sec select:not(:disabled), .d-sec input:not(:disabled), .d-sec button:not(:disabled), button:not(:disabled):not(.help-tab), a[href]")].filter((n) => webNodeVisibleIn(n, det) && !n.classList.contains("help-tab")) : [];
+      const seenStops = new Set();
       const stops = rawStops.filter((n) => {
+        if (seenStops.has(n)) return false;
         if (!n.matches("[data-nav-stop]")) {
           const owner = n.closest && n.closest(".d-custom-panel [data-nav-stop]");
           if (owner && owner !== n) return false;
         }
+        const tb = n.closest && n.closest("[role='toolbar']");
+        if (tb) {
+          const activeTb = tb.querySelector('button.sel[tabindex="0"], input[type="checkbox"][tabindex="0"]') || tb.querySelector('button.sel, input[type="checkbox"]');
+          if (activeTb && n !== activeTb) return false;
+        }
+        seenStops.add(n);
         return true;
       });
       if (stops.length) {
@@ -2065,31 +2196,80 @@ function webPaneArrowKey(e) {
   // Active pane is #central
   if (view.mode === "compare") {
     const cmpTable = central && central.querySelector("table.egrid.cmp");
-    const cmpRows = cmpTable ? [...cmpTable.querySelectorAll("tbody tr[data-i]")].filter(webStopVisible) : [];
+    const cmpRows = cmpNavRows(cmpTable);
+    const setupRows = cmpSetupRows(central);
+    const inSetup = target && target.closest ? target.closest(".cmp-setup-row") : null;
+    if (inSetup && setupRows.length && isArrow) {
+      const ri = setupRows.findIndex((r) => r.row === inSetup);
+      if (ri >= 0) {
+        const ctls = setupRows[ri].ctls;
+        const ci = Math.max(0, ctls.indexOf(target));
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          const next = ctls[Math.min(ctls.length - 1, ci + 1)];
+          if (next) { next.focus({ preventScroll: false }); if (next.scrollIntoView) next.scrollIntoView({ block: "nearest" }); }
+          return true;
+        }
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          if (ci <= 0) webFocusSideCurrent(true);
+          else { const prev = ctls[ci - 1]; prev.focus({ preventScroll: false }); if (prev.scrollIntoView) prev.scrollIntoView({ block: "nearest" }); }
+          return true;
+        }
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          if (ri + 1 < setupRows.length) {
+            const nc = setupRows[ri + 1].ctls;
+            const pick = nc[Math.min(ci, nc.length - 1)];
+            pick.focus({ preventScroll: false });
+            if (pick.scrollIntoView) pick.scrollIntoView({ block: "nearest" });
+          } else if (cmpRows.length) {
+            cmpFocusNavRow(cmpRows[0], 0);
+          }
+          return true;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (ri > 0) {
+            const pc = setupRows[ri - 1].ctls;
+            const pick = pc[Math.min(ci, pc.length - 1)];
+            pick.focus({ preventScroll: false });
+            if (pick.scrollIntoView) pick.scrollIntoView({ block: "nearest" });
+          } else {
+            webFocusTopToolbar(true);
+          }
+          return true;
+        }
+      }
+    }
     if (cmpRows.length && (isArrow || e.key === "Enter" || e.key === " ")) {
-      const curTr = (target && target.closest && target.closest("tbody tr[data-i]")) || cmpRows.find((tr) => tr.classList.contains("cursor")) || cmpRows[0];
+      const curTr = (target && target.closest && target.closest("tbody tr")) || cmpRows.find((tr) => tr.classList.contains("cmp-cursor") || tr.classList.contains("cursor")) || cmpRows[0];
       const rIdx = Math.max(0, cmpRows.indexOf(curTr));
+      const foldEl = !curTr.hasAttribute("data-i") ? curTr.querySelector(".cmp-fold") : null;
       const rowCells = (tr) => [...tr.querySelectorAll("td.cmp-name, td.cmp-v[data-c]")];
-      const cells = rowCells(curTr);
+      const cells = foldEl ? [] : rowCells(curTr);
       const curTd = target && target.closest && target.closest("td.cmp-name, td.cmp-v[data-c]");
       const cIdx = Math.max(0, curTd ? cells.indexOf(curTd) : 0);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        const nextTr = cmpRows[Math.max(0, Math.min(cmpRows.length - 1, rIdx + (e.key === "ArrowDown" ? 1 : -1)))];
-        const nextCells = rowCells(nextTr);
-        const targetCell = nextCells[Math.min(cIdx, Math.max(0, nextCells.length - 1))] || nextTr;
-        if (!targetCell.hasAttribute("tabindex")) targetCell.setAttribute("tabindex", "-1");
-        if (typeof cmp !== "undefined" && nextTr.dataset.i !== undefined) {
-          cmp.cursor = Number(nextTr.dataset.i);
-          if (typeof cmp.last === "object" && cmp.last && typeof cmpSelectCursor === "function") cmpSelectCursor(cmp.last, cmp.cursor);
+        if (e.key === "ArrowUp" && rIdx === 0 && setupRows.length) {
+          cmpFocusSetupStart(central, true);
+          return true;
         }
-        if (targetCell.dataset && targetCell.dataset.c !== undefined && typeof cmp !== "undefined") cmp.col = Number(targetCell.dataset.c);
-        targetCell.focus({ preventScroll: false });
-        if (targetCell.scrollIntoView) targetCell.scrollIntoView({ block: "nearest" });
+        const nextTr = cmpRows[Math.max(0, Math.min(cmpRows.length - 1, rIdx + (e.key === "ArrowDown" ? 1 : -1)))];
+        cmpFocusNavRow(nextTr, cIdx);
         return true;
       }
       if (e.key === "ArrowRight") {
         e.preventDefault();
+        if (foldEl) {
+          if (typeof cmp !== "undefined" && cmp.folded && cmp.folded.has(foldEl.dataset.fold)) {
+            foldEl.click();
+          } else if (rIdx + 1 < cmpRows.length) {
+            cmpFocusNavRow(cmpRows[rIdx + 1], 0);
+          }
+          return true;
+        }
         const nextCell = cells[Math.min(cells.length - 1, cIdx + 1)];
         if (nextCell) {
           if (!nextCell.hasAttribute("tabindex")) nextCell.setAttribute("tabindex", "-1");
@@ -2100,6 +2280,15 @@ function webPaneArrowKey(e) {
       }
       if (e.key === "ArrowLeft") {
         e.preventDefault();
+        if (foldEl) {
+          const isTree = !!(state && state.prefs && state.prefs.fold_arrow_mode === "tree");
+          if (isTree && typeof cmp !== "undefined" && cmp.folded && !cmp.folded.has(foldEl.dataset.fold)) {
+            foldEl.click();
+          } else {
+            webFocusSideCurrent(true);
+          }
+          return true;
+        }
         if (cIdx <= 0) { webFocusSideCurrent(true); return true; }
         const prevCell = cells[cIdx - 1];
         if (prevCell) {
@@ -2109,7 +2298,7 @@ function webPaneArrowKey(e) {
         }
         return true;
       }
-      if ((e.key === "Enter" || e.key === " ") && curTd && target === curTd) {
+      if ((e.key === "Enter" || e.key === " ") && !foldEl && curTd && target === curTd) {
         if (curTd.classList.contains("take")) { e.preventDefault(); curTd.click(); return true; }
         const foldBtn = curTr.querySelector("[data-fold]");
         if (foldBtn) { e.preventDefault(); foldBtn.click(); return true; }
@@ -2118,6 +2307,11 @@ function webPaneArrowKey(e) {
     if (e.key === "ArrowLeft" && (!target || target === central || target === document.body)) {
       e.preventDefault();
       webFocusSideCurrent(true);
+      return true;
+    }
+    if (e.key === "ArrowUp" && !cmpRows.length && setupRows.length && (!target || target === central || target === document.body)) {
+      e.preventDefault();
+      cmpFocusSetupStart(central, true);
       return true;
     }
     return false;

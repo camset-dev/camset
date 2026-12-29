@@ -3458,8 +3458,15 @@ fireKey("ArrowRight");
 const enteredChildId = state.item;
 fireKey("ArrowLeft");
 const backToParentId = state.item;
+// Default fold_arrow_mode ("camera") leaves parent open on ArrowLeft and moves out to Groups/Menu.
+fireKey("ArrowLeft");
+const faCameraModeStayedOpen = !!([...$("ilist").querySelectorAll(".item")].find((e) => e.getAttribute("data-id") === faCollapsed.getAttribute("data-id"))?.querySelector(".nm")?.textContent || "").startsWith("▾");
+state.item = faCollapsed.getAttribute("data-id"); draw();
+// Opt-in "tree" mode collapses open parent on first ArrowLeft.
+pvSetFoldArrows("tree");
 fireKey("ArrowLeft");
 const faCollapsedAgain = [...$("ilist").querySelectorAll(".item")].find((e) => e.getAttribute("data-id") === faCollapsed.getAttribute("data-id"))?.querySelector(".nm")?.textContent;
+pvSetFoldArrows("camera");
 
 // #expand-all -> Expand all -> Collapse all
 $("expand-all").click();
@@ -3508,7 +3515,7 @@ console.log(JSON.stringify({
   tabs0, expertBtn0, hiddenInInit, tabsOn, expertPressedOn,
   expBadges, expDetail, rawBadges, rawDetail,
   faBefore, faAfterDown, faExpandedNm, enteredChildId, backToParentId,
-  faCollapsedAgain, expAfterClick, expAfterSecondClick,
+  faCameraModeStayedOpen, faCollapsedAgain, expAfterClick, expAfterSecondClick,
   searchHasChild: nestedOpt && searchTexts.includes(nestedOpt.child.l),
   parentStartsFoldedAfterClear: nestedOpt && collapsedAfterClear.includes("▸ " + nestedOpt.parent.l),
   hashMatchedChild: hashCurId === nestedOpt.child.id && hashHasChild,
@@ -3552,7 +3559,7 @@ def test_local_viewer_hidden_toggle_folding_keyboard_hash_and_memories(clone, mo
     assert got["faAfterDown"].startswith("▸ Focus Area"), "ArrowDown must not expand folded row"
     assert got["faExpandedNm"].startswith("▾ Focus Area")
     assert got["enteredChildId"] != "" and got["enteredChildId"] != "Focus Area"
-    assert got["backToParentId"] and got["faCollapsedAgain"].startswith("▸ Focus Area")
+    assert got["backToParentId"] and got["faCameraModeStayedOpen"] is True and got["faCollapsedAgain"].startswith("▸ Focus Area")
     assert got["expAfterClick"]["text"] == "Collapse all" and got["expAfterClick"]["hasScreen"]
     assert got["expAfterSecondClick"]["text"] == "Expand all" and not got["expAfterSecondClick"]["hasScreen"]
 
@@ -4287,8 +4294,8 @@ def test_sony_orange_selection_and_enter_key_in_proof_viewer():
         '.chips button[aria-pressed="true"]',
     ):
         assert f"{sel} {{ background: var(--sel);" not in html
-    assert '["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter"]' in html
-    assert 'if (e.key === "Enter")' in html
+    assert '["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter", " "]' in html
+    assert 'if (e.key === "Enter" || e.key === " ")' in html
 
 
 def test_proof_viewer_parity_css_rules():

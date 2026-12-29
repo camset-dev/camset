@@ -606,6 +606,19 @@ function settingsAppearance() {
         { title: "Display the raw integer stored in the settings file next to the camera's value" }),
       prefBox("show_no_record", "Show rows the file does not hold",
         { title: "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared." }),
+      el("div", { class: "set-row" }, "Left / Right keys on collapsible rows:",
+        (() => {
+          const isTree = p.fold_arrow_mode === "tree";
+          const camBtn = selButton(!isTree, "Move between panes (Sony camera)", () => {
+            if (!isTree) return;
+            act("prefs", { name: "fold_arrow_mode", value: "camera" });
+          }, "Left moves straight to the pane on its left without collapsing open sections. Enter or Space toggles collapse/expand.");
+          const treeBtn = selButton(isTree, "Collapse / expand first (Tree view)", () => {
+            if (isTree) return;
+            act("prefs", { name: "fold_arrow_mode", value: "tree" });
+          }, "First Left collapses an open section; second Left moves to the pane on its left.");
+          return [camBtn, treeBtn];
+        })()),
       el("div", { class: "set-row" }, "Photographer guide (AI):",
         ...[["brief", "Brief", "Show concise 1-sentence summary below camera help"],
             ["detailed", "Detailed", "Show summary plus extended photographer tips"],
@@ -657,75 +670,25 @@ function settingsAppearance() {
 function settingsEditing() {
   const p = state.prefs;
   const off = !p.expert;
-  const curOpen = p.expert_menu_open || "remember";
-  const openOpts = [
-    ["remember", "Remember last state"],
-    ["expanded", "Always expanded"],
-    ["collapsed", "Always collapsed"],
-  ];
-  const setOpenMode = (camera, mode) => act("menu_open", camera ? { camera, mode } : { mode }, null, {
-    done: (j) => {
-      if (j && j.prefs && state) state.prefs = j.prefs;
-      if (j && state) {
-        if ("fold_scope" in j) state.fold_scope = j.fold_scope;
-        if ("effective_menu_open" in j) state.effective_menu_open = j.effective_menu_open;
-        if (typeof applyWebOpenPolicy === "function") applyWebOpenPolicy(state);
-      }
-      xp.keys.settings = null;
-      drawSettings();
-    },
-  });
-  const openModeRow = el("div", { class: "set-row", title: "Choose whether menus start expanded, collapsed, or as last left when opening a file" },
-    el("span", { class: off ? "weak" : "" }, "Menu state when opening a file:"),
-    ...openOpts.map(([slug, label]) => {
-      const b = selButton(curOpen === slug, label, () => setOpenMode(null, slug));
-      b.disabled = off;
-      return b;
-    }));
-  const camTargets = Array.isArray(p.camera_menu_open) ? p.camera_menu_open : [];
-  const camRows = camTargets.length
-    ? el("div", { class: "set-indent" },
-        el("div", { class: "small strong weak set-row" }, "Per-camera overrides"),
-        ...camTargets.map((cam) => {
-          const sel = el("select", {
-            disabled: off,
-            "aria-label": `Menu state for ${cam.label}`,
-            onchange: () => setOpenMode(cam.id, sel.value),
-          },
-          el("option", { value: "" }, "Follow default"),
-          ...openOpts.map(([slug, label]) => el("option", { value: slug }, label)));
-          sel.value = cam.mode || "";
-          return el("div", { class: "set-row" },
-            el("span", { class: "small" + (off ? " weak" : "") }, cam.label),
-            el("span", { class: "combo narrow" + (off ? " off" : "") }, sel));
-        }))
-    : el("div", { class: "set-indent small weak set-row" }, "Connect a camera or open a file to set per-camera overrides.");
   return [
     setCard("Compare and Memories",
       prefBox("matrix_only_diff", "Compare starts with only the rows that differ"),
       prefBox("all_memory_cols", "Compare starts with a second shooting mode's memories too")),
     setCard("Expert mode",
-      prefBox("expert", "Expert mode (master switch for advanced and mapping options)",
-        { title: "Master switch for advanced and mapping options. Individual toggles can be changed below on the desktop app or here for display options." }),
+      prefBox("expert", "Expert mode",
+        { title: "Master switch for advanced and mapping options. Choose individual features below." }),
       el("div", { class: "set-indent" },
-        el("div", { class: "small strong weak set-row" }, "Layout & data"),
-        prefBox("expert_mode_copies", "Separate shooting-mode copies (show and edit each mode's copy independently)", { disabled: off }),
-        prefBox("expert_all_memories", "Show every memory set in Editing and Compare", { disabled: off }),
-        prefBox("expert_hidden_settings", "Show settings not on the camera's menu (off-menu & internal records)", { disabled: off }),
-        prefBox("expert_record_pages", "Show Unmapped records and Record map pages", { disabled: off }),
-        openModeRow,
-        camRows,
-        el("div", { class: "small strong weak set-row" }, "Mapping & diagnostics"),
-        prefBox("expert_tech_details", "Show mapping notes, record addresses, Open with…, and diagnostic logs", { disabled: off }),
-        prefBox("show_record_ids", "Show each setting's record number beside its name (for mapping work)", { disabled: off }),
-        prefBox("show_proof", "Show whether each setting was proved on the camera (e.g. Proved on the camera (3/3))", { disabled: off }),
-        prefBox("expert_quiet_link", "Skip camera connection popups (show live status in the bottom bar instead)", { disabled: off }),
         el("div", { class: "small strong weak set-row" }, "Editing overrides (use with care)"),
-        prefBox("expert_unlock_edits", "Unlock view-only, unverified, and protected settings for editing", { disabled: off }),
-        prefBox("allow_unobserved", "Offer values not checked on the camera yet (the camera may refuse a file holding one)", { disabled: off }),
-        prefBox("allow_raw_edits", "Allow changing the stored number of the settings without a name yet", { disabled: off }),
-        prefBox("expert_skip_pre_write_read", "Skip pre-write camera read and change check (opens instant confirmation; no automatic backup)", { disabled: off }),
-        prefBox("expert_skip_post_write_verify", "Skip post-write read-back verification after the camera restarts", { disabled: off }))),
+        prefBox("expert_unlock_edits", "Unlock unverified and view-only settings", { disabled: off }),
+        prefBox("allow_unobserved", "Offer untested option values", { disabled: off }),
+        prefBox("allow_raw_edits", "Allow raw numeric edits on unnamed records", { disabled: off }),
+        el("div", { class: "small strong weak set-row" }, "Mapping & diagnostics"),
+        prefBox("expert_hidden_settings", "Show off-menu & internal camera records", { disabled: off }),
+        prefBox("expert_record_pages", "Show Unmapped records and Record map pages", { disabled: off }),
+        prefBox("expert_tech_details", "Show mapping notes, Open with…, and diagnostic logs", { disabled: off }),
+        prefBox("expert_mode_copies", "Separate shooting-mode copies in Edit", { disabled: off }),
+        prefBox("show_record_ids", "Show record IDs inline beside setting names", { disabled: off }),
+        prefBox("show_proof", "Show camera verification badges", { disabled: off }))),
     el("div", { class: "small weak" }, "All switches update the editor immediately and stay saved on the host computer."),
   ];
 }
@@ -1310,6 +1273,17 @@ function cameraCards(where) {
       el("div", { class: "set-row" }, "Camera login:", el("span", {}, plain(loginKept(c) || ""))),
       ...loginRows));
   }
+
+  cards.push(setCard("Writing to the camera",
+    prefBox("expert_skip_pre_write_read", "Skip pre-write camera read & backup", {
+      title: "Open the Write confirmation immediately (~10 s faster) without downloading a pre-write backup from the camera first. Local checks and flagged-value warnings still run, but no pre-write backup is saved for Put the camera back.",
+    }),
+    prefBox("expert_skip_post_write_verify", "Skip post-write verification", {
+      title: "Finish as soon as the upload completes instead of waiting for the camera to restart and reading settings back to verify every record.",
+    }),
+    prefBox("expert_quiet_link", "Quiet camera status", {
+      title: "Show camera read/write progress and results in the bottom status bar instead of opening a blocking popup. Click the bottom camera pill anytime for the full report or Retry controls.",
+    })));
 
   const steps = el("details", { class: "set-card grp", open: c.steps_open },
     el("summary", {}, "Camera setup checklist"),

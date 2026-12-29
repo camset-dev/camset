@@ -9,14 +9,20 @@ impl App {
         let mut go_back = false;
         let mut go_forward = false;
         ui.spacing_mut().item_spacing.x = 4.0;
+        let is_mac = is_mac_os(ui.ctx());
+        let (back_tip, fwd_tip) = if is_mac {
+            ("Back (⌥← or ⌘[)", "Forward (⌥→ or ⌘])")
+        } else {
+            ("Back (Alt+←)", "Forward (Alt+→)")
+        };
         if ui.add_enabled(!self.nav_back.is_empty(), egui::Button::new("◀").small())
-            .on_hover_text("Back (Cmd+[ or Alt+Left)")
+            .on_hover_text(back_tip)
             .clicked()
         {
             go_back = true;
         }
         if ui.add_enabled(!self.nav_forward.is_empty(), egui::Button::new("▶").small())
-            .on_hover_text("Forward (Cmd+] or Alt+Right)")
+            .on_hover_text(fwd_tip)
             .clicked()
         {
             go_forward = true;
@@ -1010,7 +1016,7 @@ impl App {
                             name_btn.scroll_to_me(None);
                         }
                         crate::window::widgets::record_detail_custom_widget(ui, in_detail, &name_btn);
-                        if name_btn.clicked() {
+                        if name_btn.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, name_btn.id) {
                             if !vis_subs.is_empty() {
                                 ui.ctx().data_mut(|d| d.insert_temp(sub_open_id, !any_sub_open));
                             }
@@ -1046,7 +1052,10 @@ impl App {
                                 cb = cb.on_disabled_hover_text(tip);
                             }
                             crate::window::widgets::record_detail_custom_widget(ui, in_detail, &cb);
-                            if cb.changed() {
+                            if cb.changed() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, cb.id) {
+                                if !cb.changed() {
+                                    checked = !checked;
+                                }
                                 let next = if checked { reg_v } else { unreg_v };
                                 actions.push(Action::Set(self.target, reg_slot, next));
                                 *pick_item = Some((reg.name.clone(), reg.key.clone()));
@@ -1073,7 +1082,7 @@ impl App {
                                     .on_hover_text("Click to edit this hold's registered value")
                                     .on_disabled_hover_text("Check this Custom Hold slot to edit its value");
                                 crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
-                                if r.clicked() {
+                                if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
                                     *pick_item = Some((v_s.name.clone(), v_s.key.clone()));
                                     if !in_detail {
                                         self.focus = Focus::Items;
@@ -1140,7 +1149,7 @@ impl App {
                             };
                             let sr = ui.selectable_label(selected_sub, sub_txt).on_hover_text(hover);
                             crate::window::widgets::record_detail_custom_widget(ui, in_detail, &sr);
-                            if sr.clicked() {
+                            if sr.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, sr.id) {
                                 *pick_item = Some((s_sub.name.clone(), s_sub.key.clone()));
                                 if !in_detail {
                                     self.focus = Focus::Items;
@@ -1186,7 +1195,7 @@ impl App {
                                     }
                                     let er = ui.selectable_label(selected, txt);
                                     crate::window::widgets::record_detail_custom_widget(ui, in_detail, &er);
-                                    if er.clicked() {
+                                    if er.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, er.id) {
                                         *pick_item = Some((s.name.clone(), s.key.clone()));
                                         if !in_detail {
                                             self.focus = Focus::Items;
@@ -1353,7 +1362,7 @@ impl App {
                         for sl in &slots {
                             let r = ui.selectable_label(selected && sl.slot == active_slot, format!("Preset {}", sl.slot + 1));
                             crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
-                            if r.clicked() {
+                            if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
                                 ui.ctx().data_mut(|d| d.insert_temp(pfz_sel_id, sl.slot));
                                 *pick_item = Some((primary.name.clone(), primary.key.clone()));
                                 if !in_detail {
@@ -1441,8 +1450,12 @@ impl App {
                                     if let Some(tip) = lock_tip.as_deref() {
                                         cb = cb.on_disabled_hover_text(tip);
                                     }
-                                    crate::window::widgets::record_detail_custom_widget(ui, tab.starts_with("__detail"), &cb);
-                                    if cb.changed() {
+                                    let in_detail_fal = tab.starts_with("__detail");
+                                    crate::window::widgets::record_detail_custom_widget(ui, in_detail_fal, &cb);
+                                    if cb.changed() || crate::window::widgets::take_detail_custom_activate(ui, in_detail_fal, cb.id) {
+                                        if !cb.changed() {
+                                            checked = !checked;
+                                        }
                                         actions.push(Action::Set(app.target, s.slot(), if checked { it.allow_val } else { it.block_val }));
                                         *pick_item = Some((s.name.clone(), s.key.clone()));
                                     }
@@ -1454,10 +1467,10 @@ impl App {
                                         rt = rt.weak();
                                     }
                                     let r = ui.selectable_label(selected, rt).on_hover_text(&s.name);
-                                    crate::window::widgets::record_detail_custom_widget(ui, tab.starts_with("__detail"), &r);
-                                    if r.clicked() {
+                                    crate::window::widgets::record_detail_custom_widget(ui, in_detail_fal, &r);
+                                    if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail_fal, r.id) {
                                         *pick_item = Some((s.name.clone(), s.key.clone()));
-                                        if !tab.starts_with("__detail") {
+                                        if !in_detail_fal {
                                             app.focus = Focus::Items;
                                         }
                                     }
@@ -1485,15 +1498,16 @@ impl App {
                             continue;
                         }
                         ui.horizontal(|ui| {
+                            let in_detail_fal = ctx.tab.starts_with("__detail");
                             let er = ui.selectable_label(current == Some(index), &s_name);
-                            crate::window::widgets::record_detail_custom_widget(ui, ctx.tab.starts_with("__detail"), &er);
-                            if er.clicked() {
+                            crate::window::widgets::record_detail_custom_widget(ui, in_detail_fal, &er);
+                            if er.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail_fal, er.id) {
                                 *ctx.pick_item = Some((s_name.clone(), s_key.clone()));
-                                if !ctx.tab.starts_with("__detail") {
+                                if !in_detail_fal {
                                     self.focus = Focus::Items;
                                 }
                             }
-                            self.draw_panel_choice_cell(ui, ("fal_ext", index, 0), index, foreign, ctx);
+                            let _ = self.draw_panel_choice_cell(ui, ("fal_ext", index, 0), index, foreign, ctx);
                         });
                     }
                 }
@@ -1501,7 +1515,87 @@ impl App {
         ui.add_space(4.0);
     }
 
+    /// Shared focus-ring, scrolling, focus locking, and activation finisher for right-pane `CustomPanel` surfaces
+    /// (custom menu headings, multi-slot arrays, locked/action-only settings, and interactive camera-only rows).
+    pub(crate) fn detail_custom_focus_finisher(&self, ui: &mut egui::Ui, entered_via_key: bool) {
+        if !self.workspace_pane_focused(ui.ctx(), Focus::Detail) {
+            return;
+        }
+        if typing(ui.ctx()) || self.any_popup_or_menu_open(ui.ctx()) {
+            return;
+        }
+        const ALL_LOCKED: egui::EventFilter = egui::EventFilter {
+            tab: true,
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            escape: true,
+        };
+        let widgets = crate::window::widgets::detail_custom_widgets(ui.ctx());
+        let rows = crate::window::widgets::group_detail_custom_rows(&widgets, self.detail_nav.detail_panel_rect.get());
+        if rows.is_empty() {
+            self.detail_nav.detail_custom_cursor.set(None);
+            self.detail_nav.detail_first_widget.set(None);
+            crate::window::widgets::set_detail_custom_activate(ui.ctx(), None);
+            return;
+        }
+        let first_w = rows[0][0];
+        self.detail_nav.detail_first_widget.set(Some(first_w.id));
+        let cur_id = if entered_via_key {
+            Some(first_w.id)
+        } else {
+            self.detail_nav.detail_custom_cursor.get()
+        };
+        let active = cur_id
+            .and_then(|cid| rows.iter().flat_map(|r| r.iter()).copied().find(|w| w.id == cid))
+            .unwrap_or(first_w);
+        self.detail_nav.detail_custom_cursor.set(Some(active.id));
+        crate::window::widgets::paint_focus_ring_rect(ui, active.rect);
+        if entered_via_key || self.detail_nav.detail_prev_widget.get() != Some(active.id) {
+            ui.scroll_to_rect(active.rect, None);
+            self.detail_nav.detail_prev_widget.set(Some(active.id));
+        }
+        let pending_act = crate::window::widgets::peek_detail_custom_activate(ui.ctx());
+        if pending_act == Some(active.id) {
+            match active.kind {
+                crate::window::widgets::DetailCustomWidgetKind::EditOnActivate => {
+                    crate::window::widgets::set_detail_custom_activate(ui.ctx(), None);
+                    ui.memory_mut(|m| m.request_focus(active.id));
+                    ui.ctx().request_repaint();
+                    return;
+                }
+                crate::window::widgets::DetailCustomWidgetKind::FocusDirect if active.is_combo => {
+                    crate::window::widgets::set_detail_custom_activate(ui.ctx(), None);
+                    ui.memory_mut(|m| {
+                        m.request_focus(active.id);
+                        m.set_focus_lock_filter(active.id, ALL_LOCKED);
+                        m.open_popup(active.id.with("popup"));
+                    });
+                    ui.ctx().request_repaint();
+                    return;
+                }
+                crate::window::widgets::DetailCustomWidgetKind::FocusDirect => {
+                    // Handled by `take_detail_custom_activate` on the next frame if not already consumed this frame.
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+        if active.kind == crate::window::widgets::DetailCustomWidgetKind::FocusDirect {
+            let arrow_pressed = self.detail_nav.detail_custom_arrow_frame.get();
+            if !arrow_pressed {
+                ui.memory_mut(|m| {
+                    if !m.has_focus(active.id) {
+                        m.request_focus(active.id);
+                    }
+                    m.set_focus_lock_filter(active.id, ALL_LOCKED);
+                });
+            } else {
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
     pub(super) fn no_record_detail_ui(&mut self, ui: &mut egui::Ui, tab: &str, gname: &str, label: &str, open_ftp: &mut bool) {
+        self.detail_nav.detail_ctx_custom_head.borrow_mut().take();
         ui.label(RichText::new(format!("{tab} > {gname}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
         ui.heading(label);
         let chip = egui::Frame::new().corner_radius(8.0).inner_margin(egui::Margin::symmetric(6, 2))
@@ -1557,13 +1651,20 @@ impl App {
         }
 
         if n_grp.contains("ftp") || n_lbl.contains("ftp") || n_lbl.contains("serversetting") {
-            if ui.button("Open FTP Settings ›").clicked() {
+            self.detail_nav.detail_sub_kind.set(DetailSubKind::CustomPanel);
+            let entered_via_key = self.detail_nav.detail_scroll_cursor.replace(false);
+            crate::window::widgets::clear_detail_custom_widgets(ui.ctx());
+            let btn = ui.button("Open FTP Settings ›");
+            crate::window::widgets::record_detail_custom_widget(ui, true, &btn);
+            if btn.clicked() || crate::window::widgets::take_detail_custom_activate(ui, true, btn.id) {
                 *open_ftp = true;
             }
+            self.detail_custom_focus_finisher(ui, entered_via_key);
         }
     }
 
     pub(super) fn heading_detail_ui(&mut self, ui: &mut egui::Ui, ctx: HeadingDetailCtx<'_>) {
+        self.detail_nav.detail_ctx_custom_head.borrow_mut().take();
         let HeadingDetailCtx {
             tab,
             gname,
@@ -1658,20 +1759,7 @@ impl App {
                 ui.add_space(10.0);
                 if let Some(entry) = custom_entry {
                     let detail_tab = format!("__detail_md:{tab}");
-                    let prev_focused = ui.ctx().memory(|m| m.focused());
-                    let panel_rect = self.detail_nav.detail_panel_rect.get();
-                    let pending_seed_id = ui.id().with(("custom_detail_pending_seed", tab, gname, label));
                     let entered_via_key = self.detail_nav.detail_scroll_cursor.replace(false);
-                    let was_pending_seed = prev_focused == Some(pending_seed_id);
-                    let need_seed = self.workspace_pane_focused(ui.ctx(), Focus::Detail)
-                        && (entered_via_key
-                            || was_pending_seed
-                            || prev_focused.is_none()
-                            || panel_rect.is_some_and(|pr| {
-                                prev_focused
-                                    .and_then(|id| ui.ctx().read_response(id))
-                                    .is_some_and(|r| !pr.intersects(r.rect))
-                            }));
                     let mut md_fold: Option<Vec<String>> = None;
                     let mut md_pick_item: Option<(String, String)> = None;
                     let mut md_pick_line: Option<usize> = None;
@@ -1695,6 +1783,36 @@ impl App {
                         summary_row: None,
                     };
                     crate::window::widgets::clear_detail_custom_widgets(ui.ctx());
+                    // Surface Draft / Unverified unlock buttons inside custom panels so locked definitions stay keyboard-unlockable.
+                    if self.doc.as_ref().is_some_and(|d| self.offers_edit_draft(d))
+                        && child_settings.iter().any(|s| self.is_draft_unlockable(s, self.target))
+                    {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("Draft definition — view only until unlocked.").small().color(tone::note(ui.visuals())));
+                            let btn = ui.small_button("Edit draft anyway…")
+                                .on_hover_text("Unlock draft definition settings in this file for editing outside Expert mode");
+                            crate::window::widgets::record_detail_custom_widget(ui, true, &btn);
+                            if btn.clicked() || crate::window::widgets::take_detail_custom_activate(ui, true, btn.id) {
+                                self.open_draft_unlock.set(true);
+                            }
+                        });
+                        ui.add_space(4.0);
+                    } else if editable
+                        && !foreign
+                        && !matches!(entry.block, CustomBlock::RegFlash(..))
+                        && child_settings.iter().any(|s| self.is_unproved_unlockable(s, self.target))
+                    {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("Some settings in this panel are unverified (view only by default).").small().color(tone::note(ui.visuals())));
+                            let btn = ui.small_button("Unlock unverified settings")
+                                .on_hover_text("Allow editing settings not yet verified on a camera body");
+                            crate::window::widgets::record_detail_custom_widget(ui, true, &btn);
+                            if btn.clicked() || crate::window::widgets::take_detail_custom_activate(ui, true, btn.id) {
+                                self.unlock_unproved_req.set(true);
+                            }
+                        });
+                        ui.add_space(4.0);
+                    }
                     let prev_head = self.item_head.clone();
                     let _ = self.render_custom_entry_ui(ui, entry, lines, &mut panel_ctx);
                     if md_pick_norec.is_none() && md_pick_item.is_none() && self.focus != Focus::Detail {
@@ -1703,37 +1821,7 @@ impl App {
                         }
                         self.item_strip = None;
                     }
-                    if need_seed {
-                        let first_widget = ui.ctx().data(|d| {
-                            d.get_temp::<Vec<(egui::Id, egui::Rect)>>(egui::Id::new("camset_detail_custom_widgets"))
-                                .and_then(|list| list.first().map(|(id, _)| *id))
-                        });
-                        if entered_via_key && !was_pending_seed {
-                            ui.memory_mut(|m| m.request_focus(pending_seed_id));
-                            if let Some(first_id) = first_widget {
-                                self.detail_nav.detail_first_widget.set(Some(first_id));
-                            }
-                            ui.ctx().request_repaint();
-                        } else if let Some(first_id) = first_widget {
-                            ui.memory_mut(|m| m.request_focus(first_id));
-                            self.detail_nav.detail_first_widget.set(Some(first_id));
-                        }
-                    }
-                    // Paint a crisp focus ring & auto-scroll whichever widget holds focus inside this CustomPanel,
-                    // and cache widget rects for left-edge exit detection in `keyboard_nav`.
-                    if self.workspace_pane_focused(ui.ctx(), Focus::Detail) {
-                        if let Some(fid) = ui.ctx().memory(|m| m.focused()) {
-                            if let Some(fr) = ui.ctx().read_response(fid) {
-                                if panel_rect.is_none_or(|pr| pr.intersects(fr.rect)) && fr.rect.height() > 2.0 {
-                                    crate::window::widgets::paint_focus_ring(ui, &fr);
-                                    if self.detail_nav.detail_prev_widget.get() != Some(fid) {
-                                        fr.scroll_to_me(None);
-                                        self.detail_nav.detail_prev_widget.set(Some(fid));
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    self.detail_custom_focus_finisher(ui, entered_via_key);
                     if let Some(nr) = md_pick_norec {
                         self.select(None, self.group.clone(), None);
                         self.item_no_record = Some(nr);
@@ -1769,6 +1857,14 @@ impl App {
                 }
             });
         if let Some((name, key)) = picked_child_item {
+            self.release_non_text_focus(ui.ctx());
+            self.detail_nav.detail_custom_cursor.set(None);
+            self.detail_nav.detail_prev_widget.set(None);
+            self.detail_nav.detail_cursor.set(None);
+            self.detail_nav.detail_sub_cursor.set(None);
+            self.detail_nav.detail_action_focus.set(None);
+            self.detail_nav.detail_pane_sub.set(false);
+            self.detail_nav.detail_scroll_cursor.set(true);
             self.nav_record_before_change();
             self.item_head = None;
             self.select(None, self.group.clone(), Some((&name, &key)));

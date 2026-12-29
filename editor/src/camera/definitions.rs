@@ -219,7 +219,7 @@ impl App {
                 return saved;
             }
         }
-        self.all_fold_keys()
+        self.all_expanded_fold_keys()
     }
 
     /// The folds as they now stand into the preferences, and saved: what every fold of the camera's rows calls, so a

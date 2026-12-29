@@ -25,6 +25,7 @@ impl App {
         actions: &mut Vec<Action>,
     ) {
         let DetailTarget { tab, group, linked, group_rows, editable } = target;
+        self.detail_nav.detail_ctx_custom_head.borrow_mut().take();
         let group_rows = group_rows.unwrap_or(&[]);
         let s = &linked[0];
         let drill = self.drill_pages(s);
@@ -922,6 +923,7 @@ impl App {
         mut pick_out: Option<&mut Option<(String, String)>>,
     ) {
         let DetailTarget { tab, group, linked, group_rows, editable } = target;
+        self.detail_nav.detail_ctx_custom_head.borrow_mut().take();
         let s = &linked[0];
         let cur_probe = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
         let mut all_subs = self.beside(s);
@@ -939,17 +941,39 @@ impl App {
             && self.doc.is_some()
             && matches!(s.row.first().map(String::as_str), Some("Focus Area" | "AF Area Registration"))
             && !self.collect_orientation_rows(s.row[0].as_str(), self.target, self.expert_tech_details()).is_empty();
+        let eff_scalar_probe = self.effective_scalar_in(s, self.target);
+        let locked_probe = linked.iter().any(|l| self.locked_why(l, self.target).is_some());
+        let shapes_ok_probe = linked.iter().all(|l| self.shape_ok(l));
+        let arr_probe = (!eff_scalar_probe && s.index.is_none() && s.text.is_none())
+            .then(|| self.doc.as_ref()?.edited.sections.get(self.target)?.get(s.id))
+            .flatten()
+            .is_some_and(|rec| rec.count > 1);
+        let has_range_probe = self.edit_range_in(self.target, s).is_some() && cur_probe.is_some();
+        let has_choices_probe = eff_scalar_probe && s.values.len() >= 2;
+        let is_locked_range = has_range_probe && !(editable && eff_scalar_probe && shapes_ok_probe && !locked_probe);
+        let is_locked_text = s.text.is_some()
+            && !(editable
+                && self.doc.as_ref().is_some_and(|d| d.edited.sections.get(self.target).and_then(|sec| sec.get(s.id)).is_some())
+                && shapes_ok_probe
+                && !locked_probe);
+        let is_custom_widgets = self.doc.is_some()
+            && !has_subs
+            && !is_cat
+            && !has_orients
+            && (arr_probe || is_locked_range || is_locked_text || (s.text.is_none() && !has_range_probe && !has_choices_probe));
         let sub_kind = if has_subs {
             DetailSubKind::SubChoices
         } else if is_cat {
             DetailSubKind::Categorized
         } else if has_orients {
             DetailSubKind::Orientations
+        } else if is_custom_widgets {
+            DetailSubKind::CustomPanel
         } else {
             DetailSubKind::None
         };
         self.detail_nav.detail_sub_kind.set(sub_kind);
-        if sub_kind == DetailSubKind::None && self.detail_nav.detail_pane_sub.get() {
+        if matches!(sub_kind, DetailSubKind::None | DetailSubKind::CustomPanel) && self.detail_nav.detail_pane_sub.get() {
             self.detail_nav.detail_pane_sub.set(false);
         }
         let detail_focused = self.workspace_pane_focused(ui.ctx(), Focus::Detail);
@@ -959,8 +983,11 @@ impl App {
             DetailSubKind::Categorized => detail_focused && self.detail_nav.detail_pane_sub.get(),
             DetailSubKind::HybridParams => detail_focused && !self.detail_nav.detail_pane_sub.get(),
         };
-        let has_nav_controls = sub_kind != DetailSubKind::None
-            || (s.text.is_none() && (self.edit_range_in(self.target, s).is_some() || s.values.len() >= 2));
+        let prev_has_custom_widgets = !crate::window::widgets::detail_custom_widgets(ui.ctx()).is_empty();
+        let has_nav_controls = (sub_kind != DetailSubKind::None && (sub_kind != DetailSubKind::CustomPanel || prev_has_custom_widgets))
+            || s.text.is_some()
+            || self.edit_range_in(self.target, s).is_some()
+            || s.values.len() >= 2;
 
         let ctx_card = self.resolve_detail_context_card(tab, group, s, group_rows);
         if let Some(card) = ctx_card {
@@ -1029,17 +1056,22 @@ impl App {
                                     }
                                     DetailContextCard::Custom { entry, lines, sel_idx } => {
                                         let entry_fold_id = menu_rows::fold_id(&entry.path, &entry.at);
+                                        *self.detail_nav.detail_ctx_custom_head.borrow_mut() = Some(entry_fold_id.clone());
                                         let mut closed_opts = false;
                                         ui.horizontal(|ui| {
                                             ui.label(RichText::new(format!("{tab} › {group}")).small().color(tone::weak(ui.visuals())));
                                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                                 if ui.small_button("Close options").on_hover_text("Collapse options and return to the panel view").clicked() {
+                                                    self.release_non_text_focus(ui.ctx());
                                                     self.item = None;
                                                     self.item_key = None;
                                                     self.item_line = None;
                                                     self.item_no_record = None;
                                                     self.item_head = Some(entry_fold_id.clone());
                                                     self.detail_nav.detail_pane_sub.set(false);
+                                                    self.detail_nav.detail_custom_cursor.set(None);
+                                                    self.detail_nav.detail_prev_widget.set(None);
+                                                    self.detail_nav.detail_scroll_cursor.set(true);
                                                     closed_opts = true;
                                                     ui.ctx().request_repaint();
                                                 }
@@ -1281,12 +1313,15 @@ impl App {
                             t = t.color(tone::edit(ui.visuals()));
                         }
                         ui.label(t);
-                        if cur_text != orig_text && ui.add_enabled(editable, egui::Button::new("Revert").small())
-                            .on_hover_text(format!("Revert to {orig_text}"))
-                            .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.")
-                            .clicked()
-                        {
-                            actions.push(Action::Revert(app.target, (s.id, None)));
+                        if cur_text != orig_text {
+                            let in_custom = app.detail_nav.detail_sub_kind.get() == DetailSubKind::CustomPanel;
+                            let rb = ui.add_enabled(editable, egui::Button::new("Revert").small())
+                                .on_hover_text(format!("Revert to {orig_text}"))
+                                .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.");
+                            crate::window::widgets::record_detail_custom_widget(ui, in_custom, &rb);
+                            if rb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom, rb.id) {
+                                actions.push(Action::Revert(app.target, (s.id, None)));
+                            }
                         }
                     });
                 } else {
@@ -1302,18 +1337,28 @@ impl App {
                             t = t.color(tone::edit(ui.visuals()));
                         }
                         ui.label(t);
-                        if changed && ui.add_enabled(editable, egui::Button::new("Revert").small())
-                            .on_hover_text(format!("Revert to {}", Self::describe(s, orig)))
-                            .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.")
-                            .clicked()
-                        {
-                            actions.extend(app.revert_actions(std::slice::from_ref(s), app.target));
+                        if changed {
+                            let in_custom = app.detail_nav.detail_sub_kind.get() == DetailSubKind::CustomPanel;
+                            let rb = ui.add_enabled(editable, egui::Button::new("Revert").small())
+                                .on_hover_text(format!("Revert to {}", Self::describe(s, orig)))
+                                .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.");
+                            crate::window::widgets::record_detail_custom_widget(ui, in_custom, &rb);
+                            if rb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom, rb.id) {
+                                actions.extend(app.revert_actions(std::slice::from_ref(s), app.target));
+                            }
                         }
                     });
                 }
                 ui.separator();
             });
             Some((cur, orig, changed))
+        };
+        let in_custom_body = sub_kind == DetailSubKind::CustomPanel;
+        let entered_via_key = if in_custom_body {
+            crate::window::widgets::clear_detail_custom_widgets(ui.ctx());
+            self.detail_nav.detail_scroll_cursor.replace(false)
+        } else {
+            false
         };
         let Some(sticky_state) = draw_current_bar(self, ui, actions) else {
             return;
@@ -1351,18 +1396,36 @@ impl App {
                     let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| cur_text.clone());
                     ui.add_enabled_ui(editable_text, |ui| {
                         let resp = named(ui.add(egui::TextEdit::singleline(&mut buf).desired_width(160.0).char_limit(rule.max_len)), &s.name);
+                        if detail_focused && top_focused && editable_text && !typing(ui.ctx()) {
+                            crate::window::widgets::paint_focus_ring(ui, &resp);
+                            if self.detail_nav.detail_scroll_cursor.replace(false) {
+                                resp.scroll_to_me(None);
+                            }
+                            if self.detail_nav.detail_key_activate.replace(false) {
+                                ui.memory_mut(|m| m.request_focus(resp.id));
+                                ui.ctx().request_repaint();
+                            }
+                        }
                         if rule.uppercase {
                             buf = buf.to_uppercase();
                         }
+                        let enter_pressed = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         match rule.check(&buf) {
                             Ok(()) if buf != cur_text => {
-                                if resp.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                if resp.lost_focus() || enter_pressed {
                                     actions.push(Action::SetText(self.target, s.id, buf.clone()));
+                                    if enter_pressed {
+                                        ui.memory_mut(|m| m.surrender_focus(resp.id));
+                                    }
                                 } else {
                                     ui.label(RichText::new("press Enter to apply").small().color(tone::weak(ui.visuals())));
                                 }
                             }
-                            Ok(()) => {}
+                            Ok(()) => {
+                                if enter_pressed {
+                                    ui.memory_mut(|m| m.surrender_focus(resp.id));
+                                }
+                            }
                             Err(e) => {
                                 ui.label(RichText::new(e).small().color(tone::bad(ui.visuals())));
                             }
@@ -1376,14 +1439,19 @@ impl App {
                         ui.label(&orig_text);
                         ui.end_row();
                         if let Some(c) = self.compare.as_ref().and_then(|d| d.edited.sections.get(self.target)?.get(s.id)?.text()) {
-                            ui.label(RichText::new("Compare file").color(tone::weak(ui.visuals())));
+                            ui.label(RichText::new("Compare file").color(Src::B.tone(ui.visuals())));
                             ui.label(RichText::new(c).color(Src::B.tone(ui.visuals())));
                             ui.end_row();
                         }
                     });
-                    if cur_text != orig_text && ui.add_enabled(editable, egui::Button::new(format!("Revert to {orig_text}"))).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {
-                        actions.push(Action::Revert(self.target, (s.id, None)));
-                        ui.data_mut(|d| d.remove::<String>(id));
+                    if cur_text != orig_text {
+                        let rb = ui.add_enabled(editable, egui::Button::new(format!("Revert to {orig_text}")))
+                            .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.");
+                        crate::window::widgets::record_detail_custom_widget(ui, in_custom_body, &rb);
+                        if rb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom_body, rb.id) {
+                            actions.push(Action::Revert(self.target, (s.id, None)));
+                            ui.data_mut(|d| d.remove::<String>(id));
+                        }
                     }
                     });
                 } else {
@@ -1394,15 +1462,25 @@ impl App {
                         Self::with_muted_selection(ui, top_focused, |ui| {
                         // numeric setting with a known range: only values the camera can produce
                         let step = s.step.unwrap_or(1).max(1);
-                        if self.mode == Mode::Edit && self.focus == Focus::Detail && !ui.ctx().memory(|m| m.any_popup_open()) {
+                        let mut activate_num = false;
+                        let mut num_changed = false;
+                        if can_edit && self.mode == Mode::Edit && self.focus == Focus::Detail && !ui.ctx().memory(|m| m.any_popup_open()) && !typing(ui.ctx()) {
                             let d = self.detail_nav.detail_key_step.replace(0);
-                            if can_edit && d != 0 {
+                            let vd = self.detail_nav.detail_key_val_step.replace(0);
+                            if d != 0 {
                                 let next = (v as i128).saturating_sub((d as i128) * (step as i128));
                                 v = next.clamp(lo as i128, hi as i128) as i64;
+                                num_changed = true;
                             }
-                            self.detail_nav.detail_scroll_cursor.set(false);
-                            self.detail_nav.detail_key_activate.set(false);
+                            if vd != 0 {
+                                let next = (v as i128).saturating_add((vd as i128) * (step as i128));
+                                v = next.clamp(lo as i128, hi as i128) as i64;
+                                num_changed = true;
+                            }
+                            activate_num = self.detail_nav.detail_key_activate.replace(false);
                         }
+                        let mut num_resp = None;
+                        let mut scroll_num = false;
                         ui.add_enabled_ui(can_edit, |ui| {
                             let h = stepper_height(ui);
                             ui.scope(|ui| {
@@ -1412,16 +1490,33 @@ impl App {
                                     ui.set_min_height(h);
                                     if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new(" − ").min_size(egui::vec2(h, h))), &format!("{}: one step down", s.name)).clicked() {
                                         v = v.saturating_sub(step);
+                                        num_changed = true;
                                     }
-                                    named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
+                                    let nr = named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
+                                    num_changed |= nr.changed();
+                                    if can_edit && detail_focused && top_focused && !typing(ui.ctx()) {
+                                        crate::window::widgets::paint_focus_ring(ui, &nr);
+                                        scroll_num = self.detail_nav.detail_scroll_cursor.replace(false);
+                                    }
+                                    num_resp = Some(nr);
                                     if named(ui.add_enabled(v.saturating_add(step) <= hi, egui::Button::new(" + ").min_size(egui::vec2(h, h))), &format!("{}: one step up", s.name)).clicked() {
                                         v = v.saturating_add(step);
+                                        num_changed = true;
                                     }
                                 });
                             });
                         });
+                        if let Some(nr) = num_resp {
+                            if scroll_num {
+                                nr.scroll_to_me(None);
+                            }
+                            if activate_num {
+                                ui.memory_mut(|m| m.request_focus(nr.id));
+                                ui.ctx().request_repaint();
+                            }
+                        }
                         ui.label(RichText::new(range_words(s, lo, hi, step)).small().color(tone::weak(ui.visuals())));
-                        let mut final_v = snap_to_step(v, lo, hi, step);
+                        let mut final_v = if num_changed { snap_to_step(v, lo, hi, step) } else { cur.unwrap_or(v) };
                         if let Some(bipolar) = gauge_geometry(lo, hi, step) {
                             let gw = ui.available_width().clamp(90.0, 190.0);
                             if let Some(next_v) = paint_range_gauge(ui, ("det_g", &s.key, self.target), RangeGaugeSpec { cur_val: final_v, lo, hi, step, bipolar, width: gw, editable: can_edit, edited: Some(final_v) != orig }) {
@@ -1515,7 +1610,9 @@ impl App {
                                     if let Some(ds) = dl.setup_dial_setting {
                                         let now = dl.setup_dial_label.as_deref().unwrap_or("Set with Dial");
                                         ui.add(egui::Label::new(RichText::new(format!("Software override: Shooting Mode Dial is currently '{now}'. Switch it to 'Set with Menu' to choose P / A / S / M in software.")).small().color(tone::note(ui.visuals()))).wrap());
-                                        if ui.small_button("Open Shooting Mode Dial in Setup ›").clicked() {
+                                        let sb = ui.small_button("Open Shooting Mode Dial in Setup ›");
+                                        crate::window::widgets::record_detail_custom_widget(ui, in_custom_body, &sb);
+                                        if sb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom_body, sb.id) {
                                             pending_go_to = Some(ds);
                                         }
                                     }
@@ -1562,14 +1659,21 @@ impl App {
                             }
                         });
                         // a fraction tile's part goes back with its other part (`revert_actions`)
-                        if changed && ui.add_enabled(editable, egui::Button::new(format!("Revert to {}", Self::describe(s, orig)))).on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.").clicked() {
-                            actions.extend(self.revert_actions(std::slice::from_ref(s), self.target));
+                        if changed {
+                            let rb = ui.add_enabled(editable, egui::Button::new(format!("Revert to {}", Self::describe(s, orig))))
+                                .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.");
+                            crate::window::widgets::record_detail_custom_widget(ui, in_custom_body, &rb);
+                            if rb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom_body, rb.id) {
+                                actions.extend(self.revert_actions(std::slice::from_ref(s), self.target));
+                            }
                         }
                         // where the plain Revert does not serve: a value a Save As kept put back to what the camera wrote, a copy put
                         // back in step with its setting (`put_back_choice`), its hover saying which (`put_back_hover`)
                         if let Some((words, fix)) = self.put_back_choice(linked, self.target) {
                             let hover = Self::put_back_hover(&words);
-                            if ui.add_enabled(editable, egui::Button::new(words)).on_hover_text(hover).on_disabled_hover_text("View only: this file cannot be edited, so nothing is changed.").clicked() {
+                            let pb = ui.add_enabled(editable, egui::Button::new(words)).on_hover_text(hover).on_disabled_hover_text("View only: this file cannot be edited, so nothing is changed.");
+                            crate::window::widgets::record_detail_custom_widget(ui, in_custom_body, &pb);
+                            if pb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom_body, pb.id) {
                                 actions.extend(fix);
                             }
                         }
@@ -1615,7 +1719,9 @@ impl App {
                         if let Some((btn_lbl, btn_tip, jump)) = cross_btn {
                             Self::with_muted_selection(ui, top_focused, |ui| {
                                 ui.add_space(6.0);
-                                if ui.small_button(btn_lbl).on_hover_text(btn_tip).clicked() {
+                                let cb = ui.small_button(btn_lbl).on_hover_text(btn_tip);
+                                crate::window::widgets::record_detail_custom_widget(ui, in_custom_body, &cb);
+                                if cb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom_body, cb.id) {
                                     self.pending_cross_jump = Some(jump);
                                 }
                             });
@@ -1633,6 +1739,9 @@ impl App {
                         ui.add_space(12.0);
                         self.detail_expert_footer_ui(ui, doc, linked, FooterState { cur, changed, mention_linked: true }, actions);
                     });
+                }
+                if in_custom_body {
+                    self.detail_custom_focus_finisher(ui, entered_via_key);
                 }
             });
         if let Some(ds) = pending_go_to {

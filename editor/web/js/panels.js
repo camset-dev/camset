@@ -596,7 +596,13 @@ function groupRows(g, where) {
             const curSlot = Number(b.dataset.slot);
             let target = null;
             if (e.key === "ArrowRight") target = btns[Math.min(btns.length - 1, cur + 1)];
-            else if (e.key === "ArrowLeft") target = btns[Math.max(0, cur - 1)];
+            else if (e.key === "ArrowLeft") {
+              if (curSlot === 0 && (b.closest("#detail") || b.closest("#central"))) {
+                return;
+              }
+              target = cur > 0 && Number(btns[cur - 1].dataset.row) === curRow ? btns[cur - 1] : null;
+              if (!target) return;
+            }
             else if (e.key === "Home") target = btns[0];
             else if (e.key === "End") target = btns[btns.length - 1];
             else if (e.key === "ArrowDown" || e.key === "ArrowUp") {

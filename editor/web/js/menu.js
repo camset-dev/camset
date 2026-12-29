@@ -835,7 +835,7 @@ function drawGroups(groups, where, allOpen) {
         foldRow._setFolded(false);
         return;
       }
-      if (e.key === "ArrowLeft" && foldRow && foldRow._setFolded && !foldRow.classList.contains("folded")) {
+      if (e.key === "ArrowLeft" && foldRow && foldRow._setFolded && !foldRow.classList.contains("folded") && state && state.prefs && state.prefs.fold_arrow_mode === "tree") {
         e.preventDefault();
         foldRow._setFolded(true);
         return;

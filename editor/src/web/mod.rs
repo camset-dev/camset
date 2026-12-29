@@ -45,7 +45,7 @@ use server::*;
 /// The preferences the page may change once authenticated. Visual theme/font/zoom/density stay per-browser in the web
 /// UI (`theme`, `light`, `font`, `zoom`, `density`). `web_allow_ftp` still enforces A2 (HTTPS, loopback, or existing
 /// `--web-allow-ftp` opt-in).
-const WEB_EDITABLE_PREFS: [&str; 25] = [
+const WEB_EDITABLE_PREFS: [&str; 26] = [
     "show_record_ids",
     "show_proof",
     "show_raw",
@@ -71,6 +71,7 @@ const WEB_EDITABLE_PREFS: [&str; 25] = [
     "reopen_last",
     "web_at_start",
     "web_allow_ftp",
+    "fold_arrow_mode",
 ];
 
 /// Web server lifecycle action deferred slightly so `/api/web_server` finishes sending its reply first.

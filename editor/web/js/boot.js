@@ -755,13 +755,17 @@ if (window.matchMedia) {
 setPageFont(pageFont());
 setPageDensity(pageDensity());
 setFontScale(getFontScale());
-$("b-download").title = onMac ? "Save / download the open file with its edits (⌘ S)" : "Save / download the open file with its edits (Ctrl+S)";
-$("b-undo").title = onMac ? "Undo the last edit (⌘ Z)" : "Undo the last edit (Ctrl+Z)";
-$("b-redo").title = onMac ? "Redo (⇧ ⌘ Z)" : "Redo (Ctrl+Shift+Z)";
-$("b-font-dec").title = onMac ? "Smaller text (⌘ −)" : "Smaller text (Ctrl −)";
-$("b-font-inc").title = onMac ? "Larger text (⌘ +)" : "Larger text (Ctrl +)";
-$("b-swap").title = onMac ? "Swap File A and File B in place (⌘ U; keeps unsaved edits on both files)" : "Swap File A and File B in place (Ctrl+U; keeps unsaved edits on both files)";
-$("b-save-all-cmp").title = onMac ? "Save / download both edited files A and B (⌥ ⌘ S)" : "Save / download both edited files A and B (Ctrl+Alt+S)";
+$("b-open").title = onMac ? "Open a settings file the camera saved to a card (⌘O)" : "Open a settings file the camera saved to a card (Ctrl+O)";
+$("b-settings").title = onMac ? "Camera definitions, camera link program, startup and recent files (⌘,)" : "Camera definitions, camera link program, startup and recent files (Ctrl+,)";
+$("search").title = onMac ? "Search settings, menu groups, or option values (⌘F)" : "Search settings, menu groups, or option values (Ctrl+F)";
+$("cmp-q").title = onMac ? "Search settings, menu groups, or option values (⌘F)" : "Search settings, menu groups, or option values (Ctrl+F)";
+$("b-download").title = onMac ? "Save / download the open file with its edits (⌘S)" : "Save / download the open file with its edits (Ctrl+S)";
+$("b-undo").title = onMac ? "Undo the last edit (⌘Z)" : "Undo the last edit (Ctrl+Z)";
+$("b-redo").title = onMac ? "Redo (⇧⌘Z)" : "Redo (Ctrl+Shift+Z)";
+$("b-font-dec").title = onMac ? "Smaller text (⌘−)" : "Smaller text (Ctrl−)";
+$("b-font-inc").title = onMac ? "Larger text (⌘+)" : "Larger text (Ctrl+)";
+$("b-swap").title = onMac ? "Swap File A and File B in place (⌘U; keeps unsaved edits on both files)" : "Swap File A and File B in place (Ctrl+U; keeps unsaved edits on both files)";
+$("b-save-all-cmp").title = onMac ? "Save / download both edited files A and B (⌥⌘S)" : "Save / download both edited files A and B (Ctrl+Alt+S)";
 $("login-where").textContent = WEB_SETTINGS;
 // a link with the code after # fills it in; the code is then taken out of the address
 const fromLink = /[#&]code=([A-Za-z0-9-]+)/.exec(location.hash);
