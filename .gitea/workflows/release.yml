@@ -115,11 +115,21 @@ jobs:
 
               candidates = [head_sha]
               seen = {head_sha}
+              pr_ranges = {}
+              import sys as _sys
+              _sys.path.insert(0, "kit/tools")
+              import verify_ci
               pulls = api_get(f"/repos/{repo}/pulls?state=closed&sort=recentupdate&limit=15") or []
               for pr in pulls:
                   if not pr.get("merged"):
                       continue
                   pr_head = (pr.get("head") or {}).get("sha") or ""
+                  pr_base = (pr.get("base") or {}).get("sha") or ""
+                  if pr_head and pr_base:
+                      pr_ranges[pr_head] = (pr_base, pr_head)
+                      merge_sha = pr.get("merge_commit_sha") or ""
+                      if merge_sha:
+                          pr_ranges[merge_sha] = (pr_base, pr_head)
                   if not pr_head or pr_head in seen:
                       continue
                   if pr.get("merge_commit_sha") != head_sha and commit_tree(pr_head) is None:
@@ -135,6 +145,12 @@ jobs:
                       seen.add(pr_head)
 
               for sha in candidates:
+                  if sha in pr_ranges:
+                      b, h = pr_ranges[sha]
+                      changed = verify_ci.changed_paths_for_range(f"{b}...{h}")
+                      if changed is None or not verify_ci.classify_paths(changed)["full_ci"]:
+                          print(f"Candidate {sha[:12]} did not run full_ci (range {b[:12]}...{h[:12]}); continuing.", file=sys.stderr)
+                          continue
                   data = api_get(f"/repos/{repo}/commits/{sha}/status") or {}
                   latest = {}
                   for st in data.get("statuses") or []:

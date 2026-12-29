@@ -5336,74 +5336,69 @@ fn web_override_definition_requires_expert_and_guards_unsaved() {
     assert_eq!(ask(&mut app, "state", json!({}))["file"]["definition"]["chosen"], false);
 }
 
+fn start_web_on_ephemeral_port(app: &mut App, ctx: &egui::Context) -> u16 {
+    app.prefs.web_port = Some(0);
+    app.web_switch(true, true, ctx);
+    let port = app.web.as_ref().expect("web server started on ephemeral port").bind_addr.port();
+    app.prefs.web_port = Some(port);
+    port
+}
+
+fn restart_web_settings_with_retry(
+    ctx: &egui::Context,
+    app: &mut App,
+    pick_new_port: bool,
+    avoid_port: Option<u16>,
+) -> u16 {
+    for attempt in 0..5 {
+        let target_port = if pick_new_port || attempt > 0 {
+            let mut p = free_loopback_port();
+            while Some(p) == avoid_port {
+                p = free_loopback_port();
+            }
+            app.prefs.web_port = Some(p);
+            p
+        } else {
+            app.prefs.web_port.expect("expected active web_port before restart")
+        };
+        if attempt == 0 && pick_new_port {
+            let texts = render_web_settings_texts(ctx, app);
+            assert!(texts.iter().any(|(t, _)| t.contains("Web page settings changed")), "expected needs_restart warning: {texts:?}");
+        }
+        click_web_settings_text(ctx, app, "Restart web page");
+        if let Some(w) = app.web.as_ref() {
+            return w.bind_addr.port();
+        }
+        if !app.web_error.contains("another program is using port") {
+            panic!("web restart failed unexpectedly on port {target_port}: {}", app.web_error);
+        }
+    }
+    panic!("web restart exhausted retries due to port contention: {}", app.web_error);
+}
+
 #[test]
 fn web_settings_toggle_https_shows_restart_and_restarts_server() {
-    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let free_port = probe.local_addr().unwrap().port();
-    drop(probe);
-
     let prefs = Prefs {
         web_local_only: true,
-        web_port: Some(free_port),
         web_tls: false,
         ..Default::default()
     };
     let mut app = App::new(vec![], prefs);
     let ctx = egui::Context::default();
-    app.web_switch(true, true, &ctx);
+    let _start_port = start_web_on_ephemeral_port(&mut app, &ctx);
     assert!(app.web.as_ref().is_some_and(|w| !w.tls && w.url.starts_with("http://")));
 
     // Toggle HTTPS preference while server is running and verify warning + restart button appear.
     app.prefs.web_tls = true;
-    let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(960.0, 640.0))),
-        ..Default::default()
-    };
-    let out1 = ctx.run(input.clone(), |c| {
-        egui::CentralPanel::default().show(c, |ui| {
-            let _ = app.web_settings(ui);
-        });
-    });
-    let mut restart_center = None;
-    let mut saw_changed_text = false;
-    for clipped in &out1.shapes {
-        if let egui::Shape::Text(t) = &clipped.shape {
-            let txt = t.galley.job.text.as_str();
-            if txt.contains("Web page settings changed") {
-                saw_changed_text = true;
-            }
-            if txt.contains("Restart web page") && !txt.contains("changed") {
-                restart_center = Some(t.visual_bounding_rect().center());
-            }
-        }
-    }
-    assert!(saw_changed_text, "expected needs_restart warning text in web_settings");
-    let pos = restart_center.expect("expected Restart web page button rect");
+    let texts = render_web_settings_texts(&ctx, &mut app);
+    assert!(texts.iter().any(|(t, _)| t.contains("Web page settings changed")), "expected needs_restart warning text in web_settings");
+    assert!(texts.iter().any(|(t, _)| t.contains("Restart web page") && !t.contains("changed")), "expected Restart web page button rect");
 
     // Click Restart web page and confirm the server restarts over HTTPS.
-    let mut click_down = input.clone();
-    click_down.events = vec![
-        egui::Event::PointerMoved(pos),
-        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
-    ];
-    let _ = ctx.run(click_down, |c| {
-        egui::CentralPanel::default().show(c, |ui| {
-            let _ = app.web_settings(ui);
-        });
-    });
-    let mut click_up = input;
-    click_up.events = vec![
-        egui::Event::PointerMoved(pos),
-        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
-    ];
-    let _ = ctx.run(click_up, |c| {
-        egui::CentralPanel::default().show(c, |ui| {
-            let _ = app.web_settings(ui);
-        });
-    });
+    let restarted_port = restart_web_settings_with_retry(&ctx, &mut app, false, None);
     let w = app.web.as_ref().expect("web server should be running after restart");
     assert!(w.tls && w.url.starts_with("https://"), "expected HTTPS after restart, got {}", w.url);
-    assert_eq!(w.bind_addr.port(), free_port);
+    assert_eq!(w.bind_addr.port(), restarted_port);
 }
 
 fn free_loopback_port() -> u16 {
@@ -5529,18 +5524,12 @@ fn web_settings_custom_pem_clear_regenerate_and_port_restart() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
-    let port1 = free_loopback_port();
-    let mut port2 = free_loopback_port();
-    while port2 == port1 {
-        port2 = free_loopback_port();
-    }
-
     let ctx = egui::Context::default();
     let mut app = App::new(
         vec![],
-        Prefs { web_local_only: true, web_port: Some(port1), ..Default::default() },
+        Prefs { web_local_only: true, ..Default::default() },
     );
-    app.web_switch(true, true, &ctx);
+    let port1 = start_web_on_ephemeral_port(&mut app, &ctx);
     assert!(app.web.as_ref().is_some_and(|w| !w.tls && w.bind_addr.port() == port1));
 
     // Missing custom cert & key paths: warning appears, Restart refuses startup with descriptive error.
@@ -5560,7 +5549,7 @@ fn web_settings_custom_pem_clear_regenerate_and_port_restart() {
     std::fs::write(&key_path, generated.signing_key.serialize_pem()).unwrap();
     app.prefs.web_tls_cert = Some(cert_path.display().to_string());
     app.prefs.web_tls_key = Some(key_path.display().to_string());
-    app.web_switch(true, true, &ctx);
+    let _custom_port = start_web_on_ephemeral_port(&mut app, &ctx);
     assert!(app.web_error.is_empty(), "{}", app.web_error);
     assert!(matches!(app.web.as_ref().unwrap().tls_mode, WebTlsMode::Custom { .. }));
 
@@ -5572,7 +5561,7 @@ fn web_settings_custom_pem_clear_regenerate_and_port_restart() {
 
     // Switch to automatic self-signed, restart, and regenerate while running.
     app.prefs.web_tls_custom = false;
-    click_web_settings_text(&ctx, &mut app, "Restart web page");
+    let _self_port = restart_web_settings_with_retry(&ctx, &mut app, false, None);
     assert!(matches!(app.web.as_ref().unwrap().tls_mode, WebTlsMode::SelfSigned));
     let sum1 = app.web.as_ref().unwrap().tls_summary.clone().unwrap();
 
@@ -5589,12 +5578,10 @@ fn web_settings_custom_pem_clear_regenerate_and_port_restart() {
     assert_ne!(app.status, format!("Generated new {sum2}"));
 
     // Changing port while running + Restart web page moves to the new port.
-    app.web_switch(true, true, &ctx);
-    assert_eq!(app.web.as_ref().unwrap().bind_addr.port(), port1);
-    app.prefs.web_port = Some(port2);
-    let port_texts = render_web_settings_texts(&ctx, &mut app);
-    assert!(port_texts.iter().any(|(t, _)| t.contains("Web page settings changed")));
-    click_web_settings_text(&ctx, &mut app, "Restart web page");
+    let active_port = start_web_on_ephemeral_port(&mut app, &ctx);
+    assert_eq!(app.web.as_ref().unwrap().bind_addr.port(), active_port);
+    let port2 = restart_web_settings_with_retry(&ctx, &mut app, true, Some(active_port));
+    assert_ne!(port2, active_port);
     assert_eq!(app.web.as_ref().unwrap().bind_addr.port(), port2);
 
     let _ = std::fs::remove_dir_all(&dir);

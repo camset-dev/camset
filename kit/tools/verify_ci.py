@@ -21,6 +21,7 @@ Runs the same checks as .github/workflows/kit-ci.yml, editor-ci.yml, and docs.ym
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable
 import hashlib
 import importlib.util
 import json
@@ -46,6 +47,261 @@ SCHEMA_CHECKS = (
     ("schemas/scope.schema.json", "data/scope_template.json"),
     ("schemas/help-catalog.schema.json", "data/help_catalog.json"),
 )
+
+DOCS_ONLY_KNOWN_PATHS = (
+    "docs",
+    "AGENTS.md",
+    "README.md",
+    "CONTRIBUTING.md",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+)
+DOCS_TESTS_PATHS = (
+    "docs",
+    "AGENTS.md",
+    "README.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "mkdocs.yml",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+)
+DOCS_SITE_PATHS = (
+    "docs",
+    "mkdocs.yml",
+    "README.md",
+    "kit/tools/docs_macros.py",
+    "kit/tools/build_docs.py",
+    "kit/tools/model_appendix.py",
+    "kit/tools/camset_ksy.py",
+    "kit/camkit",
+    "kit/tools/proof_viewer.py",
+    "kit/tools/viewer_pack.py",
+    "kit/tools/viewer_public.py",
+    "kit/tools/proof_viewer.html",
+    "kit/requirements.txt",
+    ".github/workflows/docs.yml",
+    "editor/definitions",
+    "data",
+    "schemas",
+    "kit/tools/verify_ci.py",
+    ".gitea/workflows/ci.yml",
+)
+KIT_FULL_PATHS = (
+    "kit",
+    "data",
+    "schemas",
+    "editor/definitions",
+    "editor/Cargo.toml",
+    "editor/web",
+    "editor/tests/data",
+    "editor/packaging",
+    ".gitea",
+    ".github/workflows",
+    ".github/dependabot.yml",
+    "LICENSE",
+    "pyproject.toml",
+    ".pre-commit-config.yaml",
+    ".gitignore",
+)
+KIT_MATRIX_PATHS = (
+    "kit",
+    "data",
+    "schemas",
+    "editor/definitions",
+    "editor/Cargo.toml",
+    "editor/packaging",
+    "pyproject.toml",
+    ".gitignore",
+    ".github/workflows/kit-ci.yml",
+    ".gitea/workflows/ci.yml",
+)
+OCR_PATHS = (
+    "kit/ocr",
+    "kit/tools/verify_ci.py",
+    ".github/workflows/kit-ci.yml",
+    ".gitea/workflows/ci.yml",
+)
+EDITOR_PATHS = (
+    "editor",
+    "LICENSE",
+    "CHANGELOG.md",
+    "mkdocs.yml",
+    "kit/probe/camset_probe.cpp",
+    "kit/probe/CMakeLists.txt",
+    "kit/common",
+    "schemas/definition.schema.json",
+    "data/ILCE-1M2_fw4.00/help_guide_menu_ILCE-1M2_fw4.00.jsonl",
+    ".github/workflows/editor-ci.yml",
+    ".github/workflows/editor-release.yml",
+    ".gitea/workflows/ci.yml",
+    ".gitea/workflows/release.yml",
+    "kit/tools/verify_ci.py",
+)
+PACKAGING_PATHS = (
+    "editor/packaging",
+    "editor/Cargo.toml",
+    "editor/Cargo.lock",
+    "editor/build.rs",
+    "editor/about.toml",
+    "editor/about.hbs",
+    "LICENSE",
+    "kit/probe",
+    "kit/common",
+    "kit/tools/smoke_packages.py",
+    "kit/tools/verify_ci.py",
+    ".github/workflows/editor-ci.yml",
+    ".github/workflows/editor-release.yml",
+    ".gitea/workflows/ci.yml",
+    ".gitea/workflows/release.yml",
+)
+FAST_DOC_PYTESTS = (
+    "kit/tests/test_build_docs.py",
+    "kit/tests/test_generated_rules.py",
+    "kit/tests/test_check_public.py",
+    "kit/tests/test_workflows.py",
+    "kit/tests/test_gitea_workflow.py",
+    "kit/tests/test_smoke_packages.py",
+    "kit/tests/test_verify_ci.py",
+)
+
+
+def _norm_repo_path(path: str) -> str:
+    return path.replace("\\", "/").lstrip("./")
+
+
+def _matches_any(path: str, prefixes: tuple[str, ...]) -> bool:
+    for prefix in prefixes:
+        clean = prefix.rstrip("/")
+        if path == clean or path.startswith(clean + "/"):
+            return True
+    return False
+
+
+def classify_paths(paths: Iterable[str] | None) -> dict[str, bool]:
+    """Classify changed repository paths into CI execution scopes (fail-closed on unknown paths or None)."""
+    if paths is None:
+        return {
+            "kit_full": True,
+            "kit_matrix": True,
+            "ocr": True,
+            "editor": True,
+            "packaging": True,
+            "docs_tests": True,
+            "docs_site": True,
+            "run_macos": True,
+            "run_windows": True,
+            "full_ci": True,
+        }
+
+    norm = [_norm_repo_path(p) for p in paths if p and p.strip()]
+    kit_full = any(_matches_any(p, KIT_FULL_PATHS) for p in norm)
+    kit_matrix = any(_matches_any(p, KIT_MATRIX_PATHS) for p in norm)
+    ocr = any(_matches_any(p, OCR_PATHS) for p in norm)
+    editor = any(_matches_any(p, EDITOR_PATHS) for p in norm)
+    packaging = any(_matches_any(p, PACKAGING_PATHS) for p in norm)
+    docs_tests = any(_matches_any(p, DOCS_TESTS_PATHS) for p in norm)
+    docs_site = any(_matches_any(p, DOCS_SITE_PATHS) for p in norm)
+
+    known_roots = DOCS_ONLY_KNOWN_PATHS + KIT_FULL_PATHS + EDITOR_PATHS
+    if any(not _matches_any(p, known_roots) for p in norm):
+        kit_full = True
+        kit_matrix = True
+        editor = True
+        packaging = True
+
+    run_macos = bool(kit_matrix or ocr or editor or packaging)
+    run_windows = bool(kit_matrix or editor or packaging)
+    full_ci = bool(kit_full and kit_matrix and editor and packaging)
+    return {
+        "kit_full": kit_full,
+        "kit_matrix": kit_matrix,
+        "ocr": ocr,
+        "editor": editor,
+        "packaging": packaging,
+        "docs_tests": docs_tests,
+        "docs_site": docs_site,
+        "run_macos": run_macos,
+        "run_windows": run_windows,
+        "full_ci": full_ci,
+    }
+
+
+def _git_commit_exists(rev: str, root: Path) -> bool:
+    if not rev or not rev.strip("0"):
+        return False
+    res = subprocess.run(
+        ["git", "cat-file", "-e", f"{rev}^{{commit}}"],
+        cwd=root,
+        capture_output=True,
+        check=False,
+    )
+    return res.returncode == 0
+
+
+def changed_paths_for_range(
+    git_range: str,
+    root: Path = ROOT,
+    *,
+    include_worktree: bool = False,
+) -> list[str] | None:
+    """Return changed repo-relative paths for `base..head` / `base...head`, or None when range cannot be resolved."""
+    if "..." in git_range:
+        base, head = git_range.split("...", 1)
+    elif ".." in git_range:
+        base, head = git_range.split("..", 1)
+    else:
+        return None
+    if not _git_commit_exists(base, root) or not _git_commit_exists(head, root):
+        return None
+
+    base_oid = subprocess.run(["git", "rev-parse", f"{base}^{{commit}}"], cwd=root, capture_output=True, text=True, check=False)
+    head_oid = subprocess.run(["git", "rev-parse", f"{head}^{{commit}}"], cwd=root, capture_output=True, text=True, check=False)
+    if base_oid.returncode != 0 or head_oid.returncode != 0:
+        return None
+    same = base_oid.stdout.strip() == head_oid.stdout.strip()
+    if same and not include_worktree:
+        return None
+
+    paths: set[str] = set()
+    if not same:
+        diff = subprocess.run(
+            ["git", "diff", "--name-only", git_range],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if diff.returncode != 0:
+            return None
+        paths.update(line.strip() for line in diff.stdout.splitlines() if line.strip())
+
+    if include_worktree:
+        wt = subprocess.run(
+            ["git", "diff", "--name-only", "HEAD"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if wt.returncode != 0:
+            return None
+        paths.update(line.strip() for line in wt.stdout.splitlines() if line.strip())
+        untracked = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if untracked.returncode != 0:
+            return None
+        paths.update(line.strip() for line in untracked.stdout.splitlines() if line.strip())
+    return sorted(paths)
 
 
 def default_python(root: Path = ROOT) -> str:
@@ -320,7 +576,7 @@ fi
 if [ "$is_github" -eq 1 ]; then
     echo "Running Camset CI-parity verification before push to GitHub ($remote_name)..."
     if [ -n "$push_range" ]; then
-        exec "$py" "$repo_root/kit/tools/verify_ci.py" --all --if-unverified --push-range "$push_range"
+        exec "$py" "$repo_root/kit/tools/verify_ci.py" --auto-scope --if-unverified --push-range "$push_range"
     fi
     exec "$py" "$repo_root/kit/tools/verify_ci.py" --all --if-unverified
 fi
@@ -397,18 +653,29 @@ def _stamp_path(root: Path = ROOT) -> Path | None:
     return p if p.is_absolute() else (root / p).resolve()
 
 
-def write_verify_stamp(root: Path = ROOT) -> None:
-    """Record a passing full verify_ci.py stamp for the current workspace digest inside .git/."""
+def write_verify_stamp(root: Path = ROOT, *, steps: Iterable[str] | None = None) -> None:
+    """Record a passing verify_ci.py stamp (full or scoped step subset) for the current workspace digest inside .git/."""
     digest = compute_workspace_digest(root)
     stamp = _stamp_path(root)
     if digest is None or stamp is None:
         return
     stamp.parent.mkdir(parents=True, exist_ok=True)
-    stamp.write_text(json.dumps({"digest": digest, "timestamp": time.time()}), encoding="utf-8")
+    payload = {
+        "digest": digest,
+        "timestamp": time.time(),
+        "full": steps is None,
+        "steps": sorted(set(steps)) if steps is not None else None,
+    }
+    stamp.write_text(json.dumps(payload), encoding="utf-8")
 
 
-def has_fresh_verify_stamp(root: Path = ROOT, max_age_secs: int = 86_400) -> tuple[bool, float]:
-    """Return (True, age_secs) if the current workspace digest matches a recent passing full verify_ci.py stamp."""
+def has_fresh_verify_stamp(
+    root: Path = ROOT,
+    max_age_secs: int = 86_400,
+    *,
+    required_steps: Iterable[str] | None = None,
+) -> tuple[bool, float]:
+    """Return (True, age_secs) if the current workspace digest matches a recent passing verify_ci.py stamp."""
     stamp = _stamp_path(root)
     if stamp is None or not stamp.is_file():
         return (False, 0.0)
@@ -416,11 +683,18 @@ def has_fresh_verify_stamp(root: Path = ROOT, max_age_secs: int = 86_400) -> tup
         data = json.loads(stamp.read_text(encoding="utf-8"))
         saved_digest = data.get("digest")
         ts = float(data.get("timestamp", 0.0))
+        is_full = bool(data.get("full", True))
+        saved_steps = data.get("steps")
     except (OSError, ValueError, TypeError):
         return (False, 0.0)
     age = time.time() - ts
     if not isinstance(saved_digest, str) or age < 0 or age >= max_age_secs:
         return (False, 0.0)
+    if not is_full:
+        if required_steps is None or not isinstance(saved_steps, list):
+            return (False, 0.0)
+        if not (set(required_steps) <= set(saved_steps)):
+            return (False, 0.0)
     cur = compute_workspace_digest(root)
     if cur is None or cur != saved_digest:
         return (False, 0.0)
@@ -496,8 +770,21 @@ def build_steps(
     audit: bool = False,
     require_about: bool = False,
     cpp_dir: Path | None = None,
+    scope: dict[str, bool] | None = None,
 ) -> list[tuple[str, list[list[str]]]]:
     """Return ordered (step_name, commands) pairs matching kit-ci.yml, editor-ci.yml, and docs.yml."""
+    if scope is not None:
+        return build_scoped_steps(
+            scope=scope,
+            root=root,
+            python_exe=python_exe,
+            no_docs=no_docs,
+            serial=serial,
+            msrv=msrv,
+            audit=audit,
+            require_about=require_about,
+            cpp_dir=cpp_dir,
+        )
     steps: list[tuple[str, list[list[str]]]] = []
     out_dir = cpp_dir or Path(tempfile.gettempdir()) / "camset_verify_ci_cpp"
 
@@ -575,6 +862,101 @@ def build_steps(
     return steps
 
 
+def build_scoped_steps(
+    *,
+    scope: dict[str, bool],
+    root: Path = ROOT,
+    python_exe: str,
+    no_docs: bool = False,
+    serial: bool = False,
+    msrv: bool = False,
+    audit: bool = False,
+    require_about: bool = False,
+    cpp_dir: Path | None = None,
+) -> list[tuple[str, list[list[str]]]]:
+    """Return ordered (step_name, commands) pairs for a classified change scope while keeping Tier-1 gates unconditional."""
+    steps: list[tuple[str, list[list[str]]]] = []
+    out_dir = cpp_dir or Path(tempfile.gettempdir()) / "camset_verify_ci_cpp"
+
+    if scope.get("kit_full", True):
+        ruff_cmd = (
+            ["uvx", f"ruff@{RUFF_PIN}", "check", "--force-exclude", "kit"]
+            if shutil.which("uvx")
+            else [python_exe, "-m", "ruff", "check", "--force-exclude", "kit"]
+        )
+        use_xdist = not serial and has_xdist(python_exe)
+        pytest_cmd = [python_exe, "-m", "pytest", *(["-n", "auto"] if use_xdist else []), "-q", "kit/tests"]
+        steps.append(("ruff", [ruff_cmd]))
+        steps.append(("pytest", [pytest_cmd]))
+        steps.append(("check_public", [[python_exe, "kit/tools/check_public.py", "--all"]]))
+        steps.append(("build_docs", [[python_exe, "kit/tools/build_docs.py", "--check"]]))
+        steps.append(("json_schemas", schema_commands(python_exe, root)))
+        steps.append(("cpp_tests", cpp_commands(out_dir)))
+    else:
+        steps.append(("check_public", [[python_exe, "kit/tools/check_public.py", "--all"]]))
+        steps.append(("build_docs", [[python_exe, "kit/tools/build_docs.py", "--check"]]))
+        if scope.get("docs_tests", False):
+            steps.append(("docs_tests", [[python_exe, "-m", "pytest", "-q", *FAST_DOC_PYTESTS]]))
+
+    if scope.get("ocr", False) and sys.platform == "darwin" and shutil.which("swiftc"):
+        ocr_bin = out_dir / "ocr"
+        steps.append(("ocr_swift", [
+            ["swiftc", "-O", "kit/ocr/ocr.swift", "-o", str(ocr_bin)],
+        ]))
+
+    if scope.get("editor", True):
+        steps.append(("web_js", js_commands(root)))
+        steps.append(("cargo_clippy", [[
+            "cargo", "clippy", "--manifest-path", "editor/Cargo.toml",
+            "--release", "--locked", "--all-targets", "--", "-D", "warnings",
+        ]]))
+        steps.append(("cargo_test", [[
+            "cargo", "test", "--manifest-path", "editor/Cargo.toml", "--release", "--locked",
+        ]]))
+        if require_about or shutil.which("cargo-about"):
+            steps.append(("cargo_about", [[
+                "cargo", "about", "generate",
+                "--manifest-path", "editor/Cargo.toml",
+                "--config", "editor/about.toml",
+                "--locked",
+                "-o", str(out_dir / "THIRD_PARTY_LICENSES.html"),
+                "editor/about.hbs",
+            ]]))
+        steps.append(("web_live_contract", [
+            ["cargo", "build", "--manifest-path", "editor/Cargo.toml", "--release", "--locked"],
+            ["node", "--test", "editor/web/tests/live_contract.test.mjs"],
+        ]))
+        if msrv:
+            msrv_ver = cargo_rust_version(root / "editor" / "Cargo.toml") or "1.88"
+            steps.append(("cargo_msrv", [
+                ["rustup", "toolchain", "install", msrv_ver, "--profile", "minimal", "--no-self-update"],
+                ["cargo", f"+{msrv_ver}", "check", "--manifest-path", "editor/Cargo.toml", "--locked"],
+            ]))
+
+    if audit:
+        if scope.get("editor", True):
+            steps.append(("cargo_audit", [[
+                "cargo", "audit", "--file", "editor/Cargo.lock",
+            ]]))
+        if scope.get("kit_full", True):
+            pip_audit = sibling_tool(python_exe, "pip-audit")
+            steps.append(("pip_audit", [
+                [pip_audit, "--requirement", "kit/requirements.txt", "--strict", "--desc", "on", "--progress-spinner", "off"],
+                [pip_audit, "--requirement", "kit/requirements-rapidocr.txt", "--no-deps", "--disable-pip",
+                 "--strict", "--desc", "on", "--progress-spinner", "off"],
+            ]))
+
+    if scope.get("docs_site", False) and not no_docs:
+        zensical = sibling_tool(python_exe, "zensical")
+        steps.append(("docs_site", [
+            [zensical, "build", "--strict"],
+            [python_exe, "kit/tools/proof_viewer.py", "--public", "--out", str(out_dir / "public_viewer")],
+            [python_exe, "kit/tools/proof_viewer.py", "--public", "--single", "--out", str(out_dir / "camset-viewer.html")],
+        ]))
+
+    return steps
+
+
 def _rustup_bin_dir() -> str | None:
     """Return keg-only Homebrew rustup bin dir on macOS when cargo on PATH is not rustup's proxy."""
     cargo = shutil.which("cargo")
@@ -629,7 +1011,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     scope = ap.add_mutually_exclusive_group()
     scope.add_argument("--kit-only", action="store_true", help="Run kit, schema, C++, and docs checks only")
     scope.add_argument("--editor-only", action="store_true", help="Run editor JS, clippy, and Cargo release tests only")
+    scope.add_argument("--auto-scope", action="store_true", help="Scope checks to paths changed in --push-range (plus worktree edits); fail-closed to full suite")
     scope.add_argument("--all", dest="full", action="store_true", help="Run the full kit + editor + docs suite even with --push-range")
+    ap.add_argument("--classify-range", default=None, help="Print CI scope booleans for RANGE (base...head or base..head) and exit")
+    ap.add_argument("--event", default="", help="CI event name for --classify-range (workflow_dispatch forces full CI)")
+    ap.add_argument("--write-github-output", action="store_true", help="Append --classify-range key=value lines to $GITHUB_OUTPUT when set")
     ap.add_argument("--no-docs", action="store_true", help="Skip strict Zensical docs build")
     ap.add_argument("--serial", action="store_true", help="Run pytest serially without -n auto")
     ap.add_argument("--msrv", action="store_true", help="Also verify editor MSRV from editor/Cargo.toml (rustup + cargo check)")
@@ -653,23 +1039,37 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Installed pre-push hook at {hook_path}")
         return 0
 
+    if args.classify_range is not None:
+        paths = None if args.event == "workflow_dispatch" else changed_paths_for_range(args.classify_range, root=ROOT)
+        classified = classify_paths(paths)
+        lines = [f"{k}={'true' if v else 'false'}" for k, v in classified.items()]
+        for line in lines:
+            print(line)
+        gh_out = os.environ.get("GITHUB_OUTPUT")
+        if args.write_github_output and gh_out:
+            with Path(gh_out).open("a", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+        return 0
+
     python_exe = args.python or default_python(ROOT)
     if args.push_range and not args.list:
         rc = push_range_check(args.push_range, python_exe=python_exe, root=ROOT)
         if rc != 0:
             return rc
-        if not (args.kit_only or args.editor_only or args.full):
+        if not (args.kit_only or args.editor_only or args.auto_scope or args.full):
             print(f"Push range checks (check_public + DCO) passed for {args.push_range}.")
             return 0
 
-    if args.if_unverified and not args.list and (args.full or not (args.kit_only or args.editor_only)):
-        ok, age = has_fresh_verify_stamp(ROOT)
-        if ok:
-            res = subprocess.run([python_exe, "kit/tools/check_public.py", "--all"], cwd=ROOT, check=False)
-            if res.returncode != 0:
-                return res.returncode
-            print(f"[PASS] Workspace tree already passed full verify_ci.py {age:.0f}s ago; skipping duplicate rebuild.")
-            return 0
+    resolved_scope: dict[str, bool] | None = None
+    is_partial_auto_scope = False
+    if args.auto_scope:
+        paths = changed_paths_for_range(args.push_range, root=ROOT, include_worktree=True) if args.push_range else None
+        resolved_scope = classify_paths(paths)
+        is_partial_auto_scope = not resolved_scope["full_ci"]
+        scope_summary = ", ".join(k for k in ("kit_full", "ocr", "editor", "packaging", "docs_tests", "docs_site") if resolved_scope[k])
+        print(f"Auto-scoped CI plan: {scope_summary or 'tier-1 only'} (full_ci={'true' if resolved_scope['full_ci'] else 'false'}).")
+
+    is_full = not (args.kit_only or args.editor_only or args.no_docs or is_partial_auto_scope)
 
     if args.release_check:
         problems = release_check(ROOT)
@@ -691,6 +1091,7 @@ def main(argv: list[str] | None = None) -> int:
             msrv=args.msrv,
             audit=args.audit,
             require_about=bool(args.release_check),
+            scope=resolved_scope,
         )
         for name, cmds in steps:
             print(f"{name}:")
@@ -712,10 +1113,24 @@ def main(argv: list[str] | None = None) -> int:
             audit=args.audit,
             require_about=bool(args.release_check),
             cpp_dir=Path(tmp),
+            scope=resolved_scope,
         )
+        step_names = [name for name, _ in steps]
+        if args.if_unverified and (args.full or args.auto_scope or not (args.kit_only or args.editor_only)):
+            ok, age = has_fresh_verify_stamp(ROOT, required_steps=None if is_full else step_names)
+            if ok:
+                res = subprocess.run([python_exe, "kit/tools/check_public.py", "--all"], cwd=ROOT, check=False)
+                if res.returncode != 0:
+                    return res.returncode
+                label = "full verify_ci.py" if is_full else f"scoped verify_ci.py ({', '.join(step_names)})"
+                print(f"[PASS] Workspace tree already passed {label} {age:.0f}s ago; skipping duplicate rebuild.")
+                return 0
         rc = run_steps(steps, root=ROOT)
-        if rc == 0 and not (args.kit_only or args.editor_only or args.no_docs):
-            write_verify_stamp(ROOT)
+        if rc == 0:
+            if is_full:
+                write_verify_stamp(ROOT)
+            elif args.auto_scope and not args.no_docs:
+                write_verify_stamp(ROOT, steps=step_names)
         return rc
 
 

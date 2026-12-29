@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       changed: ${{ steps.diff.outputs.changed }}
+      packaging: ${{ steps.diff.outputs.packaging }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +52,19 @@ jobs:
           fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
           echo "editor inputs changed: $changed"
+          if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            packaging=true
+          elif git diff --name-only "$BASE...$HEAD" -- \
+              editor/packaging editor/Cargo.toml editor/Cargo.lock editor/build.rs \
+              editor/about.toml editor/about.hbs LICENSE kit/probe kit/common \
+              kit/tools/smoke_packages.py .github/workflows/editor-ci.yml \
+              .github/workflows/editor-release.yml | grep -q .; then
+            packaging=true
+          else
+            packaging=false
+          fi
+          echo "packaging=$packaging" >> "$GITHUB_OUTPUT"
+          echo "packaging inputs changed: $packaging"
 
   editor:
     needs: changes
@@ -110,7 +124,7 @@ jobs:
           "ProductName: $($info.ProductName); FileDescription: $($info.FileDescription); ProductVersion: $($info.ProductVersion)"
           if ($info.ProductName -cne 'Camset Editor' -or $info.FileDescription -cne 'Camset Editor' -or $info.ProductVersion -cne $v) { throw "camset_editor.exe lacks its icon and version details (Camset Editor $v): build.rs did not link them; its warning in the build's log says why" }
       - name: The Windows installer compiles (packaging/windows/installer.iss, from a folder staged as the release's zip is)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && needs.changes.outputs.packaging == 'true'
         shell: pwsh
         # The folder holds what the release's Windows zip step stages (with cargo about's licences page), then compiles
         # the installer from it and checks its version details. What this made is removed after, so it never goes into
@@ -168,7 +182,7 @@ jobs:
           $env:CAMSET_EDITOR_BIN = (Resolve-Path target/release/camset_editor.exe).Path
           node --test web/tests/live_contract.test.mjs
       - name: The macOS app and disk image build
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && needs.changes.outputs.packaging == 'true'
         run: |
           rm -f target/dist/*.dmg
           sh packaging/build_macos_app.sh
@@ -187,8 +201,13 @@ jobs:
           node --version
           CAMSET_EDITOR_BIN="$stage/Camset Editor.app/Contents/MacOS/camset_editor" node --test web/tests/live_contract.test.mjs
           rm -rf target/dist target/dmg target/AppIcon.iconset
+      - name: The macOS program serves the live headless web contract
+        if: runner.os == 'macOS' && needs.changes.outputs.packaging != 'true'
+        run: |
+          node --version
+          CAMSET_EDITOR_BIN="$PWD/target/release/camset_editor" node --test web/tests/live_contract.test.mjs
       - name: The Linux tarball builds
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.packaging == 'true'
         run: |
           rm -f target/dist/*.tar.gz
           sh packaging/build_linux.sh
@@ -206,6 +225,11 @@ jobs:
           node --version
           CAMSET_EDITOR_BIN="$home_dir/.local/bin/camset_editor" node --test web/tests/live_contract.test.mjs
           rm -rf target/dist
+      - name: The Linux program serves the live headless web contract
+        if: runner.os == 'Linux' && needs.changes.outputs.packaging != 'true'
+        run: |
+          node --version
+          CAMSET_EDITOR_BIN="$PWD/target/release/camset_editor" node --test web/tests/live_contract.test.mjs
       - name: The web page script parses cleanly
         if: runner.os == 'Linux'
         run: node --version && for f in web/js/*.js; do node --check "$f"; done

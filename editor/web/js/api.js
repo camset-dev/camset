@@ -49,43 +49,53 @@ function placed(name, body) {
   return { target: view.target, menu: curMenu(), ...body };
 }
 
+let webInFlight = 0;
+if (typeof globalThis !== "undefined") {
+  globalThis.__camsetWebBusy = () => webInFlight > 0;
+}
+
 /** One request to the editor: JSON in and out, or a file up (`file`) or down (a Response). A file sent up carries
  *  `body.discard` as a header, as it has no JSON body. A JSON request says where the page is (`placed`). */
 async function api(name, body = {}, file = null) {
-  const withSession = !!session.token;
-  const headers = session.headers();
-  let payload;
-  if (file) {
-    headers["Content-Type"] = "application/octet-stream";
-    headers["X-File-Name"] = encodeURIComponent(file.name);
-    if (body.discard) headers["X-Camset-Discard"] = "1";   // the person agreed: the file may replace unsaved edits
-    payload = file;
-  } else {
-    headers["Content-Type"] = "application/json";
-    payload = JSON.stringify(placed(name, body));
-  }
-  let r;
+  webInFlight++;
   try {
-    r = await fetch("/api/" + name, { method: "POST", headers, body: payload, cache: "no-store" });
-  } catch {
-    throw new Offline(UNREACHABLE);
-  }
-  const json = (r.headers.get("Content-Type") || "").startsWith("application/json");
-  const j = json ? await r.json().catch(() => ({})) : null;
-  const said = (j && j.error) || `${r.status} ${r.statusText}`;
-  if (r.status === 401) {
-    // a session that ended (12 hours unused, signed out, the page turned off or a new code): the code again
-    if (withSession || (j && j.session === "ended")) {
-      session.forget();
-      throw new CodeError((j && j.error) || "Your session ended: enter the access code again.");
+    const withSession = !!session.token;
+    const headers = session.headers();
+    let payload;
+    if (file) {
+      headers["Content-Type"] = "application/octet-stream";
+      headers["X-File-Name"] = encodeURIComponent(file.name);
+      if (body.discard) headers["X-Camset-Discard"] = "1";   // the person agreed: the file may replace unsaved edits
+      payload = file;
+    } else {
+      headers["Content-Type"] = "application/json";
+      payload = JSON.stringify(placed(name, body));
     }
-    throw new CodeError(wherePut((j && j.error) || "The access code was not accepted."));
+    let r;
+    try {
+      r = await fetch("/api/" + name, { method: "POST", headers, body: payload, cache: "no-store" });
+    } catch {
+      throw new Offline(UNREACHABLE);
+    }
+    const json = (r.headers.get("Content-Type") || "").startsWith("application/json");
+    const j = json ? await r.json().catch(() => ({})) : null;
+    const said = (j && j.error) || `${r.status} ${r.statusText}`;
+    if (r.status === 401) {
+      // a session that ended (12 hours unused, signed out, the page turned off or a new code): the code again
+      if (withSession || (j && j.session === "ended")) {
+        session.forget();
+        throw new CodeError((j && j.error) || "Your session ended: enter the access code again.");
+      }
+      throw new CodeError(wherePut((j && j.error) || "The access code was not accepted."));
+    }
+    if (r.status === 429) throw new TooMany(wherePut((j && j.error) || "Too many wrong access codes reached the editor: it takes none for a minute."));
+    if (r.status === 503) throw new Offline(said, Boolean(j && j.closed));
+    if (!r.ok) throw new Refused(said, r.status, j);
+    session.touch();
+    return json ? j : r;
+  } finally {
+    webInFlight--;
   }
-  if (r.status === 429) throw new TooMany(wherePut((j && j.error) || "Too many wrong access codes reached the editor: it takes none for a minute."));
-  if (r.status === 503) throw new Offline(said, Boolean(j && j.closed));
-  if (!r.ok) throw new Refused(said, r.status, j);
-  session.touch();
-  return json ? j : r;
 }
 
 /** Upload a large binary file (such as Sony's SDK .zip) with live progress callback using XMLHttpRequest. */
@@ -344,6 +354,8 @@ async function act(name, body = {}, file = null, { done = null, undo = null } = 
   const round = loginRound;
   const a = document.activeElement;
   if (a && $("content").contains(a) && !keyboardFocus()) a.blur();
+  let counted = true;
+  webInFlight++;
   try {
     const j = await api(name, body, file);
     if (round !== loginRound) return null;
@@ -352,6 +364,7 @@ async function act(name, body = {}, file = null, { done = null, undo = null } = 
     // field the question names and the file's state the question was asked of (`rev`, sent back as `ask_rev`: the
     // editor refuses an answer to a file since changed); Cancel changes nothing and puts the control back
     if (j && j.ask && Array.isArray(j.ask.choices)) {
+      if (counted) { webInFlight--; counted = false; }
       const answer = await choose(j.ask);
       if (round !== loginRound) return null;
       if (answer === null) {
@@ -373,6 +386,8 @@ async function act(name, body = {}, file = null, { done = null, undo = null } = 
     if (undo) undo(e);
     await refresh();
     return null;
+  } finally {
+    if (counted) webInFlight--;
   }
 }
 

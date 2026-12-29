@@ -188,7 +188,7 @@ def test_install_pre_push_hook_gates_gitea_fast_and_github_stamped(tmp_path):
     )
     assert gitea_res.returncode == 0, gitea_res.stderr
 
-    # GitHub push runs full --all --if-unverified --push-range gate
+    # GitHub push runs --auto-scope --if-unverified --push-range gate
     gh_res = subprocess.run(
         [sh_exe, str(hook), "github", "https://github.com/camset-dev/camset.git"],
         cwd=repo,
@@ -201,7 +201,7 @@ def test_install_pre_push_hook_gates_gitea_fast_and_github_stamped(tmp_path):
     recorded = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines()]
     assert recorded == [
         ["--push-range", f"{base}..{real_oid}"],
-        ["--all", "--if-unverified", "--push-range", f"{base}..{real_oid}"],
+        ["--auto-scope", "--if-unverified", "--push-range", f"{base}..{real_oid}"],
     ]
 
 
@@ -260,7 +260,7 @@ def test_push_range_check_enforces_dco_and_forwards_range_from_pre_push_hook(tmp
     )
     assert res.returncode == 0, res.stderr.decode("utf-8", "replace")
     assert json.loads(argv_log.read_text(encoding="utf-8")) == [
-        "--all", "--if-unverified", "--push-range", f"{base}..{unsigned_head}",
+        "--auto-scope", "--if-unverified", "--push-range", f"{base}..{unsigned_head}",
     ]
 
 
@@ -289,3 +289,68 @@ def test_workspace_digest_stamp_skips_duplicate_rebuild_and_invalidates_on_edit(
     assert verify_ci.has_fresh_verify_stamp(repo)[0] is True
     (repo / "extra.txt").write_text("new\n", encoding="utf-8")
     assert verify_ci.has_fresh_verify_stamp(repo)[0] is False
+
+
+def test_classify_paths_scopes_and_fails_closed():
+    docs = verify_ci.classify_paths(["docs/images/proof-viewer-menu.png", "docs/index.md"])
+    assert docs["kit_full"] is False
+    assert docs["kit_matrix"] is False
+    assert docs["editor"] is False
+    assert docs["packaging"] is False
+    assert docs["docs_tests"] is True
+    assert docs["docs_site"] is True
+    assert docs["run_macos"] is False
+    assert docs["run_windows"] is False
+    assert docs["full_ci"] is False
+
+    viewer = verify_ci.classify_paths(["kit/tools/proof_viewer.html", "kit/tests/test_proof_viewer.py"])
+    assert viewer["kit_full"] is True
+    assert viewer["kit_matrix"] is True
+    assert viewer["editor"] is False
+    assert viewer["packaging"] is False
+    assert viewer["docs_site"] is True
+    assert viewer["run_macos"] is True
+    assert viewer["run_windows"] is True
+    assert viewer["full_ci"] is False
+
+    editor_only = verify_ci.classify_paths(["editor/src/pages/detail.rs"])
+    assert editor_only["editor"] is True
+    assert editor_only["packaging"] is False
+    assert editor_only["kit_full"] is False
+    assert editor_only["docs_site"] is False
+    assert editor_only["run_macos"] is True
+    assert editor_only["run_windows"] is True
+    assert editor_only["full_ci"] is False
+
+    release_prep = verify_ci.classify_paths(["editor/Cargo.toml", "CHANGELOG.md", "docs/index.md"])
+    assert release_prep["packaging"] is True
+    assert release_prep["editor"] is True
+    assert release_prep["full_ci"] is True
+
+    installer = verify_ci.classify_paths(["editor/packaging/windows/installer.iss"])
+    assert installer["packaging"] is True
+    assert installer["editor"] is True
+    assert installer["full_ci"] is True
+
+    unknown = verify_ci.classify_paths(["mystery_new_file.xyz"])
+    assert unknown["kit_full"] is True
+    assert unknown["editor"] is True
+    assert unknown["packaging"] is True
+    assert unknown["full_ci"] is True
+
+    everything = verify_ci.classify_paths(None)
+    assert all(everything.values())
+
+
+def test_scoped_verify_stamp_never_satisfies_full_ci(tmp_path):
+    repo = _init_release_repo(tmp_path, "0.5.1")
+    subset = ["check_public", "build_docs", "docs_site"]
+    verify_ci.write_verify_stamp(repo, steps=subset)
+    assert verify_ci.has_fresh_verify_stamp(repo, required_steps=subset)[0] is True
+    assert verify_ci.has_fresh_verify_stamp(repo, required_steps=["check_public"])[0] is True
+    assert verify_ci.has_fresh_verify_stamp(repo, required_steps=["check_public", "cargo_test"])[0] is False
+    assert verify_ci.has_fresh_verify_stamp(repo, required_steps=None)[0] is False
+
+    verify_ci.write_verify_stamp(repo)
+    assert verify_ci.has_fresh_verify_stamp(repo, required_steps=None)[0] is True
+    assert verify_ci.has_fresh_verify_stamp(repo, required_steps=subset)[0] is True

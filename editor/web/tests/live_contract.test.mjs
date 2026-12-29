@@ -3560,13 +3560,19 @@ test("web themes use Sony orange and Main keyboard controls tiles and bottom row
           await new Promise((r) => setTimeout(r, 40));
         }
         const waitIdle = async () => {
-          for (let i = 0; i < 80; i++) {
+          let stable = 0;
+          for (let i = 0; i < 120; i++) {
             const busy = document.getElementById("busy");
-            if (!busy || busy.hidden) break;
-            await new Promise((r) => setTimeout(r, 30));
+            const uiIdle = (!busy || busy.hidden) && (typeof window.__camsetWebBusy !== "function" || !window.__camsetWebBusy());
+            if (uiIdle) {
+              stable += 1;
+              if (stable >= 2) break;
+            } else {
+              stable = 0;
+            }
+            await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
           }
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          await new Promise((r) => setTimeout(r, 120));
         };
         await waitIdle();
         document.documentElement.dataset.theme = "dark";
@@ -3587,14 +3593,23 @@ test("web themes use Sony orange and Main keyboard controls tiles and bottom row
         const startVal = editTile._tile.edit.value;
         const startPos = editTile._tile.edit.options.findIndex(([v]) => v === startVal);
         const stepKey = startPos + 1 < editTile._tile.edit.options.length ? "]" : "[";
+        const cap = editTile.dataset.caption;
+        const readTile = () => [...document.querySelectorAll(".tiles .tile")].find((el) => el.dataset.caption === cap);
+        const waitTileValue = async (pred) => {
+          for (let i = 0; i < 80; i++) {
+            await waitIdle();
+            const live = readTile();
+            if (live && live._tile && live._tile.edit && pred(live._tile.edit.value)) return live;
+            await new Promise((r) => setTimeout(r, 30));
+          }
+          return readTile();
+        };
         const undoKey = stepKey === "]" ? "[" : "]";
         key(editTile, stepKey);
-        await waitIdle();
-        const afterStepTile = [...document.querySelectorAll(".tiles .tile")].find((el) => el.dataset.caption === editTile.dataset.caption);
+        const afterStepTile = await waitTileValue((v) => v !== startVal);
         const steppedVal = afterStepTile._tile.edit.value;
         key(afterStepTile, undoKey);
-        await waitIdle();
-        const restoredTile = [...document.querySelectorAll(".tiles .tile")].find((el) => el.dataset.caption === editTile.dataset.caption);
+        const restoredTile = await waitTileValue((v) => v === startVal);
         const restoredVal = restoredTile._tile.edit.value;
 
         key(restoredTile, "Enter");
@@ -3761,13 +3776,19 @@ test("workstream 4: custom panels, AF split, responsive push rails, top-row rovi
           return null;
         };
         const waitIdle = async () => {
-          for (let i = 0; i < 80; i++) {
+          let stable = 0;
+          for (let i = 0; i < 120; i++) {
             const busy = document.getElementById("busy");
-            if (!busy || busy.hidden) break;
-            await new Promise((r) => setTimeout(r, 30));
+            const uiIdle = (!busy || busy.hidden) && (typeof window.__camsetWebBusy !== "function" || !window.__camsetWebBusy());
+            if (uiIdle) {
+              stable += 1;
+              if (stable >= 2) break;
+            } else {
+              stable = 0;
+            }
+            await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
           }
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          await new Promise((r) => setTimeout(r, 120));
         };
         const key = (target, k, opts = {}) => {
           const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...opts });

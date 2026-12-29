@@ -12,6 +12,47 @@ thread_local! {
 static NEXT_TEST_RECOVERY_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 #[cfg(test)]
+static TEST_RECOVERY_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+#[cfg(test)]
+const STALE_TEST_RECOVERY_SECS: u64 = 2 * 60 * 60;
+
+#[cfg(test)]
+fn clean_stale_recovery_dirs(base: &Path, now: std::time::SystemTime) {
+    for legacy in ["recovery_isolated", "recovery_scope"] {
+        let _ = std::fs::remove_dir_all(base.join(legacy));
+    }
+    let test_root = base.join("recovery_test");
+    if let Ok(entries) = std::fs::read_dir(&test_root) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|mtime| now.duration_since(mtime).ok())
+                .is_some_and(|age| age.as_secs() > STALE_TEST_RECOVERY_SECS);
+            if old {
+                let _ = std::fs::remove_dir_all(&path);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+fn test_recovery_root() -> &'static Path {
+    TEST_RECOVERY_ROOT.get_or_init(|| {
+        let base = Prefs::path().parent().map_or_else(std::env::temp_dir, Path::to_path_buf);
+        clean_stale_recovery_dirs(&base, std::time::SystemTime::now());
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        base.join("recovery_test").join(format!("{}_{}", std::process::id(), nanos))
+    })
+}
+
+#[cfg(test)]
 pub(crate) struct TestRecoveryScope(PathBuf);
 
 #[cfg(test)]
@@ -30,10 +71,7 @@ impl App {
     #[cfg(test)]
     pub(crate) fn test_recovery_scope() -> TestRecoveryScope {
         let seq = NEXT_TEST_RECOVERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = Prefs::path().parent().map_or_else(
-            || PathBuf::from(format!("recovery_scope_{seq}")),
-            |d| d.join("recovery_scope").join(seq.to_string()),
-        );
+        let dir = test_recovery_root().join("scope").join(seq.to_string());
         let _ = std::fs::remove_dir_all(&dir);
         TEST_RECOVERY_DIR.with(|slot| {
             *slot.borrow_mut() = Some(dir.clone());
@@ -42,17 +80,17 @@ impl App {
     }
 
     /// Where the journals of unsaved edits are kept (`recovery`): `recovery/` beside the preferences.
-    /// Under test, unscoped apps get an isolated per-app folder so parallel tests never see each other's journals.
+    /// Under test, unscoped apps get an isolated per-app folder under a process-unique root so parallel runs and
+    /// persistent CI runners never see each other's journals.
     #[cfg(test)]
     pub(crate) fn recovery_dir() -> PathBuf {
         if let Some(dir) = TEST_RECOVERY_DIR.with(|slot| slot.borrow().clone()) {
             return dir;
         }
         let seq = NEXT_TEST_RECOVERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Prefs::path().parent().map_or_else(
-            || PathBuf::from(format!("recovery_isolated_{seq}")),
-            |d| d.join("recovery_isolated").join(seq.to_string()),
-        )
+        let dir = test_recovery_root().join("isolated").join(seq.to_string());
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
     }
 
     /// Where the journals of unsaved edits are kept (`recovery`): `recovery/` beside the preferences.
@@ -722,5 +760,37 @@ pub(crate) mod recovery_tests {
         let _ = std::fs::remove_dir_all(&first_dir);
         let _ = std::fs::remove_dir_all(&fresh.journal.dir);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_recovery_root_isolates_by_process_and_cleans_legacy_dirs() {
+        let rec_dir = App::recovery_dir();
+        let pid_prefix = format!("{}_", std::process::id());
+        let proc_dir = rec_dir.parent().and_then(Path::parent).expect("recovery_test/<pid>_<nanos>");
+        let root_name = proc_dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        assert!(root_name.starts_with(&pid_prefix), "expected process-unique root under recovery_test, got {rec_dir:?}");
+        assert_eq!(proc_dir.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()), Some("recovery_test"));
+
+        let tmp = std::env::temp_dir().join(format!("camset_rec_clean_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let legacy_iso = tmp.join("recovery_isolated").join("1");
+        let legacy_scope = tmp.join("recovery_scope").join("2");
+        let old_run = tmp.join("recovery_test").join("old_run");
+        let fresh_run = tmp.join("recovery_test").join("fresh_run");
+        for d in [&legacy_iso, &legacy_scope, &old_run, &fresh_run] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("stale.json"), "{}").unwrap();
+        }
+        let now = std::time::SystemTime::now();
+        clean_stale_recovery_dirs(&tmp, now);
+        assert!(!tmp.join("recovery_isolated").exists(), "legacy recovery_isolated removed");
+        assert!(!tmp.join("recovery_scope").exists(), "legacy recovery_scope removed");
+        assert!(fresh_run.exists(), "recent recovery_test directory kept");
+
+        let future = now + std::time::Duration::from_secs(STALE_TEST_RECOVERY_SECS + 60);
+        clean_stale_recovery_dirs(&tmp, future);
+        assert!(!old_run.exists(), "stale recovery_test directory removed");
+        assert!(!fresh_run.exists(), "expired recovery_test directory removed");
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

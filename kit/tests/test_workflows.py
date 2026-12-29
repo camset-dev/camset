@@ -686,15 +686,26 @@ def test_release_builds_the_windows_installer_from_the_zips_folder():
 
 
 def test_editor_ci_compiles_the_windows_installer_as_the_release_builds_it():
-    """Editor CI compiles the installer on Windows for every pull request and push to main, so a broken script or a
-    runner without Inno Setup shows there, not on the day of a release: after the build and the program's details
-    check, before the tests; from a folder staged as the release's zip step stages it (with the real cargo about
-    licences page); with the release's own lines; and what it made is removed after, so the build cache never holds
-    it."""
-    job = yaml.safe_load(EDITOR_CI.read_text(encoding="utf-8"))["jobs"]["editor"]
+    """Editor CI compiles the installer on Windows when packaging/build inputs change (and on workflow_dispatch), so a
+    broken script or a runner without Inno Setup shows there, not on the day of a release: after the build and the
+    program's details check, before the tests; from a folder staged as the release's zip step stages it (with the real
+    cargo about licences page); with the release's own lines; and what it made is removed after, so the build cache
+    never holds it. Non-packaging PRs still run live_contract.test.mjs directly against the release binary on macOS
+    and Linux (and always on Windows)."""
+    ed_wf = yaml.safe_load(EDITOR_CI.read_text(encoding="utf-8"))
+    assert ed_wf["jobs"]["changes"]["outputs"]["packaging"] == "${{ steps.diff.outputs.packaging }}"
+    job = ed_wf["jobs"]["editor"]
     names = [s.get("name") or "" for s in job["steps"]]
     ci = step(job, "Windows installer compiles")
-    assert ci["if"] == "runner.os == 'Windows'" and ci["shell"] == "pwsh"
+    assert ci["if"] == "runner.os == 'Windows' && needs.changes.outputs.packaging == 'true'" and ci["shell"] == "pwsh"
+    assert step(job, "macOS app and disk image build")["if"] == "runner.os == 'macOS' && needs.changes.outputs.packaging == 'true'"
+    assert step(job, "Linux tarball builds")["if"] == "runner.os == 'Linux' && needs.changes.outputs.packaging == 'true'"
+    mac_live = step(job, "macOS program serves the live headless web contract")
+    assert mac_live["if"] == "runner.os == 'macOS' && needs.changes.outputs.packaging != 'true'"
+    assert "live_contract.test.mjs" in mac_live["run"]
+    lin_live = step(job, "Linux program serves the live headless web contract")
+    assert lin_live["if"] == "runner.os == 'Linux' && needs.changes.outputs.packaging != 'true'"
+    assert "live_contract.test.mjs" in lin_live["run"]
     assert names.index(step(job, "Windows program's version details")["name"]) < names.index(ci["name"]) < names.index("Test")
     lines = ci["run"].splitlines()
     assert lines[0] == DETAILS_CHECK[0] and lines[-1] == "Remove-Item -Recurse -Force target/dist"

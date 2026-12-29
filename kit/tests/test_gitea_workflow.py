@@ -48,29 +48,46 @@ def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
     assert ci_wf.get("env", {}).get("CAMSET_REQUIRE_BROWSER") == "1"
     jobs = ci_wf["jobs"]
 
-    linux_text = "\n".join(s.get("run", "") for s in jobs["linux"]["steps"])
+    linux_steps = jobs["linux"]["steps"]
+    for job_name in ("linux", "macos", "windows"):
+        scope_step = next(s for s in jobs[job_name]["steps"] if s.get("id") == "scope")
+        assert "verify_ci.py --classify-range" in scope_step["run"], job_name
+        assert "--event" in scope_step["run"] and "--write-github-output" in scope_step["run"], job_name
+
+    linux_text = "\n".join(s.get("run", "") for s in linux_steps)
     assert "sys.modules[spec.name] = mod" in linux_text
     assert "CAMSET_DEFINITIONS_DIR" in linux_text
     assert "verify_ci.py" in linux_text and "--msrv" in linux_text
+    assert "--auto-scope" in linux_text
     assert "--push-range" in linux_text
     assert "--require-hashes -r kit/requirements.txt" in linux_text
     assert "--no-deps --require-hashes -r kit/requirements-rapidocr.txt" in linux_text
     assert "smoke_packages.py --linux-docker" in linux_text
     assert 'ERROR: CAMSET_CRSDK_LINUX_ZIP is set' in linux_text
+    linux_smoke = next(s for s in linux_steps if "smoke_packages.py --linux-docker" in s.get("run", ""))
+    assert linux_smoke.get("if") == "steps.scope.outputs.packaging == 'true'"
 
-    mac_text = "\n".join(s.get("run", "") for s in jobs["macos"]["steps"])
+    mac_steps = jobs["macos"]["steps"]
+    mac_text = "\n".join(s.get("run", "") for s in mac_steps)
     assert "python3.14" in mac_text
     assert "--require-hashes -r kit/requirements.txt" in mac_text
     assert "ocr.swift" in mac_text and "kit/ocr/build/ocr" in mac_text and "smoke_packages.py --macos" in mac_text
     assert "CAMSET_CRSDK_MAC_ZIP" in mac_text
     assert 'ERROR: CAMSET_CRSDK_MAC_ZIP is set' in mac_text
+    assert 'if [ "$PACKAGING" = "true" ]' in mac_text
+    assert "live_contract.test.mjs" in mac_text
 
     win_steps = jobs["windows"]["steps"]
+    win_start = next(s for s in win_steps if s.get("name") == "Start Windows KVM guest on demand")
+    assert win_start.get("if") == "steps.scope.outputs.run_windows == 'true'"
+    win_ci = next(s for s in win_steps if "Inno Setup installer smoke" in s.get("name", ""))
+    assert win_ci.get("if") == "steps.scope.outputs.run_windows == 'true'"
     win_text = "\n".join(s.get("run", "") for s in win_steps)
     assert "git bundle create" in win_text
     assert "-products *" in win_text
     assert "cargo clippy --release --locked --all-targets -- -D warnings" in win_text
     assert "smoke_packages.py --windows-kvm --keep-win-running" in win_text
+    assert 'if [ "$PACKAGING" = "true" ]' in win_text
     assert "CAMSET_CRSDK_WIN_ZIP" in win_text
     assert 'ERROR: CAMSET_CRSDK_WIN_ZIP is set' in win_text
     assert "--require-hashes -r kit\\requirements.txt" in win_text
