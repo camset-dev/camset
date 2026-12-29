@@ -5,6 +5,20 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.7.5 (2026-12-29)
+
+Pinned a compact, collapsible, deduplicated right-pane detail header above all scrollable panels and custom-panel option pickers across Desktop Editor, Web Editor, and Proof Viewer, added full 2D keyboard navigation across Memories 1, 2, 3, completed top-bar keyboard shortcuts and Id-anchored focus stability across all three interfaces, defaulted both left rails to auto-expand with clean arrow-out auto-close, and streamlined path-scoped CI and packaging checks.
+
+### The editor
+
+- Pinned compact detail header and strict 3-zone custom-panel layout: Pins the right-pane breadcrumb, title, single metadata chip row, and Photographer guide above scroll containers across Desktop Editor, Web Editor, and Proof Viewer (capped so long guides never starve options), defaults Photographer guide to Brief with a non-focus-trapping Guide disclosure chevron that remembers the last expanded mode, deduplicates local Camera Help against AI brief summaries, omits the redundant unedited Current value bar above interactive controls, and keeps custom panels such as Custom Key/Dial Set. in a strict top-to-bottom 3-zone layout (pinned guide on top, pinned panel sub-header and controls in the middle, and selectable options at the bottom) in both normal and Expert Sony-menu modes.
+- Full 2D keyboard navigation across Memories 1, 2, 3 and Compare controls: Enables arrow, Space, Enter, Home, End, and F6 keyboard traversal across Memories Shooting Mode banks (Stills, Movie, S&Q, and Compare all slots), M1 to M3 preset slot cards with focus anchored on selection, Load into Live and Save Live Here actions, Collapse/Expand, Only rows that differ from Live, Copy shown rows, Category filter chips, and the Memories settings table across Desktop and Web, plus keyboard access to the Compare Presets bar and All settings middle pane.
+- Top-row shortcuts, focus stability, auto-expanding left rails, and workflow polish: Adds top-bar shortcuts for Write to camera (Cmd+Shift+W on macOS, Ctrl+Shift+W on Windows and Linux), mode switching (Alt+1 Edit, Alt+2 Compare, Alt+3 Settings), and Settings (Cmd+, / Ctrl+,) with spaced platform shortcut tooltips, anchors keyboard focus by control identity so Space and Enter toggles never jump focus, locks top-bar keyboard traversal against mouse-hover theft, defaults both left Menu and Groups rails to auto-expand with reliable arrow-out auto-close and no collapse lock-up, defaults Left and Right pane navigation to the Sony camera method while offering Tree view in Settings, moves pre-write camera read and post-write verification toggles outside Expert mode, refines the Camera already open dialog and narrow search placeholder, and audits Expert mode settings.
+
+### The mapping kit
+
+- Proof Viewer pinned-header parity, fleet-wide keyboard and layout CI invariants, and path-scoped CI: Updates Proof Viewer and Public Definition Viewer to the Brief default with collapsible Guide chevron, top-pinned detail header, deduplicated Camera Help vs AI summaries, focus-visible keyboard rings, and Escape focus restoration, adds 16-camera CI invariants covering right-pane keyboard entry/traversal/exit, top-pinned custom-panel headers, and Memories 2D keyboard navigation, and adds path-scoped CI verification with resilient Windows KVM runner recovery.
+
 ## 0.7.4 (2026-12-28)
 
 Aligned menu navigation, master-detail camera panels, focus highlights, and pane sizing with Sony camera menus across
