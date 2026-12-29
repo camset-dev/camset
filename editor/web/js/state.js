@@ -20,6 +20,12 @@ function el(tag, attrs = {}, ...kids) {
   return e;
 }
 
+/** Format a keyboard shortcut using spaced Apple symbols on macOS or `+`-joined labels elsewhere. */
+function fmtKey(macStr, winStr) {
+  const mac = typeof onMac !== "undefined" ? onMac : /Mac|iPhone|iPad/.test(navigator.platform || "");
+  return mac ? macStr : winStr;
+}
+
 /** The editor draws ✔ ⚠ ⬇ ⬆ ↩ as plain symbols; a browser may draw them as coloured emoji unless asked not to. */
 const plain = (s) => String(s).replace(/([\u2190-\u21ff\u23f4-\u23f7\u2600-\u27bf\u2b00-\u2bff])(?!\ufe0e)/g, "$1\ufe0e");
 

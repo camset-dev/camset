@@ -16,11 +16,23 @@ pub(crate) enum TopBarRow {
     Row1,
 }
 
-/// Active roving keyboard focus state inside the TopBar (`ArrowUp` from top edge or `F6` / `Shift+F6`).
+/// Which TopBar Row 1 dropdown triggers are registered on the current frame (for menu mnemonics).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct TopMenuTriggers {
+    pub file: Option<egui::Id>,
+    pub view: Option<egui::Id>,
+    pub compare: Option<egui::Id>,
+    pub base: Option<egui::Id>,
+    pub slot_a: Option<egui::Id>,
+    pub slot_b: Option<egui::Id>,
+}
+
+/// Active roving keyboard focus state inside the TopBar (`ArrowUp` from top edge or `F6` / `Shift+F6` / `F10`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TopBarFocusState {
     pub row: TopBarRow,
     pub idx: usize,
+    pub active_id: Option<egui::Id>,
     pub return_focus: Focus,
     pub applied: bool,
 }
@@ -70,7 +82,44 @@ pub(crate) const KEY_CLOSE: egui::KeyboardShortcut = egui::KeyboardShortcut::new
 
 pub(crate) const KEY_READ: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::R);
 
+pub(crate) const KEY_READ_ALT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND.plus(egui::Modifiers::ALT), egui::Key::R);
+
+pub(crate) const KEY_WRITE: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT), egui::Key::W);
+
+pub(crate) const KEY_WRITE_ALT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND.plus(egui::Modifiers::ALT), egui::Key::W);
+
+pub(crate) const KEY_CAMERA: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::K);
+
+pub(crate) const KEY_MODE_EDIT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Num1);
+
+pub(crate) const KEY_MODE_EDIT_ALT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::ALT, egui::Key::Num1);
+
+pub(crate) const KEY_MODE_COMPARE: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Num2);
+
+pub(crate) const KEY_MODE_COMPARE_ALT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::ALT, egui::Key::Num2);
+
 pub(crate) const KEY_SWAP: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::U);
+
+/// Menu-bar mnemonic shortcut (`⌃ ⌥ <Key>` on macOS so `⌥` never steals accent typing; `Alt+<Key>` on Windows/Linux).
+pub(crate) fn menu_mnemonic_shortcut(is_mac: bool, key: egui::Key) -> egui::KeyboardShortcut {
+    let mods = if is_mac {
+        egui::Modifiers { alt: true, ctrl: true, shift: false, mac_cmd: false, command: false }
+    } else {
+        egui::Modifiers::ALT
+    };
+    egui::KeyboardShortcut::new(mods, key)
+}
+
+/// Consume a keyboard shortcut only when modifiers match `s.modifiers` strictly (so `⌘ W` never
+/// swallows `⇧ ⌘ W` or `⌥ ⌘ W`, and `⌘ R` never swallows `⌥ ⌘ R`).
+pub(crate) fn consume_exact_shortcut(ctx: &egui::Context, s: &egui::KeyboardShortcut) -> bool {
+    ctx.input_mut(|i| {
+        let at = i.events.iter().position(|e| {
+            matches!(e, egui::Event::Key { key, pressed: true, modifiers, .. } if *key == s.logical_key && modifiers.matches_exact(s.modifiers))
+        });
+        at.map(|at| i.events.remove(at)).is_some()
+    })
+}
 
 pub(crate) const KEY_SETTINGS: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Comma);
 
@@ -212,25 +261,47 @@ impl App {
     }
 
     pub(crate) fn enter_top_bar(&mut self, ctx: &egui::Context, row: TopBarRow, return_focus: Focus, via_arrow: bool) {
-        let r1_empty = self.top_row1_ids.borrow().is_empty();
-        let r2_empty = self.top_row2_ids.borrow().is_empty();
-        let target_row = match row {
-            TopBarRow::Row2 if !r2_empty => TopBarRow::Row2,
-            TopBarRow::Row2 if !r1_empty => TopBarRow::Row1,
-            TopBarRow::Row1 if !r1_empty => TopBarRow::Row1,
-            TopBarRow::Row1 if !r2_empty => TopBarRow::Row2,
+        let r1 = self.top_row1_ids.borrow().clone();
+        let r2 = self.top_row2_ids.borrow().clone();
+        let (target_row, active_id) = match row {
+            TopBarRow::Row2 if !r2.is_empty() => (TopBarRow::Row2, r2.first().copied()),
+            TopBarRow::Row2 if !r1.is_empty() => (TopBarRow::Row1, r1.first().copied()),
+            TopBarRow::Row1 if !r1.is_empty() => (TopBarRow::Row1, r1.first().copied()),
+            TopBarRow::Row1 if !r2.is_empty() => (TopBarRow::Row2, r2.first().copied()),
             _ => return,
         };
-        self.top_bar_focus = Some(TopBarFocusState { row: target_row, idx: 0, return_focus, applied: false });
+        self.top_bar_focus = Some(TopBarFocusState { row: target_row, idx: 0, active_id, return_focus, applied: false });
         self.top_bar_locked_id.set(None);
         self.top_bar_activate_id.set(None);
         self.nav_rail.menu_bar_focus = false;
+        self.nav_rail.hover_suppressed_until_move = true;
         let arrow_now = via_arrow || ctx.input(|i| {
             [egui::Key::ArrowUp, egui::Key::ArrowDown, egui::Key::ArrowLeft, egui::Key::ArrowRight]
                 .iter()
                 .any(|&k| i.key_pressed(k))
         });
         self.apply_or_defer_top_bar_egui_focus(ctx, arrow_now);
+    }
+
+    /// Enter the TopBar anchored directly onto `target_id` inside `row` (used by `Cmd/Ctrl+F` and menu mnemonics).
+    pub(crate) fn enter_top_bar_at(&mut self, ctx: &egui::Context, row: TopBarRow, target_id: egui::Id, return_focus: Focus) {
+        let ids = match row {
+            TopBarRow::Row1 => self.top_row1_ids.borrow().clone(),
+            TopBarRow::Row2 => self.top_row2_ids.borrow().clone(),
+        };
+        let idx = ids.iter().position(|&id| id == target_id).unwrap_or(0);
+        self.top_bar_focus = Some(TopBarFocusState {
+            row,
+            idx,
+            active_id: Some(target_id),
+            return_focus,
+            applied: false,
+        });
+        self.top_bar_locked_id.set(None);
+        self.top_bar_activate_id.set(None);
+        self.nav_rail.menu_bar_focus = false;
+        self.nav_rail.hover_suppressed_until_move = true;
+        self.apply_or_defer_top_bar_egui_focus(ctx, false);
     }
 
     pub(crate) fn exit_top_bar(&mut self, ctx: &egui::Context) {
@@ -247,17 +318,40 @@ impl App {
         self.nav_rail.menu_bar_focus = false;
     }
 
-    pub(crate) fn sync_top_bar_focus_after_ui(&mut self, _ctx: &egui::Context) {
+    pub(crate) fn sync_top_bar_focus_after_ui(&mut self, ctx: &egui::Context) {
         self.top_bar_activate_id.set(None);
         if let Some(mut tb) = self.top_bar_focus {
-            let len = match tb.row {
-                TopBarRow::Row1 => self.top_row1_ids.borrow().len(),
-                TopBarRow::Row2 => self.top_row2_ids.borrow().len(),
+            let ids = match tb.row {
+                TopBarRow::Row1 => self.top_row1_ids.borrow(),
+                TopBarRow::Row2 => self.top_row2_ids.borrow(),
             };
-            if len > 0 && tb.idx >= len {
-                tb.idx = len - 1;
-                self.top_bar_focus = Some(tb);
+            if ids.is_empty() {
+                return;
             }
+            let search_id = egui::Id::new(SEARCH_ID);
+            let clear_id = ctx.data(|d| d.get_temp::<Option<egui::Id>>(egui::Id::new("camset_clear_search_id")).flatten());
+            if let Some(aid) = tb.active_id {
+                if let Some(pos) = ids.iter().position(|&id| id == aid) {
+                    tb.idx = pos;
+                } else if clear_id == Some(aid) || (clear_id.is_none() && ids.contains(&search_id) && tb.row == TopBarRow::Row2 && self.search.is_empty()) {
+                    if let Some(pos) = ids.iter().position(|&id| id == search_id) {
+                        tb.idx = pos;
+                    } else {
+                        tb.idx = tb.idx.min(ids.len() - 1);
+                    }
+                } else {
+                    let clamped = tb.idx.min(ids.len() - 1);
+                    tb.idx = if ids[clamped] == search_id && ids.len() > 1 {
+                        if clamped > 0 { clamped - 1 } else { clamped + 1 }
+                    } else {
+                        clamped
+                    };
+                }
+            } else {
+                tb.idx = tb.idx.min(ids.len() - 1);
+            }
+            tb.active_id = ids.get(tb.idx).copied();
+            self.top_bar_focus = Some(tb);
         }
     }
 
@@ -279,6 +373,7 @@ impl App {
         }
         tb.idx = tb.idx.min(ids.len() - 1);
         let target_id = ids[tb.idx];
+        tb.active_id = Some(target_id);
         tb.applied = true;
         self.top_bar_focus = Some(tb);
         let search_id = egui::Id::new(SEARCH_ID);
@@ -358,6 +453,7 @@ impl App {
             if up && tb.row == TopBarRow::Row2 && !self.top_row1_ids.borrow().is_empty() {
                 tb.row = TopBarRow::Row1;
                 tb.idx = 0;
+                tb.active_id = self.top_row1_ids.borrow().first().copied();
                 self.top_bar_focus = Some(tb);
                 self.apply_or_defer_top_bar_egui_focus(ctx, arrow_unlocked);
                 return true;
@@ -382,20 +478,25 @@ impl App {
         let len = ids_now.len();
         if left && len > 0 {
             tb.idx = tb.idx.saturating_sub(1);
+            tb.active_id = ids_now.get(tb.idx).copied();
             self.top_bar_focus = Some(tb);
         } else if right && len > 0 {
             tb.idx = (tb.idx + 1).min(len - 1);
+            tb.active_id = ids_now.get(tb.idx).copied();
             self.top_bar_focus = Some(tb);
         } else if home && len > 0 {
             tb.idx = 0;
+            tb.active_id = ids_now.first().copied();
             self.top_bar_focus = Some(tb);
         } else if end && len > 0 {
             tb.idx = len - 1;
+            tb.active_id = ids_now.get(tb.idx).copied();
             self.top_bar_focus = Some(tb);
         } else if up {
             if tb.row == TopBarRow::Row2 && !self.top_row1_ids.borrow().is_empty() {
                 tb.row = TopBarRow::Row1;
                 tb.idx = 0;
+                tb.active_id = self.top_row1_ids.borrow().first().copied();
                 self.top_bar_focus = Some(tb);
             }
         } else if down {
@@ -406,6 +507,7 @@ impl App {
             if tb.row == TopBarRow::Row1 && !self.top_row2_ids.borrow().is_empty() {
                 tb.row = TopBarRow::Row2;
                 tb.idx = 0;
+                tb.active_id = self.top_row2_ids.borrow().first().copied();
                 self.top_bar_focus = Some(tb);
             } else {
                 self.exit_top_bar(ctx);
@@ -498,6 +600,7 @@ impl App {
                 || i.key_pressed(egui::Key::ArrowDown)
                 || i.key_pressed(egui::Key::Tab)
                 || i.key_pressed(egui::Key::Enter)
+                || i.key_pressed(egui::Key::Space)
         });
         self.keyboard_nav_inner(ctx);
         if nav_key {
@@ -538,6 +641,10 @@ impl App {
             }
             let clicked_elsewhere = ctx.input(|i| i.pointer.any_pressed());
             if clicked_elsewhere {
+                let search_id = egui::Id::new(SEARCH_ID);
+                if ctx.memory(|m| m.focused()) != Some(search_id) {
+                    self.release_non_text_focus(ctx);
+                }
                 self.top_bar_focus = None;
                 self.top_bar_locked_id.set(None);
                 self.top_bar_activate_id.set(None);
@@ -1585,12 +1692,16 @@ impl App {
                 self.focus = Focus::Items;
                 if self.cmp_mem.cmp_matrix_has_rows.get() {
                     self.cmp_mem.cmp_bar_focus = None;
+                    self.cmp_mem.cmp_bar_focus_id = None;
                     self.cmp_mem.cmp_enter_matrix = true;
                 } else {
-                    self.cmp_mem.cmp_bar_focus = Some((self.cmp_mem.cmp_presets_row_idx.get(), 0));
+                    let lr = self.cmp_mem.cmp_presets_row_idx.get();
+                    self.cmp_mem.cmp_bar_focus = Some((lr, 0));
+                    self.cmp_mem.cmp_bar_focus_id = self.cmp_mem.cmp_bar_rows.borrow().get(lr).and_then(|v| v.first().copied());
                 }
             } else {
                 self.cmp_mem.cmp_bar_focus = None;
+                self.cmp_mem.cmp_bar_focus_id = None;
                 self.focus = Focus::Tabs;
             }
             return;
@@ -1603,9 +1714,12 @@ impl App {
                 self.focus = Focus::Items;
                 if self.cmp_mem.cmp_matrix_has_rows.get() {
                     self.cmp_mem.cmp_bar_focus = None;
+                    self.cmp_mem.cmp_bar_focus_id = None;
                     self.cmp_mem.cmp_enter_matrix = true;
                 } else {
-                    self.cmp_mem.cmp_bar_focus = Some((self.cmp_mem.cmp_presets_row_idx.get(), 0));
+                    let lr = self.cmp_mem.cmp_presets_row_idx.get();
+                    self.cmp_mem.cmp_bar_focus = Some((lr, 0));
+                    self.cmp_mem.cmp_bar_focus_id = self.cmp_mem.cmp_bar_rows.borrow().get(lr).and_then(|v| v.first().copied());
                 }
             }
             return;
@@ -1635,6 +1749,7 @@ impl App {
             let non_empty: Vec<usize> = rows_snap.iter().enumerate().filter_map(|(i, v)| (!v.is_empty()).then_some(i)).collect();
             if non_empty.is_empty() {
                 self.cmp_mem.cmp_bar_focus = None;
+                self.cmp_mem.cmp_bar_focus_id = None;
                 self.focus = Focus::Tabs;
                 return;
             }
@@ -1649,25 +1764,33 @@ impl App {
                 if c > 0 {
                     c -= 1;
                     self.cmp_mem.cmp_bar_focus = Some((r, c));
+                    self.cmp_mem.cmp_bar_focus_id = rows_snap[r].get(c).copied();
                 } else {
                     self.cmp_mem.cmp_bar_focus = None;
+                    self.cmp_mem.cmp_bar_focus_id = None;
                     self.focus = Focus::Tabs;
                 }
             } else if right {
                 if c + 1 < row_len {
                     self.cmp_mem.cmp_bar_focus = Some((r, c + 1));
+                    self.cmp_mem.cmp_bar_focus_id = rows_snap[r].get(c + 1).copied();
                 }
             } else if home {
                 self.cmp_mem.cmp_bar_focus = Some((r, 0));
+                self.cmp_mem.cmp_bar_focus_id = rows_snap[r].first().copied();
             } else if end {
-                self.cmp_mem.cmp_bar_focus = Some((r, row_len.saturating_sub(1)));
+                let last_c = row_len.saturating_sub(1);
+                self.cmp_mem.cmp_bar_focus = Some((r, last_c));
+                self.cmp_mem.cmp_bar_focus_id = rows_snap[r].get(last_c).copied();
             } else if up {
                 if pos_r > 0 {
                     let prev_r = non_empty[pos_r - 1];
                     let prev_c = c.min(rows_snap[prev_r].len().saturating_sub(1));
                     self.cmp_mem.cmp_bar_focus = Some((prev_r, prev_c));
+                    self.cmp_mem.cmp_bar_focus_id = rows_snap[prev_r].get(prev_c).copied();
                 } else {
                     self.cmp_mem.cmp_bar_focus = None;
+                    self.cmp_mem.cmp_bar_focus_id = None;
                     self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Items, true);
                 }
             } else if down {
@@ -1675,8 +1798,10 @@ impl App {
                     let next_r = non_empty[pos_r + 1];
                     let next_c = c.min(rows_snap[next_r].len().saturating_sub(1));
                     self.cmp_mem.cmp_bar_focus = Some((next_r, next_c));
+                    self.cmp_mem.cmp_bar_focus_id = rows_snap[next_r].get(next_c).copied();
                 } else if self.cmp_mem.cmp_matrix_has_rows.get() {
                     self.cmp_mem.cmp_bar_focus = None;
+                    self.cmp_mem.cmp_bar_focus_id = None;
                     self.cmp_mem.cmp_enter_matrix = true;
                 }
             } else if enter_or_space {
@@ -1685,9 +1810,10 @@ impl App {
             return;
         }
         if up && (self.cmp_mem.cmp_at_top_stop.get() || !self.cmp_mem.cmp_matrix_has_rows.get()) {
-            let last_r = self.cmp_mem.cmp_bar_rows.borrow().iter().rposition(|v| !v.is_empty());
-            if let Some(lr) = last_r {
+            let rows_snap = self.cmp_mem.cmp_bar_rows.borrow();
+            if let Some(lr) = rows_snap.iter().rposition(|v| !v.is_empty()) {
                 self.cmp_mem.cmp_bar_focus = Some((lr, 0));
+                self.cmp_mem.cmp_bar_focus_id = rows_snap[lr].first().copied();
                 return;
             }
         }
@@ -1802,10 +1928,15 @@ impl App {
         }
     }
 
-    /// True when one of the TopBar mode switcher buttons (`Edit` or `Compare`) holds egui's widget focus.
+    /// True when any TopBar control (other than the search box) holds egui's widget focus.
     pub(crate) fn top_mode_focused(&self, ctx: &egui::Context) -> bool {
-        ctx.memory(|m| m.focused())
-            .is_some_and(|f| self.top_mode_ids.get().contains(&Some(f)))
+        let Some(f) = ctx.memory(|m| m.focused()) else { return false };
+        if f == egui::Id::new(SEARCH_ID) {
+            return false;
+        }
+        self.top_mode_ids.get().contains(&Some(f))
+            || self.top_row1_ids.borrow().contains(&f)
+            || self.top_row2_ids.borrow().contains(&f)
     }
 
     /// Release focus if a TopBar mode button (`Edit` / `Compare`) holds it; otherwise preserve focus on
@@ -1843,139 +1974,239 @@ impl App {
         }
     }
 
+    /// Active slot targeted by Write shortcuts (`Src::A` in Edit, else focused Compare column's file or A/B).
+    fn write_target(&self) -> Option<Src> {
+        match self.mode {
+            Mode::Edit => (self.doc.is_some() && self.send_blocked().is_none()).then_some(Src::A),
+            Mode::Compare => self.cols.get(self.cmp_mem.cmp_col)
+                .map(|c| c.src)
+                .filter(|&s| s != Src::Base && self.doc_for(s).is_some() && self.send_blocked_for(s).is_none())
+                .or_else(|| [Src::A, Src::B].into_iter().find(|&s| self.doc_for(s).is_some() && self.send_blocked_for(s).is_none())),
+        }
+    }
+
     /// The keyboard shortcuts besides undo, zoom and the arrows (listed in Settings > Appearance): open, save,
-    /// search, close, read, Settings, the next or previous edit (Edit mode), and Esc, which closes the topmost
-    /// window or, with none open, clears the search.
+    /// search, close, read, write, connect, mode switches, menu mnemonics, Settings, F10/F6, next/previous edit,
+    /// and Esc, which closes the topmost window or, with none open, clears the search.
     pub(crate) fn shortcuts(&mut self, ctx: &egui::Context) {
         if self.blocking_modal_open() {
             return;
         }
         let modal = self.modal_open();
-        let pressed = |s: &egui::KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(s));
-        if !modal && pressed(&KEY_OPEN) { self.ask(ctx, DialogKind::OpenA, None); }
-        let ftp_active = self.mode == Mode::Edit && self.ftp.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
-        if !modal && pressed(&KEY_SAVE_ALL) {
-            if ftp_active {
-                self.open_ftp_save_prompt();
-            } else if self.mode == Mode::Compare && (self.can_save_for(Src::A) || self.can_save_for(Src::B)) {
-                self.save_all(ctx);
-            } else if let Some(src) = self.save_target() {
-                self.save_for(src, ctx);
-            }
-        }
-        if !modal && pressed(&KEY_SAVE_AS) {
-            if ftp_active {
-                self.open_ftp_save_prompt();
-            } else if let Some(src) = self.save_as_target() {
-                self.save_as_for(src, ctx);
-            }
-        }
-        if !modal && pressed(&KEY_SAVE) {
-            if ftp_active {
-                self.open_ftp_save_prompt();
-            } else if self.mode == Mode::Compare
-                && self.unsaved_for(Src::A) > 0
-                && self.unsaved_for(Src::B) > 0
-                && self.can_save_for(Src::A)
-                && self.can_save_for(Src::B)
-            {
-                self.save_all(ctx);
-            } else if let Some(src) = self.save_target() {
-                self.save_for(src, ctx);
-            }
-        }
-        if !modal && pressed(&KEY_FIND) && (self.doc.is_some() || (self.mode == Mode::Compare && self.compare.is_some())) {
-            ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID)));
-        }
-        if !modal && pressed(&KEY_TOGGLE_GROUPS_RAIL) && self.mode == Mode::Edit && matches!(self.view, View::Tab(_)) && self.doc.is_some() {
-            self.toggle_groups_rail(ctx);
-        }
-        if !modal && pressed(&KEY_TOGGLE_RAIL) && (self.doc.is_some() || self.compare.is_some() || self.ftp.ftp_doc.is_some()) {
-            self.toggle_tabs_rail(ctx);
-        }
-        if !modal && pressed(&KEY_CLOSE) { self.close_file(); }
-        if !modal && pressed(&KEY_READ) && self.have_helper() && self.link_ui.camera_job.is_none() {
-            if self.prefs.link.is_empty() { self.link_ui.show_connect = true; } else { self.start_camera_job(None); }
-        }
-        if pressed(&KEY_SETTINGS) { self.show_settings = !self.show_settings; }
-        if !modal && self.mode == Mode::Compare && !typing(ctx) && pressed(&KEY_SWAP) && self.compare.is_some() {
-            self.swap_a_b();
-        }
-        if !modal && self.mode == Mode::Edit && !typing(ctx) {
-            let (next, prev) = ctx.input(|i| (i.key_pressed(egui::Key::F3) && !i.modifiers.shift, i.key_pressed(egui::Key::F3) && i.modifiers.shift));
-            if next { self.step_edit(1); }
-            if prev { self.step_edit(-1); }
-            let back_nav = ctx.input_mut(|i| {
-                i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowLeft)
-                    || i.consume_key(egui::Modifiers::COMMAND, egui::Key::OpenBracket)
-            });
-            let fwd_nav = ctx.input_mut(|i| {
-                i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowRight)
-                    || i.consume_key(egui::Modifiers::COMMAND, egui::Key::CloseBracket)
-            });
-            if back_nav { self.nav_go_back(); }
-            if fwd_nav { self.nav_go_forward(); }
-        }
-        if !modal && !self.any_popup_or_menu_open(ctx) {
-            let (f6, sf6) = ctx.input_mut(|i| {
-                let sf6 = i.consume_key(egui::Modifiers::SHIFT, egui::Key::F6);
-                let f6 = !sf6 && i.consume_key(egui::Modifiers::NONE, egui::Key::F6);
-                (f6, sf6)
-            });
-            let in_cmp_presets = self.mode == Mode::Compare && !self.cmp_mem.compare_records && self.focus == Focus::Items && self.cmp_mem.cmp_bar_focus.is_some();
-            let has_cmp_presets = self.mode == Mode::Compare && !self.cmp_mem.compare_records && self.cmp_mem.cmp_bar_rows.borrow().iter().any(|v| !v.is_empty());
-            if f6 {
-                match self.top_bar_focus.map(|t| t.row) {
-                    None if in_cmp_presets => {
-                        self.cmp_mem.cmp_bar_focus = None;
-                        if self.cmp_mem.cmp_matrix_has_rows.get() {
-                            self.cmp_mem.cmp_enter_matrix = true;
-                        } else {
-                            self.focus = Focus::Tabs;
-                        }
-                    }
-                    None => self.enter_top_bar(ctx, TopBarRow::Row1, self.focus, false),
-                    Some(TopBarRow::Row1) if !self.top_row2_ids.borrow().is_empty() => {
-                        if let Some(mut tb) = self.top_bar_focus {
-                            tb.row = TopBarRow::Row2;
-                            tb.idx = 0;
-                            self.top_bar_focus = Some(tb);
-                            self.focus_top_bar_slot(ctx);
-                        }
-                    }
-                    Some(_) if has_cmp_presets => {
-                        self.exit_top_bar(ctx);
+        let popup_open = self.any_popup_or_menu_open(ctx);
+        let is_mac = is_mac_os(ctx);
+        let pressed = |s: &egui::KeyboardShortcut| consume_exact_shortcut(ctx, s);
+        if !popup_open {
+            if !modal && (pressed(&KEY_MODE_EDIT) || (!typing(ctx) && pressed(&KEY_MODE_EDIT_ALT))) {
+                if self.doc.is_some() || self.compare.is_none() {
+                    self.mode = Mode::Edit;
+                    self.nav_rail.hover_suppressed_until_move = true;
+                    if self.view == View::Main && self.doc.is_some() {
                         self.focus = Focus::Items;
-                        self.cmp_mem.cmp_bar_focus = Some((self.cmp_mem.cmp_presets_row_idx.get(), 0));
+                        self.ensure_single_pane_selection();
                     }
-                    Some(_) => self.exit_top_bar(ctx),
                 }
-            } else if sf6 {
-                match self.top_bar_focus.map(|t| t.row) {
-                    None if in_cmp_presets => {
-                        self.cmp_mem.cmp_bar_focus = None;
-                        self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Items, false);
+            }
+            if !modal && (pressed(&KEY_MODE_COMPARE) || (!typing(ctx) && pressed(&KEY_MODE_COMPARE_ALT))) {
+                self.mode = Mode::Compare;
+                self.nav_rail.hover_suppressed_until_move = true;
+            }
+            if !modal && pressed(&KEY_OPEN) { self.ask(ctx, DialogKind::OpenA, None); }
+            let ftp_active = self.mode == Mode::Edit && self.ftp.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
+            if !modal && pressed(&KEY_SAVE_ALL) {
+                if ftp_active {
+                    self.open_ftp_save_prompt();
+                } else if self.mode == Mode::Compare && (self.can_save_for(Src::A) || self.can_save_for(Src::B)) {
+                    self.save_all(ctx);
+                } else if let Some(src) = self.save_target() {
+                    self.save_for(src, ctx);
+                }
+            }
+            if !modal && pressed(&KEY_SAVE_AS) {
+                if ftp_active {
+                    self.open_ftp_save_prompt();
+                } else if let Some(src) = self.save_as_target() {
+                    self.save_as_for(src, ctx);
+                }
+            }
+            if !modal && pressed(&KEY_SAVE) {
+                if ftp_active {
+                    self.open_ftp_save_prompt();
+                } else if self.mode == Mode::Compare
+                    && self.unsaved_for(Src::A) > 0
+                    && self.unsaved_for(Src::B) > 0
+                    && self.can_save_for(Src::A)
+                    && self.can_save_for(Src::B)
+                {
+                    self.save_all(ctx);
+                } else if let Some(src) = self.save_target() {
+                    self.save_for(src, ctx);
+                }
+            }
+            if !modal && pressed(&KEY_FIND) && (self.doc.is_some() || (self.mode == Mode::Compare && self.compare.is_some())) {
+                self.dismiss_rail_flyouts();
+                self.enter_top_bar_at(ctx, TopBarRow::Row2, egui::Id::new(SEARCH_ID), self.focus);
+                ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID)));
+            }
+            if !modal && pressed(&KEY_TOGGLE_GROUPS_RAIL) && self.mode == Mode::Edit && matches!(self.view, View::Tab(_)) && self.doc.is_some() {
+                self.toggle_groups_rail(ctx);
+            }
+            if !modal && pressed(&KEY_TOGGLE_RAIL) && (self.doc.is_some() || self.compare.is_some() || self.ftp.ftp_doc.is_some()) {
+                self.toggle_tabs_rail(ctx);
+            }
+            if !modal && (pressed(&KEY_WRITE) || pressed(&KEY_WRITE_ALT)) && self.have_helper() {
+                if let Some(src) = self.write_target() {
+                    self.send_to_camera_for(src);
+                }
+            }
+            if !modal && pressed(&KEY_CLOSE) { self.close_file(); }
+            if !modal && (pressed(&KEY_READ) || pressed(&KEY_READ_ALT)) && self.have_helper() && self.link_ui.camera_job.is_none() {
+                if self.prefs.link.is_empty() { self.link_ui.show_connect = true; } else { self.start_camera_job(None); }
+            }
+            if !modal && pressed(&KEY_CAMERA) {
+                self.link_ui.show_connect = !self.link_ui.show_connect;
+                if !self.link_ui.show_connect {
+                    clear_modal_open_marker(ctx, "connect");
+                }
+            }
+            if pressed(&KEY_SETTINGS) {
+                self.show_settings = !self.show_settings;
+                if self.show_settings {
+                    self.raise_settings = true;
+                } else {
+                    clear_modal_open_marker(ctx, "settings");
+                }
+            }
+            if !modal && self.mode == Mode::Compare && !typing(ctx) && pressed(&KEY_SWAP) && self.compare.is_some() {
+                self.swap_a_b();
+            }
+            if !modal && (!typing(ctx) || is_mac) {
+                let tr = self.top_menu_triggers.get();
+                let mut open_trigger = None;
+                for (key, tid) in [
+                    (egui::Key::F, tr.file),
+                    (egui::Key::V, tr.view),
+                    (egui::Key::C, tr.compare),
+                    (egui::Key::E, tr.base),
+                    (egui::Key::A, tr.slot_a),
+                    (egui::Key::B, tr.slot_b),
+                ] {
+                    if tid.is_some() && pressed(&menu_mnemonic_shortcut(is_mac, key)) {
+                        open_trigger = tid;
+                        break;
                     }
-                    None if has_cmp_presets => {
-                        self.release_non_text_focus(ctx);
-                        self.focus = Focus::Items;
-                        self.cmp_mem.cmp_bar_focus = Some((self.cmp_mem.cmp_presets_row_idx.get(), 0));
+                }
+                if let Some(tid) = open_trigger {
+                    self.dismiss_rail_flyouts();
+                    self.enter_top_bar_at(ctx, TopBarRow::Row1, tid, self.focus);
+                    crate::window::widgets::request_open_menu_trigger(ctx, tid);
+                }
+            }
+            if !modal && self.mode == Mode::Edit && !typing(ctx) {
+                let (next, prev) = ctx.input(|i| (i.key_pressed(egui::Key::F3) && !i.modifiers.shift, i.key_pressed(egui::Key::F3) && i.modifiers.shift));
+                if next { self.step_edit(1); }
+                if prev { self.step_edit(-1); }
+                let back_nav = ctx.input_mut(|i| {
+                    let alt_left = i.events.iter().position(|e| matches!(e, egui::Event::Key { key: egui::Key::ArrowLeft, pressed: true, modifiers, .. } if modifiers.matches_exact(egui::Modifiers::ALT)));
+                    if let Some(at) = alt_left {
+                        i.events.remove(at);
+                        return true;
                     }
-                    None => self.enter_top_bar(ctx, TopBarRow::Row2, self.focus, false),
-                    Some(TopBarRow::Row2) if !self.top_row1_ids.borrow().is_empty() => {
-                        if let Some(mut tb) = self.top_bar_focus {
-                            tb.row = TopBarRow::Row1;
-                            tb.idx = 0;
-                            self.top_bar_focus = Some(tb);
-                            self.focus_top_bar_slot(ctx);
+                    let cmd_lb = i.events.iter().position(|e| matches!(e, egui::Event::Key { key: egui::Key::OpenBracket, pressed: true, modifiers, .. } if modifiers.matches_exact(egui::Modifiers::COMMAND)));
+                    cmd_lb.map(|at| i.events.remove(at)).is_some()
+                });
+                let fwd_nav = ctx.input_mut(|i| {
+                    let alt_right = i.events.iter().position(|e| matches!(e, egui::Event::Key { key: egui::Key::ArrowRight, pressed: true, modifiers, .. } if modifiers.matches_exact(egui::Modifiers::ALT)));
+                    if let Some(at) = alt_right {
+                        i.events.remove(at);
+                        return true;
+                    }
+                    let cmd_rb = i.events.iter().position(|e| matches!(e, egui::Event::Key { key: egui::Key::CloseBracket, pressed: true, modifiers, .. } if modifiers.matches_exact(egui::Modifiers::COMMAND)));
+                    cmd_rb.map(|at| i.events.remove(at)).is_some()
+                });
+                if back_nav { self.nav_go_back(); }
+                if fwd_nav { self.nav_go_forward(); }
+            }
+            if !modal {
+                let (f10, f6, sf6) = ctx.input_mut(|i| {
+                    let f10 = i.consume_key(egui::Modifiers::NONE, egui::Key::F10);
+                    let sf6 = !f10 && i.consume_key(egui::Modifiers::SHIFT, egui::Key::F6);
+                    let f6 = !f10 && !sf6 && i.consume_key(egui::Modifiers::NONE, egui::Key::F6);
+                    (f10, f6, sf6)
+                });
+                if f10 {
+                    self.nav_rail.hover_suppressed_until_move = true;
+                    if self.top_bar_focus.is_some() {
+                        self.exit_top_bar(ctx);
+                    } else {
+                        self.enter_top_bar(ctx, TopBarRow::Row1, self.focus, false);
+                    }
+                }
+                let in_cmp_presets = self.mode == Mode::Compare && !self.cmp_mem.compare_records && self.focus == Focus::Items && self.cmp_mem.cmp_bar_focus.is_some();
+                let has_cmp_presets = self.mode == Mode::Compare && !self.cmp_mem.compare_records && self.cmp_mem.cmp_bar_rows.borrow().iter().any(|v| !v.is_empty());
+                if f6 {
+                    self.nav_rail.hover_suppressed_until_move = true;
+                    match self.top_bar_focus.map(|t| t.row) {
+                        None if in_cmp_presets => {
+                            self.cmp_mem.cmp_bar_focus = None;
+                            self.cmp_mem.cmp_bar_focus_id = None;
+                            if self.cmp_mem.cmp_matrix_has_rows.get() {
+                                self.cmp_mem.cmp_enter_matrix = true;
+                            } else {
+                                self.focus = Focus::Tabs;
+                            }
                         }
+                        None => self.enter_top_bar(ctx, TopBarRow::Row1, self.focus, false),
+                        Some(TopBarRow::Row1) if !self.top_row2_ids.borrow().is_empty() => {
+                            if let Some(mut tb) = self.top_bar_focus {
+                                tb.row = TopBarRow::Row2;
+                                tb.idx = 0;
+                                tb.active_id = self.top_row2_ids.borrow().first().copied();
+                                self.top_bar_focus = Some(tb);
+                                self.focus_top_bar_slot(ctx);
+                            }
+                        }
+                        Some(_) if has_cmp_presets => {
+                            self.exit_top_bar(ctx);
+                            self.focus = Focus::Items;
+                            let pr = self.cmp_mem.cmp_presets_row_idx.get();
+                            self.cmp_mem.cmp_bar_focus = Some((pr, 0));
+                            self.cmp_mem.cmp_bar_focus_id = self.cmp_mem.cmp_bar_rows.borrow().get(pr).and_then(|v| v.first().copied());
+                        }
+                        Some(_) => self.exit_top_bar(ctx),
                     }
-                    Some(_) => self.exit_top_bar(ctx),
+                } else if sf6 {
+                    self.nav_rail.hover_suppressed_until_move = true;
+                    match self.top_bar_focus.map(|t| t.row) {
+                        None if in_cmp_presets => {
+                            self.cmp_mem.cmp_bar_focus = None;
+                            self.cmp_mem.cmp_bar_focus_id = None;
+                            self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Items, false);
+                        }
+                        None if has_cmp_presets => {
+                            self.release_non_text_focus(ctx);
+                            self.focus = Focus::Items;
+                            let pr = self.cmp_mem.cmp_presets_row_idx.get();
+                            self.cmp_mem.cmp_bar_focus = Some((pr, 0));
+                            self.cmp_mem.cmp_bar_focus_id = self.cmp_mem.cmp_bar_rows.borrow().get(pr).and_then(|v| v.first().copied());
+                        }
+                        None => self.enter_top_bar(ctx, TopBarRow::Row2, self.focus, false),
+                        Some(TopBarRow::Row2) if !self.top_row1_ids.borrow().is_empty() => {
+                            if let Some(mut tb) = self.top_bar_focus {
+                                tb.row = TopBarRow::Row1;
+                                tb.idx = 0;
+                                tb.active_id = self.top_row1_ids.borrow().first().copied();
+                                self.top_bar_focus = Some(tb);
+                                self.focus_top_bar_slot(ctx);
+                            }
+                        }
+                        Some(_) => self.exit_top_bar(ctx),
+                    }
                 }
             }
         }
         // an open menu, dropdown, or context menu takes Esc itself (never also closing Settings or background state)
-        if !self.any_popup_or_menu_open(ctx)
+        if !popup_open
             && self.mode == Mode::Edit
             && self.focus == Focus::Detail
             && self.detail_nav.detail_editing_widget.get().is_some()
@@ -1985,30 +2216,36 @@ impl App {
             // while remaining in Focus::Detail (a second Escape returns to Focus::Items).
             self.detail_nav.detail_editing_widget.set(None);
             self.release_non_text_focus(ctx);
-        } else if !self.any_popup_or_menu_open(ctx) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        } else if !popup_open && !(self.mode == Mode::Compare && self.cmp_mem.cmp_preset_save_open) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.nav_rail.hover_suppressed_until_move = true;
             if self.show_settings && self.settings_reset_ask.is_some() {
                 self.settings_reset_ask = None;
             }
-            else if self.link_ui.camera_report.is_some() { self.link_ui.camera_report = None; }
-            else if self.show_unchecked { self.show_unchecked = false; }
-            else if self.show_draft_unlock { self.show_draft_unlock = false; }
-            else if self.link_ui.show_sdk_setup { self.link_ui.show_sdk_setup = false; }
-            else if self.link_ui.show_connect { self.link_ui.show_connect = false; }
-            else if self.show_history { self.show_history = false; }
-            else if self.show_backups { self.show_backups = false; }
-            else if self.show_samples { self.show_samples = false; }
-            else if self.show_log { self.show_log = false; }
+            else if self.link_ui.camera_report.is_some() { self.link_ui.camera_report = None; clear_modal_open_marker(ctx, "camera_report"); }
+            else if self.show_unchecked { self.show_unchecked = false; clear_modal_open_marker(ctx, "unchecked"); }
+            else if self.show_draft_unlock { self.show_draft_unlock = false; clear_modal_open_marker(ctx, "draft_unlock"); }
+            else if self.link_ui.show_sdk_setup { self.link_ui.show_sdk_setup = false; clear_modal_open_marker(ctx, "sdk_setup"); }
+            else if self.link_ui.show_connect { self.link_ui.show_connect = false; clear_modal_open_marker(ctx, "connect"); }
+            else if self.show_history { self.show_history = false; clear_modal_open_marker(ctx, "history"); }
+            else if self.show_backups { self.show_backups = false; clear_modal_open_marker(ctx, "backups"); }
+            else if self.show_samples { self.show_samples = false; clear_modal_open_marker(ctx, "samples"); }
+            else if self.show_log { self.show_log = false; clear_modal_open_marker(ctx, "messages"); }
             // Changes opens from Settings > About, over it, but the status bar's version brings Settings back over it:
             // of the two, the one on top
-            else if self.show_changes && !(self.show_settings && settings_over_changes(ctx)) { self.show_changes = false; }
-            else if self.show_settings { self.show_settings = false; }
+            else if self.show_changes && !(self.show_settings && settings_over_changes(ctx)) { self.show_changes = false; clear_modal_open_marker(ctx, "changes"); }
+            else if self.show_settings { self.show_settings = false; clear_modal_open_marker(ctx, "settings"); }
             else if self.toast.is_some() { self.toast = None; }
             else if !self.search.is_empty() {
                 self.search.clear();
                 ctx.memory_mut(|m| m.surrender_focus(egui::Id::new(SEARCH_ID)));
                 if self.view == View::Search { self.view = View::Main; }
             }
+            else if ctx.memory(|m| m.focused()) == Some(egui::Id::new(SEARCH_ID)) {
+                ctx.memory_mut(|m| m.surrender_focus(egui::Id::new(SEARCH_ID)));
+                self.exit_top_bar(ctx);
+            }
             else if self.mode == Mode::Compare && self.focus == Focus::Items && self.cmp_mem.cmp_bar_focus.take().is_some() {
+                self.cmp_mem.cmp_bar_focus_id = None;
                 if self.cmp_mem.cmp_matrix_has_rows.get() {
                     self.cmp_mem.cmp_enter_matrix = true;
                 } else {

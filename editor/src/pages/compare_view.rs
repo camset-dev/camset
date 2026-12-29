@@ -694,6 +694,7 @@ impl App {
             ui.label("No file open.");
             return actions;
         }
+        self.cmp_mem.cmp_bar_rows.borrow_mut().clear();
         // the same column picker as the settings matrix
         self.column_picker(ui);
         ui.label(RichText::new("Records in file order of the first column (the baseline); cells that differ from it are highlighted; unmapped records in amber. Click a setting to open it.").small().color(tone::weak(ui.visuals())));
@@ -1055,6 +1056,8 @@ impl App {
         let r = ui.button("← Back to Compare").on_hover_text("Return to Compare, on the row this setting was opened from");
         let kbd_act = self.register_top_bar_slot(ui, TopBarRow::Row2, &r);
         if r.clicked() || kbd_act {
+            self.exit_top_bar(ui.ctx());
+            self.focus = Focus::Items;
             self.back_to_compare();
         }
         ui.separator();
@@ -1330,8 +1333,12 @@ impl App {
                 }
                 let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
-                let save_clicked = ui.small_button("Save").clicked();
-                let cancel_clicked = ui.small_button("Cancel").clicked();
+                let save_r = ui.small_button("Save");
+                let save_act = self.register_cmp_bar_slot(ui, presets_row, &save_r);
+                let cancel_r = ui.small_button("Cancel");
+                let cancel_act = self.register_cmp_bar_slot(ui, presets_row, &cancel_r);
+                let save_clicked = save_r.clicked() || save_act;
+                let cancel_clicked = cancel_r.clicked() || cancel_act;
                 if enter || save_clicked {
                     let saved_cols: Vec<SavedCompareCol> = self.cols.iter().copied().map(|c| self.col_to_saved(c)).collect();
                     let name = self.cmp_mem.cmp_preset_name.clone();
@@ -1377,6 +1384,33 @@ impl App {
             }
         });
         ui.add_space(2.0);
+    }
+
+    /// Keep `cmp_bar_focus` anchored to `cmp_bar_focus_id` across dynamic inserts/removals/disables
+    /// (`Clear`, `Solo`, saved preset `×`, extra column `×`), clamping immediately so the focus ring never vanishes.
+    fn reconcile_cmp_bar_focus(&mut self) {
+        let Some((cur_r, cur_c)) = self.cmp_mem.cmp_bar_focus else {
+            self.cmp_mem.cmp_bar_focus_id = None;
+            return;
+        };
+        let rows = self.cmp_mem.cmp_bar_rows.borrow();
+        if let Some(aid) = self.cmp_mem.cmp_bar_focus_id {
+            for (ri, row) in rows.iter().enumerate() {
+                if let Some(ci) = row.iter().position(|&id| id == aid) {
+                    self.cmp_mem.cmp_bar_focus = Some((ri, ci));
+                    return;
+                }
+            }
+        }
+        let non_empty: Vec<usize> = rows.iter().enumerate().filter_map(|(i, v)| (!v.is_empty()).then_some(i)).collect();
+        let Some(&best_r) = non_empty.iter().min_by_key(|&&ri| ri.abs_diff(cur_r)) else {
+            self.cmp_mem.cmp_bar_focus = None;
+            self.cmp_mem.cmp_bar_focus_id = None;
+            return;
+        };
+        let best_c = cur_c.min(rows[best_r].len().saturating_sub(1));
+        self.cmp_mem.cmp_bar_focus = Some((best_r, best_c));
+        self.cmp_mem.cmp_bar_focus_id = rows[best_r].get(best_c).copied();
     }
 
     /// Ordered vertical keyboard stops in the Compare matrix, matching visible headings and unfolded rows.
@@ -1806,6 +1840,7 @@ impl App {
         self.cmp_mem.cmp_at_top_stop.set(false);
         self.compare_presets_bar(ui);
         self.column_picker(ui);
+        self.reconcile_cmp_bar_focus();
         ui.label(RichText::new("The other columns are compared with the first: values that differ from it are shaded, edits are orange with a pencil, and — means that setting is not kept in that column. Arrows between columns copy values in the direction they point; click an editable value to change it; drag column headers (or use the ▾ menu / right-click) to reorder or remove columns.").small().color(tone::weak(ui.visuals())));
         ui.separator();
         if self.cols.len() < 2 {
@@ -1980,7 +2015,7 @@ impl App {
             self.diff_nav_buttons_ui(ui, &diff_rows);
         });
         if self.cmp_mem.diff_step != 0 { ui.ctx().request_repaint(); }
-        let matrix_focused = self.focus != Focus::Tabs;
+        let matrix_focused = self.workspace_pane_focused(ui.ctx(), Focus::Items) && self.cmp_mem.cmp_bar_focus.is_none();
         let cursor_color = if matrix_focused { tone::cmp_cursor(ui.visuals()) } else { tone::weak(ui.visuals()) };
         let sel_fg = tone::chosen_text(ui.visuals());
         let head_stroke = egui::Stroke::new(1.5_f32, if matrix_focused { tone::focus(ui.visuals()) } else { tone::weak(ui.visuals()) });
@@ -2179,11 +2214,17 @@ impl App {
                                 });
                                 for _ in 0..ncols.saturating_sub(2 + usize::from(three.is_some())) { tr.col(|_| {}); }
                             });
-                            if on_head {
+                            if on_head && matrix_focused {
                                 if let Some(hr) = head_rect {
                                     let ui = body.ui_mut();
-                                    let row = egui::Rect::from_min_max(egui::pos2(hr.left() - 4.0, hr.top() - 2.0), egui::pos2(ui.max_rect().right(), hr.bottom() + 2.0));
-                                    ui.painter().rect_stroke(row, 2.0, head_stroke, egui::StrokeKind::Outside);
+                                    let clip = ui.clip_rect().shrink(0.5);
+                                    let row = egui::Rect::from_min_max(
+                                        egui::pos2((hr.left() - 4.0).max(clip.left()), (hr.top() - 2.0).max(clip.top())),
+                                        egui::pos2(ui.max_rect().right().min(clip.right()), (hr.bottom() + 2.0).min(clip.bottom())),
+                                    );
+                                    if row.width() > 2.0 && row.height() > 2.0 {
+                                        ui.painter().rect_stroke(row, 2.0, head_stroke, egui::StrokeKind::Inside);
+                                    }
                                 }
                             }
                             last_group = (tab.clone(), String::new());
@@ -2242,11 +2283,17 @@ impl App {
                                 });
                                 for _ in 0..ncols.saturating_sub(2 + usize::from(three.is_some())) { tr.col(|_| {}); }
                             });
-                            if on_head {
+                            if on_head && matrix_focused {
                                 if let Some(hr) = head_rect {
                                     let ui = body.ui_mut();
-                                    let row = egui::Rect::from_min_max(egui::pos2(hr.left() - 4.0, hr.top() - 2.0), egui::pos2(ui.max_rect().right(), hr.bottom() + 2.0));
-                                    ui.painter().rect_stroke(row, 2.0, head_stroke, egui::StrokeKind::Outside);
+                                    let clip = ui.clip_rect().shrink(0.5);
+                                    let row = egui::Rect::from_min_max(
+                                        egui::pos2((hr.left() - 4.0).max(clip.left()), (hr.top() - 2.0).max(clip.top())),
+                                        egui::pos2(ui.max_rect().right().min(clip.right()), (hr.bottom() + 2.0).min(clip.bottom())),
+                                    );
+                                    if row.width() > 2.0 && row.height() > 2.0 {
+                                        ui.painter().rect_stroke(row, 2.0, head_stroke, egui::StrokeKind::Inside);
+                                    }
                                 }
                             }
                             last_group.1 = group.clone();
@@ -2308,11 +2355,17 @@ impl App {
                                         });
                                         for _ in 0..ncols.saturating_sub(2 + usize::from(three.is_some())) { tr.col(|_| {}); }
                                     });
-                                    if on_head {
+                                    if on_head && matrix_focused {
                                         if let Some(hr) = head_rect {
                                             let ui = body.ui_mut();
-                                            let row = egui::Rect::from_min_max(egui::pos2(hr.left() - 4.0, hr.top() - 2.0), egui::pos2(ui.max_rect().right(), hr.bottom() + 2.0));
-                                            ui.painter().rect_stroke(row, 2.0, head_stroke, egui::StrokeKind::Outside);
+                                            let clip = ui.clip_rect().shrink(0.5);
+                                            let row = egui::Rect::from_min_max(
+                                                egui::pos2((hr.left() - 4.0).max(clip.left()), (hr.top() - 2.0).max(clip.top())),
+                                                egui::pos2(ui.max_rect().right().min(clip.right()), (hr.bottom() + 2.0).min(clip.bottom())),
+                                            );
+                                            if row.width() > 2.0 && row.height() > 2.0 {
+                                                ui.painter().rect_stroke(row, 2.0, head_stroke, egui::StrokeKind::Inside);
+                                            }
                                         }
                                     }
                                     last_sub = sub.to_string();
@@ -2594,11 +2647,17 @@ impl App {
                             }
                         });
                         // the row under the difference cursor, framed
-                        if on_cursor {
+                        if on_cursor && matrix_focused {
                             if let Some(nr) = name_rect {
                                 let ui = body.ui_mut();
-                                let row = egui::Rect::from_min_max(egui::pos2(nr.left() - 4.0, nr.top() - 2.0), egui::pos2(ui.max_rect().right(), nr.bottom() + 2.0));
-                                ui.painter().rect_stroke(row, 2.0, egui::Stroke::new(1.5_f32, cursor_color), egui::StrokeKind::Outside);
+                                let clip = ui.clip_rect().shrink(0.5);
+                                let row = egui::Rect::from_min_max(
+                                    egui::pos2((nr.left() - 4.0).max(clip.left()), (nr.top() - 2.0).max(clip.top())),
+                                    egui::pos2(ui.max_rect().right().min(clip.right()), (nr.bottom() + 2.0).min(clip.bottom())),
+                                );
+                                if row.width() > 2.0 && row.height() > 2.0 {
+                                    ui.painter().rect_stroke(row, 2.0, egui::Stroke::new(1.5_f32, cursor_color), egui::StrokeKind::Inside);
+                                }
                             }
                         }
                     }

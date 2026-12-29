@@ -801,16 +801,18 @@ impl App {
                             if btn_rect.width() > 0.0 {
                                 dbl_rect.max.x = dbl_rect.max.x.min(btn_rect.min.x - 4.0);
                             }
-                            if dbl_rect.width() > 8.0 && dbl_rect.height() > 4.0
-                                && ui.interact(dbl_rect, egui::Id::new(("conn_known_dbl", row.index)), egui::Sense::click())
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .double_clicked()
-                            {
-                                reconnect = Some(row.index);
+                            if dbl_rect.width() > 8.0 && dbl_rect.height() > 4.0 {
+                                let hovered = ui.rect_contains_pointer(dbl_rect);
+                                if hovered {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    if ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary)) {
+                                        reconnect = Some(row.index);
+                                    }
+                                }
                             }
                         }
                     }
-                    for (fi, d) in new_found.into_iter().enumerate() {
+                    for d in new_found {
                         if !first { ui.separator(); }
                         first = false;
                         let (link_lbl, _) = d.link_lines();
@@ -842,12 +844,14 @@ impl App {
                             if btn_rect.width() > 0.0 {
                                 dbl_rect.max.x = dbl_rect.max.x.min(btn_rect.min.x - 4.0);
                             }
-                            if dbl_rect.width() > 8.0 && dbl_rect.height() > 4.0
-                                && ui.interact(dbl_rect, egui::Id::new(("conn_found_dbl", fi)), egui::Sense::click())
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .double_clicked()
-                            {
-                                connect_found = Some(d);
+                            if dbl_rect.width() > 8.0 && dbl_rect.height() > 4.0 {
+                                let hovered = ui.rect_contains_pointer(dbl_rect);
+                                if hovered {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    if ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary)) {
+                                        connect_found = Some(d);
+                                    }
+                                }
                             }
                         }
                     }
@@ -872,12 +876,12 @@ impl App {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let m_lbl = if manual_open { "▾ Other / manual connection" } else { "▸ Other / manual connection…" };
-            if ui.add(egui::Label::new(RichText::new(m_lbl).small().color(tone::weak(&v))).sense(egui::Sense::click())).clicked() {
+            if ui.add(egui::Button::new(RichText::new(m_lbl).small().color(tone::weak(&v))).frame(false)).clicked() {
                 manual_open = !manual_open;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let t_lbl = if tips_open { "▾ Setup tips" } else { "? Setup tips" };
-                if ui.add(egui::Label::new(RichText::new(t_lbl).small().color(tone::weak(&v))).sense(egui::Sense::click())).clicked() {
+                if ui.add(egui::Button::new(RichText::new(t_lbl).small().color(tone::weak(&v))).frame(false)).clicked() {
                     tips_open = !tips_open;
                 }
             });
@@ -1104,6 +1108,7 @@ impl App {
                 self.start_camera_job(None);
             }
         } else if !open {
+            clear_modal_open_marker(ctx, "connect");
             close_reset(self);
             camset_editor::ftpset::wipe_string(&mut self.link_ui.net_pass);
         }

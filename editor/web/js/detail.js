@@ -285,6 +285,7 @@ function openInlineDetailPicker(r, anchor, opts = {}) {
 
   const renderRail = () => {
     if (cats.length < 2) return;
+    const wasInRail = !!(document.activeElement && railEl.contains(document.activeElement));
     const mkBtn = (catName, color, labelTxt, count, hasCur) => {
       const on = activeCat === catName;
       return el("button", {
@@ -305,6 +306,10 @@ function openInlineDetailPicker(r, anchor, opts = {}) {
     railEl.replaceChildren(
       mkBtn(null, null, "All", options.length, false),
       ...cats.map((c) => mkBtn(c.name, c.color, c.name, c.values.length, c.values.includes(r.value))));
+    if (wasInRail) {
+      const onBtn = railEl.querySelector(".fp-cat-btn.on");
+      if (onBtn) onBtn.focus({ preventScroll: true });
+    }
   };
 
   const renderList = (resetScroll = false) => {
@@ -457,6 +462,7 @@ function openFuncPicker(r, anchor) {
 
   const renderRail = () => {
     if (cats.length < 2) return;
+    const wasInRail = !!(document.activeElement && railEl.contains(document.activeElement));
     const mkBtn = (catName, color, labelTxt, count, hasCur) => {
       const on = activeCat === catName;
       return el("button", {
@@ -472,6 +478,10 @@ function openFuncPicker(r, anchor) {
     railEl.replaceChildren(
       mkBtn(null, null, "All", options.length, false),
       ...cats.map((c) => mkBtn(c.name, c.color, c.name, c.values.length, c.values.includes(r.value))));
+    if (wasInRail) {
+      const onBtn = railEl.querySelector(".fp-cat-btn.on");
+      if (onBtn) onBtn.focus({ preventScroll: true });
+    }
   };
 
   const renderList = () => {
@@ -1935,6 +1945,7 @@ function makeDetailGuideTabs() {
       tabindex: "-1",
       class: "help-tab" + (mode === id ? " on" : ""),
       "data-hmode": id,
+      "data-ctl": `guide-${id}`,
       "aria-selected": String(mode === id),
       title: tip,
       onclick: () => { if (typeof setAiHelpMode === "function") setAiHelpMode(id); },
@@ -1984,6 +1995,8 @@ function humanizeDisplayTitle(name) {
 function drawDetailPane(r) {
   const pane = $("detail");
   if (!pane) return;
+  const inDet = !!(document.activeElement && pane.contains(document.activeElement));
+  const mark = inDet && typeof focusMark === "function" ? focusMark(pane) : null;
   closeInlineDetailPicker(false);
   if (!r) {
     pane.replaceChildren(
@@ -2021,8 +2034,8 @@ function drawDetailPane(r) {
     el("span", { class: "d-cur-val" + (r.changed ? " changed" : "") }, r.label || "—"),
     r.wb_ctemp_summary ? el("span", { class: "small weak wb-ctemp-pill" }, `(${r.wb_ctemp_summary})`) : null,
     r.changed ? el("span", { class: "small weak" }, `was ${r.original || "(empty)"}`) : null,
-    r.changed ? el("button", { class: "small", type: "button", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "Revert") : null,
-    r.put_back ? el("button", { class: "small", type: "button", "data-put-back": "", title: r.put_back_why || undefined, onclick: () => act("restore", { target: rowTarget(r), key: r.key }) }, r.put_back) : null);
+    r.changed ? el("button", { class: "small", type: "button", "data-ctl": "detail-revert", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "Revert") : null,
+    r.put_back ? el("button", { class: "small", type: "button", "data-ctl": "detail-put-back", "data-put-back": "", title: r.put_back_why || undefined, onclick: () => act("restore", { target: rowTarget(r), key: r.key }) }, r.put_back) : null);
   kids.push(curBar);
 
   // Warnings, locked notice, copy/share bar, inactive/activate banner above selectable options
@@ -2129,6 +2142,7 @@ function drawDetailPane(r) {
             role: "option",
             "aria-selected": String(isOn),
             "data-val": String(pickVal),
+            "data-ctl": `dopt:${String(pickVal)}`,
             disabled: !r.editable,
             title: tip,
             onclick: () => { if (r.editable && !isOn) set({ value: pickVal }); },
@@ -2168,6 +2182,7 @@ function drawDetailPane(r) {
             role: "option",
             "aria-selected": String(isOn),
             "data-val": String(v),
+            "data-ctl": `dopt:${String(v)}`,
             disabled: !r.editable,
             title: tip,
             onclick: () => { if (r.editable && v !== r.value) set({ value: v }); },
@@ -2189,10 +2204,10 @@ function drawDetailPane(r) {
     kids.push(el("div", { class: "d-sec" },
       el("div", { class: "d-sec-head" }, el("span", {}, "Value"), el("span", { class: "weak" }, rangeWords(r))),
       el("div", { class: "drag" },
-        el("button", { class: "small", type: "button", disabled: !r.editable || r.value - r.step < r.lo, onclick: nudge(-1), "aria-label": `${r.name}: one step down` }, "−"),
+        el("button", { class: "small", type: "button", "data-ctl": "detail-dec", disabled: !r.editable || r.value - r.step < r.lo, onclick: nudge(-1), "aria-label": `${r.name}: one step down` }, "−"),
         input,
         r.unit ? el("span", { class: "drag-unit" }, r.unit) : null,
-        el("button", { class: "small", type: "button", disabled: !r.editable || r.value + r.step > r.hi, onclick: nudge(1), "aria-label": `${r.name}: one step up` }, "+")),
+        el("button", { class: "small", type: "button", "data-ctl": "detail-inc", disabled: !r.editable || r.value + r.step > r.hi, onclick: nudge(1), "aria-label": `${r.name}: one step up` }, "+")),
       geom ? makeRangeGauge(r, geom, setVal, false) : null));
   } else if (r.kind === "text") {
     const input = el("input", { type: "text", maxlength: r.max_len, value: r.label, disabled: !r.editable, spellcheck: "false", autocomplete: "off", "aria-label": r.name });
@@ -2200,7 +2215,7 @@ function drawDetailPane(r) {
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
     kids.push(el("div", { class: "d-sec" },
       el("div", { class: "d-sec-head" }, el("span", {}, "Text value")),
-      el("div", { class: "textset" }, input, el("button", { class: "small", type: "button", disabled: !r.editable, onclick: apply }, "Apply"))));
+      el("div", { class: "textset" }, input, el("button", { class: "small", type: "button", "data-ctl": "detail-apply", disabled: !r.editable, onclick: apply }, "Apply"))));
   } else if (r.kind === "slots") {
     const slots = r.slots || [];
     kids.push(el("div", { class: "d-sec" },
@@ -2263,6 +2278,17 @@ function drawDetailPane(r) {
   }
   pane.replaceChildren(...kids);
   if (typeof syncHelpTabs === "function") syncHelpTabs();
+  if (inDet) {
+    if (mark && typeof focusAgain === "function") focusAgain(pane, mark);
+    const active = document.activeElement;
+    if (!active || active === document.body || active === pane) {
+      const fb = pane.querySelector(".dopt.on:not(:disabled)")
+        || pane.querySelector('[data-ctl="value"]:not(:disabled)')
+        || pane.querySelector("button:not(:disabled):not(.help-tab)");
+      if (fb) fb.focus({ preventScroll: true });
+      else if (pane.hasAttribute("tabindex")) pane.focus({ preventScroll: true });
+    }
+  }
 }
 
 const HEADING_GUIDES = {

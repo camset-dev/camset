@@ -281,7 +281,7 @@ impl App {
 
                         egui::Frame::new()
                             .fill(tone::boxed(&v))
-                            .stroke(if sel { egui::Stroke::new(1.5_f32, tone::focus(&v)) } else { v.widgets.noninteractive.bg_stroke })
+                            .stroke(if sel && self.workspace_pane_focused(ui.ctx(), Focus::Items) { egui::Stroke::new(1.5_f32, tone::focus(&v)) } else { v.widgets.noninteractive.bg_stroke })
                             .corner_radius(2.0)
                             .inner_margin(egui::Margin::symmetric(5, 3))
                             .show(ui, |ui| {

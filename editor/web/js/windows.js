@@ -1,7 +1,10 @@
 // --- Write… ---
 
-async function openSend(src = "a") {
+async function openSend(src = "a", triggerEl = null) {
   if (xp.sending) return;
+  const back = (triggerEl && triggerEl !== document.body) ? triggerEl : document.activeElement;
+  const box = $("send");
+  if (box && back && back !== document.body && !box.contains(back)) box._dialogBack = back;
   xp.sending = true;
   try {
     await checkSend(src);
@@ -343,8 +346,13 @@ function toFront(box, focusIfNeeded = true) {
 
 /** Open one of the windows (`xp.windows`), with what it shows asked for afresh, at the front of the stack (`toFront`):
  *  a window open already comes to the front too. */
-function openWindow(name) {
+function openWindow(name, triggerEl = null) {
   const wasOpen = !!xp.windows[name];
+  const box = $(name);
+  if (!wasOpen && box) {
+    const back = (triggerEl && triggerEl !== document.body) ? triggerEl : document.activeElement;
+    if (back && back !== document.body && !box.contains(back)) box._dialogBack = back;
+  }
   xp.windows[name] = true;
   xp.keys[name] = null;
   toFront($(name), !wasOpen);
@@ -383,8 +391,8 @@ function closeWindow(name) {
   setDialog($(name), false);
 }
 
-function toggleWindow(name) {
-  if (xp.windows[name]) closeWindow(name); else openWindow(name);
+function toggleWindow(name, triggerEl = null) {
+  if (xp.windows[name]) closeWindow(name); else openWindow(name, triggerEl);
 }
 
 /** Fill one of the windows (Settings, Connect to the camera, Backups, Edit history): a title bar with its ✖, then its
@@ -587,19 +595,46 @@ function settingsAppearance() {
       el("div", { class: "set-row" }, "Text size:",
         ...[[0.9, "90%"], [1.0, "100%"], [1.15, "115%"], [1.3, "130%"], [1.5, "150%"]].map(([v, label]) =>
           selButton(Math.abs(scale - v) < 0.02, label, () => { setFontScale(v); again(); })),
-        el("button", { title: (typeof onMac !== "undefined" && onMac) ? "Smaller text (⌘ −)" : "Smaller text (Ctrl −)", "aria-label": "Smaller text", onclick: () => { setFontScale(getFontScale() - 0.1); again(); } }, "−"),
-        el("button", { title: (typeof onMac !== "undefined" && onMac) ? "Larger text (⌘ +)" : "Larger text (Ctrl +)", "aria-label": "Larger text", onclick: () => { setFontScale(getFontScale() + 0.1); again(); } }, "+")),
-      el("div", { class: "small weak" }, (typeof onMac !== "undefined" && onMac)
-        ? "Shortcut: ⌘ + and ⌘ −, or ⌘ 0 for 100%."
-        : "Shortcut: Ctrl + and Ctrl −, or Ctrl 0 for 100%."),
+        el("button", { title: `Smaller text (${fmtKey("⌘ −", "Ctrl+−")})`, "aria-label": "Smaller text", onclick: () => { setFontScale(getFontScale() - 0.1); again(); } }, "−"),
+        el("button", { title: `Larger text (${fmtKey("⌘ +", "Ctrl++")})`, "aria-label": "Larger text", onclick: () => { setFontScale(getFontScale() + 0.1); again(); } }, "+")),
+      el("div", { class: "small weak" }, `Shortcut: ${fmtKey("⌘ +", "Ctrl++")} and ${fmtKey("⌘ −", "Ctrl+−")}, or ${fmtKey("⌘ 0", "Ctrl+0")} for 100%.`),
       el("div", { class: "set-row" }, "Row spacing:", ...spacing.map((label, i) => selButton(density === i, label, () => { setPageDensity(i); again(); }))),
       el("div", { class: "small weak" }, `These four are this page's own, kept in this browser (its text goes from 85% to 160%). The editor's window: `
         + `${themeLabel(p.theme) || (p.light ? "Light" : "Dark")}, ${fontLabel(p.font)} font, ${Math.round(p.zoom * 100)}% text, ${spacing[p.density] || spacing[1]} rows, set in the desktop app.`)),
     setCard("Keyboard shortcuts",
-      el("div", { class: "small" },
-        ((typeof onMac !== "undefined" && onMac)
-          ? "⌘F Search · ⌘O Open · ⌘S Save · ⌥⌘S Save All · ⌘Z / ⇧⌘Z Undo/Redo · ⌘, Settings · ⌘\\ Tabs rail · ⇧⌘\\ Groups rail · F3 / ⇧F3 Next/prev edit or diff · ⌘[ / ⌘] Back/Forward · ⇧⌘↑ / ↓ Collapse/Expand all · Esc Clear search / close"
-          : "Ctrl+F Search · Ctrl+O Open · Ctrl+S Save · Ctrl+Alt+S Save All · Ctrl+Z / Ctrl+Shift+Z Undo/Redo · Ctrl+, Settings · Ctrl+\\ Tabs rail · Ctrl+Shift+\\ Groups rail · F3 / Shift+F3 Next/prev edit or diff · Alt+←/→ Back/Forward · Ctrl+Shift+↑ / ↓ Collapse/Expand all · Esc Clear search / close"))),
+      el("div", { class: "scrollx" },
+        el("table", { class: "egrid shortcut-tbl small" },
+          el("thead", {}, el("tr", {}, el("th", {}, "Shortcut"), el("th", {}, "Action"))),
+          el("tbody", {}, ...[
+            [fmtKey("⌘ O", "Ctrl+O"), "Open a settings file"],
+            [fmtKey("⌘ S", "Ctrl+S"), "Save / download active file"],
+            [fmtKey("⌥ ⌘ S", "Ctrl+Alt+S"), "Save All (download A and B in Compare)"],
+            [fmtKey("⌘ F", "Ctrl+F"), "Search settings, groups, or values"],
+            [fmtKey("⌘ Z", "Ctrl+Z"), "Undo the last edit"],
+            [fmtKey("⇧ ⌘ Z", "Ctrl+Shift+Z"), "Redo"],
+            [fmtKey("⌘ ,", "Ctrl+,"), "Open Settings"],
+            [fmtKey("⌘ K", "Ctrl+K"), "Open Camera Setup / Connect"],
+            [fmtKey("⌥ ⌘ R", "Ctrl+Alt+R"), "Read from camera"],
+            [fmtKey("⌥ ⌘ W", "Ctrl+Alt+W"), "Write to camera…"],
+            [fmtKey("⌥ 1 / ⌥ 2", "Alt+1 / Alt+2"), "Switch to Edit / Compare mode"],
+            [fmtKey("⌃ ⌥ F", "Alt+F"), "Open File menu"],
+            [fmtKey("⌃ ⌥ V", "Alt+V"), "Open View menu"],
+            [fmtKey("⌃ ⌥ C", "Alt+C"), "Open Compare menu (Compare)"],
+            [fmtKey("⌃ ⌥ E / ⌃ ⌥ A / ⌃ ⌥ B", "Alt+E / Alt+A / Alt+B"), "Open Base / File A / File B menu (Compare)"],
+            [fmtKey("⌘ U", "Ctrl+U"), "Swap File A and File B (Compare)"],
+            [fmtKey("⌘ \\", "Ctrl+\\"), "Collapse / expand Menu pane"],
+            [fmtKey("⇧ ⌘ \\", "Ctrl+Shift+\\"), "Collapse / expand Subgroups pane"],
+            [fmtKey("⌘ [ / ⌘ ]", "Ctrl+[ / Ctrl+]"), "Back / Forward navigation history (Edit)"],
+            [fmtKey("F3 / ⇧ F3", "F3 / Shift+F3"), "Next / previous edit (Edit) or difference (Compare)"],
+            [fmtKey("⌥ ↑ / ⌥ ↓", "Alt+↑ / Alt+↓"), "Previous / next difference (Compare)"],
+            [fmtKey("⌥ ← / ⌥ →", "Alt+← / Alt+→"), "Copy selected row left / right (Compare)"],
+            [fmtKey("⇧ ⌘ ↑ / ⇧ ⌘ ↓", "Ctrl+Shift+↑ / Ctrl+Shift+↓"), "Collapse / expand all in view"],
+            [fmtKey("⌘ − / ⌘ + / ⌘ 0", "Ctrl+− / Ctrl++ / Ctrl+0"), "Smaller text / larger text / reset to 100%"],
+            ["F6 / Shift+F6", "Cycle focus between toolbar bars and workspace"],
+            ["F10", "Focus top toolbar or return to workspace"],
+            ["Esc", "Close menu or dialog, clear search, or return to workspace"],
+            ["File ⏷ → Close file", `Close open file (${fmtKey("⌘ W", "Ctrl+W")} is reserved by the browser)`],
+          ].map(([keys, desc]) => el("tr", {}, el("td", {}, keys), el("td", {}, desc))))))),
     setCard("Menu",
       state.places ? el("div", { class: "set-row" }, "Layout:", layoutSwitch(!!p.flat_list)) : null,
       prefBox("show_raw", "Show raw values (number stored beside each value's name)",

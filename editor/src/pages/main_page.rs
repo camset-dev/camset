@@ -1042,7 +1042,7 @@ impl App {
         let mut jump_to_row: Option<usize> = None;
         let mut next_status: Option<String> = None;
         let editable_doc = self.editable();
-        let pane_active = self.focus != crate::window::keys::Focus::Tabs;
+        let pane_active = self.workspace_pane_focused(ui.ctx(), crate::window::keys::Focus::Items);
         let open_pop_at_start = self
             .main_popup_id
             .get()

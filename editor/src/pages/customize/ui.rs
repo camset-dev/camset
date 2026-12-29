@@ -258,7 +258,7 @@ impl App {
             }
         }
         let mode_strip_idx = match &self.item_strip {
-            Some(ItemStrip::FnMode { fold_id: f, idx }) if self.focus == Focus::Items && f == &fold_id => {
+            Some(ItemStrip::FnMode { fold_id: f, idx }) if self.workspace_pane_focused(ui.ctx(), Focus::Items) && f == &fold_id => {
                 Some((*idx).min(grid.groups.len().saturating_sub(1)))
             }
             _ => None,
@@ -351,7 +351,7 @@ impl App {
                                         } else {
                                             tone::raised(&v)
                                         };
-                                        let stroke = if selected {
+                                        let stroke = if selected && !in_detail && self.workspace_pane_focused(ui.ctx(), Focus::Items) {
                                             egui::Stroke::new(1.5_f32, tone::focus(&v))
                                         } else if edited {
                                             egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.8))
@@ -706,7 +706,7 @@ impl App {
             })
             .collect();
         let surf_strip_idx = match &self.item_strip {
-            Some(ItemStrip::CustomKeySurface { fold_id: f, idx }) if self.focus == Focus::Items && f == &fold_id => {
+            Some(ItemStrip::CustomKeySurface { fold_id: f, idx }) if self.workspace_pane_focused(ui.ctx(), Focus::Items) && f == &fold_id => {
                 Some((*idx).min(populated.len()))
             }
             _ => None,
@@ -848,7 +848,7 @@ impl App {
             .collect();
         let filter_count = if populated.len() >= 2 { 1 + populated.len() + 1 } else { 1 };
         let cross_strip_idx = match self.item_strip {
-            Some(ItemStrip::CrossFilter { idx }) if self.focus == Focus::Items => Some(idx.min(filter_count - 1)),
+            Some(ItemStrip::CrossFilter { idx }) if self.workspace_pane_focused(ui.ctx(), Focus::Items) => Some(idx.min(filter_count - 1)),
             _ => None,
         };
         let v = ui.visuals().clone();

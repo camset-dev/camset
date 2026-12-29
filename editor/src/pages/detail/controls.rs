@@ -190,7 +190,7 @@ impl App {
         let in_cmp_picker = self.cmp_mem.cmp_picker_id.get().is_some_and(|id| ui.ctx().memory(|m| m.is_popup_open(id)))
             && !typing(ui.ctx());
         let opts_pane_focused = in_edit_detail
-            && self.focus == Focus::Detail
+            && self.workspace_pane_focused(ui.ctx(), Focus::Detail)
             && if use_categorized { self.detail_nav.detail_pane_sub.get() } else { !self.detail_nav.detail_pane_sub.get() };
         let focus_opts = (opts_pane_focused || in_cmp_picker) && vis_count > 0;
         let cursor_pos = if focus_opts {
@@ -627,7 +627,7 @@ impl App {
                     && (Some(o.as_str()) == now || self.changed(x) || self.sub_focus.as_ref() == Some(&x.key))
             })
             .collect();
-        let bot_focused = self.mode == Mode::Edit && self.focus == Focus::Detail && self.detail_nav.detail_pane_sub.get();
+        let bot_focused = self.mode == Mode::Edit && self.workspace_pane_focused(ui.ctx(), Focus::Detail) && self.detail_nav.detail_pane_sub.get();
         let key_cursor = if bot_focused && !visible.is_empty() {
             let base = self.detail_nav.detail_sub_cursor.get().map(|i| i.min(visible.len() - 1)).unwrap_or(0);
             let step = self.detail_nav.detail_key_step.replace(0);
@@ -657,8 +657,10 @@ impl App {
             let focused = self.sub_focus.as_ref() == Some(&sub.key);
             let key_selected = key_cursor == Some(idx);
             let mut frame = egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(2.0);
-            if focused || key_selected {
+            if key_selected {
                 frame = frame.stroke(egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())));
+            } else if focused {
+                frame = frame.stroke(ui.visuals().widgets.hovered.bg_stroke);
             }
             let r = frame.show(ui, |ui| {
                 let sub_lbl = sub.name

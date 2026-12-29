@@ -513,7 +513,7 @@ const FOCUSABLE = "button:not(:disabled), [href], input:not(:disabled), select:n
  *  and given back where it was when it closes; Escape closes the top one. A modal one (a question, Write, the
  *  Camera link report) dims the page and keeps the rest out of reach. */
 const dialogs = [];
-function setDialog(box, open, { modal = false, close = null } = {}) {
+function setDialog(box, open, { modal = false, close = null, back = undefined } = {}) {
   const i = dialogs.findIndex((d) => d.box === box);
   let closed = null;
   if (open) {
@@ -526,13 +526,19 @@ function setDialog(box, open, { modal = false, close = null } = {}) {
     box.setAttribute("aria-modal", String(modal));
     if (i >= 0) {
       dialogs[i].close = close;
+      if (back !== undefined) dialogs[i].back = back;
+      delete box._dialogBack;
       return;
     }
-    dialogs.push({ box, modal, close, back: document.activeElement });
+    const explicitBack = back !== undefined ? back : box._dialogBack;
+    delete box._dialogBack;
+    const backEl = explicitBack && explicitBack !== document.body ? explicitBack : document.activeElement;
+    dialogs.push({ box, modal, close, back: backEl });
     if (!box.hasAttribute("tabindex")) box.setAttribute("tabindex", "-1");
     const first = box.querySelector(".wbody " + FOCUSABLE.split(", ").join(", .wbody ")) || box;
     first.focus({ preventScroll: true });
   } else if (i >= 0) {
+    delete box._dialogBack;
     [closed] = dialogs.splice(i, 1);
   }
   const top = [...dialogs].reverse().find((d) => d.modal);
@@ -602,9 +608,9 @@ function focusAgain(scope, mark) {
   else if (!mark.key && scope.hasAttribute("tabindex")) scope.focus({ preventScroll: true });
 }
 
-/** Put focus on the first visible control inside `#connect`, `#history`, `#changelog`, or `#send` if focus fell onto the section or body. */
+/** Put focus on the first visible control inside open modal/window dialogs if focus fell onto the body. */
 function refocusModalIfLost(box) {
-  if (!box || box.hidden || !box.matches || !box.matches("#connect, #history, #changelog, #send")) return;
+  if (!box || box.hidden || !box.matches || !box.matches("#connect, #history, #changelog, #send, #settings, #backups, #samples, #ask, #unlock, #report")) return;
   const top = dialogs[dialogs.length - 1];
   if (top && top.box !== box) return;
   const a = document.activeElement;

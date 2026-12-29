@@ -792,7 +792,7 @@ impl App {
         }
         let cur_idx = cur.and_then(|c| opts.iter().position(|(v, _)| *v == c));
         let in_focus = self.mode == Mode::Edit
-            && self.focus == Focus::Detail
+            && self.workspace_pane_focused(ui.ctx(), Focus::Detail)
             && !self.detail_nav.detail_pane_sub.get()
             && !ui.ctx().memory(|m| m.any_popup_open());
         let cursor_idx = if in_focus {
@@ -1464,7 +1464,7 @@ impl App {
                         let step = s.step.unwrap_or(1).max(1);
                         let mut activate_num = false;
                         let mut num_changed = false;
-                        if can_edit && self.mode == Mode::Edit && self.focus == Focus::Detail && !ui.ctx().memory(|m| m.any_popup_open()) && !typing(ui.ctx()) {
+                        if can_edit && self.mode == Mode::Edit && self.workspace_pane_focused(ui.ctx(), Focus::Detail) && !ui.ctx().memory(|m| m.any_popup_open()) && !typing(ui.ctx()) {
                             let d = self.detail_nav.detail_key_step.replace(0);
                             let vd = self.detail_nav.detail_key_val_step.replace(0);
                             if d != 0 {

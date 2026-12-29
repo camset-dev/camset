@@ -190,15 +190,15 @@ function cmpTopMenuItems() {
   const c = s.compare || {};
   const items = [];
   if (cmpCanSave(s.file) && cmpCanSave(c.b)) {
-    items.push(["Save All (download A & B)", "Download both edited files A and B", cmpSaveAll]);
+    items.push(["Save All (download A & B)", "Download both edited files A and B", cmpSaveAll, { key: fmtKey("⌥ ⌘ S", "Ctrl+Alt+S") }]);
   }
-  if (s.file && c.b) items.push(["Swap A ↔ B", "Swap file A and file B in place (keeps edits on both)", () => act("swap_ab")]);
+  if (s.file && c.b) items.push(["Swap A ↔ B", "Swap file A and file B in place (keeps edits on both)", () => act("swap_ab"), { key: fmtKey("⌘ U", "Ctrl+U") }]);
   else if (!s.file && c.b) items.push(["Move B to File A (for Edit)", "Move File B into File A so you can edit it in Edit mode", () => act("swap_ab")]);
   if ((cmp.cols || []).length >= 2) {
     const csv = cmpCsvPayload();
     items.push(["Export CSV…", "Download the comparison as a spreadsheet", () => downloadAnswer("csv", csv.body, csv.name)]);
   }
-  items.push(["📂 Backups…", "Open a backup saved earlier", () => toggleWindow("backups")]);
+  items.push(["📂 Backups…", "Open a backup saved earlier", (from) => toggleWindow("backups", from)]);
   if (s.file || c.b || c.base) {
     items.push("-", ["Close all files", "Close A, B, and Base", closeAllCompare]);
   }
@@ -239,11 +239,11 @@ function cmpSlotMenuItems(src) {
     if (cmpCanSaveAs(f) || !f.send_blocked) {
       items.push("-");
       if (cmpCanSaveAs(f)) items.push([`Download ${label}`, `Download file ${label} with its edits`, () => downloadFile(src)]);
-      if (!f.send_blocked) items.push(["⬆ Write to camera…", `Write file ${label} to the camera after an acceptance check`, () => openSend(src)]);
+      if (!f.send_blocked) items.push(["⬆ Write to camera…", `Write file ${label} to the camera after an acceptance check`, (from) => openSend(src, from)]);
     }
     if (s.history || (f.changes && f.editable)) {
       items.push("-");
-      if (s.history) items.push(["🕓 Edit history…", "Open session edit history across A and B", () => toggleWindow("history")]);
+      if (s.history) items.push(["🕓 Edit history…", "Open session edit history across A and B", (from) => toggleWindow("history", from)]);
       if (f.changes && f.editable) items.push([`↩ Revert all edits (${f.changes})`, `Revert all unsaved edits in file ${label}`, () => act("revert_all", { src })]);
     }
     items.push("-", [`Close ${label}`, `Close file ${label}`, () => closeCompareSlot(src)]);
@@ -293,9 +293,9 @@ function drawCompareBar(s, f) {
         x.edit_draft ? editDraftButton(src, x) : (x.draft_editing ? draftEditingBadge() : null),
       ];
     };
-    $("cmp-a").replaceChildren(...file(f, "a").filter(Boolean));
-    $("cmp-b").replaceChildren(...file(c.b, "b").filter(Boolean));
-    $("cmp-base").replaceChildren(...file(c.base, "base").filter(Boolean));
+    refill($("cmp-a"), ...file(f, "a").filter(Boolean));
+    refill($("cmp-b"), ...file(c.b, "b").filter(Boolean));
+    refill($("cmp-base"), ...file(c.base, "base").filter(Boolean));
     for (const e of bar.querySelectorAll(".cmp-base")) e.hidden = !(c.b || c.base);
     const letters = !(c.b || c.base) ? [] : [
       c.base ? el("span", { class: "cmp-src-base" }, `Base = ${slotLabel(c.base, "base")}`) : null,
@@ -312,10 +312,9 @@ function drawCompareBar(s, f) {
     swapBtn.hidden = !c.b;
     const moveOnly = !f && !!c.b;
     setText(swapBtn, plain(moveOnly ? "Move B → A" : "⇄ Swap A ↔ B"));
-    const mac = typeof onMac !== "undefined" && onMac;
     swapBtn.title = moveOnly
       ? "Move File B into File A so you can edit it in Edit mode"
-      : (mac ? "Swap File A and File B in place (⌘ U; keeps unsaved edits on both files)" : "Swap File A and File B in place (Ctrl+U; keeps unsaved edits on both files)");
+      : `Swap File A and File B in place (${fmtKey("⌘ U", "Ctrl+U")}; keeps unsaved edits on both files)`;
     greyOut(swapBtn, !c.b ? (f ? "Open both file A and file B to swap them." : "Open file B in Compare to swap or move it to file A.") : "");
   }
   $("b-save-all-cmp").hidden = !(canSaveA && canSaveB);
@@ -806,7 +805,8 @@ function cmpPicker(j, perModeLive = true) {
       el("strong", { class: "cmp-src-" + src, title: labelText }, labelText),
       el("div", { class: "cmp-pick-btns" },
         ...toggles,
-        ...extra.map((ec) => el("button", { class: "sel on cmp-extra-col", title: "Click to remove column", "aria-label": `Remove ${ec.name}`, "aria-pressed": "true", "data-col": cmpColId(ec), onclick: () => {
+        ...extra.map((ec, idx) => el("button", { class: "sel on cmp-extra-col", title: "Click to remove column", "aria-label": `Remove ${ec.name}`, "aria-pressed": "true", "data-col": cmpColId(ec), onclick: () => {
+          cmp.focusFallback = { kind: "extra", idx };
           cmp.cols = cmp.cols.filter((x) => !cmpColEq(x, ec));
           cmp.cursor = null;
           drawSide();
@@ -1014,22 +1014,30 @@ function cmpPresetsBar(j) {
   }
 
   const savedPresets = Array.isArray(j.saved_presets) ? j.saved_presets : ((state && state.prefs && state.prefs.compare_presets) || []);
-  const savedNodes = savedPresets.map((preset) => {
+  const savedNodes = savedPresets.map((preset, idx) => {
     const resolved = cmpResolveSavedPreset(j, preset);
     const ok = resolved.length >= 2;
     const b = selButton(ok && isOn(resolved), `★ ${preset.name}`, () => applyPreset(resolved));
     b.disabled = !ok;
+    b.dataset.preset = preset.name;
     b.title = ok ? `Saved preset: ${resolved.length} column(s)` : "Open the missing file(s) (e.g. File B or Base) to apply this saved preset";
     const del = el("button", {
       class: "small cmp-saved-del",
       "aria-label": `Delete saved preset ${preset.name}`,
       title: `Delete saved preset "${preset.name}"`,
       onclick: async () => {
+        const wasFocused = document.activeElement === del;
         try {
           const res = await api("compare_preset", { op: "delete", name: preset.name });
           if (state && state.prefs && res && res.prefs) state.prefs = res.prefs;
           if (cmp.last && res && Array.isArray(res.saved_presets)) cmp.last.saved_presets = res.saved_presets;
           redrawCompare();
+          const content = $("content");
+          if (content && (wasFocused || !content.contains(document.activeElement))) {
+            const chips = [...content.querySelectorAll(".cmp-saved-chip button:first-child:not(:disabled)")];
+            const adj = chips[idx] || chips[idx - 1] || content.querySelector(".cmp-save-open:not(:disabled)") || content.querySelector(".cmp-presets button:not(:disabled)");
+            if (adj) adj.focus({ preventScroll: true });
+          }
         } catch (e) { failed(e); }
       },
     }, "×");
@@ -1046,11 +1054,21 @@ function cmpPresetsBar(j) {
       cmp.savingPreset = false;
       cmp.presetDraft = "";
       redrawCompare();
+      const content = $("content");
+      const savedBtn = content && (content.querySelector(`[data-preset="${CSS.escape(name)}"]:not(:disabled)`) || content.querySelector(".cmp-save-open:not(:disabled)"));
+      if (savedBtn) savedBtn.focus({ preventScroll: true });
     } catch (e) { failed(e); }
   };
 
   let saveNode;
   if (cmp.savingPreset) {
+    const closeSaveForm = () => {
+      cmp.savingPreset = false;
+      cmp.presetDraft = "";
+      redrawCompare();
+      const openBtn = document.querySelector("#content .cmp-save-open:not(:disabled)");
+      if (openBtn) openBtn.focus({ preventScroll: true });
+    };
     const input = el("input", {
       type: "text",
       class: "cmp-save-in",
@@ -1061,15 +1079,17 @@ function cmpPresetsBar(j) {
       oninput: (e) => { cmp.presetDraft = e.target.value; },
       onkeydown: (e) => {
         if (e.key === "Enter") { e.preventDefault(); submitSave(); }
-        else if (e.key === "Escape") { e.preventDefault(); cmp.savingPreset = false; cmp.presetDraft = ""; redrawCompare(); }
+        else if (e.key === "Escape") { e.preventDefault(); closeSaveForm(); }
       },
     });
     saveNode = el("span", { class: "cmp-save-form" },
       input,
       el("button", { class: "small", onclick: submitSave }, "Save"),
-      el("button", { class: "small", onclick: () => { cmp.savingPreset = false; cmp.presetDraft = ""; redrawCompare(); } }, "Cancel"));
+      el("button", { class: "small", onclick: closeSaveForm }, "Cancel"));
   } else {
     saveNode = el("button", {
+      class: "small cmp-save-open",
+      "data-ctl": "cmp-save-open",
       disabled: (cmp.cols || []).length < 2,
       title: "Save the current Compare columns and order as a reusable 1-click preset",
       onclick: () => { cmp.savingPreset = true; cmp.presetDraft = ""; redrawCompare(); const inp = document.querySelector(".cmp-save-in"); if (inp) inp.focus(); },
@@ -1079,9 +1099,13 @@ function cmpPresetsBar(j) {
   const soloBtn = selButton(!!cmp.solo, "Solo", () => { cmp.solo = !cmp.solo; redrawCompare(); });
   soloBtn.title = "When on, clicking any slot or mode isolates only that selection (same as Alt-click)";
   const clearBtn = el("button", {
+    "data-ctl": "cmp-clear",
     disabled: !(cmp.cols || []).length,
     title: "Clear all selected Compare columns",
-    onclick: () => applyPreset([]),
+    onclick: () => {
+      cmp.focusFallback = "preset-first";
+      applyPreset([]);
+    },
   }, "Clear");
 
   const presetsRow = el("div", { class: "cmp-presets cmp-setup-row" },
@@ -1127,12 +1151,11 @@ function cmpToolbarCopy(dir) {
 }
 
 function cmpShortcutLabels() {
-  const mac = typeof onMac !== "undefined" && onMac;
   return {
-    left: mac ? "⌥←" : "Alt+←",
-    right: mac ? "⌥→" : "Alt+→",
-    prev: mac ? "⇧F3 or ⌥↑" : "Shift+F3 or Alt+↑",
-    next: mac ? "F3 or ⌥↓" : "F3 or Alt+↓",
+    left: fmtKey("⌥ ←", "Alt+←"),
+    right: fmtKey("⌥ →", "Alt+→"),
+    prev: fmtKey("⇧ F3 or ⌥ ↑", "Shift+F3 or Alt+↑"),
+    next: fmtKey("F3 or ⌥ ↓", "F3 or Alt+↓"),
   };
 }
 
@@ -1154,6 +1177,7 @@ function cmpUpdateCopyButtons(j) {
 }
 
 let _cmpPop = null, _cmpPopAnchor = null, _cmpPopTimer = null;
+let _cmpPopSuppress = false, _cmpPopLastX = null, _cmpPopLastY = null;
 function hideCmpPop() {
   clearTimeout(_cmpPopTimer);
   if (_cmpPop) { _cmpPop.remove(); _cmpPop = null; }
@@ -1175,10 +1199,30 @@ function showCmpPop(span, fullText) {
   _cmpPop = pop;
 }
 function wireCmpOverflowPop(root = document) {
+  if (typeof document !== "undefined" && !document._overflowPopDocWired) {
+    document._overflowPopDocWired = true;
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Shift" || e.key === "Control" || e.key === "Alt" || e.key === "Meta") return;
+      _cmpPopSuppress = true;
+      hideCmpPop();
+    }, true);
+    document.addEventListener("scroll", () => {
+      _cmpPopSuppress = true;
+      hideCmpPop();
+    }, { capture: true, passive: true });
+    document.addEventListener("pointermove", (e) => {
+      if (e.clientX !== _cmpPopLastX || e.clientY !== _cmpPopLastY) {
+        _cmpPopLastX = e.clientX;
+        _cmpPopLastY = e.clientY;
+        _cmpPopSuppress = false;
+      }
+    }, { capture: true, passive: true });
+  }
   if (root._overflowPopWired) return;
   root._overflowPopWired = true;
   const sel = ".cmp-v > span, [data-full], .mem-val > span";
   root.addEventListener("mouseover", (e) => {
+    if (_cmpPopSuppress) return;
     const span = e.target.closest && e.target.closest(sel);
     if (!span) return;
     if (_cmpPop && _cmpPopAnchor === span) {
@@ -1706,6 +1750,7 @@ function buildCmpFuncBrowser(r) {
     el("div", { class: "fp-body" }, railEl, listEl));
 
   const renderRail = () => {
+    const wasInRail = !!(document.activeElement && railEl.contains(document.activeElement));
     const mkBtn = (catName, color, labelTxt, count, hasCur) => {
       const on = activeCat === catName;
       return el("button", {
@@ -1721,6 +1766,10 @@ function buildCmpFuncBrowser(r) {
     railEl.replaceChildren(
       mkBtn(null, null, "All", options.length, false),
       ...cats.map((c) => mkBtn(c.name, c.color, c.name, c.values.length, c.values.includes(r.value))));
+    if (wasInRail) {
+      const onBtn = railEl.querySelector(".fp-cat-btn.on");
+      if (onBtn) onBtn.focus({ preventScroll: true });
+    }
   };
 
   const renderList = () => {
@@ -1978,32 +2027,34 @@ function cmpShowMenu(x, y, items, touch, from = document.activeElement) {
       title: opts.off || it[1],
       onclick: () => {
         if (saysWhy(btn)) return;
-        cmpHideMenu(keyboardFocus());
-        it[2]();
+        const from = cmpMenuFrom;
+        cmpHideMenu(true);
+        it[2](from);
       },
       onkeydown: heldKey,
-    }, plain(it[0]));
+    }, el("span", { class: "menu-lbl" }, plain(it[0])), opts.key ? el("span", { class: "menu-key" }, opts.key) : null);
     if (opts.off) greyOut(btn, opts.off);
     return btn;
   }));
   box.addEventListener("keydown", (e) => {
-    const enabled = [...box.querySelectorAll("button:not(:disabled):not(.off)")];
-    const i = enabled.indexOf(document.activeElement);
+    const items = [...box.querySelectorAll("button:not(:disabled)")];
+    const i = items.indexOf(document.activeElement);
     if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
-      if (!enabled.length) return;
+      if (!items.length) return;
       e.preventDefault();
       e.stopPropagation();
       const nextIdx = e.key === "Home" ? 0
-        : e.key === "End" ? enabled.length - 1
-        : e.key === "ArrowDown" ? (i < 0 ? 0 : (i + 1) % enabled.length)
-        : (i <= 0 ? enabled.length - 1 : i - 1);
-      enabled[nextIdx].focus({ preventScroll: false });
-      if (enabled[nextIdx].scrollIntoView) enabled[nextIdx].scrollIntoView({ block: "nearest" });
+        : e.key === "End" ? items.length - 1
+        : e.key === "ArrowDown" ? (i < 0 ? 0 : (i + 1) % items.length)
+        : (i <= 0 ? items.length - 1 : i - 1);
+      items[nextIdx].focus({ preventScroll: false });
+      if (items[nextIdx].scrollIntoView) items[nextIdx].scrollIntoView({ block: "nearest" });
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
       e.stopPropagation();
-      if (cmpMenuFrom && cmpMenuFrom.closest && cmpMenuFrom.closest("#top")) {
-        const triggers = [...document.querySelectorAll('#top [aria-haspopup="menu"]:not(:disabled)')].filter((n) => !n.hidden && n.offsetParent !== null);
+      const bar = cmpMenuFrom && cmpMenuFrom.closest && cmpMenuFrom.closest(".bar");
+      if (bar) {
+        const triggers = [...bar.querySelectorAll('[aria-haspopup="menu"]:not(:disabled)')].filter((n) => !n.hidden && !n.classList.contains("folded") && n.offsetParent !== null);
         const ti = triggers.indexOf(cmpMenuFrom);
         if (ti >= 0 && triggers.length > 1) {
           const nextTrig = triggers[(ti + (e.key === "ArrowRight" ? 1 : -1) + triggers.length) % triggers.length];
@@ -2027,7 +2078,7 @@ function cmpShowMenu(x, y, items, touch, from = document.activeElement) {
     box.style.pointerEvents = "none";
     setTimeout(() => { box.style.pointerEvents = ""; }, 450);
   } else {
-    const first = box.querySelector("button:not(:disabled):not(.off)");
+    const first = box.querySelector("button:not(:disabled):not(.off)") || box.querySelector("button:not(:disabled)");
     if (first) first.focus({ preventScroll: true });
   }
   cmpMenuBox = box;
@@ -2039,7 +2090,28 @@ function cmpShowMenu(x, y, items, touch, from = document.activeElement) {
 
 /** The keyboard on a column header drawn no more (the columns cut down to one, so no header row): it goes to the
  *  column picker's toggle of that column, from where it is put back, else to the picker's first toggle. */
+function cmpFocusFallback(mark) {
+  const fb = cmp.focusFallback;
+  cmp.focusFallback = null;
+  const content = $("content");
+  if (!content) return;
+  const lost = !document.activeElement || document.activeElement === document.body || !content.contains(document.activeElement);
+  if (!lost) return;
+  if (fb === "preset-first" || (mark && mark.part === "cmp-clear")) {
+    const first = content.querySelector(".cmp-presets button:not(:disabled)");
+    if (first) { first.focus({ preventScroll: true }); return; }
+  }
+  if (fb && fb.kind === "extra") {
+    const extras = [...content.querySelectorAll(".cmp-extra-col:not(:disabled)")];
+    const pick = extras[fb.idx] || extras[fb.idx - 1]
+      || [...content.querySelectorAll(".cmp-pick button:not(:disabled)")].pop()
+      || content.querySelector(".cmp-presets button:not(:disabled)");
+    if (pick) pick.focus({ preventScroll: true });
+  }
+}
+
 function cmpHeadGone(mark) {
+  cmpFocusFallback(mark);
   if (!mark || mark.key !== CMP_HEAD || $("content").contains(document.activeElement)) return;
   const toggles = [...$("content").querySelectorAll(".cmp-pick button")];
   const to = (cmp.head && toggles.find((b) => b.dataset.col === cmp.head.col)) || toggles[0];
@@ -2214,6 +2286,7 @@ function redrawCompare() {
   $("content").replaceChildren(...drawCompare());
   keep();
   focusAgain($("content"), mark);
+  cmpFocusFallback(mark);
 }
 
 /** The change map at the right (the window's minimap): a mark per row, folded ones too, differences

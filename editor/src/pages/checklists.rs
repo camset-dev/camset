@@ -981,7 +981,7 @@ impl App {
                             r = r.on_disabled_hover_text(tip);
                         }
                         crate::window::widgets::record_detail_custom_combo(ui, in_detail, &r);
-                        if is_sel && !in_detail {
+                        if is_sel && !in_detail && self.workspace_pane_focused(ui.ctx(), Focus::Items) {
                             paint_focus_ring(ui, &r);
                             if moved {
                                 r.scroll_to_me(None);
@@ -1068,7 +1068,7 @@ impl App {
                     resp = resp.on_disabled_hover_text(tip);
                 }
                 crate::window::widgets::record_detail_custom_widget(ui, in_detail, &resp);
-                if is_sel && !in_detail {
+                if is_sel && !in_detail && self.workspace_pane_focused(ui.ctx(), Focus::Items) {
                     paint_focus_ring(ui, &resp);
                     if moved {
                         resp.scroll_to_me(None);

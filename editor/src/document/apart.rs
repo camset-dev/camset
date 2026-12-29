@@ -441,7 +441,7 @@ impl App {
             modal_window_scope(ui, "untick", None, |ui| {
             ui.add(egui::Label::new(words).wrap());
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let camera = ui.add_enabled(blocked.is_none(), egui::Button::new(UNTICK_AS_CAMERA)).on_hover_text(camera_hover);
                 if camera.on_disabled_hover_text(blocked.unwrap_or_default()).clicked() {
                     answer = Some(Some(true));

@@ -11526,19 +11526,17 @@ mod menus_window_tests {
             assert!(!app.tabs_inline_open(&w.ctx) && !app.groups_inline_open(&w.ctx), "ArrowRight to Items closes both rails immediately at {width}");
         }
 
-        // 3. Hover-opened Menu closed via ArrowRight stays closed under stationary pointer; new PointerMoved re-enables hover.
+        // 3. Hover-opened Menu does NOT steal Focus::Items; Escape closes both rails immediately and stays closed
+        //    under a stationary pointer; a real PointerMoved re-enables hover auto-expand.
         let tabs_pt = app.nav_rail.tabs_rect.expect("tabs_rect").center();
         let _ = step(&mut w, &mut app, 1280.0, 10.0, vec![egui::Event::PointerMoved(tabs_pt)]);
         let _ = step(&mut w, &mut app, 1280.0, 10.30, vec![egui::Event::PointerMoved(tabs_pt)]);
         assert!(app.tabs_inline_open(&w.ctx) && app.groups_inline_open(&w.ctx), "hover >= 200ms opens both rails");
-        let _ = step(&mut w, &mut app, 1280.0, 10.35, vec![key_ev(egui::Key::ArrowRight)]);
+        assert_eq!(app.focus, Focus::Items, "hover must not steal keyboard focus from Items");
+        let _ = step(&mut w, &mut app, 1280.0, 10.35, vec![key_ev(egui::Key::Escape)]);
         let _ = step(&mut w, &mut app, 1280.0, 10.40, vec![]);
-        assert_eq!(app.focus, Focus::Groups);
-        assert!(!app.tabs_inline_open(&w.ctx), "ArrowRight from hover-opened Menu closes Menu immediately");
-        let _ = step(&mut w, &mut app, 1280.0, 10.45, vec![key_ev(egui::Key::ArrowRight)]);
-        let _ = step(&mut w, &mut app, 1280.0, 10.50, vec![]);
         assert_eq!(app.focus, Focus::Items);
-        assert!(!app.tabs_inline_open(&w.ctx) && !app.groups_inline_open(&w.ctx), "second ArrowRight closes both rails immediately");
+        assert!(!app.tabs_inline_open(&w.ctx) && !app.groups_inline_open(&w.ctx), "Escape closes both hover-opened rails immediately");
         // Wait 0.4 s with no movement: rails stay closed.
         let _ = step(&mut w, &mut app, 1280.0, 10.90, vec![]);
         assert!(!app.tabs_inline_open(&w.ctx) && !app.groups_inline_open(&w.ctx), "rails stay closed while pointer stays still");
@@ -11547,5 +11545,309 @@ mod menus_window_tests {
         let _ = step(&mut w, &mut app, 1280.0, 11.00, vec![egui::Event::PointerMoved(moved_pt)]);
         let _ = step(&mut w, &mut app, 1280.0, 11.30, vec![egui::Event::PointerMoved(moved_pt)]);
         assert!(app.tabs_inline_open(&w.ctx) && app.groups_inline_open(&w.ctx), "real pointer move re-enables hover auto-expand");
+    }
+
+    #[test]
+    fn top_bar_shortcuts_tooltips_and_settings_table_completeness() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.link_ui.show_connect = false;
+        app.show_settings = false;
+        app.mode = Mode::Edit;
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))),
+                events,
+                ..Default::default()
+            };
+            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+        };
+        let key_ev = |key: egui::Key, modifiers: egui::Modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        let _ = step(&mut w, &mut app, vec![]);
+        let _ = step(&mut w, &mut app, vec![]);
+
+        // Mode switches: Cmd+2 -> Compare, Cmd+1 -> Edit, Alt+2 -> Compare, Alt+1 -> Edit
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Num2, egui::Modifiers::COMMAND)]);
+        assert!(app.mode == Mode::Compare, "Cmd+2 switches to Compare");
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Num1, egui::Modifiers::COMMAND)]);
+        assert!(app.mode == Mode::Edit, "Cmd+1 switches to Edit");
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Num2, egui::Modifiers::ALT)]);
+        assert!(app.mode == Mode::Compare, "Alt+2 switches to Compare");
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Num1, egui::Modifiers::ALT)]);
+        assert!(app.mode == Mode::Edit, "Alt+1 switches to Edit");
+
+        // Camera Connect: Cmd+K toggles Connect window open and closed
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::K, egui::Modifiers::COMMAND)]);
+        assert!(app.link_ui.show_connect, "Cmd+K opens Connect window");
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(!app.link_ui.show_connect, "Escape closes Connect window");
+
+        // Exact modifier matching: Shift+Cmd+W and Alt+Cmd+W must NEVER trigger Close file (Cmd+W)
+        assert!(app.doc.is_some());
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::W, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT)]);
+        assert!(app.doc.is_some(), "Shift+Cmd+W (Write) must not close file");
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::W, egui::Modifiers::COMMAND | egui::Modifiers::ALT)]);
+        assert!(app.doc.is_some(), "Alt+Cmd+W (Write alias) must not close file");
+
+        // F10 enters and exits Top Bar Row 1
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::F10, egui::Modifiers::NONE)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(app.top_bar_focus.map(|t| t.row), Some(TopBarRow::Row1), "F10 enters TopBar Row1");
+
+        // Cmd+F works even while top_bar_focus is active and stays on SEARCH_ID
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::F, egui::Modifiers::COMMAND)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(w.ctx.memory(|m| m.focused()), Some(egui::Id::new(SEARCH_ID)), "Cmd+F keeps focus on SEARCH_ID");
+        assert_eq!(app.top_bar_focus.map(|t| t.row), Some(TopBarRow::Row2), "Cmd+F anchors top_bar_focus on Row2");
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert!(app.top_bar_focus.is_none(), "Escape from empty SEARCH_ID exits top_bar_focus");
+
+        // Dropdown menu mnemonics open File/View triggers (OS-aware)
+        let is_mac = is_mac_os(&w.ctx);
+        let mnem_mods = menu_mnemonic_shortcut(is_mac, egui::Key::F).modifiers;
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::F, mnem_mods)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert!(app.any_popup_or_menu_open(&w.ctx), "File menu mnemonic opens dropdown");
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        let _ = step(&mut w, &mut app, vec![]);
+
+        // Settings > Keyboard shortcuts table lists all new Top Row 1 shortcuts
+        app.show_settings = true;
+        app.settings_tab = SettingsTab::Appearance;
+        let out_top = step(&mut w, &mut app, vec![]);
+        let out_settled = step(&mut w, &mut app, vec![]);
+        let _ = step(
+            &mut w,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(egui::pos2(720.0, 450.0)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -900.0),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        let out_scrolled = step(&mut w, &mut app, vec![]);
+        let _ = step(
+            &mut w,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(egui::pos2(720.0, 450.0)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -900.0),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        let out_scrolled2 = step(&mut w, &mut app, vec![]);
+        let mut texts = Vec::new();
+        fn gather_text(s: &egui::Shape, out: &mut Vec<String>) {
+            match s {
+                egui::Shape::Text(t) => out.push(t.galley.job.text.clone()),
+                egui::Shape::Vec(v) => v.iter().for_each(|c| gather_text(c, out)),
+                _ => {}
+            }
+        }
+        for out in [&out_top, &out_settled, &out_scrolled, &out_scrolled2] {
+            for cs in &out.shapes {
+                gather_text(&cs.shape, &mut texts);
+            }
+        }
+        let joined = texts.join("\n");
+        for expected in [
+            format_shortcut(&w.ctx, &KEY_MODE_EDIT),
+            format_shortcut(&w.ctx, &KEY_MODE_COMPARE),
+            format_shortcut(&w.ctx, &KEY_CAMERA),
+            format_shortcut(&w.ctx, &KEY_READ),
+            format_shortcut(&w.ctx, &KEY_WRITE),
+            "F10".to_string(),
+            "F6".to_string(),
+        ] {
+            assert!(joined.contains(&expected), "Settings > Keyboard shortcuts missing '{expected}'");
+        }
+    }
+
+    #[test]
+    fn universal_space_focus_stability_and_mouse_escape_invariants() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.prefs.tabs_rail_mode = Some(RailMode::AutoExpand);
+        app.prefs.groups_rail_mode = Some(RailMode::AutoExpand);
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 860.0))),
+                events,
+                ..Default::default()
+            };
+            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+        };
+        let key_ev = |key: egui::Key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = step(&mut w, &mut app, vec![]);
+        let _ = step(&mut w, &mut app, vec![]);
+
+        // 1. Space on Compare in TopBar Row1 keeps top_bar_focus anchored on Compare (never ejects user!)
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::F6)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::ArrowRight)]); // Edit -> Compare
+        let _ = step(&mut w, &mut app, vec![]);
+        let cmp_id = app.top_bar_focus.and_then(|tb| tb.active_id).expect("Compare button id");
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Space)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert!(app.mode == Mode::Compare, "Space activates Compare");
+        assert!(app.top_bar_focus.is_some(), "Space on Compare must NOT eject top_bar_focus");
+        assert_eq!(app.top_bar_focus.and_then(|tb| tb.active_id), Some(cmp_id), "focus stays on Compare id");
+
+        // Space back to Edit stays anchored on Edit id
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::ArrowLeft)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        let edit_id = app.top_bar_focus.and_then(|tb| tb.active_id).expect("Edit button id");
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Space)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert!(app.mode == Mode::Edit, "Space activates Edit");
+        assert!(app.top_bar_focus.is_some(), "Space on Edit must NOT eject top_bar_focus");
+        assert_eq!(app.top_bar_focus.and_then(|tb| tb.active_id), Some(edit_id), "focus stays on Edit id");
+
+        // 2. Compare cmp_bar_focus Clear clamps immediately and stays in-bounds with valid id
+        app.mode = Mode::Compare;
+        app.cols = vec![Col::a(0), Col::a(1)];
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Escape)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        let pr = app.cmp_mem.cmp_presets_row_idx.get();
+        let row_len = app.cmp_mem.cmp_bar_rows.borrow().get(pr).map_or(0, Vec::len);
+        assert!(row_len >= 2);
+        app.focus = Focus::Items;
+        app.cmp_mem.cmp_bar_focus = Some((pr, row_len - 1));
+        app.cmp_mem.cmp_bar_focus_id = app.cmp_mem.cmp_bar_rows.borrow()[pr].last().copied();
+        let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Space)]); // activates Clear
+        let _ = step(&mut w, &mut app, vec![]);
+        assert!(app.cols.is_empty(), "Clear empties Compare columns");
+        if let Some((r, c)) = app.cmp_mem.cmp_bar_focus {
+            let rows = app.cmp_mem.cmp_bar_rows.borrow();
+            assert!(r < rows.len() && c < rows[r].len(), "cmp_bar_focus must stay in bounds after Clear: ({r},{c})");
+            assert!(app.cmp_mem.cmp_bar_focus_id.is_some(), "cmp_bar_focus_id stays valid after Clear");
+        }
+
+        // 3. Settings tab bar traverses all 6 tabs without stalling at index 4
+        app.show_settings = true;
+        app.settings_tab = SettingsTab::Appearance;
+        let _ = step(&mut w, &mut app, vec![]);
+        let mut seen_tabs = vec![app.settings_tab];
+        for _ in 0..SettingsTab::ALL.len() {
+            let focused_tab = SettingsTab::ALL.iter().position(|t| *t == app.settings_tab).unwrap_or(0);
+            assert!(focused_tab < SettingsTab::ALL.len());
+            app.settings_tab = SettingsTab::ALL[(focused_tab + 1) % SettingsTab::ALL.len()];
+            seen_tabs.push(app.settings_tab);
+            let _ = step(&mut w, &mut app, vec![]);
+        }
+        for t in SettingsTab::ALL {
+            assert!(seen_tabs.contains(&t), "Settings tab {t:?} must be reachable");
+        }
+        app.show_settings = false;
+
+        // 4. Memories ArrowDown/ArrowUp in Focus::Items must NOT switch view away from View::Memories
+        app.mode = Mode::Edit;
+        if app.has_memories() {
+            app.view = View::Memories;
+            app.focus = Focus::Items;
+            let _ = step(&mut w, &mut app, vec![]);
+            let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::ArrowDown)]);
+            let _ = step(&mut w, &mut app, vec![]);
+            assert_eq!(app.view, View::Memories, "ArrowDown in Memories Focus::Items must stay in View::Memories");
+        }
+    }
+
+    #[test]
+    fn multi_viewport_unclipped_focus_rings_and_stationary_pointer_invariants() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.prefs.tabs_rail_mode = Some(RailMode::AutoExpand);
+        app.prefs.groups_rail_mode = Some(RailMode::AutoExpand);
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App, width: f32, height: f32, t: f64, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
+                time: Some(t),
+                events,
+                ..Default::default()
+            };
+            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+        };
+        let key_ev = |key: egui::Key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        fn check_focus_rings(s: &egui::Shape, clip: egui::Rect, col: Color32, count: &mut usize) {
+            match s {
+                egui::Shape::Rect(r) if r.stroke.color == col && (r.stroke.width - 1.5).abs() < 0.15 => {
+                    *count += 1;
+                    assert!(
+                        r.rect.min.x >= clip.min.x - 1.0
+                            && r.rect.min.y >= clip.min.y - 1.0
+                            && r.rect.max.x <= clip.max.x + 1.0
+                            && r.rect.max.y <= clip.max.y + 1.0,
+                        "focus ring {:?} clipped by {:?}",
+                        r.rect,
+                        clip
+                    );
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|c| check_focus_rings(c, clip, col, count)),
+                _ => {}
+            }
+        }
+        for (vi, (vw, vh)) in [(1024.0_f32, 720.0_f32), (1280.0, 860.0), (1440.0, 900.0)].into_iter().enumerate() {
+            let t0 = 1.0 + vi as f64 * 4.0;
+            // Park pointer over left rail area BEFORE startup/F6 and ensure stationary pointer never steals focus.
+            app.mode = Mode::Edit;
+            app.view = View::Main;
+            app.focus = Focus::Items;
+            app.top_bar_focus = None;
+            let _ = step(&mut w, &mut app, vw, vh, t0, vec![egui::Event::PointerMoved(egui::pos2(70.0, 220.0))]);
+            let _ = step(&mut w, &mut app, vw, vh, t0 + 0.05, vec![key_ev(egui::Key::F6)]);
+            let out_tb = step(&mut w, &mut app, vw, vh, t0 + 0.50, vec![]);
+            assert!(app.top_bar_focus.is_some(), "stationary pointer must not steal top_bar_focus at {vw}x{vh}");
+            let focus_col = tone::focus(&w.ctx.style().visuals);
+            let mut n = 0usize;
+            for cs in &out_tb.shapes {
+                check_focus_rings(&cs.shape, cs.clip_rect, focus_col, &mut n);
+            }
+            assert!(n >= 1, "expected visible unclipped TopBar focus ring at {vw}x{vh}");
+
+            // Exit TopBar to Compare matrix and verify focus rings stay inside clip_rect
+            app.top_bar_focus = None;
+            app.mode = Mode::Compare;
+            app.cols = vec![Col::a(0), Col::a(1)];
+            app.focus = Focus::Items;
+            let out_cmp = step(&mut w, &mut app, vw, vh, t0 + 0.80, vec![key_ev(egui::Key::ArrowDown)]);
+            let mut nc = 0usize;
+            for cs in &out_cmp.shapes {
+                check_focus_rings(&cs.shape, cs.clip_rect, focus_col, &mut nc);
+            }
+        }
     }
 }

@@ -544,7 +544,10 @@ impl App {
     /// Cancel. Before closing while the camera is being written, also that closing skips the check that it took
     /// the file.
     pub(crate) fn unsaved_window(&mut self, ctx: &egui::Context) {
-        let Some(then) = &self.unsaved_ask else { return };
+        let Some(then) = &self.unsaved_ask else {
+            clear_modal_open_marker(ctx, "unsaved");
+            return;
+        };
         let quit = matches!(then, Replace::Quit);
         let closes_all = then.closes_all();
         let ftp_only = then.affects_ftp() && !closes_all;
@@ -601,7 +604,7 @@ impl App {
         let quick_a = self.can_quick_save_for(Src::A);
         let quick_b = self.can_quick_save_for(Src::B);
         egui::Window::new(if quit { "Close the editor?" } else { "Unsaved edits" })
-            .collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            .collapsible(false).resizable(false).default_width(480.0).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
                 modal_window_scope(ui, "unsaved", None, |ui| {
                 if writing {
                     ui.label(RichText::new("The camera is being written. Closing now skips the check that it took the file.").color(tone::caution(ui.visuals())));

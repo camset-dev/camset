@@ -569,7 +569,10 @@ impl App {
     }
 
     pub(crate) fn pending_window(&mut self, ctx: &egui::Context) {
-        if self.pending.is_none() { return; }
+        if self.pending.is_none() {
+            clear_modal_open_marker(ctx, "write_review");
+            return;
+        }
         let src = self.review_src;
         match self.with_active_src(src, |app| app.pending_window_inner(ctx)) {
             Some(PendingAction::Send(before_path)) => {
@@ -1026,7 +1029,7 @@ impl App {
                 });
             }
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let fixes: Vec<(usize, Vec<Action>)> = issues.iter().enumerate().filter_map(|(i, is)| self.issue_fix(is).map(|(_, a)| (i, a))).collect();
                 if !fixes.is_empty() && ui.button("Revert all flagged").clicked() {
                     let done: Vec<usize> = fixes.iter().map(|(i, _)| *i).collect();

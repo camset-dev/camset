@@ -50,9 +50,11 @@ body.density-compact .item, body.density-compact .sel { padding-top: 2px; paddin
 .pv-scope button[aria-pressed="true"] { background: var(--sel-muted); color: var(--strong); border-color: var(--rule); box-shadow: inset 0 -2px 0 var(--focus); }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-header.top button:focus, header.top select:focus, header.top .button:focus,
-header.top button[aria-pressed="true"]:focus, header.top .button[aria-pressed="true"]:focus { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); box-shadow: none; outline: 2px solid var(--focus); outline-offset: 1px; }
-header.top input:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+header.top button:focus-visible, header.top select:focus-visible, header.top .button:focus-visible,
+header.top button[aria-pressed="true"]:focus-visible, header.top .button[aria-pressed="true"]:focus-visible { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); box-shadow: none; outline: 2px solid var(--focus); outline-offset: 1px; }
+header.top .pv-help-tabs button:focus-visible { background: transparent; color: var(--ink); border-color: transparent; box-shadow: none; outline: 2px solid var(--focus); outline-offset: 1px; }
+header.top .pv-help-tabs button[aria-selected="true"]:focus-visible { color: var(--strong); border-bottom-color: var(--accent, #0a84ff); }
+header.top input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 /* the editor's top bar */
 header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 5px 10px; border-bottom: 1px solid var(--rule); }
@@ -93,6 +95,16 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 .col { overflow: auto; min-width: 0; padding: 10px 10px 40px; border-right: 1px solid var(--rule); }
 .cols .col { border-right: 0; border-top: 2px solid transparent; }
 .cols .col.pane-focused { border-top-color: var(--focus); }
+body:has(header.top :focus-visible) .cols .col.pane-focused { border-top-color: transparent; }
+body:not(.tabs-compact):has(header.top :focus-visible) .cols #menu.pane-focused .sel[aria-current="true"],
+body.tabs-flyout-open:has(header.top :focus-visible) .cols #menu.pane-focused .sel[aria-current="true"],
+body:not(.groups-compact):has(header.top :focus-visible) .cols #groups.pane-focused .sel[aria-current="true"],
+body.groups-flyout-open:has(header.top :focus-visible) .cols #groups.pane-focused .sel[aria-current="true"],
+body:has(header.top :focus-visible) .cols .col.pane-focused .item[aria-current="true"] > *,
+body:has(header.top :focus-visible) .cols .col.pane-focused .item.main-tile[aria-current="true"],
+body:has(header.top :focus-visible) .cols .col.pane-focused .opts li.on { background: var(--sel-muted); color: var(--sel-muted-ink); border-color: var(--rule); }
+body:has(header.top :focus-visible) .cols .col.pane-focused .item.off[aria-current="true"] .nm,
+body:has(header.top :focus-visible) .cols .col.pane-focused .item.off[aria-current="true"] .vl { color: var(--sel-muted-ink); }
 .cols .col:not(.pane-focused) .sel[aria-current="true"],
 .cols .col:not(.pane-focused) .item[aria-current="true"] > *,
 .cols .col:not(.pane-focused) .item.main-tile[aria-current="true"],
@@ -213,6 +225,17 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 .items { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto; }
 .items-head, #ilist.items:not(.main-tiles) { display: grid; grid-template-columns: var(--ic1, minmax(0, 1.25fr)) minmax(0, 1fr) minmax(var(--mkw, 22px), auto); }
 .item { display: contents; cursor: pointer; }
+.item:focus-visible { outline: none; }
+.item:not(.main-tile):focus-visible > * { box-shadow: inset 0 2px 0 var(--focus), inset 0 -2px 0 var(--focus); }
+.item:not(.main-tile):focus-visible > :first-child { box-shadow: inset 2px 2px 0 var(--focus), inset 0 -2px 0 var(--focus); }
+.item:not(.main-tile):focus-visible > :last-child { box-shadow: inset -2px 2px 0 var(--focus), inset 0 -2px 0 var(--focus); }
+.item.main-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@supports (grid-template-columns: subgrid) {
+  .item:not(.main-tile) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; border-radius: 2px; }
+  .item:not(.main-tile):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .item:not(.main-tile):focus-visible > * { box-shadow: none; }
+  body.density-compact .item:not(.main-tile) { padding-top: 0; padding-bottom: 0; min-height: 0; }
+}
 .item > * { padding: 3px 6px; min-height: 27px; display: flex; align-items: center; gap: 6px; }
 .item > :first-child { border-radius: 2px 0 0 2px; } .item > :last-child { border-radius: 0 2px 2px 0; }
 .item:hover > * { background: var(--hover); }
@@ -298,6 +321,7 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 .step-seg button { border: 0; border-right: 1px solid var(--rule); border-radius: 0; padding: 2px 9px; font-size: .78rem; background: var(--field); color: var(--muted); cursor: pointer; }
 .step-seg button:last-child { border-right: 0; }
 .step-seg button:hover { color: var(--ink); }
+.step-seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .step-seg button.on { background: var(--sel-muted); color: var(--strong); font-weight: 600; box-shadow: inset 0 -2px 0 var(--focus); }
 .help-dot { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--rule); color: var(--muted); font-size: .72rem; cursor: help; flex: 0 0 auto; }
 .storyboard { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: start; margin-top: 6px; }
@@ -369,6 +393,7 @@ details.readings .rd b { color: var(--ink); font-weight: 500; }
 .opts li .pf { font-size: .74rem; color: var(--muted); white-space: nowrap; }
 .opts li .pf.yes { color: var(--ok); }
 .opts li.has { cursor: pointer; } .opts li.has:hover { background: var(--hover); }
+.opts li.has:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .opts li .pics { font: .74rem var(--mono); color: var(--accent); white-space: nowrap; }
 .opts li.cur { font-weight: 500; }
 .opts li.on { background: var(--sel); color: var(--sel-ink); }
@@ -434,7 +459,7 @@ details.more > summary:hover { color: var(--strong); }
 .cell-pop .cp-txt { font-family: var(--mono); white-space: pre-wrap; word-break: break-word; user-select: text; flex: 1 1 auto; max-height: 45vh; overflow-y: auto; }
 .cell-pop button { flex: 0 0 auto; font-size: .76rem; padding: 2px 8px; min-height: 24px; cursor: pointer; background: var(--field); border: 1px solid var(--rule); border-radius: 2px; }
 
-.box { position: fixed; inset: 0; background: var(--shade); z-index: 20; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 16px; }
+.box { position: fixed; inset: 0; background: var(--shade); z-index: 80; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 16px; }
 .box.open { display: flex; }
 .box img { max-width: 100%; max-height: calc(100vh - 130px); width: auto; height: auto; object-fit: contain; border-radius: 2px; background: #000; }
 .box .cap { color: #eee; font: .85rem var(--mono); margin-top: 10px; text-align: center; max-width: 90ch; overflow-wrap: anywhere; }
@@ -1353,7 +1378,9 @@ function pvJumpToMenuNode(wantLabel) {
   state.item = target.nodeId;
   show("items");
   draw();
+  setPvPaneFocus("items");
   intoView("ilist", "center");
+  refocusItem(target.nodeId);
   return true;
 }
 const MEM_ROW_REC_KEYS = (() => {
@@ -1437,14 +1464,28 @@ function drawMenuPicker() {
   box.hidden = hide;
   if (strip) strip.hidden = hide;
   if (hide) return;
-  const mkBtn = (name) => el("button", { "aria-pressed": String(name === MENU_NOW), "data-menu": name,
-    title: SET_TITLE[name] || undefined, onclick: () => setMenu(name) }, name);
+  const ae = document.activeElement;
+  const inBox = !!(box && box.contains && box.contains(ae));
+  const inStrip = !!(strip && strip.contains && strip.contains(ae));
+  const mkBtn = (name, fromStrip) => el("button", { type: "button", "aria-pressed": String(name === MENU_NOW), "data-menu": name,
+    title: SET_TITLE[name] || undefined, onclick: () => setMenu(name, fromStrip ? "strip" : "menus") }, name);
   box.replaceChildren(el("span", { class: "mlabel", "aria-hidden": "true" }, "Camera menu"),
-    el("div", { class: "modes mbtns" }, ...MENU_NAMES.map(mkBtn)));
-  if (strip) strip.replaceChildren(...MENU_NAMES.map(mkBtn));
+    el("div", { class: "modes mbtns" }, ...MENU_NAMES.map((n) => mkBtn(n, false))));
+  if (strip) strip.replaceChildren(...MENU_NAMES.map((n) => mkBtn(n, true)));
+  if (inBox && !box.hidden) {
+    const fresh = box.querySelector('button[aria-pressed="true"]') || box.querySelector("button");
+    if (fresh && fresh.focus) fresh.focus({ preventScroll: true });
+  } else if (inStrip && !strip.hidden) {
+    const fresh = strip.querySelector('button[aria-pressed="true"]') || strip.querySelector("button");
+    if (fresh && fresh.focus) fresh.focus({ preventScroll: true });
+  }
 }
-function setMenu(name) {
+function setMenu(name, focusZone = null) {
   if (!SETS[name] || name === MENU_NOW) return;
+  const box = $("menus"), { strip } = tabstripParts();
+  const ae = document.activeElement;
+  const zone = focusZone || (box && box.contains && box.contains(ae) ? "menus"
+    : strip && strip.contains && strip.contains(ae) ? "strip" : null);
   MENU_NOW = name;
   DATA.menu = tabsNow();
   state.group = state.item = null;          // another menu's groups and rows are others
@@ -1452,6 +1493,13 @@ function setMenu(name) {
   menuTitle();                              // the Menu column names the menu shown
   updateHiddenBtn();
   draw();
+  if (zone === "menus" && box && !box.hidden) {
+    const fresh = box.querySelector('button[aria-pressed="true"]') || box.querySelector("button");
+    if (fresh && fresh.focus) fresh.focus({ preventScroll: true });
+  } else if (zone === "strip" && strip && !strip.hidden) {
+    const fresh = strip.querySelector('button[aria-pressed="true"]') || strip.querySelector("button");
+    if (fresh && fresh.focus) fresh.focus({ preventScroll: true });
+  }
 }
 function setShowHidden(on, chosen = false) {
   showHidden = !!on;
@@ -1787,9 +1835,31 @@ function rowsOf(rs) {
 
 function chips() {
   if (state.filter === "differs" && !comparing()) state.filter = "all";
+  const host = $("chips");
+  const keepFocus = !!(host && host.contains && host.contains(document.activeElement));
   const shown = ([id]) => (id !== "differs" || comparing()) && (id !== "pics" || DATA.pictures !== 0);
-  $("chips").replaceChildren(...FILTERS.filter(shown).map(([id, lab]) => el("button", { "aria-pressed": String(state.filter === id),
-    onclick: () => { state.filter = id; chips(); draw(); } }, lab)));
+  host.replaceChildren(...FILTERS.filter(shown).map(([id, lab]) => el("button", { type: "button", "data-chip": id, "aria-pressed": String(state.filter === id),
+    onclick: () => {
+      const hadFocus = !!(host && host.contains && host.contains(document.activeElement));
+      state.filter = id;
+      chips();
+      draw();
+      if (hadFocus) {
+        const fresh = host.querySelector(`[data-chip="${id}"]`) || host.querySelector('button[aria-pressed="true"]');
+        if (fresh && fresh.focus) fresh.focus({ preventScroll: true });
+      }
+    } }, lab)));
+  if (keepFocus) {
+    const fresh = host.querySelector(`[data-chip="${state.filter}"]`) || host.querySelector('button[aria-pressed="true"]') || host.querySelector("button");
+    if (fresh && fresh.focus) fresh.focus({ preventScroll: true });
+  }
+}
+function clearFilterAndFocus() {
+  state.filter = "all";
+  chips();
+  draw();
+  const target = $("ilist")?.querySelector(".item") || $("chips")?.querySelector('button[aria-pressed="true"]');
+  if (target && target.focus) target.focus({ preventScroll: true });
 }
 
 // the head of the section of a screen's rows no pane of its rail claims, as the build labels it (menu_rows.ALSO_KEPT,
@@ -1985,6 +2055,8 @@ let pvHoverExpandGroups = false;
 let pvTabsHoverIn = 0, pvTabsHoverOut = 0;
 let pvGroupsHoverIn = 0, pvGroupsHoverOut = 0;
 let pvLastInputKbd = false;
+let pvHoverSuppressedUntilMove = true;
+let pvLastPointerX = null, pvLastPointerY = null;
 let pvSuppressRailAutoExpand = false;
 let pvLastWorkspaceFocus = null;
 const pvIsVisible = (node) => {
@@ -2018,6 +2090,10 @@ const pvReturnToWorkspace = () => {
     return;
   }
   if ($("cols") && !$("cols").hidden) {
+    if (pvPaneFocus === "detail") {
+      pvFocusDetail();
+      return;
+    }
     const pane = $(pvPaneFocus) || $("items");
     const target = (pane && (
       pane.querySelector('button.sel[aria-current="true"]')
@@ -2272,16 +2348,35 @@ function pvShowRailPill(btn, text) {
   pill.style.top = `${Math.round(br.top + br.height / 2 - pill.offsetHeight / 2)}px`;
 }
 
-function pvRailClearKbd() {
+function pvSuppressHover() {
+  pvHoverSuppressedUntilMove = true;
   clearTimeout(pvTabsHoverIn); clearTimeout(pvTabsHoverOut);
   clearTimeout(pvGroupsHoverIn); clearTimeout(pvGroupsHoverOut);
+  pvHoverExpandTabs = false;
+  pvHoverExpandGroups = false;
+}
+
+function pvRailClearKbd() {
+  pvSuppressHover();
   pvHideRailPill();
-  if (pvKbdExpandTabs || pvKbdExpandGroups || pvHoverExpandTabs || pvHoverExpandGroups) {
-    pvKbdExpandTabs = false;
-    pvKbdExpandGroups = false;
-    pvHoverExpandTabs = false;
-    pvHoverExpandGroups = false;
+  const hadKbd = pvKbdExpandTabs || pvKbdExpandGroups;
+  pvKbdExpandTabs = false;
+  pvKbdExpandGroups = false;
+  if (hadKbd || document.body.classList.contains("tabs-flyout-open") || document.body.classList.contains("groups-flyout-open")) {
     pvRailApply();
+  }
+}
+
+function pvEnsureRailBtnFocus(container, colBtn, pinBtn, listSel) {
+  if (!container || !container.contains || !container.contains(document.activeElement)) return;
+  const ae = document.activeElement;
+  if (ae && !ae.hidden && pvIsVisible(ae)) return;
+  const target = (colBtn && !colBtn.hidden ? colBtn : null)
+    || (pinBtn && !pinBtn.hidden ? pinBtn : null)
+    || container.querySelector(listSel);
+  if (target && target.focus) {
+    pvSuppressRailAutoExpand = true;
+    try { target.focus({ preventScroll: true }); } finally { pvSuppressRailAutoExpand = false; }
   }
 }
 
@@ -2292,6 +2387,7 @@ function pvSetTabsMode(mode) {
   pvKbdExpandTabs = false; pvHoverExpandTabs = false;
   pvHideRailPill();
   pvRailApply();
+  pvEnsureRailBtnFocus($("menu"), $("rail-collapse"), $("rail-pin"), 'button.sel[aria-current="true"]');
   if (typeof fit === "function") fit();
 }
 
@@ -2302,6 +2398,7 @@ function pvSetGroupsMode(mode) {
   pvKbdExpandGroups = false; pvHoverExpandGroups = false;
   pvHideRailPill();
   pvRailApply();
+  pvEnsureRailBtnFocus($("groups"), $("grp-rail-collapse"), $("grp-rail-pin"), 'button.sel[aria-current="true"]');
   if (typeof fit === "function") fit();
 }
 
@@ -2340,8 +2437,17 @@ function pvRailApply() {
     }
   };
   const pvMod = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "") ? "⌘" : "Ctrl+";
-  syncHdr("Tabs", tMode, tabsFlyout, $("rail-collapse"), $("rail-pin"), `${pvMod}\\`);
+  const tabsSc = `${pvMod}\\`;
+  syncHdr("Tabs", tMode, tabsFlyout, $("rail-collapse"), $("rail-pin"), tabsSc);
   syncHdr("Groups", gMode, groupsFlyout, $("grp-rail-collapse"), $("grp-rail-pin"), `${pvMod === "⌘" ? "⇧⌘" : "Ctrl+Shift+"}\\`);
+  const stripPin = $("strip-rail-pin");
+  if (stripPin) {
+    const open = tMode === "open";
+    stripPin.dataset.state = open ? "open" : "closed";
+    const lbl = open ? "Collapse Tabs to Sony-style icon rail" : "Expand Tabs column";
+    stripPin.setAttribute("aria-label", lbl);
+    stripPin.title = `${lbl} (${tabsSc})`;
+  }
 }
 
 function pvToggleTabsRail() {
@@ -2357,6 +2463,21 @@ function initPvRail() {
   if (!menuEl || !grpEl || menuEl.dataset.railInit) return;
   menuEl.dataset.railInit = "1";
   document.addEventListener("pointerdown", () => { pvLastInputKbd = false; }, true);
+  document.addEventListener("pointermove", (e) => {
+    const x = typeof e.clientX === "number" ? e.clientX : null;
+    const y = typeof e.clientY === "number" ? e.clientY : null;
+    if (x === null || y === null) return;
+    if (pvLastPointerX === null || pvLastPointerY === null) {
+      pvLastPointerX = x;
+      pvLastPointerY = y;
+      return;
+    }
+    if (Math.hypot(x - pvLastPointerX, y - pvLastPointerY) > 1) {
+      pvLastPointerX = x;
+      pvLastPointerY = y;
+      pvHoverSuppressedUntilMove = false;
+    }
+  }, { capture: true, passive: true });
   document.addEventListener("keydown", () => { pvLastInputKbd = true; }, true);
   document.addEventListener("focusin", (e) => {
     if (e.target && e.target.closest && e.target.closest("#cols, #lay")) pvLastWorkspaceFocus = e.target;
@@ -2389,8 +2510,10 @@ function initPvRail() {
   if (stripPin) stripPin.addEventListener("click", (e) => { e.stopPropagation(); pvToggleTabsRail(); });
   let ctxCleanup = null;
   let ctxAnchor = null;
+  let ctxIsTabs = true;
   const closeRailCtx = (restoreFocus = false) => {
     const anchor = ctxAnchor;
+    const isTabsAnchor = ctxIsTabs;
     ctxAnchor = null;
     if (ctxCleanup) {
       const fn = ctxCleanup;
@@ -2399,14 +2522,21 @@ function initPvRail() {
     }
     const m = document.querySelector("#pv-rail-ctx");
     if (m) m.remove();
-    if (restoreFocus && anchor && anchor.isConnected !== false && !anchor.hidden && anchor.focus) {
-      pvSuppressRailAutoExpand = true;
-      try { anchor.focus({ preventScroll: true }); } finally { pvSuppressRailAutoExpand = false; }
+    if (restoreFocus) {
+      const fallback = isTabsAnchor
+        ? (!($("rail-collapse")?.hidden) ? $("rail-collapse") : $("rail-pin"))
+        : (!($("grp-rail-collapse")?.hidden) ? $("grp-rail-collapse") : $("grp-rail-pin"));
+      const target = (anchor && anchor.isConnected !== false && !anchor.hidden) ? anchor : fallback;
+      if (target && target.isConnected !== false && !target.hidden && target.focus) {
+        pvSuppressRailAutoExpand = true;
+        try { target.focus({ preventScroll: true }); } finally { pvSuppressRailAutoExpand = false; }
+      }
     }
   };
   const openRailCtx = (anchor, isTabs) => {
     closeRailCtx(false);
     ctxAnchor = anchor;
+    ctxIsTabs = isTabs;
     const cur = isTabs ? pvTabsEffectiveMode() : pvGroupsEffectiveMode();
     const apply = (mode) => {
       closeRailCtx(false);
@@ -2500,46 +2630,24 @@ function initPvRail() {
       openRailCtx(btn, isTabs);
     });
   }
-  let pvHoverPrevFocus = null;
-  let pvHoverFocusedEl = null;
-  const pvFocusHoverRail = (container) => {
-    const prev = document.activeElement;
-    if (prev && prev.closest && (prev.closest("#top") || prev.tagName === "INPUT" || prev.tagName === "SELECT" || prev.tagName === "TEXTAREA")) return;
-    if (prev && !menuEl.contains(prev) && !grpEl.contains(prev)) pvHoverPrevFocus = prev;
-    const target = container.querySelector('button.sel[aria-current="true"]') || container.querySelector("button.sel");
-    if (target && target.focus) {
-      pvHoverFocusedEl = target;
-      pvSuppressRailAutoExpand = true;
-      try { target.focus({ preventScroll: true }); } finally { pvSuppressRailAutoExpand = false; }
-    }
-  };
-  const pvRestoreHoverFocus = () => {
-    if (pvHoverFocusedEl && document.activeElement === pvHoverFocusedEl && pvHoverPrevFocus && pvHoverPrevFocus.isConnected !== false && pvHoverPrevFocus.focus) {
-      pvSuppressRailAutoExpand = true;
-      try { pvHoverPrevFocus.focus({ preventScroll: true }); } finally { pvSuppressRailAutoExpand = false; }
-    }
-    pvHoverPrevFocus = null;
-    pvHoverFocusedEl = null;
-  };
   const pvCloseHoverTabs = () => {
     pvHoverExpandTabs = false;
     pvRailApply();
-    if (!pvHoverExpandGroups) pvRestoreHoverFocus();
   };
   const pvCloseHoverGroups = () => {
     pvHoverExpandGroups = false;
     pvRailApply();
-    if (!pvHoverExpandTabs) pvRestoreHoverFocus();
   };
   menuEl.addEventListener("mouseenter", () => {
+    if (pvHoverSuppressedUntilMove) return;
     clearTimeout(pvTabsHoverOut);
     clearTimeout(pvGroupsHoverOut);
     if (pvTabsEffectiveMode() !== "auto" || pvHoverExpandTabs) return;
     clearTimeout(pvTabsHoverIn);
     pvTabsHoverIn = setTimeout(() => {
+      if (pvHoverSuppressedUntilMove || pvTabsEffectiveMode() !== "auto") return;
       pvHoverExpandTabs = true;
       pvRailApply();
-      pvFocusHoverRail($("tabs"));
     }, 200);
   });
   menuEl.addEventListener("mouseleave", () => {
@@ -2549,14 +2657,15 @@ function initPvRail() {
     pvTabsHoverOut = setTimeout(pvCloseHoverTabs, 250);
   });
   grpEl.addEventListener("mouseenter", () => {
+    if (pvHoverSuppressedUntilMove) return;
     clearTimeout(pvGroupsHoverOut);
     clearTimeout(pvTabsHoverOut);
     if (pvGroupsEffectiveMode() !== "auto" || pvHoverExpandGroups) return;
     clearTimeout(pvGroupsHoverIn);
     pvGroupsHoverIn = setTimeout(() => {
+      if (pvHoverSuppressedUntilMove || pvGroupsEffectiveMode() !== "auto") return;
       pvHoverExpandGroups = true;
       pvRailApply();
-      pvFocusHoverRail($("glist"));
     }, 200);
   });
   grpEl.addEventListener("mouseleave", () => {
@@ -2572,7 +2681,6 @@ function initPvRail() {
   });
   menuEl.addEventListener("focusin", (e) => {
     setPvPaneFocus("menu");
-    if (!pvSuppressRailAutoExpand) pvHoverFocusedEl = null;
     if (!pvSuppressRailAutoExpand && pvLastInputKbd && pvTabsEffectiveMode() === "auto") {
       pvKbdExpandTabs = true;
       pvKbdExpandGroups = false;
@@ -2592,7 +2700,6 @@ function initPvRail() {
   });
   grpEl.addEventListener("focusin", (e) => {
     setPvPaneFocus("groups");
-    if (!pvSuppressRailAutoExpand) pvHoverFocusedEl = null;
     if (!pvSuppressRailAutoExpand && pvLastInputKbd && pvGroupsEffectiveMode() === "auto") {
       pvKbdExpandGroups = true;
       pvKbdExpandTabs = false;
@@ -2644,6 +2751,7 @@ function initPvRail() {
     if (e.target && e.target.closest && e.target.closest("input, select, textarea")) return;
     if (e.key === "ArrowLeft" || e.key === "Escape") {
       e.preventDefault();
+      pvSuppressHover();
       show("items");
       setPvPaneFocus("items");
       if (state.item) refocusItem(state.item);
@@ -2730,6 +2838,7 @@ function initPvRail() {
       stepNavList($("tabs"), e.key === "ArrowDown" ? 1 : -1);
     } else if (e.key === "ArrowRight") {
       e.preventDefault();
+      pvSuppressHover();
       pvKbdExpandTabs = false;
       if (document.body.classList.contains("no-groups")) {
         pvKbdExpandGroups = false;
@@ -2799,6 +2908,7 @@ function initPvRail() {
     else if (e.key === "ArrowLeft") {
       e.preventDefault();
       if (window.innerWidth < 760) return;
+      pvSuppressHover();
       pvKbdExpandGroups = false;
       pvKbdExpandTabs = pvTabsEffectiveMode() === "auto";
       pvRailApply();
@@ -2862,8 +2972,13 @@ function draw() {
         show("groups");
         draw();
         if (pvLastInputKbd) {
-          const fresh = $("tabs").querySelector('button.sel[aria-current="true"]');
-          if (fresh) fresh.focus({ preventScroll: true });
+          const targetTabs = window.innerWidth < 760 ? tabstripParts().tabs : $("tabs");
+          const fresh = targetTabs.querySelector('button.sel[aria-current="true"]');
+          if (fresh && pvIsVisible(fresh)) fresh.focus({ preventScroll: true });
+          else if (window.innerWidth < 760) {
+            const curG = $("glist").querySelector('button.sel[aria-current="true"]') || $("glist").querySelector("button.sel");
+            if (curG) curG.focus({ preventScroll: true });
+          }
         }
       } },
       pvRailIconNode(iconKind),
@@ -2899,12 +3014,17 @@ function draw() {
       onclick: () => {
         state.group = g.id;
         state.item = null;
-        if (pvLastInputKbd && pvGroupsBaseCompact()) { pvKbdExpandGroups = true; pvRailApply(); }
+        if (pvLastInputKbd && pvGroupsEffectiveMode() === "auto") { pvKbdExpandGroups = true; pvRailApply(); }
         show("items");
         draw();
         if (pvLastInputKbd) {
           const fresh = $("glist").querySelector('button.sel[aria-current="true"]');
-          if (fresh) fresh.focus({ preventScroll: true });
+          if (fresh && pvIsVisible(fresh)) fresh.focus({ preventScroll: true });
+          else if (window.innerWidth < 760) {
+            const firstIt = (state.item && [...$("ilist").querySelectorAll(".item")].find((b) => b.getAttribute("data-id") === state.item))
+              || $("ilist").querySelector(".item") || $("back-groups");
+            if (firstIt) firstIt.focus({ preventScroll: true });
+          }
         }
       } },
       el("span", { class: "num" }, g.num ?? (i + 1)), el("span", { class: "glab" }, g.name),
@@ -2952,15 +3072,16 @@ function draw() {
     currentLines = lines;
     if (!lines.some((x) => x.id === state.item)) state.item = (lines.find((x) => x.id) || {}).id || null;
     if ($("itabcrumb")) $("itabcrumb").replaceChildren();
-    $("ititle").replaceChildren("All settings", state.filter !== "all" ? el("button", { class: "tag-filter",
-      onclick: () => { state.filter = "all"; chips(); draw(); } }, `only ${FILTERS.find((f) => f[0] === state.filter)[1].toLowerCase()} · show all`) : "");
+    $("ititle").replaceChildren("All settings", state.filter !== "all" ? el("button", { type: "button", class: "tag-filter",
+      onclick: clearFilterAndFocus }, `only ${FILTERS.find((f) => f[0] === state.filter)[1].toLowerCase()} · show all`) : "");
     const expBtn = $("expand-all");
+    const pvExpandSc = (typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "")) ? "⇧ ⌘ ↑ / ↓" : "Ctrl+Shift+↑ / ↓";
     if (expBtn) {
       expBtn.hidden = foldIds.length === 0;
       if (!expBtn.hidden) {
         const allOpen = allToggleIds.every((id) => !state.allClosed.has(id)) && innerFoldIds.every((id) => state.open.has(id));
         expBtn.textContent = allOpen ? "Collapse all" : "Expand all";
-        expBtn.title = allOpen ? "Collapse all tabs, groups, and submenus" : "Expand all tabs, groups, and submenus";
+        expBtn.title = `${allOpen ? "Collapse all tabs, groups, and submenus" : "Expand all tabs, groups, and submenus"} (${pvExpandSc})`;
         expandHandler = () => {
           if (allOpen) {
             for (const id of allToggleIds) state.allClosed.add(id);
@@ -2987,7 +3108,7 @@ function draw() {
         title: `Open ${tab.tab} subgroups`,
         onclick: () => {
           setPvPaneFocus("groups");
-          if (pvGroupsBaseCompact()) { pvKbdExpandGroups = true; pvRailApply(); }
+          if (pvGroupsEffectiveMode() === "auto") { pvKbdExpandGroups = true; pvRailApply(); }
           const curG = $("glist").querySelector('button.sel[aria-current="true"]') || $("glist").querySelector("button.sel");
           if (curG) curG.focus({ preventScroll: true });
         },
@@ -2995,16 +3116,17 @@ function draw() {
       el("span", { class: "ititle-sep", "aria-hidden": "true" }, "›"),
     ] : []));
   }
-  $("ititle").replaceChildren(group ? group.name : "Nothing matches", state.filter !== "all" ? el("button", { class: "tag-filter",
-    onclick: () => { state.filter = "all"; chips(); draw(); } }, `only ${FILTERS.find((f) => f[0] === state.filter)[1].toLowerCase()} · show all`) : "");
+  $("ititle").replaceChildren(group ? group.name : "Nothing matches", state.filter !== "all" ? el("button", { type: "button", class: "tag-filter",
+    onclick: clearFilterAndFocus }, `only ${FILTERS.find((f) => f[0] === state.filter)[1].toLowerCase()} · show all`) : "");
   foldIds = group && !group.spec && !state.q.trim() ? groupFoldIds(group) : [];
   const expBtn = $("expand-all");
+  const pvExpandSc = (typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "")) ? "⇧ ⌘ ↑ / ↓" : "Ctrl+Shift+↑ / ↓";
   if (expBtn) {
     expBtn.hidden = foldIds.length === 0;
     if (!expBtn.hidden) {
       const allOpen = foldIds.every((id) => state.open.has(id));
       expBtn.textContent = allOpen ? "Collapse all" : "Expand all";
-      expBtn.title = allOpen ? "Collapse all submenus and sub-options in this group" : "Expand all submenus and sub-options in this group";
+      expBtn.title = `${allOpen ? "Collapse all submenus and sub-options in this group" : "Expand all submenus and sub-options in this group"} (${pvExpandSc})`;
       expandHandler = () => {
         if (allOpen) for (const id of foldIds) state.open.delete(id);
         else for (const id of foldIds) state.open.add(id);
@@ -3126,10 +3248,11 @@ function itemEl(it, cmpOn) {
         if (it.toggle) {
           e.stopPropagation();
           e.currentTarget.click();
-          refocusItem(it.id);
+          if (window.innerWidth >= 760) refocusItem(it.id);
         } else {
           if (e.key === " ") e.stopPropagation();
           e.currentTarget.click();
+          if (e.key === " " && window.innerWidth >= 760) refocusItem(it.id);
         }
       }
     },
@@ -3139,6 +3262,7 @@ function itemEl(it, cmpOn) {
         state.item = it.id; show("detail"); draw();
       } else if (!selectItemInPlace(it.id, true)) {
         state.item = it.id; show("detail"); draw();
+        if (window.innerWidth >= 760) refocusItem(it.id);
       }
     } },
     el("span", { class: "nm" }, name, ...badges.map((b) => el("span", { class: "rowbadge" }, b))),
@@ -3247,7 +3371,16 @@ function detail(it, tab, group) {
     if (idx > 0) crumbKids.push(el("span", { class: "sep" }, " > "));
     if (p.jump) {
       crumbKids.push(el("button", { class: "crumb-btn", type: "button", title: `Jump to ${p.text}`,
-        onclick: () => { state.item = p.jump; draw(); } }, p.text));
+        onclick: () => {
+          state.item = p.jump;
+          show("items");
+          draw();
+          setPvPaneFocus("items");
+          intoView("ilist");
+          const dest = [...$("ilist").querySelectorAll(".item")].find((b) => b.getAttribute("data-id") === p.jump);
+          if (dest) dest.focus({ preventScroll: false });
+          else pvFocusDetail();
+        } }, p.text));
     } else {
       crumbKids.push(el("span", {}, p.text));
     }
@@ -3267,8 +3400,8 @@ function detail(it, tab, group) {
       out.push(el("div", { class: "sec-head" }, `${rs.length} setting${rs.length === 1 ? "" : "s"} here — choose one`));
       out.push(el("ul", { class: "reclist" }, rowsOf(rs).map((row) => {
         const valTxt = fmtWithRaw(row[0], shownVal(row[0]));
-        return el("li", {}, el("button", {
-          onclick: () => { if (it.toggle) state.open.add(it.toggle); state.item = row[0].k; draw(); } },
+        return el("li", {}, el("button", { type: "button",
+          onclick: () => { if (it.toggle) state.open.add(it.toggle); state.item = row[0].k; draw(); intoView("ilist"); pvFocusDetail(); } },
           el("span", { class: "dot " + (row.every((r) => r.proved) ? "yes" : row.some((r) => r.proved) ? "part" : "") }),
           el("span", {}, row[0].n),
           el("span", { class: "rval" }, valTxt),
@@ -3287,7 +3420,7 @@ function detail(it, tab, group) {
           : kid.kids.length ? `${kid.kids.length} items ›` : "";
         const targetId = krs.length === 1 && !kid.kids.length && !kid.subs.length ? kid.id : kid.id;
         return el("li", {}, el("button", { type: "button",
-          onclick: () => { if (it.toggle) state.open.add(it.toggle); state.item = targetId; draw(); } },
+          onclick: () => { if (it.toggle) state.open.add(it.toggle); state.item = targetId; draw(); intoView("ilist"); pvFocusDetail(); } },
           el("span", { class: "dot " + dotCls }),
           el("span", {}, drawnLabel(kid)),
           valTxt ? el("span", { class: "rval" }, valTxt) : null));
@@ -3320,7 +3453,7 @@ function detail(it, tab, group) {
         const dotCls = sProved === srs.length ? "yes" : sProved ? "part" : "";
         const subId = `${node.id}:${sub.name}`;
         childItems.push(el("li", {}, el("button", { type: "button",
-          onclick: () => { if (it.toggle) state.open.add(it.toggle); state.item = subId; draw(); } },
+          onclick: () => { if (it.toggle) state.open.add(it.toggle); state.item = subId; draw(); intoView("ilist"); pvFocusDetail(); } },
           el("span", { class: "dot " + dotCls }),
           el("span", {}, sub.name),
           el("span", { class: "rval" }, `${srs.length} setting${srs.length === 1 ? "" : "s"} ›`))));
@@ -3350,8 +3483,18 @@ function detail(it, tab, group) {
     || ancestors.some((a) => a.node && MEM_ROW_NAMES.has(a.node.l))
     || Boolean(it.rec && (MEM_ROW_REC_KEYS.has(it.rec.k)
       || (Array.isArray(it.rec.rp) && it.rec.rp.some((p) => MEM_ROW_NAMES.has(p))))))) {
-    out.splice(2, 0, el("div", { class: "tools" }, el("button", {
-      onclick: () => { state.tab = memTab.tab; state.group = state.item = null; show("groups"); draw(); },
+    out.splice(2, 0, el("div", { class: "tools" }, el("button", { type: "button",
+      onclick: () => {
+        state.tab = memTab.tab; state.group = state.item = null; show("groups"); draw();
+        if (window.innerWidth < 760) {
+          const g = $("glist")?.querySelector('button.sel[aria-current="true"]') || $("glist")?.querySelector("button.sel");
+          if (g) g.focus({ preventScroll: true });
+        } else {
+          setPvPaneFocus("items");
+          const firstIt = $("ilist")?.querySelector(".item") || $("glist")?.querySelector('button.sel[aria-current="true"]');
+          if (firstIt) firstIt.focus({ preventScroll: true });
+        }
+      },
     }, `Open ${memTab.tab} →`)));
   }
   if (pvHasRecMediaIqLink()) {
@@ -3448,7 +3591,7 @@ function record(r, several, node = null, ancestors = []) {
   const all = [...r.vals, ...extra];
   const np = r.vals.filter((v) => proved.has(v[0])).length;
   const spot = spotOf(r.k), back = mmBack(r);
-  const bytes = spot ? el("button", { class: "linkish", title: "The record's bytes in the file layout view, this setting's lit",
+  const bytes = spot ? el("button", { type: "button", class: "linkish", title: "The record's bytes in the file layout view, this setting's lit",
     onclick: () => showInLayout(r.k) }, `0x${hexOff(spot.rec.off + 8 + spot.part[0])} in the file layout →`) : null;
 
   // Clickable parent-menu path preview (ancestor walk frames + this row's Pass 1 walk frames)
@@ -3496,7 +3639,11 @@ function record(r, several, node = null, ancestors = []) {
     open = value;
     if (value === "strip") {
       stageHead.replaceChildren(el("span", { class: "stage-title" }, `Comparing ${optValCount} options · ${compareStep === "option lit" ? "In menu (option lit)" : "After OK (confirmed)"}`));
-      g.replaceChildren(...optionStrip(r, (v) => choose(v, null, true), compareStep));
+      g.replaceChildren(...optionStrip(r, (v) => {
+        choose(v, null, true);
+        const target = optEls.get(v) || g.querySelector('img[tabindex="0"], button:not(:disabled)') || box.querySelector(".tools button[data-mode='one']");
+        if (target && target.focus) target.focus({ preventScroll: true });
+      }, compareStep));
       const sb = box.querySelector(".tools button[data-mode='strip']");
       if (sb) sb.classList.add("on");
       syncCompareBtns();
@@ -3948,7 +4095,11 @@ function gallery(r, value, extraAudit = null, navTrail = null) {
       const head = sorted.slice(0, 8), tail = sorted.slice(8);
       const holder = el("div", {}, head.map(renderSide));
       const moreBtn = el("button", { class: "refchip", type: "button", onclick: () => {
-        moreBtn.replaceWith(...tail.map(renderSide));
+        const nodes = tail.map(renderSide);
+        moreBtn.replaceWith(...nodes);
+        const firstFocusable = nodes.map((n) => n.querySelector('img[tabindex="0"], button:not(:disabled), summary, a[href]')).find(Boolean);
+        if (firstFocusable && firstFocusable.focus) firstFocusable.focus({ preventScroll: true });
+        else $("detail")?.focus({ preventScroll: true });
       } }, `Show ${tail.length} more entries…`);
       holder.append(moreBtn);
       body = holder;
@@ -4199,12 +4350,14 @@ function memoryDetail(it, crumb) {
     crumb,
     el("div", { class: "title" }, setName(it.sec)),
     el("div", { class: "tools" },
-      el("button", { "aria-pressed": String(CMP.show === it.sec), onclick: () => setCompare(it.sec, CMP.with) },
+      el("button", { type: "button", "data-cmp-tool": "show", "aria-pressed": String(CMP.show === it.sec),
+        onclick: () => { setCompare(it.sec, CMP.with); $("dbody")?.querySelector('button[data-cmp-tool="show"]')?.focus({ preventScroll: true }); } },
         "Show this memory across the menus"),
-      el("button", { "aria-pressed": String(CMP.show === it.sec && CMP.with === 0), onclick: () => setCompare(it.sec, 0) },
+      el("button", { type: "button", "data-cmp-tool": "live", "aria-pressed": String(CMP.show === it.sec && CMP.with === 0),
+        onclick: () => { setCompare(it.sec, 0); $("dbody")?.querySelector('button[data-cmp-tool="live"]')?.focus({ preventScroll: true }); } },
         "Compare with Live settings"),
-      base > 0 ? el("button", { "aria-pressed": String(CMP.show === it.sec && CMP.with === base),
-        onclick: () => setCompare(it.sec, base) }, `Compare with ${setName(base)}`) : null),
+      base > 0 ? el("button", { type: "button", "data-cmp-tool": "base", "aria-pressed": String(CMP.show === it.sec && CMP.with === base),
+        onclick: () => { setCompare(it.sec, base); $("dbody")?.querySelector('button[data-cmp-tool="base"]')?.focus({ preventScroll: true }); } }, `Compare with ${setName(base)}`) : null),
     it.hud.length ? el("div", { class: "meta" }, "Registered summary (as recalled on the camera):") : null,
     it.hud.length ? el("ul", { class: "reclist" }, it.hud.map((h) => el("li", {}, el("button", {
       title: "Open its row in the menu", onclick: () => openInMenu(h.keys[0]) },
@@ -4238,14 +4391,18 @@ function specialItem(it, cmpOn) {
         if (it.toggle) {
           e.stopPropagation();
           e.currentTarget.click();
-          refocusItem(it.id);
+          if (window.innerWidth >= 760) refocusItem(it.id);
         } else {
           if (e.key === " ") e.stopPropagation();
           e.currentTarget.click();
+          if (e.key === " " && window.innerWidth >= 760) refocusItem(it.id);
         }
       }
     },
-    onclick: () => { state.item = it.id; show("detail"); draw(); } },
+    onclick: () => {
+      state.item = it.id; show("detail"); draw();
+      if (window.innerWidth >= 760 && !it.toggle && document.activeElement === document.body) refocusItem(it.id);
+    } },
     el("span", { class: "nm" }, it.name), el("span", { class: "vl" }, it.value || ""), cmpOn ? el("span", { class: "cv" }, it.cv || "") : null,
     el("span", { class: "mk" }, it.pics ? `▣ ${it.pics}` : "", it.dot === null || it.dot === undefined ? "" : el("span", { class: "dot " + it.dot })));
 }
@@ -4805,7 +4962,24 @@ function mmBack(r) {
     shotOf(seq, `${DATA.my_menu.title} ${at.page} on the camera`));
 }
 
-function show(which) { $("cols").dataset.show = which; if (window.innerWidth < 760) window.scrollTo(0, 0); }
+function show(which) {
+  const cols = $("cols");
+  if (!cols) return;
+  cols.dataset.show = which;
+  if (window.innerWidth < 760) {
+    window.scrollTo(0, 0);
+    const ae = document.activeElement;
+    if (ae && ae !== document.body && cols.contains && cols.contains(ae) && !pvIsVisible(ae)) {
+      const dest = which === "groups"
+        ? ($("glist")?.querySelector('button.sel[aria-current="true"]') || $("glist")?.querySelector("button.sel"))
+        : which === "items"
+        ? ((state.item && [...$("ilist").querySelectorAll(".item")].find((b) => b.getAttribute("data-id") === state.item))
+          || $("ilist")?.querySelector(".item") || $("back-groups"))
+        : ($("detail")?.querySelector(".back") || $("detail"));
+      if (dest && dest.focus) dest.focus({ preventScroll: true });
+    }
+  }
+}
 $("back-groups").onclick = () => show("groups");
 $("back-items").onclick = () => show("items");
 
@@ -4860,24 +5034,72 @@ function pvStepItemsGroupOrWrap(dir) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if ($("box").classList.contains("open")) {
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); hide(); }
-    else if (e.key === "ArrowLeft") step(-1);
-    else if (e.key === "ArrowRight") step(1);
-    else if (e.key === "Tab") {
-      const fcs = [...$("box").querySelectorAll("button:not(:disabled), a[href]")];
-      if (fcs.length) {
-        const fi = fcs.indexOf(document.activeElement);
-        e.preventDefault();
-        const ni = fi < 0 ? (e.shiftKey ? fcs.length - 1 : 0) : (fi + (e.shiftKey ? -1 : 1) + fcs.length) % fcs.length;
-        fcs[ni].focus();
-      }
+  if (!$("box").classList.contains("open")) return;
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); hide(); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); step(-1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); step(1); }
+  else if (e.key === "Tab") {
+    const fcs = [...$("box").querySelectorAll("button:not(:disabled), a[href]")];
+    if (fcs.length) {
+      const fi = fcs.indexOf(document.activeElement);
+      e.preventDefault();
+      e.stopPropagation();
+      const ni = fi < 0 ? (e.shiftKey ? fcs.length - 1 : 0) : (fi + (e.shiftKey ? -1 : 1) + fcs.length) % fcs.length;
+      fcs[ni].focus();
     }
-    return;
   }
+}, true);
+
+document.addEventListener("keydown", (e) => {
   if (e.key === "F6" && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (document.getElementById("pv-rail-ctx") || $("box")?.classList.contains("open")) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
+    const dir = e.shiftKey ? -1 : 1;
+    if ($("lay") && !$("lay").hidden) {
+      const zones = [
+        { id: "top", el: $("top"), focus: () => pvFocusTop() },
+        { id: "ltree", el: $("ltree"), focus: () => ($("tree")?.querySelector('.row[aria-current="true"]') || $("tree")?.querySelector(".row") || $("ltree"))?.focus({ preventScroll: true }) },
+        { id: "lcenter", el: $("lcenter"), focus: () => {
+          const t = (!$("pane-hex")?.hidden && $("pane-hex")?.querySelector(".vhex"))
+            || (!$("pane-diff")?.hidden && $("pane-diff")?.querySelector(".vhex"))
+            || (!$("pane-map")?.hidden && $("pane-map")?.querySelector("select, input"))
+            || $("lcenter")?.querySelector('button[aria-pressed="true"]')
+            || $("lcenter");
+          if (t && t.focus) t.focus({ preventScroll: true });
+        } },
+        { id: "lhex", el: $("lhex"), focus: () => {
+          const t = $("lhex")?.querySelector(".items-t tr.on, .items-t tr, button:not(:disabled), summary") || $("lhex");
+          if (t && t.focus) t.focus({ preventScroll: true });
+        } },
+      ];
+      const layDetail = $("lay-detail");
+      if (layDetail && pvIsVisible(layDetail) && layDetail.childElementCount > 0) {
+        const ldBtn = layDetail.querySelector("button:not(:disabled)");
+        if (ldBtn) zones.push({ id: "lay-detail", el: layDetail, focus: () => ldBtn.focus({ preventScroll: true }) });
+      }
+      const ae = document.activeElement;
+      const cur = zones.findIndex((z) => z.el && z.el.contains && z.el.contains(ae));
+      if (cur >= 0 && zones[cur].id !== "top" && ae && ae.closest && ae.closest("#lay")) pvLastWorkspaceFocus = ae;
+      const next = cur < 0 ? (dir > 0 ? 0 : zones.length - 1) : (cur + dir + zones.length) % zones.length;
+      zones[next].focus();
+      return;
+    }
     const inTop = e.target && e.target.closest && e.target.closest("#top");
+    const tabstripEl = $("tabstrip");
+    if (tabstripEl && pvIsVisible(tabstripEl)) {
+      const mZones = [
+        { el: $("top"), focus: () => pvFocusTop() },
+        { el: tabstripEl, focus: () => (tabstripEl.querySelector('button.sel[aria-current="true"]') || tabstripEl.querySelector("button:not(:disabled)"))?.focus({ preventScroll: true }) },
+        { el: $("cols"), focus: () => pvReturnToWorkspace() },
+      ];
+      const cur = mZones.findIndex((z) => z.el && z.el.contains && z.el.contains(document.activeElement));
+      const next = cur < 0 ? (dir > 0 ? 0 : mZones.length - 1) : (cur + dir + mZones.length) % mZones.length;
+      mZones[next].focus();
+      return;
+    }
     if (inTop) pvReturnToWorkspace();
     else pvFocusTop();
     return;
@@ -4936,7 +5158,7 @@ document.addEventListener("keydown", (e) => {
     }
   }
   if ($("cols").hidden || e.altKey || e.ctrlKey || e.metaKey) return;
-  if (e.target && e.target.closest && e.target.closest("#top, #menus, input, select, textarea, .rail, #menu, #groups, #detail")) return;
+  if (e.target && e.target.closest && e.target.closest("#top, #menus, input, select, textarea, .rail, #menu, #groups, #detail, #items h2")) return;
   if (!["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter", " "].includes(e.key)) return;
   const items = [...$("ilist").querySelectorAll(".item")];
   if (!items.length) {
@@ -4991,8 +5213,9 @@ document.addEventListener("keydown", (e) => {
       else selectIdx(curIdx + 1);
     } else if (e.key === "ArrowLeft") {
       if (curIdx % cols === 0) {
+        pvSuppressHover();
         pvKbdExpandTabs = false;
-        pvKbdExpandGroups = pvGroupsBaseCompact();
+        pvKbdExpandGroups = pvGroupsEffectiveMode() === "auto";
         pvRailApply();
         setPvPaneFocus("groups");
         const curG = $("glist").querySelector('button.sel[aria-current="true"]') || $("glist").querySelector("button.sel");
@@ -5097,6 +5320,7 @@ document.addEventListener("keydown", (e) => {
       refocusItem(pid);
     } else if (document.body.classList.contains("no-groups")) {
       e.preventDefault();
+      pvSuppressHover();
       pvKbdExpandGroups = false;
       pvKbdExpandTabs = pvTabsEffectiveMode() === "auto";
       pvRailApply();
@@ -5106,8 +5330,9 @@ document.addEventListener("keydown", (e) => {
     } else {
       // At top level of Items: ArrowLeft steps into Groups and expands it inline if compact.
       e.preventDefault();
+      pvSuppressHover();
       pvKbdExpandTabs = false;
-      pvKbdExpandGroups = pvGroupsBaseCompact();
+      pvKbdExpandGroups = pvGroupsEffectiveMode() === "auto";
       pvRailApply();
       show("groups");
       setPvPaneFocus("groups");
@@ -6126,16 +6351,23 @@ function itemsPanel(a, b, items) {
       while (lo <= hi) { const m = (lo + hi) >> 1; if (p < items[m].off) hi = m - 1; else if (p >= items[m].off + items[m].size) lo = m + 1; else { pick(m, false); trs[m].scrollIntoView({ block: "nearest" }); return; } }
     } };
   const trs = items.map((it, i) => el("tr", { class: "pick" + (i === picked ? " on" : ""), tabindex: "0", title: it.tip || undefined,
-      onclick: () => pick(i, true), onkeydown: (e) => { if (e.key === "Enter") pick(i, true); } },
+      onclick: () => pick(i, true), onkeydown: (e) => {
+        if (e.target && e.target.closest && e.target.closest("button")) return;
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(i, true); }
+      } },
     el("td", {}, it.name), el("td", { class: "m" }, `0x${it.off.toString(16).padStart(6, "0")}`), el("td", { class: "m" }, it.size.toLocaleString()),
     typed ? el("td", { class: "m" }, it.type || "") : null, el("td", { class: "m", title: it.value ?? "" }, it.value ?? ""),
     el("td", { title: [it.set, it.dif].filter(Boolean).join(" ") || undefined }, it.cls !== undefined ? el("span", { class: "sw", style: `background:${CLS_COLOR[it.cls]}` }) : null, it.set || "", it.dif ? el("span", { class: "dif" }, ` ${it.dif}`) : null),
-    el("td", {}, it.sel ? el("button", { class: "linkish go", title: "Open it in the structure", onclick: (e) => {
-      e.stopPropagation(); L.sel = it.sel; L.pick = null;
-      showSetOf(it.sel);
-      if (it.sel.rec) reveal(it.sel.rec, null); else if (it.sel.kind === "section") L.open.add(`s${it.sel.sec}`);
-      drawLayout(); intoView("tree");
-    } }, "open ›") : null)));
+    el("td", {}, it.sel ? el("button", { type: "button", class: "linkish go", title: "Open it in the structure",
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); },
+      onclick: (e) => {
+        e.stopPropagation(); L.sel = it.sel; L.pick = null;
+        showSetOf(it.sel);
+        if (it.sel.rec) reveal(it.sel.rec, null); else if (it.sel.kind === "section") L.open.add(`s${it.sel.sec}`);
+        drawLayout(); intoView("tree");
+        const treeCur = $("tree")?.querySelector('.row[aria-current="true"]') || $("tree")?.querySelector(".row");
+        if (treeCur && treeCur.focus) treeCur.focus({ preventScroll: true });
+      } }, "open ›") : null)));
   const heads = [["Name", 1], ["Offset", 2], ["Size", 3], typed && ["Type", 4], ["Value", 5], ["Setting", 6], ["", null, "4.2em"]].filter((c) => c);
   return [el("div", { class: "meta" }, `${items.length.toLocaleString()} items: click one to light its bytes, or a byte for its item`),
     colTable("insp items-t", ICOLS, heads, trs)];
@@ -6248,7 +6480,7 @@ function drawHex() {
     rows.push(el("tr", { class: part && at < pb && at + r.size > pa ? "on" : undefined }, el("td", { class: "m" }, `[${i}]`), el("td", { class: "m" }, `0x${hexOff(at)}`),
       el("td", { class: "m", title: bx || undefined }, bx),
       el("td", { class: "m" + (dif ? " dif" : ""), title: vx || undefined }, vx),
-      el("td", {}, rec && rec.raw === undefined ? [rec.n, txt === null && rec.vals.length ? ` = ${label(rec, v)}` : "", " ", el("button", { class: "linkish", onclick: () => openInMenu(k) }, "open")] : el("span", { class: "key" }, "not in the schema"))));
+      el("td", {}, rec && rec.raw === undefined ? [rec.n, txt === null && rec.vals.length ? ` = ${label(rec, v)}` : "", " ", el("button", { type: "button", class: "linkish", onclick: () => openInMenu(k) }, "open")] : el("span", { class: "key" }, "not in the schema"))));
   }
   const from = part && R[sel.key] ? R[sel.key] : null;
   const fv = !from ? null : from.txt ? JSON.stringify(decodeText(f, pa, pb))
@@ -6263,7 +6495,7 @@ function drawHex() {
       pb - pa > 1 ? `0x${hexOff(pa)}–0x${hexOff(pb - 1)}, ${pb - pa} bytes` : `0x${hexOff(pa)}, 1 byte`,
       fv !== null && fv !== undefined ? ` · ${fv}${!from.txt && from.vals.some((x) => x[0] === fv) ? ` = ${label(from, fv)}` : ""}` : "", " · ",
       cantIn(sel.key, r.sec) ? [el("span", { class: "na", title: from.us.why }, `${own(WHY, from.us.kind) || from.us.kind} in this memory set`), " · "] : "",
-      el("button", { class: "linkish", onclick: () => openInMenu(sel.key) }, "← back to the menu")) : null,
+      el("button", { type: "button", class: "linkish", onclick: () => openInMenu(sel.key) }, "← back to the menu")) : null,
     hk && R[hk] && R[hk].help ? helpBlock(`${R[hk].n}: ${R[hk].help}`, R[hk].hg, R[hk].hs, "help lhelp") : null,
     colTable("insp head-t", HCOLS, [["Header", 1], ["Offset", 2], ["Bytes", 3], ["Value", null]],
       head.map(([lab, a, b, v]) => el("tr", {}, el("td", {}, lab), el("td", { class: "m" }, `0x${hexOff(r.off + a)}`), el("td", { class: "m" }, [...f.u8.slice(r.off + a, r.off + b)].map(hex2).join(" ")), el("td", { class: "m" }, v)))),
@@ -6600,6 +6832,8 @@ function showInLayout(key, push = true) {
   try { history[push ? "pushState" : "replaceState"](null, "", "#" + encodeURIComponent("layout|" + key)); } catch { /* opaque origin */ }
   setMode("layout");
   intoView("tree", "center");
+  const treeCur = $("tree")?.querySelector('.row[aria-current="true"]') || $("tree")?.querySelector(".row");
+  if (treeCur && treeCur.focus) treeCur.focus({ preventScroll: true });
   // the columns scroll on their own when side by side; stacked (under 1100 px), the page goes to the bytes
   $("hbody").querySelector(".linked")?.scrollIntoView({ block: getComputedStyle($("lay")).display === "grid" ? "nearest" : "start" });
 }
@@ -6622,6 +6856,14 @@ function openInMenu(key) {
     if (grpObj && state.item) expandAncestorsOf(grpObj, state.item);
   }
   first = true; draw();
+  if (state.item) {
+    show("items");
+    setPvPaneFocus("items");
+    refocusItem(state.item);
+  } else {
+    const firstIt = $("ilist")?.querySelector(".item") || $("tabs")?.querySelector('button.sel[aria-current="true"]');
+    if (firstIt && firstIt.focus) firstIt.focus({ preventScroll: true });
+  }
 }
 // where a record sits in the menu view: its tab, group and line
 function locate(key) { return locateIn(DATA.menu, key); }
@@ -7021,9 +7263,17 @@ pvSetFoldArrows(store.get(PV_FOLD_ARROWS_KEY) || "camera");
 pvSetScale(pvGetScale());
 if (typeof navigator !== "undefined") {
   const pvMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
-  if ($("pv-zoom-dec")) $("pv-zoom-dec").title = pvMac ? "Smaller text (⌘−)" : "Smaller text (Ctrl−)";
-  if ($("pv-zoom-inc")) $("pv-zoom-inc").title = pvMac ? "Larger text (⌘+)" : "Larger text (Ctrl+)";
-  if ($("strip-rail-pin")) $("strip-rail-pin").title = pvMac ? "Collapse Tabs to Sony-style icon rail (⌘\\)" : "Collapse Tabs to Sony-style icon rail (Ctrl+\\)";
+  if ($("pv-zoom-dec")) $("pv-zoom-dec").title = pvMac ? "Smaller text (⌘ −)" : "Smaller text (Ctrl+−)";
+  if ($("pv-zoom-inc")) $("pv-zoom-inc").title = pvMac ? "Larger text (⌘ +)" : "Larger text (Ctrl++)";
+  if ($("pv-zoom-pct")) $("pv-zoom-pct").title = pvMac ? "Reset text size to 100% (⌘ 0)" : "Reset text size to 100% (Ctrl+0)";
+  if ($("q")) $("q").title = pvMac ? "Search settings, menu groups, or option values (⌘ F)" : "Search settings, menu groups, or option values (Ctrl+F)";
+  if ($("findq")) $("findq").title = pvMac ? "Find bytes (34 03 cf 02) or a setting's name (⌘ F)" : "Find bytes (34 03 cf 02) or a setting's name (Ctrl+F)";
+  if ($("openfile")) {
+    const openBase = VIEWER
+      ? "Show your own camera settings file (CAMSET*.DAT) here. It is read in this browser and never leaves your computer."
+      : "Show another camera settings file's values here (read in the browser; nothing is sent anywhere)";
+    $("openfile").title = `${openBase} (${pvMac ? "⌘ O" : "Ctrl+O"})`;
+  }
 }
 if ($("pv-theme")) $("pv-theme").addEventListener("change", (e) => pvSetTheme(e.target.value));
 if ($("pv-fold-arrows")) $("pv-fold-arrows").addEventListener("change", (e) => pvSetFoldArrows(e.target.value));
@@ -7181,8 +7431,7 @@ if (startKey) showInLayout(startKey, false);
   document.addEventListener("contextmenu", () => { if (pop) close(true); }, true);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && pop) {
-      const bigEl = document.querySelector("#big");
-      const hasOverlay = !!(document.querySelector("#pv-rail-ctx") || (bigEl && !bigEl.hidden) || document.querySelector("dialog[open]"));
+      const hasOverlay = !!(document.querySelector("#pv-rail-ctx") || document.getElementById("box")?.classList.contains("open") || document.querySelector("dialog[open]"));
       const wasPinned = pinned;
       close(true);
       if (wasPinned && !hasOverlay) {

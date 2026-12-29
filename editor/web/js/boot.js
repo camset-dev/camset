@@ -46,6 +46,11 @@ function fitBar() {
   }
   const after = items.filter((x) => x.classList.contains("folded")).map((x) => x.id).join();
   if (!$("moremenu").hidden && after !== before) openMore(false);
+  const a = document.activeElement;
+  if (a && bar1.contains(a) && a.closest && a.closest(".folded")) {
+    const more = $("b-more");
+    if (more && !more.hidden) more.focus({ preventScroll: true });
+  }
 }
 
 /** The bar fitted once the page has settled: a resize, or a button shown, hidden or relabelled. */
@@ -366,10 +371,70 @@ function textBox(a) {
   return a.tagName === "INPUT" && !["checkbox", "radio", "range", "button", "submit", "reset", "color", "file"].includes(type.toLowerCase());
 }
 
+function openBarMenuTrigger(btnId, itemsFn) {
+  const btn = $(btnId);
+  const shown = btn && !btn.hidden && !btn.classList.contains("folded") && btn.offsetParent !== null && !(btn.closest && btn.closest("[hidden]"));
+  if (shown) {
+    openCmpTriggerMenu(btn, itemsFn());
+    return true;
+  }
+  const more = $("b-more");
+  if (more && !more.hidden && more.offsetParent !== null) {
+    openCmpTriggerMenu(more, itemsFn());
+    return true;
+  }
+  return false;
+}
+
 /** The shortcuts, unless a text field has the keyboard (save/find/open/settings still work inside text fields). */
 function shortcut(e) {
   const a = document.activeElement;
   const inText = textBox(a);
+  if (e.key === "F10" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && pageInUse() && !dialogs.length) {
+    const top = $("top");
+    if (top && a && top.contains(a)) {
+      if (a.blur) a.blur();
+      if (typeof webRestoreWorkspaceFocus === "function") webRestoreWorkspaceFocus();
+    } else if (typeof webFocusToolbarBar === "function") {
+      webFocusToolbarBar("bar1", true);
+    }
+    e.preventDefault();
+    return true;
+  }
+  if (!inText && pageInUse() && !dialogs.length && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    if (e.code === "Digit1") { const b = $("b-edit"); if (b) { b.click(); e.preventDefault(); return true; } }
+    if (e.code === "Digit2") { const b = $("b-compare"); if (b) { b.click(); e.preventDefault(); return true; } }
+  }
+  const menuMod = onMac
+    ? (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey)
+    : (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !inText);
+  if (menuMod && pageInUse() && !dialogs.length) {
+    if (e.code === "KeyF" && view.mode !== "compare" && openBarMenuTrigger("b-file", fileMenuItems)) {
+      e.preventDefault();
+      return true;
+    }
+    if (e.code === "KeyV" && openBarMenuTrigger("b-view", viewMenuItems)) {
+      e.preventDefault();
+      return true;
+    }
+    if (view.mode === "compare" && !$("bar-compare").hidden) {
+      const cmpMenus = {
+        KeyC: ["b-cmp-menu", cmpTopMenuItems],
+        KeyE: ["b-menu-base", cmpBaseMenuItems],
+        KeyA: ["b-menu-a", () => cmpSlotMenuItems("a")],
+        KeyB: ["b-menu-b", () => cmpSlotMenuItems("b")],
+      };
+      const entry = cmpMenus[e.code];
+      if (entry) {
+        const b = $(entry[0]);
+        if (b && !b.hidden && !(b.closest && b.closest("[hidden]")) && b.offsetParent !== null) {
+          openCmpTriggerMenu(b, entry[1]());
+          e.preventDefault();
+          return true;
+        }
+      }
+    }
+  }
   if (e.key === "F3" && !e.ctrlKey && !e.metaKey && !e.altKey && !inText && pageInUse() && !dialogs.length && view.mode === "edit" && typeof stepWebEdit === "function") {
     e.preventDefault();
     stepWebEdit(e.shiftKey ? -1 : 1);
@@ -388,7 +453,20 @@ function shortcut(e) {
       e.preventDefault();
       return true;
     }
+    if (!e.shiftKey && pageInUse() && !dialogs.length && e.code === "KeyR") {
+      const b = $("b-read");
+      if (b) { b.click(); e.preventDefault(); return true; }
+    }
+    if (!e.shiftKey && pageInUse() && !dialogs.length && e.code === "KeyW") {
+      const b = $("b-send");
+      if (b) { b.click(); e.preventDefault(); return true; }
+    }
     return false;
+  }
+  if (e.code === "KeyK" && !e.shiftKey && !e.altKey && pageInUse()) {
+    toggleWindow("connect", a);
+    e.preventDefault();
+    return true;
   }
   if (k === "f" && !e.shiftKey && pageInUse() && !dialogs.length) {
     const inp = view.mode === "compare" ? $("cmp-q") : $("search");
@@ -508,6 +586,7 @@ $("b-recent").addEventListener("change", () => {
   sel.value = "";
   if (i >= 0) openRecent(i);
 });
+const dialogTrigger = (btn) => (btn && !btn.hidden && !btn.classList.contains("folded") && !(btn.closest && btn.closest(".in-file-menu")) && btn.offsetParent !== null) ? btn : document.activeElement;
 $("b-samples").addEventListener("click", () => {
   if (state && (state.samples || []).length > 1) {
     if (onWelcomePage()) {
@@ -515,24 +594,24 @@ $("b-samples").addEventListener("click", () => {
       xp.welcomeSamples = !xp.welcomeSamples;
       maybeDraw();
     } else {
-      toggleWindow("samples");
+      toggleWindow("samples", dialogTrigger($("b-samples")));
     }
   } else {
     replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample");
   }
 });
 $("b-csv").addEventListener("click", () => downloadAnswer("csv", { target: view.target, q: view.q, only: view.only }, "settings.csv"));
-$("b-backups").addEventListener("click", () => toggleWindow("backups"));
+$("b-backups").addEventListener("click", () => toggleWindow("backups", dialogTrigger($("b-backups"))));
 // a button greyed out says why when pressed (`greyOut`), Write's among them
 $("b-undo").addEventListener("click", () => { if (!saysWhy($("b-undo"))) act("undo"); });
 $("b-redo").addEventListener("click", () => { if (!saysWhy($("b-redo"))) act("redo"); });
-$("b-history").addEventListener("click", () => { if (!saysWhy($("b-history"))) toggleWindow("history"); });
-$("b-camera").addEventListener("click", () => openWindow("connect"));
+$("b-history").addEventListener("click", () => { if (!saysWhy($("b-history"))) toggleWindow("history", dialogTrigger($("b-history"))); });
+$("b-camera").addEventListener("click", () => openWindow("connect", dialogTrigger($("b-camera"))));
 $("b-read").addEventListener("click", () => { if (!saysWhy($("b-read"))) replaceAct("read", {}, null, "Read from camera", reading, "Read anyway"); });
-$("b-send").addEventListener("click", () => { if (!saysWhy($("b-send"))) openSend(); });
+$("b-send").addEventListener("click", () => { if (!saysWhy($("b-send"))) openSend("a", dialogTrigger($("b-send"))); });
 $("b-more").addEventListener("click", () => { if ($("moremenu").hidden) openMore(true); else closeMore(true); });
 menuKeys($("moremenu"), closeMore);
-$("b-settings").addEventListener("click", () => toggleWindow("settings"));
+$("b-settings").addEventListener("click", () => toggleWindow("settings", dialogTrigger($("b-settings"))));
 $("b-font-dec").addEventListener("click", () => { if (!saysWhy($("b-font-dec"))) setFontScale(getFontScale() - 0.1); });
 $("b-font-inc").addEventListener("click", () => { if (!saysWhy($("b-font-inc"))) setFontScale(getFontScale() + 0.1); });
 new ResizeObserver(queueFit).observe($("top"));
@@ -627,7 +706,7 @@ $("foot-link").addEventListener("click", async (e) => {
 // keyboard use (Safari focuses no clicked button, so the focus would stay on a list reached with the keys), and a key
 // that moves within a control (an arrow on a list clicked open) starts it; Enter and the text keys do not, so a phone's
 // Go still lets go of a number box tapped into
-const NAVIGATION_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
+const NAVIGATION_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", " ", "Enter", "Tab", "F6", "F10"]);
 document.addEventListener("keydown", (e) => {
   focusOrigin.last = "key";
   if (NAVIGATION_KEYS.has(e.key)) focusOrigin.keys = true;
@@ -646,6 +725,8 @@ document.addEventListener("keydown", (e) => {
     if (!$("mymenu").hidden) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); hideMyMenu(true); return; }
     if (typeof activeMainTilePicker !== "undefined" && activeMainTilePicker) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); closeMainTilePicker(); return; }
     if (typeof activeFuncPicker !== "undefined" && activeFuncPicker) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); closeFuncPicker(true); return; }
+    if (typeof cmpMenuBox !== "undefined" && cmpMenuBox) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); cmpHideMenu(true); return; }
+    if (typeof cmp !== "undefined" && cmp.pick) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); cmpPickClose(); return; }
     const top = dialogs[dialogs.length - 1];
     if (top && top.close) {
       e.preventDefault();
@@ -660,6 +741,8 @@ document.addEventListener("keydown", (e) => {
       e.preventDefault();
       xp.welcomeSamples = false;
       maybeDraw();
+      const expBtn = document.querySelector('.welcome [data-ctl="welcome-samples"]');
+      if (expBtn) expBtn.focus({ preventScroll: true });
     } else if (view.mode === "edit" && view.page === "tab" && view.sub && !textBox(document.activeElement)) {
       e.preventDefault();
       exitSubView(view.sub.owner_key || null);
@@ -755,17 +838,28 @@ if (window.matchMedia) {
 setPageFont(pageFont());
 setPageDensity(pageDensity());
 setFontScale(getFontScale());
-$("b-open").title = onMac ? "Open a settings file the camera saved to a card (⌘O)" : "Open a settings file the camera saved to a card (Ctrl+O)";
-$("b-settings").title = onMac ? "Camera definitions, camera link program, startup and recent files (⌘,)" : "Camera definitions, camera link program, startup and recent files (Ctrl+,)";
-$("search").title = onMac ? "Search settings, menu groups, or option values (⌘F)" : "Search settings, menu groups, or option values (Ctrl+F)";
-$("cmp-q").title = onMac ? "Search settings, menu groups, or option values (⌘F)" : "Search settings, menu groups, or option values (Ctrl+F)";
-$("b-download").title = onMac ? "Save / download the open file with its edits (⌘S)" : "Save / download the open file with its edits (Ctrl+S)";
-$("b-undo").title = onMac ? "Undo the last edit (⌘Z)" : "Undo the last edit (Ctrl+Z)";
-$("b-redo").title = onMac ? "Redo (⇧⌘Z)" : "Redo (Ctrl+Shift+Z)";
-$("b-font-dec").title = onMac ? "Smaller text (⌘−)" : "Smaller text (Ctrl−)";
-$("b-font-inc").title = onMac ? "Larger text (⌘+)" : "Larger text (Ctrl+)";
-$("b-swap").title = onMac ? "Swap File A and File B in place (⌘U; keeps unsaved edits on both files)" : "Swap File A and File B in place (Ctrl+U; keeps unsaved edits on both files)";
-$("b-save-all-cmp").title = onMac ? "Save / download both edited files A and B (⌥⌘S)" : "Save / download both edited files A and B (Ctrl+Alt+S)";
+$("b-edit").title = `Edit the open file (${fmtKey("⌥ 1", "Alt+1")})`;
+$("b-compare").title = `Compare file A with file B (and a base file) side by side (${fmtKey("⌥ 2", "Alt+2")})`;
+$("b-file").title = `File menu: open, FTP, recent, samples, save/download, export CSV, backups, history, revert, close (${fmtKey("⌃ ⌥ F", "Alt+F")})`;
+$("b-view").title = `View menu: expand or collapse menus and quick display options (${fmtKey("⌃ ⌥ V", "Alt+V")})`;
+$("b-open").title = `Open a settings file the camera saved to a card (${fmtKey("⌘ O", "Ctrl+O")})`;
+$("b-download").title = `Save / download the open file with its edits (${fmtKey("⌘ S", "Ctrl+S")})`;
+$("b-undo").title = `Undo the last edit (${fmtKey("⌘ Z", "Ctrl+Z")})`;
+$("b-redo").title = `Redo (${fmtKey("⇧ ⌘ Z", "Ctrl+Shift+Z")})`;
+$("b-camera").title = `Click to open Connect to the camera (${fmtKey("⌘ K", "Ctrl+K")})`;
+$("b-read").title = `Read the camera's current settings over USB or the network (${fmtKey("⌥ ⌘ R", "Ctrl+Alt+R")})`;
+$("b-send").title = `Write this file to the camera after an acceptance check. The camera's settings are read and kept first; the camera restarts (${fmtKey("⌥ ⌘ W", "Ctrl+Alt+W")})`;
+$("b-settings").title = `Camera definitions, camera link program, startup and recent files (${fmtKey("⌘ ,", "Ctrl+,")})`;
+$("b-font-dec").title = `Smaller text (${fmtKey("⌘ −", "Ctrl+−")})`;
+$("b-font-inc").title = `Larger text (${fmtKey("⌘ +", "Ctrl++")})`;
+$("search").title = `Search settings, menu groups, or option values (${fmtKey("⌘ F", "Ctrl+F")})`;
+$("cmp-q").title = `Search settings, menu groups, or option values (${fmtKey("⌘ F", "Ctrl+F")})`;
+$("b-cmp-menu").title = `Compare actions: swap files, export CSV, backups, close all (${fmtKey("⌃ ⌥ C", "Alt+C")})`;
+$("b-menu-base").title = `Base file: read-only three-way baseline (${fmtKey("⌃ ⌥ E", "Alt+E")})`;
+$("b-menu-a").title = `File A actions: open, read from camera, download, write to camera, history, revert, close (${fmtKey("⌃ ⌥ A", "Alt+A")})`;
+$("b-menu-b").title = `File B actions: open, read from camera, download, write to camera, revert, close (${fmtKey("⌃ ⌥ B", "Alt+B")})`;
+$("b-swap").title = `Swap File A and File B in place (${fmtKey("⌘ U", "Ctrl+U")}; keeps unsaved edits on both files)`;
+$("b-save-all-cmp").title = `Save / download both edited files A and B (${fmtKey("⌥ ⌘ S", "Ctrl+Alt+S")})`;
 $("login-where").textContent = WEB_SETTINGS;
 // a link with the code after # fills it in; the code is then taken out of the address
 const fromLink = /[#&]code=([A-Za-z0-9-]+)/.exec(location.hash);

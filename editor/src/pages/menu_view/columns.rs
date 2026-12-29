@@ -427,7 +427,7 @@ impl App {
                 }
                 if let Some(ref mat) = cross_mat {
                     let view_strip_idx = match self.item_strip {
-                        Some(crate::window::ItemStrip::CrossView { idx }) if self.focus == Focus::Items => Some(idx.min(1)),
+                        Some(crate::window::ItemStrip::CrossView { idx }) if self.workspace_pane_focused(ui.ctx(), Focus::Items) => Some(idx.min(1)),
                         _ => None,
                     };
                     ui.horizontal_wrapped(|ui| {
@@ -1960,7 +1960,7 @@ impl App {
         let mut pick_custom: Option<(String, Vec<String>)> = None;
         let mut pick_norec: Option<(String, String, usize, i64)> = None;
         let mut queue_drill: Option<(String, String, String)> = None;
-        let items_focused = self.focus == Focus::Items;
+        let items_focused = self.workspace_pane_focused(ui.ctx(), Focus::Items);
         let head_stroke = egui::Stroke::new(
             1.5_f32,
             if items_focused { tone::focus(ui.visuals()) } else { tone::weak(ui.visuals()) },

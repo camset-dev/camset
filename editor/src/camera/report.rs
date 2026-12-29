@@ -809,7 +809,7 @@ impl App {
             }
             let credentials = matches!(probe_cause(&r.probe), Some("credentials_missing" | "credentials_rejected"));
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui.button("Close").clicked() { close = true; }
                 if retry.is_some() && ui.add_enabled(self.link_ui.camera_job.is_none(), egui::Button::new("Try again")).clicked() { do_retry = true; }
                 let (label, hover) = if credentials { ("Enter user name and password", "Open Connect to the camera: enter the user name and password set on the camera, and press Save") }

@@ -424,6 +424,20 @@ async function cdpDrag(cdp, x0, y0, dx) {
   await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: ex, y: sy, button: "left", buttons: 0, clickCount: 1 });
 }
 
+async function cdpClick(cdp, x, y) {
+  const px = Math.round(x);
+  const py = Math.round(y);
+  await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py, button: "none", buttons: 0 });
+  await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: px, y: py, button: "left", buttons: 1, clickCount: 1 });
+  await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: px, y: py, button: "left", buttons: 0, clickCount: 1 });
+}
+
+async function cdpKey(cdp, key, code, windowsVirtualKeyCode, { modifiers = 0, text = undefined } = {}) {
+  const base = { key, code, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode, modifiers };
+  await cdp("Input.dispatchKeyEvent", { ...base, type: text ? "keyDown" : "rawKeyDown", ...(text ? { text, unmodifiedText: text } : {}) });
+  await cdp("Input.dispatchKeyEvent", { ...base, type: "keyUp" });
+}
+
 const chromeBin = findChromeBinary();
 if (!chromeBin) {
   const requireBrowser =
@@ -738,25 +752,31 @@ try {
       const autoBtn = [...(document.getElementById("pv-rail-ctx")?.querySelectorAll("button") || [])].find((b) => b.textContent.includes("Expandable (flyout)"));
       autoBtn?.click();
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const unlockHover = (x0 = 260, y0 = 220, x1 = 20, y1 = 220) => {
+        document.dispatchEvent(new PointerEvent("pointermove", { clientX: x0, clientY: y0, bubbles: true }));
+        document.dispatchEvent(new PointerEvent("pointermove", { clientX: x1, clientY: y1, bubbles: true }));
+      };
       const itemsEl = document.getElementById("items");
       const prevFocusEl = document.getElementById("detail");
       prevFocusEl?.focus();
       const itemsLeftBeforePush = itemsEl.getBoundingClientRect().left;
       const menuEl = document.getElementById("menu");
+      unlockHover(260, 220, 20, 220);
       menuEl.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
       const pushOpened = await waitUntil(() => document.body.classList.contains("tabs-flyout-open"));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const menuCs = getComputedStyle(menuEl);
       const pushInline = menuCs.position === "relative" && menuCs.boxShadow === "none";
       const pushShiftedItems = itemsEl.getBoundingClientRect().left > itemsLeftBeforePush + 100;
-      const pushFocusedTab = !!document.activeElement?.matches('#tabs button.sel[aria-current="true"]');
+      const pushDidNotStealFocus = document.activeElement === prevFocusEl;
       menuEl.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
       const pushClosed = await waitUntil(() => !document.body.classList.contains("tabs-flyout-open"));
-      const pushRestoredFocus = document.activeElement === prevFocusEl;
+      const pushKeptFocus = document.activeElement === prevFocusEl;
 
       // Hovering AutoExpand #menu while #m-menu in #top holds focus must expand visually without stealing #top focus.
       const topMenuBtn = document.getElementById("m-menu");
       topMenuBtn?.focus();
+      unlockHover(260, 220, 24, 220);
       menuEl.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
       await new Promise((r) => setTimeout(r, 260));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -827,7 +847,7 @@ try {
 
       return {
         tabsCompact, groupsCompact, tabsDefaultAuto, gDefaultAuto, tState, sameBaseline, menuW, groupsW, docW, vw,
-        ctxMoved, ctxEscRestored, pushOpened, pushInline, pushShiftedItems, pushFocusedTab, pushClosed, pushRestoredFocus, hoverKeptTopFocus,
+        ctxMoved, ctxEscRestored, pushOpened, pushInline, pushShiftedItems, pushDidNotStealFocus, pushClosed, pushKeptFocus, hoverKeptTopFocus,
         enteredTop, topMoved, f6Returned, guideChanged: guideStart === 1 && guideAfterLeft === 0, offContrastOk,
       };
     })()`);
@@ -845,9 +865,9 @@ try {
     assert.equal(laptop.pushOpened, true, "200ms hover on AutoExpand #menu at 1280px must open tabs-flyout-open");
     assert.equal(laptop.pushInline, true, "Responsive Push at 1280px must keep #menu position:relative and box-shadow:none");
     assert.equal(laptop.pushShiftedItems, true, "Responsive Push at 1280px must widen track so #items slides right inline");
-    assert.equal(laptop.pushFocusedTab, true, "200ms hover-open must focus active #tabs item");
+    assert.equal(laptop.pushDidNotStealFocus, true, "200ms hover-open must never steal focus from active workspace element");
     assert.equal(laptop.pushClosed, true, "250ms leave must close hover-expanded #menu");
-    assert.equal(laptop.pushRestoredFocus, true, "250ms leave must restore prior focus when not moved manually");
+    assert.equal(laptop.pushKeptFocus, true, "250ms leave must keep prior focus intact");
     assert.equal(laptop.hoverKeptTopFocus, true, "200ms hover on AutoExpand #menu must not steal focus from #top (#m-menu)");
     assert.equal(laptop.enteredTop, true, "ArrowUp from first #tabs item must enter #top");
     assert.equal(laptop.topMoved, true, "ArrowRight inside #top must rove to next enabled control");
@@ -963,6 +983,11 @@ try {
       await new Promise((r) => requestAnimationFrame(r));
       const escClosedFly = !document.body.classList.contains("groups-flyout-open");
       // 200ms hover opens groups-flyout-open without shifting #items; 250ms leave closes it.
+      const unlockHoverTablet = (x0 = 260, y0 = 220, x1 = 70, y1 = 220) => {
+        document.dispatchEvent(new PointerEvent("pointermove", { clientX: x0, clientY: y0, bubbles: true }));
+        document.dispatchEvent(new PointerEvent("pointermove", { clientX: x1, clientY: y1, bubbles: true }));
+      };
+      unlockHoverTablet(260, 220, 70, 220);
       document.getElementById("groups").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
       const hoverFlyGroups = await waitUntil(() => document.body.classList.contains("groups-flyout-open"));
       const hoverGrpShift = Math.abs(document.getElementById("items").getBoundingClientRect().left - itemsLeftAuto);
@@ -970,6 +995,7 @@ try {
       const hoverClosedGroups = await waitUntil(() => !document.body.classList.contains("groups-flyout-open"));
       // 200ms hover on parent #menu opens BOTH tabs-flyout-open and groups-flyout-open side-by-side (zero shift);
       // sliding pointer into #groups holds both open; 250ms leave closes both; clicking #rail-collapse collapses to "collapsed".
+      unlockHoverTablet(260, 220, 24, 220);
       document.getElementById("menu").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
       const hoverFlyMenu = await waitUntil(() => document.body.classList.contains("tabs-flyout-open"));
       const hoverBothOpen = document.body.classList.contains("groups-flyout-open");
@@ -978,6 +1004,7 @@ try {
       const sideBySideOk = grpRectFly.left >= menuRectFly.right - 1.5;
       const hoverMenuShift = Math.abs(document.getElementById("items").getBoundingClientRect().left - itemsLeftAuto);
       document.getElementById("menu").dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+      unlockHoverTablet(24, 220, 250, 220);
       document.getElementById("groups").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
       await new Promise((r) => setTimeout(r, 300));
       const hoverKeepBoth = document.body.classList.contains("tabs-flyout-open") && document.body.classList.contains("groups-flyout-open");
@@ -1136,6 +1163,361 @@ try {
       assert.equal(detailKbd.iqEscBack, true, "Escape from Image Quality Settings detail must return focus to #ilist");
     }
     assert.equal(detailKbd.tabNavOk, true, "ArrowUp from first .opts row must reach active .rtabs button and ArrowDown must return to .opts");
+
+    // Audit 5: Workstream 3 — :focus-visible vs mouse click, single focus indicator, Space/Enter rebuild focus stability,
+    // stationary CDP pointer suppression, #box lightbox stacking & .cell-pop Escape isolation, F6/Shift+F6 cycling.
+    const topTargets = await browser.evalJs(`(() => {
+      const mBtn = document.getElementById("m-menu");
+      const gBtn = document.querySelector('#pv-guide-tabs button[data-hmode="brief"]');
+      const rectCenter = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      };
+      return { m: rectCenter(mBtn), g: rectCenter(gBtn) };
+    })()`);
+    assert.ok(topTargets.m && topTargets.g, "Expected #m-menu and Brief guide tab buttons in header.top");
+    await cdpClick(browser.cdp, topTargets.m.x, topTargets.m.y);
+    const afterMouseMenu = await browser.evalJs(`(() => {
+      const mBtn = document.getElementById("m-menu");
+      const rootCs = getComputedStyle(document.documentElement);
+      const hexToRgb = (hex) => {
+        const h = (hex || "").trim();
+        if (!h.startsWith("#")) return h;
+        const v = h.length === 4 ? h[1] + h[1] + h[2] + h[2] + h[3] + h[3] : h.slice(1);
+        return "rgb(" + parseInt(v.slice(0, 2), 16) + ", " + parseInt(v.slice(2, 4), 16) + ", " + parseInt(v.slice(4, 6), 16) + ")";
+      };
+      return {
+        focusVisible: mBtn.matches(":focus-visible"),
+        bg: getComputedStyle(mBtn).backgroundColor,
+        selRgb: hexToRgb(rootCs.getPropertyValue("--sel")),
+      };
+    })()`);
+    assert.equal(afterMouseMenu.focusVisible, false, "Real CDP mouse click on #m-menu must not match :focus-visible");
+    assert.notEqual(afterMouseMenu.bg, afterMouseMenu.selRgb, "Real CDP mouse click on #m-menu must not leave sticky --sel orange fill");
+
+    await cdpClick(browser.cdp, topTargets.g.x, topTargets.g.y);
+    const afterMouseGuide = await browser.evalJs(`(() => {
+      const gBtn = document.querySelector('#pv-guide-tabs button[data-hmode="brief"]');
+      const rootCs = getComputedStyle(document.documentElement);
+      const hexToRgb = (hex) => {
+        const h = (hex || "").trim();
+        if (!h.startsWith("#")) return h;
+        const v = h.length === 4 ? h[1] + h[1] + h[2] + h[2] + h[3] + h[3] : h.slice(1);
+        return "rgb(" + parseInt(v.slice(0, 2), 16) + ", " + parseInt(v.slice(2, 4), 16) + ", " + parseInt(v.slice(4, 6), 16) + ")";
+      };
+      const bg = getComputedStyle(gBtn).backgroundColor;
+      return { focusVisible: gBtn.matches(":focus-visible"), bg, selRgb: hexToRgb(rootCs.getPropertyValue("--sel")) };
+    })()`);
+    assert.equal(afterMouseGuide.focusVisible, false, "Real CDP mouse click on .pv-help-tabs button must not match :focus-visible");
+    assert.notEqual(afterMouseGuide.bg, afterMouseGuide.selRgb, "Real CDP mouse click on .pv-help-tabs button must not turn into --sel orange box");
+
+    // Keyboard F6 + Tab into header.top shows :focus-visible and dims .col.pane-focused top border.
+    await browser.evalJs(`document.querySelector('#pv-guide-tabs button[data-hmode="detailed"]')?.click(); document.querySelector("#ilist .item")?.focus();`);
+    await cdpKey(browser.cdp, "F6", "F6", 117);
+    const topKbdFocus = await browser.evalJs(`(() => {
+      const ae = document.activeElement;
+      const pf = document.querySelector(".col.pane-focused");
+      const pfBorder = pf ? getComputedStyle(pf).borderTopColor : "rgba(0, 0, 0, 0)";
+      return {
+        inTop: !!ae?.closest("#top"),
+        focusVisible: !!ae?.matches(":focus-visible"),
+        paneDimmed: pfBorder === "rgba(0, 0, 0, 0)" || pfBorder === "transparent",
+      };
+    })()`);
+    assert.equal(topKbdFocus.inTop, true, "F6 from #ilist must move focus into #top");
+    assert.equal(topKbdFocus.focusVisible, true, "Keyboard F6 into #top must trigger :focus-visible");
+    assert.equal(topKbdFocus.paneDimmed, true, "Active .col.pane-focused border must dim while header.top :focus-visible is active");
+
+    // Check .pv-help-tabs button keyboard :focus-visible keeps transparent background (no solid orange box).
+    await browser.evalJs(`document.querySelector('#pv-guide-tabs button[data-hmode="detailed"]')?.focus();`);
+    await cdpKey(browser.cdp, "ArrowLeft", "ArrowLeft", 37);
+    const guideKbdStyle = await browser.evalJs(`(() => {
+      const ae = document.activeElement;
+      const rootCs = getComputedStyle(document.documentElement);
+      const hexToRgb = (hex) => {
+        const h = (hex || "").trim();
+        if (!h.startsWith("#")) return h;
+        const v = h.length === 4 ? h[1] + h[1] + h[2] + h[2] + h[3] + h[3] : h.slice(1);
+        return "rgb(" + parseInt(v.slice(0, 2), 16) + ", " + parseInt(v.slice(2, 4), 16) + ", " + parseInt(v.slice(4, 6), 16) + ")";
+      };
+      const cs = ae ? getComputedStyle(ae) : null;
+      return {
+        inGuide: !!ae?.closest("#pv-guide-tabs"),
+        focusVisible: !!ae?.matches(":focus-visible"),
+        bg: cs?.backgroundColor,
+        selRgb: hexToRgb(rootCs.getPropertyValue("--sel")),
+        outlineStyle: cs?.outlineStyle,
+      };
+    })()`);
+    assert.equal(guideKbdStyle.inGuide && guideKbdStyle.focusVisible, true, "Keyboard ArrowLeft on #pv-guide-tabs must keep :focus-visible inside #pv-guide-tabs");
+    assert.notEqual(guideKbdStyle.bg, guideKbdStyle.selRgb, "Keyboard :focus-visible on .pv-help-tabs button must keep subtle background (not --sel)");
+    assert.notEqual(guideKbdStyle.outlineStyle, "none", "Keyboard :focus-visible on .pv-help-tabs button must draw a crisp outline");
+    await browser.evalJs(`document.querySelector('#pv-guide-tabs button[data-hmode="detailed"]')?.click();`);
+
+    // Space/Enter focus stability across DOM rebuilds: #chips, #menus, specialItem (.main-tile), and .reclist button.
+    const chipSetup = await browser.evalJs(`(() => {
+      const target = document.querySelector('#chips button[data-chip="proved"]') || document.querySelectorAll('#chips button')[1];
+      if (!target) return null;
+      target.focus();
+      return target.getAttribute("data-chip");
+    })()`);
+    if (chipSetup) {
+      await cdpKey(browser.cdp, " ", "Space", 32, { text: " " });
+      const chipAfterSpace = await browser.evalJs(`({
+        isBody: document.activeElement === document.body,
+        chip: document.activeElement?.getAttribute("data-chip"),
+        pressed: document.activeElement?.getAttribute("aria-pressed"),
+      })`);
+      assert.equal(chipAfterSpace.isBody, false, "Space on #chips button must never drop focus to document.body");
+      assert.equal(chipAfterSpace.chip, chipSetup, "Space on #chips button must refocus rebuilt active chip");
+      assert.equal(chipAfterSpace.pressed, "true", "Refocused chip must have aria-pressed=true");
+
+      // Also test .tag-filter clearing moves focus to #ilist .item or #chips [aria-pressed="true"].
+      const hasTagFilter = await browser.evalJs(`(() => {
+        const tf = document.querySelector(".tag-filter");
+        if (!tf) return false;
+        tf.focus();
+        return true;
+      })()`);
+      if (hasTagFilter) {
+        await cdpKey(browser.cdp, "Enter", "Enter", 13, { text: "\r" });
+        const afterTagClear = await browser.evalJs(`({
+          isBody: document.activeElement === document.body,
+          inTarget: !!(document.activeElement?.closest("#ilist") || document.activeElement?.matches('#chips button[aria-pressed="true"]')),
+          activeTag: document.activeElement?.tagName + "." + (document.activeElement?.className || ""),
+          filterAfter: document.querySelector('#chips button[aria-pressed="true"]')?.getAttribute("data-chip"),
+        })`);
+        assert.equal(afterTagClear.isBody, false, "Clearing .tag-filter must not drop focus to document.body");
+        assert.equal(afterTagClear.inTarget, true, `Clearing .tag-filter must focus #ilist item or active chip (active=${afterTagClear.activeTag}, chip=${afterTagClear.filterAfter})`);
+      } else {
+        await browser.evalJs(`document.querySelector('#chips button[data-chip="all"]')?.click();`);
+      }
+    }
+
+    const menuSwitchTarget = await browser.evalJs(`(() => {
+      const m = document.getElementById("menus");
+      if (!m || m.hidden) return null;
+      const other = m.querySelector('button[aria-pressed="false"]');
+      if (!other) return null;
+      other.focus();
+      return other.getAttribute("data-menu");
+    })()`);
+    if (menuSwitchTarget) {
+      await cdpKey(browser.cdp, " ", "Space", 32, { text: " " });
+      const menuAfterSpace = await browser.evalJs(`({
+        isBody: document.activeElement === document.body,
+        inMenus: !!document.activeElement?.closest("#menus"),
+        pressed: document.activeElement?.getAttribute("aria-pressed"),
+        name: document.activeElement?.getAttribute("data-menu"),
+      })`);
+      assert.equal(menuAfterSpace.isBody, false, "Space on #menus button must never drop focus to document.body");
+      assert.equal(menuAfterSpace.inMenus && menuAfterSpace.pressed === "true", true, "Space on #menus button must refocus rebuilt active menu button");
+      assert.equal(menuAfterSpace.name, menuSwitchTarget, "Space on #menus button must activate and refocus target menu");
+      // Switch back via Enter.
+      const prevMenu = await browser.evalJs(`(() => {
+        const other = document.querySelector('#menus button[aria-pressed="false"]');
+        if (!other) return null;
+        other.focus();
+        return other.getAttribute("data-menu");
+      })()`);
+      if (prevMenu) {
+        await cdpKey(browser.cdp, "Enter", "Enter", 13, { text: "\r" });
+        const menuAfterEnter = await browser.evalJs(`({
+          isBody: document.activeElement === document.body,
+          inMenus: !!document.activeElement?.closest("#menus"),
+          pressed: document.activeElement?.getAttribute("aria-pressed"),
+          name: document.activeElement?.getAttribute("data-menu"),
+        })`);
+        assert.equal(menuAfterEnter.isBody, false, "Enter on #menus button must never drop focus to document.body");
+        assert.equal(menuAfterEnter.inMenus && menuAfterEnter.pressed === "true", true, "Enter on #menus button must refocus rebuilt active menu button");
+        assert.equal(menuAfterEnter.name, prevMenu, "Enter on #menus button must activate and refocus target menu");
+      }
+    }
+
+    // specialItem (.main-tile) Space focus stability
+    const mainTileId = await browser.evalJs(`(() => {
+      const mainTab = [...document.querySelectorAll("#tabs button.sel")].find((b) => b.dataset.icon === "home" || b.textContent.startsWith("Main"));
+      if (!mainTab) return null;
+      mainTab.click();
+      const tile = document.querySelector("#ilist .item.main-tile");
+      if (!tile) return null;
+      tile.focus();
+      return tile.getAttribute("data-id");
+    })()`);
+    if (mainTileId) {
+      await cdpKey(browser.cdp, " ", "Space", 32, { text: " " });
+      const tileAfterSpace = await browser.evalJs(`({
+        isBody: document.activeElement === document.body,
+        id: document.activeElement?.getAttribute("data-id"),
+        isTile: !!document.activeElement?.classList.contains("main-tile"),
+      })`);
+      assert.equal(tileAfterSpace.isBody, false, "Space on specialItem (.main-tile) must never drop focus to document.body");
+      assert.equal(tileAfterSpace.isTile && tileAfterSpace.id === mainTileId, true, "Space on specialItem (.main-tile) must refocus the same tile");
+    }
+
+    // .reclist button Space/Enter focus stability
+    const hasReclist = await browser.evalJs(`(() => {
+      for (const tb of [...document.querySelectorAll("#tabs button.sel")]) {
+        if (tb.dataset.icon === "home") continue;
+        tb.click();
+        for (const gb of [...document.querySelectorAll("#glist button.sel")]) {
+          gb.click();
+          for (const it of [...document.querySelectorAll("#ilist .item.foldable")]) {
+            it.click();
+            const rb = document.querySelector("#dbody .reclist button:not(:disabled)");
+            if (rb) {
+              rb.focus();
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    })()`);
+    if (hasReclist) {
+      await cdpKey(browser.cdp, " ", "Space", 32, { text: " " });
+      const reclistAfterSpace = await browser.evalJs(`({
+        isBody: document.activeElement === document.body,
+        inDetailOrItems: !!(document.activeElement?.closest("#detail") || document.activeElement?.closest("#ilist")),
+      })`);
+      assert.equal(reclistAfterSpace.isBody, false, "Space on .reclist button must never drop focus to document.body");
+      assert.equal(reclistAfterSpace.inDetailOrItems, true, "Space on .reclist button must focus destination detail/row");
+    }
+
+    // Stationary CDP mouse parked at x = 70 / x = 150 during ArrowLeft / ArrowRight / Escape must never re-open flyouts or steal focus.
+    await browser.cdp("Emulation.setDeviceMetricsOverride", {
+      width: 1024,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await browser.evalJs(`(() => {
+      localStorage.removeItem("camset-viewer-tabs-mode");
+      localStorage.removeItem("camset-viewer-groups-mode");
+      window.dispatchEvent(new Event("resize"));
+      const autoViaCtx = (btnId) => {
+        const b = document.getElementById(btnId);
+        if (!b || b.hidden) return;
+        b.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+        const opt = [...(document.getElementById("pv-rail-ctx")?.querySelectorAll("button") || [])].find((x) => x.textContent.includes("Expandable (flyout)"));
+        opt?.click();
+      };
+      autoViaCtx("rail-collapse");
+      autoViaCtx("grp-rail-collapse");
+    })()`);
+    // Prime pointermove delta > 1px, then park stationary mouse at x = 70 (over #groups rail).
+    await browser.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 300, y: 240, button: "none", buttons: 0 });
+    await browser.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 70, y: 240, button: "none", buttons: 0 });
+    const prep70 = await browser.evalJs(`(() => {
+      const it = document.querySelector("#ilist .item");
+      it?.focus();
+      return { hasIt: !!it, itDisplay: it ? getComputedStyle(it).display : "", activeAfterFocus: document.activeElement?.tagName + "#" + (document.activeElement?.id || "") + "." + (document.activeElement?.className || "") };
+    })()`);
+    await cdpKey(browser.cdp, "ArrowLeft", "ArrowLeft", 37);
+    const mid70 = await browser.evalJs(`document.activeElement?.tagName + "#" + (document.activeElement?.id || "") + "." + (document.activeElement?.className || "")`);
+    await cdpKey(browser.cdp, "Escape", "Escape", 27);
+    await browser.evalJs(`(async () => {
+      document.getElementById("groups").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+      document.getElementById("menu").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+      await new Promise((r) => setTimeout(r, 300));
+    })()`);
+    const parked70 = await browser.evalJs(`({
+      tabsFly: document.body.classList.contains("tabs-flyout-open"),
+      groupsFly: document.body.classList.contains("groups-flyout-open"),
+      inItems: !!document.activeElement?.closest("#ilist"),
+      activeDesc: document.activeElement?.tagName + "#" + (document.activeElement?.id || "") + "." + (document.activeElement?.className || ""),
+      bodyCls: document.body.className,
+    })`);
+    assert.equal(parked70.tabsFly || parked70.groupsFly, false, "Stationary mouse at x=70 must not re-open flyouts after Escape");
+    assert.equal(parked70.inItems, true, `Stationary mouse at x=70 must not steal focus from #ilist (prep=${JSON.stringify(prep70)}, mid=${mid70}, active=${parked70.activeDesc}, body=${parked70.bodyCls})`);
+
+    // Also park at x = 150 during ArrowRight from #groups into #ilist.
+    await browser.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 150, y: 240, button: "none", buttons: 0 });
+    await browser.evalJs(`document.querySelector("#glist button.sel")?.focus();`);
+    await cdpKey(browser.cdp, "ArrowRight", "ArrowRight", 39);
+    await browser.evalJs(`(async () => {
+      document.getElementById("groups").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+      document.getElementById("menu").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+      await new Promise((r) => setTimeout(r, 300));
+    })()`);
+    const parked150 = await browser.evalJs(`({
+      tabsFly: document.body.classList.contains("tabs-flyout-open"),
+      groupsFly: document.body.classList.contains("groups-flyout-open"),
+      inItems: !!document.activeElement?.closest("#ilist"),
+      activeDesc: document.activeElement?.tagName + "#" + (document.activeElement?.id || "") + "." + (document.activeElement?.className || ""),
+    })`);
+    assert.equal(parked150.tabsFly || parked150.groupsFly, false, "Stationary mouse at x=150 must not re-open flyouts after ArrowRight");
+    assert.equal(parked150.inItems, true, `Stationary mouse at x=150 must not steal focus from #ilist (active=${parked150.activeDesc})`);
+
+    // #box lightbox stacking (> 70), ArrowLeft/ArrowRight preventDefault, F6 blocked while #box.open or #pv-rail-ctx is open,
+    // File layout F6 / Shift+F6 reverse cycling, and pinned .cell-pop Escape isolation.
+    const boxCheck = await browser.evalJs(`(() => {
+      const box = document.getElementById("box");
+      const z = parseInt(getComputedStyle(box).zIndex, 10);
+      box.classList.add("open");
+      const evL = new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true });
+      document.dispatchEvent(evL);
+      const f6Ev = new KeyboardEvent("keydown", { key: "F6", bubbles: true, cancelable: true });
+      document.dispatchEvent(f6Ev);
+      const f6DefaultPrevented = f6Ev.defaultPrevented;
+      const boxStillOpen = box.classList.contains("open");
+      box.classList.remove("open");
+      return { z, arrowPrevented: evL.defaultPrevented, f6DefaultPrevented, boxStillOpen };
+    })()`);
+    assert.ok(boxCheck.z > 70, `Expected #box z-index > 70 (above #pv-rail-ctx), got ${boxCheck.z}`);
+    assert.equal(boxCheck.arrowPrevented, true, "#box.open capture keydown must preventDefault() on ArrowLeft");
+    assert.equal(boxCheck.f6DefaultPrevented && boxCheck.boxStillOpen, true, "F6 must be blocked while #box.open is open");
+
+    // Pinned .cell-pop Escape must NOT leak to state.q
+    const cellPopCheck = await browser.evalJs(`(() => {
+      const qEl = document.getElementById("q");
+      qEl.value = "iso";
+      qEl.dispatchEvent(new Event("input", { bubbles: true }));
+      const nm = document.querySelector("#ilist .item .nm");
+      if (!nm) return { skipped: true };
+      const origSW = Object.getOwnPropertyDescriptor(nm, "scrollWidth");
+      const origCW = Object.getOwnPropertyDescriptor(nm, "clientWidth");
+      Object.defineProperty(nm, "scrollWidth", { value: 400, configurable: true });
+      Object.defineProperty(nm, "clientWidth", { value: 80, configurable: true });
+      nm.dataset.full = "Long setting label for pop test";
+      nm.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      const pop = document.querySelector(".cell-pop");
+      if (pop) pop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      return { skipped: false, opened: !!pop };
+    })()`);
+    if (!cellPopCheck.skipped && cellPopCheck.opened) {
+      await browser.evalJs(`new Promise((r) => setTimeout(r, 220))`);
+      await cdpKey(browser.cdp, "Escape", "Escape", 27);
+      const afterPopEsc = await browser.evalJs(`({
+        popGone: !document.querySelector(".cell-pop"),
+        qKept: document.getElementById("q").value,
+      })`);
+      assert.equal(afterPopEsc.popGone, true, "Escape must close pinned .cell-pop");
+      assert.equal(afterPopEsc.qKept, "iso", "Escape on pinned .cell-pop must stop propagation and not clear state.q");
+    }
+    await browser.evalJs(`(() => {
+      const qEl = document.getElementById("q");
+      if (qEl && qEl.value) { qEl.value = ""; qEl.dispatchEvent(new Event("input", { bubbles: true })); }
+    })()`);
+
+    // File layout F6 / Shift+F6 reverse zone cycling
+    const layF6 = await browser.evalJs(`(async () => {
+      document.getElementById("m-layout")?.click();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      document.getElementById("m-layout")?.focus();
+      const pressF6 = (shiftKey) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "F6", shiftKey, bubbles: true, cancelable: true }));
+      pressF6(false);
+      const fwd1 = document.activeElement?.closest("#ltree, #lcenter, #lhex, #lay-detail, #top")?.id || "";
+      pressF6(false);
+      const fwd2 = document.activeElement?.closest("#ltree, #lcenter, #lhex, #lay-detail, #top")?.id || "";
+      pressF6(true);
+      const rev1 = document.activeElement?.closest("#ltree, #lcenter, #lhex, #lay-detail, #top")?.id || "";
+      return { fwd1, fwd2, rev1 };
+    })()`);
+    assert.equal(layF6.fwd1, "ltree", `File layout F6 from #top must focus #ltree, got ${layF6.fwd1}`);
+    assert.equal(layF6.fwd2, "lcenter", `File layout second F6 must focus #lcenter, got ${layF6.fwd2}`);
+    assert.equal(layF6.rev1, "ltree", `File layout Shift+F6 from #lcenter must reverse back to #ltree, got ${layF6.rev1}`);
 
     assert.deepEqual(browser.errors, [], `Browser console/runtime errors in Proof Viewer: ${browser.errors.join("; ")}`);
     console.log(`PASS: Proof Viewer real Chromium layout, resize, glyph (${desktopCheck.checkedCount} chars), and mobile checks`);

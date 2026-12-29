@@ -625,7 +625,7 @@ impl App {
         )
         .show(ctx, |ui| {
             modal_window_scope(ui, "settings", None, |ui| {
-                let mut tab_ids = [egui::Id::NULL; 4];
+                let mut tab_ids = [egui::Id::NULL; SettingsTab::ALL.len()];
                 let mut tab_focused = None;
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().button_padding = egui::vec2(8.0, 5.0);
@@ -738,12 +738,12 @@ impl App {
                                             }
                                         }
                                         let is_mac = is_mac_os(ctx);
-                                        if named(ui.button("−"), "Smaller text").on_hover_text(if is_mac { "Smaller text (⌘ −)" } else { "Smaller text (Ctrl −)" }).clicked() {
+                                        if named(ui.button("−"), "Smaller text").on_hover_text(if is_mac { "Smaller text (⌘ −)" } else { "Smaller text (Ctrl+−)" }).clicked() {
                                             self.prefs.step_zoom(-0.1);
                                             ctx.set_zoom_factor(self.prefs.clean_zoom());
                                             changed = true;
                                         }
-                                        if named(ui.button("+"), "Larger text").on_hover_text(if is_mac { "Larger text (⌘ +)" } else { "Larger text (Ctrl +)" }).clicked() {
+                                        if named(ui.button("+"), "Larger text").on_hover_text(if is_mac { "Larger text (⌘ +)" } else { "Larger text (Ctrl++)" }).clicked() {
                                             self.prefs.step_zoom(0.1);
                                             ctx.set_zoom_factor(self.prefs.clean_zoom());
                                             changed = true;
@@ -752,7 +752,7 @@ impl App {
                                     let zoom_hint = if is_mac_os(ctx) {
                                         "Shortcut: ⌘ + and ⌘ −, or ⌘ 0 for 100%."
                                     } else {
-                                        "Shortcut: Ctrl + and Ctrl −, or Ctrl 0 for 100%."
+                                        "Shortcut: Ctrl++ and Ctrl+−, or Ctrl+0 for 100%."
                                     };
                                     ui.label(RichText::new(zoom_hint).small().color(tone::weak(ui.visuals())));
                                     ui.add_space(4.0);
@@ -796,6 +796,10 @@ impl App {
                                     let is_mac = is_mac_os(ctx);
                                     let f = |s: &egui::KeyboardShortcut| format_shortcut(ctx, s);
                                     let rows: Vec<(String, &str)> = vec![
+                                        (format!("{} / {}", f(&KEY_MODE_EDIT), f(&KEY_MODE_COMPARE)), "Switch between Edit and Compare modes"),
+                                        (format!("{} / {}", f(&menu_mnemonic_shortcut(is_mac, egui::Key::F)), f(&menu_mnemonic_shortcut(is_mac, egui::Key::V))), "Open File / View dropdown menu"),
+                                        (format!("{} / {} / {} / {}", f(&menu_mnemonic_shortcut(is_mac, egui::Key::C)), f(&menu_mnemonic_shortcut(is_mac, egui::Key::E)), f(&menu_mnemonic_shortcut(is_mac, egui::Key::A)), f(&menu_mnemonic_shortcut(is_mac, egui::Key::B))), "Compare: open Compare / Base / File A / File B menu"),
+                                        (if is_mac { "F10 · F6 / ⇧ F6".into() } else { "F10 · F6 / Shift+F6".into() }, "Focus top bar / cycle between Top Bar rows, Compare bars, and workspace"),
                                         (f(&KEY_OPEN), "Open a settings file"),
                                         (f(&KEY_SAVE), "Save (prompts Save As on first save to protect the original file)"),
                                         (f(&KEY_SAVE_AS), "Save As"),
@@ -803,11 +807,17 @@ impl App {
                                         (f(&KEY_SWAP), "Compare: swap File A and File B"),
                                         (f(&KEY_FIND), "Search"),
                                         (f(&KEY_CLOSE), "Close the file (with unsaved edits it asks first)"),
-                                        (f(&KEY_READ), "Read the camera (with the camera link program)"),
+                                        (f(&KEY_CAMERA), "Connect to the camera window"),
+                                        (format!("{} ({})", f(&KEY_READ), f(&KEY_READ_ALT)), "Read the camera (with the camera link program)"),
+                                        (format!("{} ({})", f(&KEY_WRITE), f(&KEY_WRITE_ALT)), "Write to the camera (with the camera link program)"),
                                         (f(&KEY_SETTINGS), "Settings"),
                                         (f(&KEY_TOGGLE_RAIL), "Toggle left Menu pane between pinned open and collapsed"),
                                         (f(&KEY_TOGGLE_GROUPS_RAIL), "Toggle left Subgroups pane between pinned open and collapsed"),
                                         (format!("{} / {}", f(&KEY_UNDO), f(&KEY_REDO)), if is_mac { "Undo / Redo" } else { "Undo / Redo (also Ctrl+Y)" }),
+                                        (
+                                            if is_mac { "⌥ ← / ⌥ → · ⌘ [ / ⌘ ]".into() } else { "Alt+← / Alt+→ · Ctrl+[ / Ctrl+]".into() },
+                                            "Edit: Back / Forward. Compare (Alt+arrows): copy difference left / right",
+                                        ),
                                         (
                                             if is_mac { "F3 / ⇧ F3".into() } else { "F3 / Shift+F3".into() },
                                             if is_mac {
@@ -816,11 +826,12 @@ impl App {
                                                 "Edit: the next / previous edit. Compare: the next / previous difference (also Alt+↓ / Alt+↑)"
                                             },
                                         ),
-                                        ("← → ↑ ↓".into(), "Edit: move through menu panes, horizontal option/filter strips, option boxes and Detail split panes"),
+                                        ("← → ↑ ↓ · − / + · [ / ]".into(), "Edit: move through menu panes, horizontal strips, option boxes and Detail split panes; step values"),
+                                        ("Home / End · PageUp / PageDown".into(), "Jump to start/end or scroll a page in lists and toolbars"),
                                         (if is_mac { "Tab / ⇧ Tab".into() } else { "Tab / Shift+Tab".into() }, "Edit: cycle forward / backward through panes and Detail sub-panes (or move through focused toolbar controls)"),
                                         (format!("{} / {}", f(&KEY_COLLAPSE_ALL), f(&KEY_EXPAND_ALL)), "Collapse all / expand all, where the view in front has groups that fold (elsewhere they do nothing)"),
                                         ("Esc".into(), "Close the window on top, step back from a drilled-in menu page, or clear the search"),
-                                        (if is_mac { "⌘ + / ⌘ − / ⌘ 0".into() } else { "Ctrl + / Ctrl − / Ctrl 0".into() }, "Larger / smaller text / 100%"),
+                                        (if is_mac { "⌘ + / ⌘ − / ⌘ 0".into() } else { "Ctrl++ / Ctrl+− / Ctrl+0".into() }, "Larger / smaller text / 100%"),
                                     ];
                                     egui::Grid::new("shortcuts").num_columns(2).spacing([16.0, 3.0]).show(ui, |ui| {
                                         for (keys, what) in rows {

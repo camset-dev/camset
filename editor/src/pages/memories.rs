@@ -810,7 +810,7 @@ impl App {
                                 tone::raised(&v)
                             };
                             let stroke = if is_selected {
-                                egui::Stroke::new(1.5_f32, tone::focus(&v))
+                                v.widgets.hovered.bg_stroke
                             } else if hovered {
                                 egui::Stroke::new(1.2_f32, tone::mix(v.widgets.hovered.bg_stroke.color, tone::focus(&v), 0.5))
                             } else if card.edited_count > 0 {
@@ -1223,7 +1223,7 @@ impl App {
         };
         let mut mem_enter = false;
         let active_pick_now = self.cmp_mem.cmp_picker_id.get();
-        if vis_row_count > 0 && self.focus == Focus::Items && !typing(ui.ctx()) && !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) && active_pick_now.is_none() {
+        if vis_row_count > 0 && self.workspace_pane_focused(ui.ctx(), Focus::Items) && !typing(ui.ctx()) && !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) && active_pick_now.is_none() {
             let (up, down, enter) = ui.ctx().input(|i| (
                 i.key_pressed(egui::Key::ArrowUp),
                 i.key_pressed(egui::Key::ArrowDown),

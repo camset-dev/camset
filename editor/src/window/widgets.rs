@@ -67,17 +67,22 @@ pub(crate) fn toolbar_toggle_button(
     if let Some(ms) = min_size {
         btn = btn.min_size(ms);
     }
+    let prev_inactive = ui.visuals().widgets.inactive;
     if active {
         let v = ui.visuals();
         btn = btn
             .fill(tone::muted_chosen(v))
             .stroke(v.widgets.noninteractive.bg_stroke);
     } else {
-        btn = btn
-            .fill(egui::Color32::TRANSPARENT)
-            .stroke(egui::Stroke::NONE);
+        let iv = &mut ui.visuals_mut().widgets.inactive;
+        iv.bg_fill = egui::Color32::TRANSPARENT;
+        iv.weak_bg_fill = egui::Color32::TRANSPARENT;
+        iv.bg_stroke = egui::Stroke::NONE;
     }
     let resp = ui.add(btn);
+    if !active {
+        ui.visuals_mut().widgets.inactive = prev_inactive;
+    }
     if active && ui.is_rect_visible(resp.rect) {
         let stroke = egui::Stroke::new(2.0_f32, tone::focus(ui.visuals()));
         let line_y = resp.rect.bottom() - 1.0;
@@ -86,6 +91,10 @@ pub(crate) fn toolbar_toggle_button(
         if x1 > x0 {
             ui.painter().hline(x0..=x1, line_y, stroke);
         }
+    }
+    let roving_top = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("camset_top_bar_roving_active")).unwrap_or(false));
+    if !roving_top && resp.has_focus() {
+        paint_focus_ring(ui, &resp);
     }
     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, resp.enabled(), active, label.clone()));
     resp
@@ -101,22 +110,66 @@ struct OpenMenusState {
     curr: Vec<(egui::Id, Option<egui::Id>)>,
     triggers: Vec<egui::Id>,
     prev_triggers: Vec<egui::Id>,
+    combo_triggers: Vec<(egui::Id, egui::Id)>,
+    prev_combo_triggers: Vec<(egui::Id, egui::Id)>,
     pending_open_trigger: Option<egui::Id>,
     pending_focus_restore: Option<egui::Id>,
     prev_submenus: Vec<(egui::Id, egui::Id)>,
     curr_submenus: Vec<(egui::Id, egui::Id)>,
+    active_submenu_by_parent: Vec<(egui::Id, egui::Id)>,
     submenu_esc_pending: Option<egui::Id>,
     submenu_esc_consumed_this_frame: bool,
+    last_pointer_pos: Option<egui::Pos2>,
+    pointer_moved_this_frame: bool,
+    last_input_keyboard: bool,
 }
 
 #[derive(Clone, Default)]
 struct FocusRestoreEntry {
     prev_focus: Option<egui::Id>,
     initialized: bool,
+    restore_on_esc: bool,
 }
 
 fn open_menus_id() -> egui::Id {
     egui::Id::new("camset_open_menus_state")
+}
+
+/// True when the user's most recent interaction was a keyboard event (rather than a mouse press).
+pub(crate) fn last_input_was_keyboard(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<OpenMenusState>(open_menus_id()).is_some_and(|st| st.last_input_keyboard))
+}
+
+/// True when a genuine pointer move (`> 0.5 pt`) occurred this frame.
+pub(crate) fn pointer_moved_this_frame(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<OpenMenusState>(open_menus_id()).is_some_and(|st| st.pointer_moved_this_frame))
+}
+
+fn set_active_submenu(ctx: &egui::Context, parent_id: egui::Id, sub_id: egui::Id) {
+    ctx.data_mut(|d| {
+        let mut st = d.get_temp::<OpenMenusState>(open_menus_id()).unwrap_or_default();
+        if let Some(slot) = st.active_submenu_by_parent.iter_mut().find(|(p, _)| *p == parent_id) {
+            slot.1 = sub_id;
+        } else {
+            st.active_submenu_by_parent.push((parent_id, sub_id));
+        }
+        d.insert_temp(open_menus_id(), st);
+    });
+}
+
+fn active_submenu_for_parent(ctx: &egui::Context, parent_id: egui::Id) -> Option<egui::Id> {
+    ctx.data(|d| {
+        d.get_temp::<OpenMenusState>(open_menus_id())
+            .and_then(|st| st.active_submenu_by_parent.iter().find(|(p, _)| *p == parent_id).map(|(_, s)| *s))
+    })
+}
+
+fn clear_active_submenu(ctx: &egui::Context, parent_id: egui::Id, sub_id: egui::Id) {
+    ctx.data_mut(|d| {
+        let mut st = d.get_temp::<OpenMenusState>(open_menus_id()).unwrap_or_default();
+        st.active_submenu_by_parent.retain(|(p, s)| !(*p == parent_id && *s == sub_id));
+        d.insert_temp(open_menus_id(), st);
+    });
 }
 
 /// Register a top-bar or inline menu trigger `Id` so `ArrowDown` in `top_bar_keyboard_nav` can open it directly.
@@ -130,16 +183,47 @@ pub(crate) fn register_menu_trigger(ctx: &egui::Context, trigger_id: egui::Id) {
     });
 }
 
-/// Returns `true` when `id` belongs to a registered `focused_menu_button` trigger.
+/// Register a `ComboBox` trigger `Id` and its popup `Id` so `ArrowDown` / `Space` / `Enter` opens it directly.
+pub(crate) fn register_combo_trigger(ctx: &egui::Context, trigger_id: egui::Id, popup_id: egui::Id) {
+    ctx.data_mut(|d| {
+        let mut st = d.get_temp::<OpenMenusState>(open_menus_id()).unwrap_or_default();
+        if let Some(slot) = st.combo_triggers.iter_mut().find(|(t, _)| *t == trigger_id) {
+            slot.1 = popup_id;
+        } else {
+            st.combo_triggers.push((trigger_id, popup_id));
+        }
+        d.insert_temp(open_menus_id(), st);
+    });
+}
+
+/// Returns `true` when `id` belongs to a registered `focused_menu_button` or `ComboBox` trigger.
 pub(crate) fn is_menu_trigger(ctx: &egui::Context, id: egui::Id) -> bool {
     ctx.data(|d| {
-        d.get_temp::<OpenMenusState>(open_menus_id())
-            .is_some_and(|st| st.triggers.contains(&id) || st.prev_triggers.contains(&id))
+        d.get_temp::<OpenMenusState>(open_menus_id()).is_some_and(|st| {
+            st.triggers.contains(&id)
+                || st.prev_triggers.contains(&id)
+                || st.combo_triggers.iter().any(|(t, _)| *t == id)
+                || st.prev_combo_triggers.iter().any(|(t, _)| *t == id)
+        })
     })
 }
 
-/// Request that `focused_menu_button` with `trigger_id` programmatically open its dropdown on this frame.
+/// Request that `focused_menu_button` or `ComboBox` with `trigger_id` programmatically open its dropdown.
 pub(crate) fn request_open_menu_trigger(ctx: &egui::Context, trigger_id: egui::Id) {
+    let combo_popup = ctx.data(|d| {
+        d.get_temp::<OpenMenusState>(open_menus_id()).and_then(|st| {
+            st.combo_triggers
+                .iter()
+                .chain(st.prev_combo_triggers.iter())
+                .find(|(t, _)| *t == trigger_id)
+                .map(|(_, p)| *p)
+        })
+    });
+    if let Some(pid) = combo_popup {
+        ctx.memory_mut(|m| m.open_popup(pid));
+        ctx.request_repaint();
+        return;
+    }
     ctx.data_mut(|d| {
         let mut st = d.get_temp::<OpenMenusState>(open_menus_id()).unwrap_or_default();
         st.pending_open_trigger = Some(trigger_id);
@@ -165,15 +249,41 @@ fn take_open_menu_trigger(ctx: &egui::Context, trigger_id: egui::Id) -> bool {
 /// and return `true` if ANY popup, context menu, or `popup_menu_scope` menu was open entering this frame.
 pub(crate) fn begin_frame_menu_state(ctx: &egui::Context) -> bool {
     let any_egui_popup = ctx.memory(|m| m.any_popup_open()) || ctx.is_context_menu_open();
+    let (raw_pos, saw_move, saw_ptr_btn, saw_key, esc_now) = ctx.input(|i| {
+        let mut moved = false;
+        let mut ptr_btn = false;
+        let mut key_ev = false;
+        for e in &i.events {
+            match e {
+                egui::Event::PointerMoved(_) => moved = true,
+                egui::Event::PointerButton { pressed: true, .. } => ptr_btn = true,
+                egui::Event::Key { pressed: true, .. } => key_ev = true,
+                _ => {}
+            }
+        }
+        (i.pointer.hover_pos(), moved, ptr_btn, key_ev, i.key_pressed(egui::Key::Escape))
+    });
     let mut had_open = any_egui_popup;
     let (prev_submenus, prev_menus, pending_restore) = ctx.data_mut(|d| {
         let mut st = d.get_temp::<OpenMenusState>(open_menus_id()).unwrap_or_default();
         if !st.curr.is_empty() || !st.curr_submenus.is_empty() {
             had_open = true;
         }
+        st.pointer_moved_this_frame = saw_move
+            && raw_pos.is_some_and(|p| st.last_pointer_pos.is_none_or(|prev| (p - prev).length_sq() > 0.25));
+        st.last_pointer_pos = raw_pos;
+        if saw_ptr_btn {
+            st.last_input_keyboard = false;
+        } else if saw_key {
+            st.last_input_keyboard = true;
+        }
         st.prev = std::mem::take(&mut st.curr);
         st.prev_submenus = std::mem::take(&mut st.curr_submenus);
         st.prev_triggers = std::mem::take(&mut st.triggers);
+        st.prev_combo_triggers = std::mem::take(&mut st.combo_triggers);
+        if st.prev.is_empty() {
+            st.active_submenu_by_parent.clear();
+        }
         st.submenu_esc_pending = None;
         st.submenu_esc_consumed_this_frame = false;
         let pending_restore = st.pending_focus_restore.take();
@@ -181,7 +291,6 @@ pub(crate) fn begin_frame_menu_state(ctx: &egui::Context) -> bool {
         d.insert_temp(open_menus_id(), st);
         out
     });
-    let esc_now = ctx.input(|i| i.key_pressed(egui::Key::Escape));
     if !esc_now {
         if let Some(tid) = pending_restore {
             ctx.memory_mut(|m| m.request_focus(tid));
@@ -195,21 +304,33 @@ pub(crate) fn begin_frame_menu_state(ctx: &egui::Context) -> bool {
                 let mut st = d.get_temp::<OpenMenusState>(open_menus_id()).unwrap_or_default();
                 st.submenu_esc_pending = Some(sub_id);
                 st.submenu_esc_consumed_this_frame = true;
+                st.active_submenu_by_parent.retain(|(_, s)| *s != sub_id);
                 d.insert_temp(open_menus_id(), st);
                 d.remove::<egui::Id>(egui::Id::new(("camset_submenu_open", sub_id)));
                 d.remove_temp::<FocusRestoreEntry>(egui::Id::new(("camset_popup_focus", sub_id)));
             });
             ctx.memory_mut(|m| m.request_focus(sub_trigger));
             ctx.request_repaint();
-        } else if let Some((menu_id, Some(trigger_id))) = prev_menus.last().copied() {
-            ctx.data_mut(|d| {
-                let mut st = d.get_temp::<OpenMenusState>(open_menus_id()).unwrap_or_default();
-                st.pending_focus_restore = Some(trigger_id);
-                d.insert_temp(open_menus_id(), st);
-                d.remove_temp::<FocusRestoreEntry>(egui::Id::new(("camset_popup_focus", menu_id)));
+        } else if let Some((menu_id, trigger_opt)) = prev_menus.last().copied() {
+            let entry = ctx.data_mut(|d| d.remove_temp::<FocusRestoreEntry>(egui::Id::new(("camset_popup_focus", menu_id))));
+            let restore_id = entry.as_ref().and_then(|e| {
+                e.restore_on_esc.then_some(e.prev_focus.or(trigger_opt)).flatten()
             });
-            ctx.memory_mut(|m| m.request_focus(trigger_id));
-            ctx.request_repaint();
+            if let Some(tid) = restore_id {
+                ctx.data_mut(|d| {
+                    let mut st = d.get_temp::<OpenMenusState>(open_menus_id()).unwrap_or_default();
+                    st.pending_focus_restore = Some(tid);
+                    d.insert_temp(open_menus_id(), st);
+                });
+                ctx.memory_mut(|m| m.request_focus(tid));
+                ctx.request_repaint();
+            } else {
+                ctx.memory_mut(|m| {
+                    if let Some(f) = m.focused() {
+                        m.surrender_focus(f);
+                    }
+                });
+            }
         }
     }
     had_open
@@ -279,9 +400,30 @@ fn apply_sony_popup_visuals(ui: &mut egui::Ui) {
     pv.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, focus_c);
 }
 
+/// Menu row button that highlights selected toggles with a crisp `"✓ "` prefix and muted fill so
+/// Sony-orange focus clearly distinguishes the keyboard cursor when navigating tall option menus.
+pub(crate) fn menu_check_row(ui: &mut egui::Ui, selected: bool, label: impl Into<String>) -> egui::Response {
+    let label = label.into();
+    let shown = if selected { format!("✓ {label}") } else { format!("   {label}") };
+    let v = ui.visuals().clone();
+    let mut btn = egui::Button::new(shown).min_size(egui::vec2(ui.available_width().max(120.0), 0.0));
+    if selected {
+        btn = btn.fill(tone::muted_chosen(&v)).stroke(v.widgets.noninteractive.bg_stroke);
+    } else {
+        btn = btn.fill(egui::Color32::TRANSPARENT).stroke(egui::Stroke::NONE);
+    }
+    let resp = ui.add(btn);
+    if resp.has_focus() {
+        paint_focus_ring(ui, &resp);
+        resp.scroll_to_me(None);
+    }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, resp.enabled(), selected, label.clone()));
+    resp
+}
+
 /// Scope run inside an open popup menu (`menu_button`, `context_menu`, or `ComboBox` popup):
 /// traps `Tab`/`Arrow` focus on the popup's modal layer, applies Sony-orange active highlight,
-/// auto-focuses the first control on frame 0, and restores trigger focus on close/`Escape`.
+/// auto-focuses the first control on frame 0, and restores trigger focus on close/`Escape` when keyboard-opened.
 pub(crate) fn popup_menu_scope<R>(
     ui: &mut egui::Ui,
     menu_id: egui::Id,
@@ -297,9 +439,12 @@ pub(crate) fn popup_menu_scope<R>(
             .is_some_and(|st| st.prev.iter().any(|(id, _)| *id == menu_id))
     });
     if !was_open {
-        let prev_focus = trigger_id.or_else(|| ui.ctx().memory(|m| m.focused()));
+        let roving_top = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("camset_top_bar_roving_active")).unwrap_or(false));
+        let prev_focused = ui.ctx().memory(|m| m.focused());
+        let restore_on_esc = roving_top || last_input_was_keyboard(ui.ctx()) || prev_focused.is_some();
+        let prev_focus = if restore_on_esc { trigger_id.or(prev_focused) } else { None };
         ui.ctx().data_mut(|d| {
-            d.insert_temp(state_id, FocusRestoreEntry { prev_focus, initialized: false });
+            d.insert_temp(state_id, FocusRestoreEntry { prev_focus, initialized: false, restore_on_esc });
         });
     }
     let need_init = ui.ctx().data(|d| {
@@ -312,6 +457,7 @@ pub(crate) fn popup_menu_scope<R>(
         let _ = ui.interact(top_rect, seed_id, egui::Sense::focusable_noninteractive());
     }
     let popup_key_id = ui.layer_id().id;
+    let tries_id = egui::Id::new(("camset_popup_first_tries", popup_key_id));
     if need_init {
         ui.memory_mut(|m| {
             m.request_focus(seed_id);
@@ -321,8 +467,9 @@ pub(crate) fn popup_menu_scope<R>(
                 e.initialized = true;
                 d.insert_temp(state_id, e);
             }
+            d.insert_temp::<Option<egui::Id>>(egui::Id::new("camset_popup_first_pending"), Some(popup_key_id));
+            d.insert_temp::<u8>(tries_id, 0);
         });
-        ui.ctx().data_mut(|d| d.insert_temp::<Option<egui::Id>>(egui::Id::new("camset_popup_first_pending"), Some(popup_key_id)));
     }
     let esc_pressed = ui.input(|i| i.key_pressed(egui::Key::Escape)) && !submenu_esc_consumed(ui.ctx());
     let prev_vis = ui.visuals().clone();
@@ -338,9 +485,10 @@ pub(crate) fn popup_menu_scope<R>(
         });
         ui.memory_mut(|m| m.close_popup());
         ui.close_menu();
-        let restore = ui.ctx().data_mut(|d| d.remove_temp::<FocusRestoreEntry>(state_id))
-            .and_then(|e| e.prev_focus)
-            .or(trigger_id);
+        let entry = ui.ctx().data_mut(|d| d.remove_temp::<FocusRestoreEntry>(state_id));
+        let restore = entry.as_ref().and_then(|e| {
+            e.restore_on_esc.then_some(e.prev_focus.or(trigger_id)).flatten()
+        });
         if let Some(tid) = restore {
             ui.ctx().data_mut(|d| {
                 let mut st = d.get_temp::<OpenMenusState>(open_menus_id()).unwrap_or_default();
@@ -349,11 +497,28 @@ pub(crate) fn popup_menu_scope<R>(
             });
             ui.ctx().memory_mut(|m| m.request_focus(tid));
             ui.ctx().request_repaint();
+        } else {
+            ui.ctx().memory_mut(|m| {
+                if let Some(f) = m.focused() {
+                    m.surrender_focus(f);
+                }
+            });
         }
     }
-    if ui.ctx().data(|d| d.get_temp::<Option<egui::Id>>(egui::Id::new("camset_popup_first_pending")).flatten() == Some(popup_key_id)) {
-        // Keep requesting repaint once if no widget explicitly called `focus_first_on_open` inside the popup.
-        ui.ctx().request_repaint();
+    let still_pending = ui.ctx().data(|d| {
+        d.get_temp::<Option<egui::Id>>(egui::Id::new("camset_popup_first_pending")).flatten() == Some(popup_key_id)
+    });
+    if still_pending {
+        let tries = ui.ctx().data(|d| d.get_temp::<u8>(tries_id).unwrap_or(0));
+        if tries >= 2 {
+            ui.ctx().data_mut(|d| {
+                d.remove_temp::<Option<egui::Id>>(egui::Id::new("camset_popup_first_pending"));
+                d.remove_temp::<u8>(tries_id);
+            });
+        } else {
+            ui.ctx().data_mut(|d| d.insert_temp::<u8>(tries_id, tries + 1));
+            ui.ctx().request_repaint();
+        }
     }
     inner
 }
@@ -414,17 +579,21 @@ pub(crate) fn focused_submenu_button<R>(
     title: &str,
     add_contents: impl FnOnce(&mut egui::Ui, &mut bool) -> R,
 ) -> egui::InnerResponse<Option<R>> {
+    let parent_id = ui.layer_id().id;
     let sub_id = ui.id().with(("camset_submenu", title));
     let open_key = egui::Id::new(("camset_submenu_open", sub_id));
     let was_open = ui.ctx().data(|d| d.get_temp::<egui::Id>(open_key)).is_some();
     if take_submenu_esc(ui.ctx(), sub_id) {
         ui.ctx().data_mut(|d| d.remove::<egui::Id>(open_key));
+        clear_active_submenu(ui.ctx(), parent_id, sub_id);
     }
     let btn = egui::Button::new(format!("{title}  ▸")).min_size(egui::vec2(ui.available_width().max(100.0), 0.0));
     let resp = ui.add(btn);
     let enabled = ui.is_enabled();
     let tid = resp.id;
-    let is_open_now = enabled && ui.ctx().data(|d| d.get_temp::<egui::Id>(open_key)).is_some();
+    let is_open_now = enabled
+        && ui.ctx().data(|d| d.get_temp::<egui::Id>(open_key)).is_some()
+        && active_submenu_for_parent(ui.ctx(), parent_id) == Some(sub_id);
     let mut want_open = is_open_now;
     let (press_right, press_left, press_act) = if resp.has_focus() {
         ui.input(|i| {
@@ -437,8 +606,10 @@ pub(crate) fn focused_submenu_button<R>(
     } else {
         (false, false, false)
     };
-    if enabled && (resp.hovered() || resp.clicked() || (resp.has_focus() && (press_right || press_act))) {
+    let hover_open = pointer_moved_this_frame(ui.ctx()) && resp.hovered();
+    if enabled && (hover_open || resp.clicked() || (resp.has_focus() && (press_right || press_act))) {
         want_open = true;
+        set_active_submenu(ui.ctx(), parent_id, sub_id);
         if resp.has_focus() && (press_right || press_act) {
             ui.input_mut(|i| {
                 i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight);
@@ -449,10 +620,12 @@ pub(crate) fn focused_submenu_button<R>(
     }
     if was_open && resp.has_focus() && press_left {
         want_open = false;
+        clear_active_submenu(ui.ctx(), parent_id, sub_id);
         let _ = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft));
     }
     if !enabled {
         want_open = false;
+        clear_active_submenu(ui.ctx(), parent_id, sub_id);
     }
     let mut inner: Option<R> = None;
     let mut close_all = false;
@@ -500,18 +673,21 @@ pub(crate) fn focused_submenu_button<R>(
             }
         }
     } else {
+        clear_active_submenu(ui.ctx(), parent_id, sub_id);
         ui.ctx().data_mut(|d| {
             d.remove::<egui::Id>(open_key);
             d.remove_temp::<FocusRestoreEntry>(egui::Id::new(("camset_popup_focus", sub_id)));
         });
     }
     if close_all {
+        clear_active_submenu(ui.ctx(), parent_id, sub_id);
         ui.ctx().data_mut(|d| {
             d.remove::<egui::Id>(open_key);
             d.remove_temp::<bool>(sub_id.with("close_parent"));
         });
         ui.close_menu();
     } else if close_sub {
+        clear_active_submenu(ui.ctx(), parent_id, sub_id);
         ui.ctx().data_mut(|d| {
             d.remove::<egui::Id>(open_key);
             d.remove_temp::<FocusRestoreEntry>(egui::Id::new(("camset_popup_focus", sub_id)));
@@ -716,6 +892,7 @@ pub(crate) fn modal_window_scope<R>(
     let layer = ui.layer_id();
     ui.memory_mut(|m| m.set_modal_layer(layer));
     let state_id = egui::Id::new(("camset_modal_open", modal_key));
+    let prev_id = egui::Id::new(("camset_modal_prev_focus", modal_key));
     let is_init = ui.ctx().data(|d| d.get_temp::<bool>(state_id)).unwrap_or(false);
     let seed_id = egui::Id::new(("camset_modal_seed", modal_key));
     let top_rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width().max(1.0), 0.5));
@@ -724,7 +901,11 @@ pub(crate) fn modal_window_scope<R>(
         let _ = ui.interact(top_rect, seed_id, egui::Sense::focusable_noninteractive());
     }
     if !is_init && !ui.is_sizing_pass() {
-        ui.ctx().data_mut(|d| d.insert_temp(state_id, true));
+        let prev_focus = focused_now.filter(|&id| id != seed_id);
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(state_id, true);
+            d.insert_temp::<Option<egui::Id>>(prev_id, prev_focus);
+        });
         if let Some(fid) = default_focus_id {
             ui.ctx().memory_mut(|m| m.request_focus(fid));
         } else {
@@ -734,10 +915,18 @@ pub(crate) fn modal_window_scope<R>(
     add_contents(ui)
 }
 
-/// Clear a modal's frame-0 open marker when closed so the next open re-focuses its initial control.
+/// Clear a modal's frame-0 open marker when closed so the next open re-focuses its initial control,
+/// and restore focus to whatever widget held focus before the modal opened.
 pub(crate) fn clear_modal_open_marker(ctx: &egui::Context, modal_key: &'static str) {
     let state_id = egui::Id::new(("camset_modal_open", modal_key));
-    ctx.data_mut(|d| d.remove_temp::<bool>(state_id));
+    let prev_id = egui::Id::new(("camset_modal_prev_focus", modal_key));
+    let prev = ctx.data_mut(|d| {
+        d.remove_temp::<bool>(state_id);
+        d.remove_temp::<Option<egui::Id>>(prev_id).flatten()
+    });
+    if let Some(pid) = prev {
+        ctx.memory_mut(|m| m.request_focus(pid));
+    }
 }
 
 /// `egui 0.31`'s `SidePanel` and `TopBottomPanel` register `__resize` with `Sense::drag()`,
@@ -755,13 +944,21 @@ pub(crate) fn splitter_double_clicked(ctx: &egui::Context, resize_rect: egui::Re
 /// (egui 0.31's internal `ScrollArea::vertical()` shrinks horizontally to text width otherwise,
 /// breaking mouse-wheel scrolling and clicks on the right side of the dropdown popup),
 /// while trapping keyboard focus inside the popup and applying Sony-orange focus visuals.
-pub(crate) fn full_width_combo_menu<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub(crate) fn full_width_combo_menu_for<R>(
+    ui: &mut egui::Ui,
+    trigger_id: Option<egui::Id>,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     let w = ui.available_width();
     ui.set_min_width(w);
     let menu_id = ui.layer_id().id;
-    popup_menu_scope(ui, menu_id, None, |ui| {
+    popup_menu_scope(ui, menu_id, trigger_id, |ui| {
         ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), add_contents).inner
     })
+}
+
+pub(crate) fn full_width_combo_menu<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    full_width_combo_menu_for(ui, None, add_contents)
 }
 
 /// Row height for an `egui_extras::TableBuilder` row holding framed interactive controls

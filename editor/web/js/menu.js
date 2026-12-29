@@ -396,6 +396,11 @@ let webTabState = null; // { tab, color, groups, j }
 function drawGroupsColumn(tabName, tabColor, groups) {
   const host = $("groups");
   if (!host) return;
+  const active = document.activeElement;
+  const inHost = !!(active && host.contains(active));
+  const wasCollapse = !!(inHost && active.classList && active.classList.contains("rail-collapse"));
+  const wasPin = !!(inHost && active.classList && active.classList.contains("rail-pin"));
+  const wasGroup = inHost && active.getAttribute ? active.getAttribute("data-group") : null;
   const [grpC, grpAc] = typeof webRailTileColors === "function"
     ? webRailTileColors("tab:" + (tabName || ""), tabColor)
     : [tabColor || "#626c7c", tabColor || "#626c7c"];
@@ -427,6 +432,19 @@ function drawGroupsColumn(tabName, tabColor, groups) {
   });
   host.replaceChildren(head, ...items);
   if (typeof webRailApply === "function") webRailApply();
+  if (inHost) {
+    if (wasCollapse || wasPin) {
+      const cBtn = host.querySelector(".rail-collapse");
+      const pBtn = host.querySelector(".rail-pin");
+      const target = wasCollapse ? (cBtn || pBtn) : (pBtn || cBtn);
+      if (target) target.focus({ preventScroll: true });
+    } else if (wasGroup) {
+      const again = [...host.querySelectorAll(".gi button[data-group]")].find((b) => b.getAttribute("data-group") === wasGroup)
+        || host.querySelector(".gi button.on")
+        || host.querySelector(".gi button:not(:disabled)");
+      if (again) again.focus({ preventScroll: true });
+    }
+  }
 }
 
 /** Switch the active group inside 4-pane Tab view without re-fetching the tab from the server. */
@@ -495,8 +513,8 @@ function webNavStep(dir) {
 function webNavButtons() {
   if (!webNavBackStack.length && !webNavFwdStack.length) return null;
   return el("span", { class: "nav-hist" },
-    el("button", { type: "button", class: "small", disabled: !webNavBackStack.length, title: onMac ? "Back (⌘[)" : "Back (Alt+←)", "aria-label": "Back", onclick: () => webNavStep(-1) }, "◀"),
-    el("button", { type: "button", class: "small", disabled: !webNavFwdStack.length, title: onMac ? "Forward (⌘])" : "Forward (Alt+→)", "aria-label": "Forward", onclick: () => webNavStep(1) }, "▶"));
+    el("button", { type: "button", class: "small", disabled: !webNavBackStack.length, title: `Back (${fmtKey("⌘ [", "Ctrl+[")})`, "aria-label": "Back", onclick: () => webNavStep(-1) }, "◀"),
+    el("button", { type: "button", class: "small", disabled: !webNavFwdStack.length, title: `Forward (${fmtKey("⌘ ]", "Ctrl+]")})`, "aria-label": "Forward", onclick: () => webNavStep(1) }, "▶"));
 }
 function webBackToSearchBtn() {
   if (!xp.lastSearch || view.q) return null;
@@ -991,8 +1009,22 @@ function screenBlock(l, g, where, byKey, cleanMode = true, showHidden = false) {
     if (typeof saveWebFolds === "function") saveWebFolds();
     const body = masterRow.parentElement;
     if (body) {
+      const active = document.activeElement;
+      const selfFocused = active === masterRow;
+      const hadCaret = !!(active && masterRow.contains(active) && active.classList && active.classList.contains("caret-btn"));
+      const mark = (!selfFocused && !hadCaret) ? focusMark(body) : null;
       body.replaceChildren(...groupRows(g, where));
       foldRows(body);
+      if (hadCaret) {
+        const fresh = body.querySelector(`.row[data-key="${CSS.escape(master.key)}"] .caret-btn`);
+        if (fresh) fresh.focus({ preventScroll: true });
+      } else if (selfFocused) {
+        const fresh = body.querySelector(`.row[data-key="${CSS.escape(master.key)}"]`);
+        if (fresh && typeof focusWebRow === "function") focusWebRow(fresh);
+        else if (fresh) fresh.focus({ preventScroll: true });
+      } else if (mark) {
+        focusAgain(body, mark);
+      }
     }
   };
   masterRow._setFolded = setMasterFolded;
@@ -1090,8 +1122,20 @@ function screenBlock(l, g, where, byKey, cleanMode = true, showHidden = false) {
     const rerender = () => {
       const body = head.parentElement;
       if (!body) return;
+      const active = document.activeElement;
+      const hadHead = active === head;
+      const hadName = active === name;
+      const mark = (!hadHead && !hadName) ? focusMark(body) : null;
       body.replaceChildren(...groupRows(g, where));
       foldRows(body);
+      const freshHead = body.querySelector(`[data-also="${CSS.escape(alsoId)}"]`);
+      if (hadHead && freshHead && typeof focusWebRow === "function") focusWebRow(freshHead);
+      else if (hadName && freshHead) {
+        const fn = freshHead.querySelector(".name");
+        if (fn) fn.focus({ preventScroll: true });
+      } else if (mark) {
+        focusAgain(body, mark);
+      }
     };
     const show = () => {
       const open = xp.screenAlso.has(alsoId);

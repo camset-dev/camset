@@ -555,7 +555,10 @@ impl App {
             }
             !(go || cancel)
         });
-        if !show_after { self.show_unchecked = false; }
+        if !show_after {
+            clear_modal_open_marker(ctx, "unchecked");
+            self.show_unchecked = false;
+        }
     }
 
     /// Turn editing on for settings covered by an unverified draft definition after explaining what that means.
@@ -617,7 +620,10 @@ impl App {
             }
             !(go || cancel)
         });
-        if !show_after { self.show_draft_unlock = false; }
+        if !show_after {
+            clear_modal_open_marker(ctx, "draft_unlock");
+            self.show_draft_unlock = false;
+        }
     }
 }
 

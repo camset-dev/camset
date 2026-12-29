@@ -99,7 +99,7 @@ impl App {
             View::Tab(t) => t.clone(),
             _ => String::new(),
         };
-        let items_focused = self.focus == Focus::Items;
+        let items_focused = self.workspace_pane_focused(ui.ctx(), Focus::Items);
         let outer_clip = ui.clip_rect();
         egui::CentralPanel::default().show_inside(ui, |ui| {
             ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
@@ -136,7 +136,7 @@ impl App {
         let (active_title, active_settings) = &group_fams[fam_idx];
         let mut fold_every = None;
         let mut next_sub: Option<Option<GroupSubView>> = None;
-        let items_focused = self.focus == Focus::Items;
+        let items_focused = self.workspace_pane_focused(ui.ctx(), Focus::Items);
         let outer_clip = ui.clip_rect();
         egui::CentralPanel::default().show_inside(ui, |ui| {
             ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));

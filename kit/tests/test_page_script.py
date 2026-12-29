@@ -3215,7 +3215,7 @@ state.dirs = {}; state.recent = []; state.schemas = [];
 state.prefs = { ...state.prefs, flat_list: true, show_no_record: true, page_sets: ["flat_list", "show_no_record"], desktop: [] };
 xp.settingsTab = 0;
 drawSettings();
-const menuCard = $("settings").querySelectorAll(".set-card").find((c) => (c.textContent || "").includes("Menu"));
+const menuCard = $("settings").querySelectorAll(".set-card").find((c) => (c.textContent || "").includes("Flat list"));
 const btns = menuCard ? menuCard.querySelectorAll("button.sel").map((b) => [b.textContent, b.classList.contains("on")]) : [];
 const asCam = menuCard ? menuCard.querySelectorAll("button.sel").find((b) => b.textContent === "As on the camera") : null;
 if (asCam) asCam.click();
@@ -6948,8 +6948,13 @@ def test_desktop_and_web_welcome_connect_and_file_menu_parity(tmp_path):
   state = baseState(true, true);
   view.mode = "edit";
   $("b-file").click();
+  const menuLabel = (b) => {
+    const k = b.querySelector(".menu-key");
+    const t = b.textContent.trim();
+    return k ? t.slice(0, t.length - k.textContent.length).trim() : t;
+  };
   const menuAllowed = [...document.querySelectorAll(".cmp-menu button")].map((b) => ({
-    text: b.textContent.trim(),
+    text: menuLabel(b),
     off: b.classList.contains("off"),
     title: b.title || "",
   }));
@@ -6959,7 +6964,7 @@ def test_desktop_and_web_welcome_connect_and_file_menu_parity(tmp_path):
   state = baseState(true, false);
   $("b-file").click();
   const menuBlocked = [...document.querySelectorAll(".cmp-menu button")].map((b) => ({
-    text: b.textContent.trim(),
+    text: menuLabel(b),
     off: b.classList.contains("off"),
     title: b.title || "",
   }));
@@ -7202,7 +7207,11 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
   const grabMenu = (id) => {{
     const btn = $(id);
     btn.click();
-    const items = [...document.querySelectorAll(".cmp-menu button")].map((b) => b.textContent.trim());
+    const items = [...document.querySelectorAll(".cmp-menu button")].map((b) => {{
+      const k = b.querySelector(".menu-key");
+      const t = b.textContent.trim();
+      return k ? t.slice(0, t.length - k.textContent.length).trim() : t;
+    }});
     btn.click();
     return items;
   }};

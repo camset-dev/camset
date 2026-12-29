@@ -374,12 +374,17 @@ function render() {
   } else {
     document.title = "Camset Editor";
   }
-  $("b-edit").title = f && hasOther ? `Edit File A (${aLabel})` : "Edit the open file";
+  const editKey = fmtKey("⌥ 1", "Alt+1");
+  $("b-edit").title = f && hasOther ? `Edit File A (${aLabel}; ${editKey})` : `Edit the open file (${editKey})`;
   greyOut($("b-edit"), !f && cmpB ? "File A is closed. Open a file as A (or move B to A in Compare) to use Edit mode." : "");
   // a greyed-out button of the toolbar stays in the Tab order and says why when pressed (`greyOut`), as Write does
   greyOut($("b-read"), busy ? "The camera link is busy: wait for the camera action under way to finish, then read." : "");
   // how long a read usually takes, as this computer has timed it (the window's hover)
-  $("b-read").title = s.read_tip || "Read the camera's current settings over USB or the network";
+  const readKey = fmtKey("⌥ ⌘ R", "Ctrl+Alt+R");
+  const readBase = s.read_tip || "Read the camera's current settings over USB or the network";
+  $("b-read").title = readBase.includes(readKey)
+    ? readBase
+    : (/\([^)]*\)$/.test(readBase) ? readBase.replace(/\)$/, `; ${readKey})`) : `${readBase} (${readKey})`);
   // Write greyed out says why when tapped (a touch screen shows no hover text)
   const why = !f ? "Read the camera or open a file first: there is nothing to write yet."
     : f.source === "sample" ? "The sample is not your camera's file, so it cannot be written to a camera."
@@ -387,7 +392,9 @@ function render() {
         : busy ? "The camera link is busy."
           : f.send_blocked || "";
   greyOut($("b-send"), why);
-  $("b-send").title = why || "Write this file to the camera after an acceptance check. The camera's settings are read and kept first; the camera restarts";
+  const sendKey = fmtKey("⌥ ⌘ W", "Ctrl+Alt+W");
+  const sendBase = why || "Write this file to the camera after an acceptance check. The camera's settings are read and kept first; the camera restarts";
+  $("b-send").title = sendBase.includes(sendKey) ? sendBase : `${sendBase} (${sendKey})`;
   setText($("b-send"), plain(s.edits ? `⬆ Write (${s.edits})…` : "⬆ Write…"));
   $("busy").hidden = !busy;
   greyOut($("b-undo"), s.can_undo ? "" : "There is no edit to undo.");
@@ -510,20 +517,20 @@ function drawTargets() {
   };
   const own = state.targets.filter((t) => t[2] !== false);
   const others = state.targets.filter((t) => t[2] === false);
-  const kids = own.map(([i, n]) => el("button", { class: "sel" + (i === view.target ? " on" : ""), title: targetTip(i, n), onclick: () => pick(i) }, n));
+  const kids = own.map(([i, n]) => el("button", { class: "sel" + (i === view.target ? " on" : ""), "data-ctl": `target:${i}`, title: targetTip(i, n), onclick: () => pick(i) }, n));
   if (others.length) {
     const cur = others.find(([i]) => i === view.target);
-    const sel = el("select", { "aria-label": "Other memories", title: cur ? targetTip(cur[0], cur[1]) : "Choose a memory slot from another shooting mode", onchange: () => pick(Number(sel.value)) },
+    const sel = el("select", { "data-ctl": "target:more", "aria-label": "Other memories", title: cur ? targetTip(cur[0], cur[1]) : "Choose a memory slot from another shooting mode", onchange: () => pick(Number(sel.value)) },
       el("option", { value: "", disabled: true }, "Other memories"),
       ...groupOpts(others));
     sel.value = cur ? String(cur[0]) : "";
     kids.push(el("span", { class: "combo narrow" }, sel));
   }
   // a phone: every set in one list
-  const all = el("select", { "aria-label": "Memory or Live settings to edit", onchange: () => pick(Number(all.value)) }, ...groupOpts(state.targets));
+  const all = el("select", { "data-ctl": "target:all", "aria-label": "Memory or Live settings to edit", onchange: () => pick(Number(all.value)) }, ...groupOpts(state.targets));
   all.value = String(view.target);
   kids.push(el("span", { class: "combo narrow tsel" }, all));
-  $("targets").replaceChildren(...kids);
+  refill($("targets"), ...kids);
 }
 
 function fileModelTag(f) {
@@ -571,11 +578,14 @@ function drawEditFileBar(s, f) {
     f.changes ? el("span", { class: "edit" }, `· ${f.changes}`) : null);
   const swapBtn = cmpB ? el("button", {
     class: "small",
+    "data-ctl": "edit-swap-b",
     title: `Swap File A and File B so you edit ${bLabel} here (keeps unsaved edits on both files)`,
     onclick: () => act("swap_ab"),
   }, el("span", { class: "cmp-src-b" }, `⇄ Swap to File B (${bLabel})`)) : null;
   const baseLbl = cmpBase ? el("span", { class: "small cmp-src-base" }, `Base: ${cmpBase.name} (read-only)`) : null;
+  const mark = focusMark(bar);
   bar.replaceChildren(...[pill, swapBtn, baseLbl].filter(Boolean));
+  focusAgain(bar, mark);
 }
 
 /** The file's name and the firmware badge, at the right of the Editing row. */
@@ -610,7 +620,7 @@ function drawFile(f) {
     title: "Expert mode: read this file with another camera definition",
     onclick: (e) => openCmpTriggerMenu(e.currentTarget, openWithMenuItems(f)),
   }, def && def.chosen ? "⚙ Open with… (chosen by hand) ⏷" : "Open with… ⏷") : null;
-  $("file").replaceChildren(...[
+  refill($("file"), ...[
     el("strong", { class: hasOther ? "cmp-src-a" : null, title: titleTip }, shownName),
     modelTag ? el("span", { class: "small weak", title: titleTip }, modelTag) : null,
     def ? el("span", { class: "small weak", title: def.tip }, def.text) : null,
@@ -639,14 +649,14 @@ function fileMenuItems() {
   const hasHistory = hasDoc && (totalEdits > 0 || !!s.can_undo || !!s.can_redo);
   const recent = (s.recent || []).slice(0, 8);
   const items = [
-    ["Open…", "Open a settings file the camera saved (.DAT)", () => $("f-open").click()],
+    ["Open…", "Open a settings file the camera saved (.DAT)", () => $("f-open").click(), { key: fmtKey("⌘ O", "Ctrl+O") }],
     ["FTP Settings (FTPSET.DAT)…", "Open an encrypted Sony FTP settings file (FTPSET.DAT)", () => $("f-open").click(), { off: ftpOff }],
   ];
   if (hasHelper) {
     items.push([
       "⬇ Read FTP from camera",
       "Download the camera's live internal FTP transfer settings directly from memory (no file on the memory card needed)",
-      () => { if (s.camera && !s.camera.link) openWindow("connect"); else act("ftp_read"); },
+      (from) => { if (s.camera && !s.camera.link) openWindow("connect", from); else act("ftp_read"); },
       { off: ftpOff || (s.job ? "The camera link is busy: wait for the current camera action to finish." : "") },
     ]);
   }
@@ -660,13 +670,25 @@ function fileMenuItems() {
     items.push(["Recent", "Open a file opened before", () => {}, { off: "No recent files yet." }]);
   }
   if (s.sample) {
-    items.push(["Samples…", "Open a bundled sample camera to explore the editor", () => $("b-samples").click()]);
+    items.push(["Samples…", "Open a bundled sample camera to explore the editor", (from) => {
+      if ((s.samples || []).length > 1) {
+        if (onWelcomePage()) {
+          closeWindow("samples");
+          xp.welcomeSamples = !xp.welcomeSamples;
+          maybeDraw();
+        } else {
+          toggleWindow("samples", from);
+        }
+      } else {
+        replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample");
+      }
+    }]);
   }
   items.push("-");
   if (ftpActive) {
-    items.push(["Save / Download FTPSET.DAT…", "Choose an encryption password and save as an encrypted FTPSET.DAT file", () => askFtpDownload(s.ftp.name)]);
+    items.push(["Save / Download FTPSET.DAT…", "Choose an encryption password and save as an encrypted FTPSET.DAT file", () => askFtpDownload(s.ftp.name), { key: fmtKey("⌘ S", "Ctrl+S") }]);
   } else {
-    items.push(["Save / Download", $("b-download").title || "Save / download the open file with its edits", () => $("b-download").click(), { off: $("b-download").dataset.why || "" }]);
+    items.push(["Save / Download", $("b-download").title || "Save / download the open file with its edits", () => $("b-download").click(), { off: $("b-download").dataset.why || "", key: fmtKey("⌘ S", "Ctrl+S") }]);
   }
   items.push([
     "Export CSV…",
@@ -675,11 +697,11 @@ function fileMenuItems() {
     { off: !f ? "Open a settings file first: there is nothing to export yet." : "" },
   ]);
   items.push("-");
-  items.push(["📂 Backups…", "Every settings file as first opened, and the camera's settings at each read and around each write", () => toggleWindow("backups")]);
+  items.push(["📂 Backups…", "Every settings file as first opened, and the camera's settings at each read and around each write", (from) => toggleWindow("backups", from)]);
   items.push([
     totalEdits ? `🕓 Edit history (${totalEdits})…` : "🕓 Edit history…",
     "Every edit of this session, with its before and after, each one revertable",
-    () => $("b-history").click(),
+    (from) => { if (!saysWhy($("b-history"))) toggleWindow("history", from); },
     { off: !hasHistory ? (!hasDoc ? "Open a settings file first." : ($("b-history").dataset.why || "No edits in this session yet.")) : "" },
   ]);
   if (ftpActive && s.ftp.edits > 0) {
@@ -713,8 +735,8 @@ function viewMenuItems() {
   const hasAny = !!(f || c.b || c.base);
   const p = s.prefs || {};
   const items = [
-    ["Expand all in view", `Expand every foldable group in the current view (${FOLD_KEYS[1]})`, () => foldAll(false), { off: !hasAny ? "Open a settings file first." : "" }],
-    ["Collapse all in view", `Collapse every foldable group in the current view (${FOLD_KEYS[0]})`, () => foldAll(true), { off: !hasAny ? "Open a settings file first." : "" }],
+    ["Expand all in view", `Expand every foldable group in the current view (${FOLD_KEYS[1]})`, () => foldAll(false), { off: !hasAny ? "Open a settings file first." : "", key: FOLD_KEYS[1] }],
+    ["Collapse all in view", `Collapse every foldable group in the current view (${FOLD_KEYS[0]})`, () => foldAll(true), { off: !hasAny ? "Open a settings file first." : "", key: FOLD_KEYS[0] }],
     "-",
     ["Expand entire file (all tabs)", "Expand every tab, group, menu heading, and screen across the open file", () => foldEntireFile(false), { off: !hasDoc ? "Open a settings file first." : "" }],
     ["Collapse entire file (all tabs)", "Collapse every tab, group, and menu heading across the open file", () => foldEntireFile(true), { off: !hasDoc ? "Open a settings file first." : "" }],
@@ -866,8 +888,7 @@ function openRailModeMenu(anchor, isTabs) {
 function webRailCollapseBtn(isTabs) {
   const mode = isTabs ? webRailEffectiveMode() : webGroupsEffectiveMode();
   const colName = isTabs ? "Menu" : "Subgroups";
-  const mac = typeof onMac !== "undefined" && onMac;
-  const sc = isTabs ? (mac ? "⌘\\" : "Ctrl+\\") : (mac ? "⇧⌘\\" : "Ctrl+Shift+\\");
+  const sc = isTabs ? fmtKey("⌘ \\", "Ctrl+\\") : fmtKey("⇧ ⌘ \\", "Ctrl+Shift+\\");
   const expanded = mode !== "collapsed";
   const tip = expanded ? `Collapse ${colName} pane to compact rail (${sc})` : `Expand & pin ${colName} pane open (${sc})`;
   const btn = el("button", { class: "small rail-collapse", type: "button", "data-state": expanded ? "open" : "closed", title: tip, "aria-label": tip,
@@ -1173,10 +1194,19 @@ function webSyncRailHeaderDom(host, isTabs, isFlyout) {
   if (!host) return;
   const head = host.querySelector(isTabs ? ".menu-head" : ".grp-head");
   if (!head) return;
+  const active = document.activeElement;
+  const wasCollapse = !!(active && head.contains(active) && active.classList && active.classList.contains("rail-collapse"));
+  const wasPin = !!(active && head.contains(active) && active.classList && active.classList.contains("rail-pin"));
   const titleEl = head.querySelector(isTabs ? ".menu-title" : ".grp-title");
   const { lead, pin } = webRailHeaderBtns(isTabs, isFlyout);
   const left = el("span", { class: "rail-head-left" }, lead, titleEl || null);
   head.replaceChildren(...[left, pin].filter(Boolean));
+  if (wasCollapse || wasPin) {
+    const newCollapse = head.querySelector(".rail-collapse");
+    const newPin = head.querySelector(".rail-pin");
+    const target = wasCollapse ? (newCollapse || newPin) : (newPin || newCollapse);
+    if (target) target.focus({ preventScroll: true });
+  }
 }
 
 function webRailApply() {
@@ -1644,10 +1674,16 @@ function webRestoreWorkspaceFocus() {
     prev.focus({ preventScroll: false });
     return true;
   }
+  const app = $("app");
+  if (app && app.classList.contains("nofile")) {
+    const card = app.querySelector(".welcome button.card:not(:disabled), .welcome-lower a");
+    if (card) { card.focus({ preventScroll: false }); return true; }
+    return false;
+  }
   const pane = ["side", "groups", "central", "detail"].includes(webPaneFocus) ? webPaneFocus : webPriorWorkspacePane;
   if (pane === "side") { webFocusSideCurrent(true); return true; }
-  if (pane === "groups" && $("app")?.classList.contains("has-groups")) { webFocusGroupsCurrent(true); return true; }
-  if (pane === "detail" && $("app")?.classList.contains("has-detail")) return webFocusDetailStart();
+  if (pane === "groups" && app?.classList.contains("has-groups")) { webFocusGroupsCurrent(true); return true; }
+  if (pane === "detail" && app?.classList.contains("has-detail")) return webFocusDetailStart();
   webFocusCentralStart();
   return true;
 }
@@ -1670,7 +1706,12 @@ function webActiveTopBars() {
   if (webToolbarStops("bar1").length) bars.push("bar1");
   if (view.mode === "compare") {
     const cmpBar = $("bar-compare");
-    if (cmpBar && !cmpBar.hidden && webToolbarStops("bar-compare").length) bars.push("bar-compare");
+    if (cmpBar && !cmpBar.hidden) {
+      const before = bars.length;
+      if (webToolbarStops("bar-compare-files").length) bars.push("bar-compare-files");
+      if (webToolbarStops("bar-compare-tools").length) bars.push("bar-compare-tools");
+      if (bars.length === before && webToolbarStops("bar-compare").length) bars.push("bar-compare");
+    }
   } else if (webToolbarStops("bar2").length) {
     bars.push("bar2");
   }
@@ -1695,7 +1736,7 @@ function cmpSetupRows(central) {
   if (!central) return [];
   const rows = [];
   for (const row of central.querySelectorAll(".cmp-setup-row")) {
-    const ctls = [...row.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled)")].filter((n) => {
+    const ctls = [...row.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), [role="button"][tabindex="0"]')].filter((n) => {
       if (n.hidden || n.disabled) return false;
       return !n.getClientRects || n.getClientRects().length > 0;
     });
@@ -1832,26 +1873,12 @@ function webPaneArrowKey(e) {
   const app = $("app");
   if (!app || app.hidden) return false;
   if (typeof dialogs !== "undefined" && dialogs.length > 0) return false;
-  const target = e.target;
-  const tag = target && target.tagName;
   if (app.classList.contains("nofile")) {
     const login = $("login");
     if (login && !login.hidden) return false;
-    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return false;
-    const isNavArrow = e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "ArrowUp";
-    if (!isNavArrow) return false;
-    const stops = [...app.querySelectorAll(".welcome button.card:not(:disabled), .welcome-lower a")].filter((n) => !n.hidden && n.offsetParent !== null);
-    if (!stops.length) return false;
-    e.preventDefault();
-    const cur = stops.indexOf(document.activeElement);
-    const step = (e.key === "ArrowRight" || e.key === "ArrowDown") ? 1 : -1;
-    const next = cur < 0 ? stops[0] : stops[(cur + step + stops.length) % stops.length];
-    if (next) {
-      next.focus({ preventScroll: false });
-      if (next.scrollIntoView) next.scrollIntoView({ block: "nearest" });
-    }
-    return true;
   }
+  const target = e.target;
+  const tag = target && target.tagName;
   if ($("mymenu") && !$("mymenu").hidden) return false;
   if ($("moremenu") && !$("moremenu").hidden) return false;
   if (typeof activeMainTilePicker !== "undefined" && activeMainTilePicker) return false;
@@ -1862,7 +1889,7 @@ function webPaneArrowKey(e) {
   if (e.key === "F6") {
     const bars = webActiveTopBars();
     const centralF6 = $("central");
-    const hasCmpSetup = view.mode === "compare" && cmpSetupRows(centralF6).length > 0;
+    const hasCmpSetup = !app.classList.contains("nofile") && view.mode === "compare" && cmpSetupRows(centralF6).length > 0;
     const regions = hasCmpSetup ? [...bars, "cmp-setup"] : bars;
     if (!regions.length) return false;
     const inSetup = hasCmpSetup && target && target.closest && !!target.closest(".cmp-setup-row");
@@ -1897,7 +1924,16 @@ function webPaneArrowKey(e) {
       webRestoreWorkspaceFocus();
       return true;
     }
-    if (tag === "SELECT" && (e.key === "ArrowUp" || e.key === "ArrowDown")) return false;
+    if (tag === "SELECT" && (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Home" || e.key === "End")) return false;
+    if (e.key === "Home" || e.key === "End") {
+      if (typeof textBox === "function" && textBox(target) && target.value && target.value.length > 0) return false;
+      if (!curBarId) return false;
+      const stops = webToolbarStops(curBarId);
+      if (!stops.length) return false;
+      e.preventDefault();
+      (e.key === "Home" ? stops[0] : stops[stops.length - 1]).focus({ preventScroll: false });
+      return true;
+    }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       if (typeof textBox === "function" && textBox(target) && target.value && target.value.length > 0) return false;
       if (!curBarId) return false;
@@ -1932,6 +1968,23 @@ function webPaneArrowKey(e) {
       return true;
     }
     return false;
+  }
+
+  if (app.classList.contains("nofile")) {
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return false;
+    const isNavArrow = e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "ArrowUp";
+    if (!isNavArrow) return false;
+    const stops = [...app.querySelectorAll(".welcome button.card:not(:disabled), .welcome-lower a")].filter((n) => !n.hidden && n.offsetParent !== null);
+    if (!stops.length) return false;
+    e.preventDefault();
+    const cur = stops.indexOf(document.activeElement);
+    const step = (e.key === "ArrowRight" || e.key === "ArrowDown") ? 1 : -1;
+    const next = cur < 0 ? stops[0] : stops[(cur + step + stops.length) % stops.length];
+    if (next) {
+      next.focus({ preventScroll: false });
+      if (next.scrollIntoView) next.scrollIntoView({ block: "nearest" });
+    }
+    return true;
   }
   if (target && target.closest && target.closest("#windows, .func-picker")) return false;
   if (target && target.closest) {
@@ -2729,14 +2782,7 @@ function initWebRail() {
       if (webGroupsEffectiveMode() !== "auto" || $("app")?.classList.contains("groups-hover-open")) return;
       clearTimeout(webGroupsHoverIn);
       webGroupsHoverIn = setTimeout(() => {
-        const prev = document.activeElement;
         webGroupsSetHoverOpen(true);
-        const keepFocus = prev && ((prev.closest && prev.closest("#top")) || (typeof textBox === "function" && textBox(prev)));
-        const cur = grp.querySelector('.gi button[aria-current="true"]:not(:disabled), .gi button[aria-current="page"]:not(:disabled), .gi button.on:not(:disabled), .gi button:not(:disabled)');
-        if (!keepFocus && cur && !grp.contains(prev)) {
-          webGroupsHoverPrevFocus = (prev && prev !== document.body && prev !== document.documentElement && document.contains(prev)) ? prev : null;
-          cur.focus({ preventScroll: true });
-        }
       }, 200);
     });
     grp.addEventListener("mouseleave", () => {
@@ -2745,14 +2791,8 @@ function initWebRail() {
       if (app?.classList.contains("groups-hover-open")) {
         clearTimeout(webGroupsHoverOut);
         webGroupsHoverOut = setTimeout(() => {
-          const wasKbd = app.classList.contains("groups-kbd-open");
-          const prev = webGroupsHoverPrevFocus;
           webGroupsHoverPrevFocus = null;
-          const stillIn = grp.contains(document.activeElement);
           webGroupsSetHoverOpen(false);
-          if (!wasKbd && stillIn && prev && document.contains(prev) && !(prev.closest && prev.closest("[hidden], [inert]"))) {
-            prev.focus({ preventScroll: true });
-          }
         }, 250);
       }
       if (app?.classList.contains("rail-hover-open")) {
@@ -2815,17 +2855,6 @@ function initWebRail() {
     };
     det.addEventListener("pointerdown", enterDetail, true);
     det.addEventListener("focusin", enterDetail);
-    det.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        const kbdRow = central && central.querySelector(".row.kbd-focus");
-        const curRow = (kbdRow && (!view.selKey || kbdRow.dataset.key === view.selKey) ? kbdRow : null)
-          || (view.selKey && central && central.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
-          || kbdRow;
-        if (curRow) focusWebRow(curRow);
-        else webFocusCentralStart();
-      }
-    });
   }
   side.addEventListener("mouseenter", () => {
     clearTimeout(webRailHoverOut);
@@ -2833,14 +2862,7 @@ function initWebRail() {
     if (webRailEffectiveMode() !== "auto" || $("app").classList.contains("rail-hover-open")) return;
     clearTimeout(webRailHoverIn);
     webRailHoverIn = setTimeout(() => {
-      const prev = document.activeElement;
       webRailSetHoverOpen(true);
-      const keepFocus = prev && ((prev.closest && prev.closest("#top")) || (typeof textBox === "function" && textBox(prev)));
-      const cur = side.querySelector('.mi button[aria-current="page"]:not(:disabled), .mi button[aria-current="true"]:not(:disabled), .mi button.on:not(:disabled), .mi button:not(:disabled)');
-      if (!keepFocus && cur && !side.contains(prev)) {
-        webRailHoverPrevFocus = (prev && prev !== document.body && prev !== document.documentElement && document.contains(prev)) ? prev : null;
-        cur.focus({ preventScroll: true });
-      }
     }, 200);
   });
   side.addEventListener("mouseleave", () => {
@@ -2848,15 +2870,8 @@ function initWebRail() {
     if (!$("app").classList.contains("rail-hover-open")) return;
     clearTimeout(webRailHoverOut);
     webRailHoverOut = setTimeout(() => {
-      const app = $("app");
-      const wasKbd = app.classList.contains("rail-kbd-open");
-      const prev = webRailHoverPrevFocus;
       webRailHoverPrevFocus = null;
-      const stillIn = side.contains(document.activeElement);
       webRailSetHoverOpen(false);
-      if (!wasKbd && stillIn && prev && document.contains(prev) && !(prev.closest && prev.closest("[hidden], [inert]"))) {
-        prev.focus({ preventScroll: true });
-      }
     }, 250);
   });
   side.addEventListener("focusout", (e) => {
@@ -3042,7 +3057,8 @@ function drawMore(s, f) {
   if (cam) {
     const b = $("b-camera");
     setText(b, cam.text);
-    b.title = cam.tip;
+    const camKey = fmtKey("⌘ K", "Ctrl+K");
+    b.title = cam.tip ? (cam.tip.includes(camKey) ? cam.tip : `${cam.tip} (${camKey})`) : `Click to open Connect to the camera (${camKey})`;
     b.classList.toggle("ok", cam.up === true);
     b.classList.toggle("bad", cam.up === false);
   }
@@ -3065,8 +3081,13 @@ function clearSearch() {
   clearTimeout(searchTimer);
   view.q = "";
   hits = null;
-  $("search").value = "";
-  $("b-clear").hidden = true;
+  const clearBtn = $("b-clear");
+  const searchEl = $("search");
+  if (clearBtn && document.activeElement === clearBtn && searchEl && !searchEl.hidden && !$("bar2")?.hidden) {
+    searchEl.focus({ preventScroll: true });
+  }
+  if (searchEl) searchEl.value = "";
+  if (clearBtn) clearBtn.hidden = true;
 }
 
 // --- the page's content: which page is shown, fetched and drawn, and changes patched in place ---
@@ -3204,7 +3225,14 @@ function maybeDraw() {
   if (onWelcomePage()) {
     const wKey = welcomeKey();
     if (drawn !== wKey) {
-      $("content").replaceChildren(welcome());
+      const content = $("content");
+      const mark = focusMark(content);
+      content.replaceChildren(welcome());
+      focusAgain(content, mark);
+      if (mark && !content.contains(document.activeElement)) {
+        const expBtn = content.querySelector('[data-ctl="welcome-samples"]');
+        if (expBtn) expBtn.focus({ preventScroll: true });
+      }
       drawn = wKey;
     }
     return;
@@ -3292,11 +3320,11 @@ async function drawContent(key, whole = false) {
     const same = !!shownPage && shownPage.name === name && of(drawn) === of(key);
     // Compare keeps the focus also when it is drawn for other columns or filters: a column moved or removed from its
     // header's menu, a column picked, the three-way list; the keyboard stays on the control that changed them
-    const held = same || (!!shownPage && shownPage.name === name && name === "compare");
+    const held = same || (!!shownPage && shownPage.name === name && ["compare", "memories", "ftp", "records"].includes(name));
     let drawnKey = key;
     syncWebPaneLayout();
     if (!(same && !whole && page.patch && page.patch(shownPage.data, data))) {
-      const keep = same ? keepScroll() : null;
+      const keep = held ? keepScroll() : null;
       const activeNavId = (held && document.activeElement && $("content").contains(document.activeElement) && document.activeElement.dataset) ? document.activeElement.dataset.navId || null : null;
       const mark = (held && !activeNavId) ? focusMark($("content")) : null;
       drawnKey = contentKey();
@@ -3854,13 +3882,18 @@ function patchRows(rows, asKey) {
       if (view.selKey === k && typeof isWebDetailActive === "function" && isWebDetailActive() && typeof drawDetailPane === "function") {
         const det = $("detail");
         const inDet = !!(det && document.activeElement && det.contains(document.activeElement));
-        const activeVal = inDet ? document.activeElement.getAttribute("data-val") : null;
+        const mark = inDet && typeof focusMark === "function" ? focusMark(det) : null;
         drawDetailPane({ ...r, key: k });
         if (inDet && det) {
-          const keep = (activeVal && det.querySelector(`.dopt[data-val="${CSS.escape(activeVal)}"]`))
-            || det.querySelector(".dopt.on:not(:disabled)")
-            || det;
-          if (keep) keep.focus({ preventScroll: true });
+          const activeNow = document.activeElement;
+          if ((!activeNow || activeNow === document.body || !det.contains(activeNow)) && mark && typeof focusAgain === "function") {
+            focusAgain(det, mark);
+          }
+          const after = document.activeElement;
+          if (!after || after === document.body || !det.contains(after)) {
+            const keep = det.querySelector(".dopt.on:not(:disabled)") || det;
+            if (keep) keep.focus({ preventScroll: true });
+          }
         }
       }
     }
@@ -3903,7 +3936,7 @@ function welcome() {
   const s = state;
   const recent = s.recent || [];
   const multiSamples = (s.samples || []).length > 1;
-  const card = (title, sub, onclick) => el("button", { class: "card", onclick }, el("span", { class: "ct" }, plain(title)), el("span", { class: "weak" }, sub));
+  const card = (title, sub, onclick, ctl = null) => el("button", { class: "card", "data-ctl": ctl, onclick }, el("span", { class: "ct" }, plain(title)), el("span", { class: "weak" }, sub));
   const lowerBox = el("div", { class: "welcome-lower" });
   let exploreBtn = null;
   const syncLower = () => {
@@ -3974,15 +4007,15 @@ function welcome() {
           xp.welcomeSamples = false;
           replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample");
         }
-      });
+      }, "welcome-samples");
   }
   const hasHelper = !!((s.link && s.link.has_helper) ?? true);
   const readSub = hasHelper
     ? (s.read_sub || "Over USB or the network.")
     : "Reading the camera needs an extra program you set up once. Click to see how.";
   const readCard = card("⬇ Read from camera", readSub,
-    () => { if (!hasHelper || (s.camera && !s.camera.link)) openWindow("connect"); else $("b-read").click(); });
-  const openCard = card("📂 Open a settings file", slashBreaks(s.open_sub || "A settings file the camera saved."), () => $("f-open").click());
+    () => { if (!hasHelper || (s.camera && !s.camera.link)) openWindow("connect"); else $("b-read").click(); }, "welcome-read");
+  const openCard = card("📂 Open a settings file", slashBreaks(s.open_sub || "A settings file the camera saved."), () => $("f-open").click(), "welcome-open");
   const welcomeCards = hasHelper ? [readCard, openCard, exploreBtn] : [openCard, readCard, exploreBtn];
   const root = el("div", { class: "welcome" },
     el("h1", {}, "Camset Editor"),

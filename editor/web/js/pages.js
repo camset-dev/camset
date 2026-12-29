@@ -125,12 +125,14 @@ function drawMemories(j) {
   if (Array.isArray(j.banks) && j.banks.length) {
     const bankBar = el("div", { class: "mem-banks" }, el("strong", {}, "Shooting Mode:"));
     for (const b of j.banks) {
-      bankBar.append(selButton(!!b.active, b.label, () => {
+      const bankBtn = selButton(!!b.active, b.label, () => {
         memView.bank = b.id;
         memView.selected = (b.sections && b.sections[0]) || null;
         memView.kept = null;
         redraw();
-      }));
+      });
+      bankBtn.dataset.ctl = `mem-bank:${b.id}`;
+      bankBar.append(bankBtn);
     }
     if (bankSecs.length) {
       const liveMenu = activeBankObj && activeBankObj.menu ? activeBankObj.menu : null;
@@ -222,6 +224,7 @@ function drawMemories(j) {
       }, "Save Live Here");
       const cardEl = el("div", {
         class: "mem-card slot" + (isSel ? " selected" : "") + (card.edited_count ? " edited" : ""),
+        "data-ctl": `mem-slot:${card.section}`,
         role: isCompare ? undefined : "button",
         tabindex: isCompare ? undefined : "0",
         "aria-pressed": isCompare ? undefined : String(isSel),
@@ -250,11 +253,13 @@ function drawMemories(j) {
   } else if (!isCompare && allCols.length > 0) {
     const slotBar = el("div", { class: "mem-slot-bar" }, el("strong", {}, "Inspect slot:"));
     for (const [sec, name] of allCols) {
-      slotBar.append(selButton(sec === selectedSec, name, () => {
+      const slotBtn = selButton(sec === selectedSec, name, () => {
         memView.selected = sec;
         memView.kept = null;
         redraw();
-      }));
+      });
+      slotBtn.dataset.ctl = `mem-slot:${sec}`;
+      slotBar.append(slotBtn);
     }
     const selCol = allCols.find(([s]) => s === selectedSec) || allCols[0];
     if (selCol) {
@@ -274,13 +279,16 @@ function drawMemories(j) {
     kids.push(el("div", { class: "mem-actions" }, el("label", { class: "check", title: diffTitle }, only, diffText)));
   }
   if (Array.isArray(j.tabs) && j.tabs.length > 1) {
+    const allTabBtn = selButton(!j.tab, `All (${j.total_rows || 0})`, () => { memView.tab = null; redraw(); });
+    allTabBtn.dataset.ctl = "mem-tab:all";
     const tabBar = el("div", { class: "mem-tabs" },
       el("span", { class: "small weak" }, "Category:"),
-      selButton(!j.tab, `All (${j.total_rows || 0})`, () => { memView.tab = null; redraw(); }));
+      allTabBtn);
     for (const t of j.tabs) {
       const on = j.tab === t.name;
       tabBar.append(el("button", {
         class: "small mem-tab-btn" + (on ? " on" : ""),
+        "data-ctl": `mem-tab:${t.name}`,
         "aria-pressed": String(on),
         onclick: () => { memView.tab = on ? null : t.name; redraw(); },
       }, el("span", { class: "mem-tab-dot", style: { "--c": t.color } }), `${t.name} (${t.count})`));
@@ -771,6 +779,7 @@ function drawFtp(j) {
         ? el("button", {
             type: "button",
             class: "small",
+            "data-ctl": `ftp-reveal:${fk}`,
             title: "Toggle showing this masked field",
             onclick: () => {
               if (ftpView.revealed.has(fk)) ftpView.revealed.delete(fk);
@@ -894,6 +903,7 @@ function drawFtp(j) {
         ? el("button", {
             type: "button",
             class: "small",
+            "data-ctl": `ftp-reveal:${fk}`,
             disabled: !enabled,
             title: "Toggle showing this masked field",
             onclick: () => {
@@ -1042,6 +1052,7 @@ function drawFtp(j) {
     out.push(el("div", { class: "ftp-servers" }, ...servers.map((s) => el("button", {
       type: "button",
       class: "sel" + (s.index === slot ? " on" : "") + (s.edits > 0 ? " edit" : ""),
+      "data-ctl": `ftp-slot:${s.index}`,
       onclick: () => {
         ftpView.slot = s.index;
         redraw();

@@ -888,6 +888,7 @@ struct CompareAndMemState {
     cmp_preset_name: String,
     /// Roving keyboard focus over Compare header bars (`Files:`/`Order:`, `Presets:`, `Columns:`), excluding `Collapse all`/`Expand all`.
     cmp_bar_focus: Option<(usize, usize)>,
+    cmp_bar_focus_id: Option<egui::Id>,
     cmp_bar_rows: std::cell::RefCell<Vec<Vec<egui::Id>>>,
     cmp_bar_activate: std::cell::Cell<Option<egui::Id>>,
     cmp_presets_row_idx: std::cell::Cell<usize>,
@@ -971,7 +972,38 @@ pub(crate) const GROUPS_RAIL_AUTO_BREAKPOINT: f32 = 1100.0;
 const NAV_RAIL_HOVER_OPEN_S: f64 = 0.20;
 const NAV_RAIL_HOVER_CLOSE_S: f64 = 0.25;
 
-#[derive(Default)]
+impl Default for NavRailState {
+    fn default() -> Self {
+        Self {
+            kbd_expand_tabs: false,
+            kbd_expand_groups: false,
+            hover_expand_tabs: false,
+            hover_expand_groups: false,
+            tabs_enter_at: None,
+            tabs_leave_at: None,
+            groups_enter_at: None,
+            groups_leave_at: None,
+            tabs_rect: None,
+            tabs_flyout_rect: None,
+            groups_rect: None,
+            groups_flyout_rect: None,
+            collapsed_tabs_pill: None,
+            collapsed_groups_pill: None,
+            show_collapsed_pill: false,
+            last_viewport_w: None,
+            menu_bar_focus: false,
+            hover_saved_focus: None,
+            hover_suppressed_until_move: true,
+            last_hover_pos: None,
+            groups_wheel_accum: 0.0,
+            groups_wheel_cross_at: None,
+            last_detail_layout_sig: None,
+            detail_drag_origin_w: None,
+            detail_fit_to_mid: false,
+        }
+    }
+}
+
 pub(crate) struct NavRailState {
     pub(crate) kbd_expand_tabs: bool,
     pub(crate) kbd_expand_groups: bool,
@@ -1124,6 +1156,7 @@ struct App {
     pub(crate) top_bar_activate_id: std::cell::Cell<Option<egui::Id>>,
     pub(crate) top_row1_ids: std::cell::RefCell<Vec<egui::Id>>,
     pub(crate) top_row2_ids: std::cell::RefCell<Vec<egui::Id>>,
+    pub(crate) top_menu_triggers: std::cell::Cell<TopMenuTriggers>,
     /// True when any `egui` popup, context menu, or tracked `menu_button` menu was open entering this frame.
     had_popup_open_this_frame: bool,
     /// Main page: movie tiles instead of stills, the tile/row last focused, and keyboard state for tile popups.
@@ -1340,6 +1373,7 @@ impl App {
             top_bar_activate_id: std::cell::Cell::new(None),
             top_row1_ids: std::cell::RefCell::new(Vec::new()),
             top_row2_ids: std::cell::RefCell::new(Vec::new()),
+            top_menu_triggers: std::cell::Cell::new(TopMenuTriggers::default()),
             had_popup_open_this_frame: false,
             main_set: 0,
             main_focus: None,
@@ -1459,6 +1493,7 @@ impl App {
                 cmp_preset_save_open: false,
                 cmp_preset_name: String::new(),
                 cmp_bar_focus: None,
+                cmp_bar_focus_id: None,
                 cmp_bar_rows: std::cell::RefCell::new(Vec::new()),
                 cmp_bar_activate: std::cell::Cell::new(None),
                 cmp_presets_row_idx: std::cell::Cell::new(0),
@@ -1864,31 +1899,33 @@ impl eframe::App for App {
             }
         }
 
-        // shortcuts: zoom in, out, reset
-        let reset_zoom = ctx.input_mut(|i| i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_RESET));
-        let inc_zoom = ctx.input_mut(|i| {
-            i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_IN)
-                || i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_IN_SECONDARY)
-        });
-        let dec_zoom = ctx.input_mut(|i| i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_OUT));
-        if reset_zoom {
-            self.prefs.reset_zoom();
-            self.prefs.save();
-            let z = self.prefs.clean_zoom();
-            ctx.set_zoom_factor(z);
-            self.applied_style = None;
-        } else if inc_zoom {
-            self.prefs.step_zoom(0.1);
-            self.prefs.save();
-            let z = self.prefs.clean_zoom();
-            ctx.set_zoom_factor(z);
-            self.applied_style = None;
-        } else if dec_zoom {
-            self.prefs.step_zoom(-0.1);
-            self.prefs.save();
-            let z = self.prefs.clean_zoom();
-            ctx.set_zoom_factor(z);
-            self.applied_style = None;
+        // shortcuts: zoom in, out, reset (ignored while a popup menu is open)
+        if !self.any_popup_or_menu_open(ctx) {
+            let reset_zoom = ctx.input_mut(|i| i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_RESET));
+            let inc_zoom = ctx.input_mut(|i| {
+                i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_IN)
+                    || i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_IN_SECONDARY)
+            });
+            let dec_zoom = ctx.input_mut(|i| i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_OUT));
+            if reset_zoom {
+                self.prefs.reset_zoom();
+                self.prefs.save();
+                let z = self.prefs.clean_zoom();
+                ctx.set_zoom_factor(z);
+                self.applied_style = None;
+            } else if inc_zoom {
+                self.prefs.step_zoom(0.1);
+                self.prefs.save();
+                let z = self.prefs.clean_zoom();
+                ctx.set_zoom_factor(z);
+                self.applied_style = None;
+            } else if dec_zoom {
+                self.prefs.step_zoom(-0.1);
+                self.prefs.save();
+                let z = self.prefs.clean_zoom();
+                ctx.set_zoom_factor(z);
+                self.applied_style = None;
+            }
         }
 
         // drag and drop: encrypted CASE files unlock into FTP Settings; otherwise first opens A, later compares B
@@ -1917,8 +1954,9 @@ impl eframe::App for App {
         // a text field with the caret keeps them for its own text (`typing`)
         if !typing(ctx) && !self.modal_open() && !self.any_popup_or_menu_open(ctx) {
             let (undo, redo) = ctx.input(|i| (
-                i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::Z),
-                (i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::Z)) || (i.modifiers.command && i.key_pressed(egui::Key::Y)),
+                i.modifiers.command && !i.modifiers.shift && !i.modifiers.alt && i.key_pressed(egui::Key::Z),
+                (i.modifiers.command && i.modifiers.shift && !i.modifiers.alt && i.key_pressed(egui::Key::Z))
+                    || (i.modifiers.command && !i.modifiers.shift && !i.modifiers.alt && i.key_pressed(egui::Key::Y)),
             ));
             if undo { self.undo(); }
             if redo { self.redo(); }
@@ -1930,7 +1968,7 @@ impl eframe::App for App {
         self.keyboard_nav(ctx);
         // compare view: F3 / Shift+F3 (also Alt+Down / Alt+Up) step through the differences;
         // Alt+Left / Alt+Right copy the cursor row's value between columns (Beyond Compare style)
-        if self.mode == Mode::Compare && !typing(ctx) && !self.modal_open() {
+        if self.mode == Mode::Compare && !typing(ctx) && !self.modal_open() && !self.any_popup_or_menu_open(ctx) {
             let (next, prev, cp_left, cp_right) = ctx.input(|i| (
                 (i.key_pressed(egui::Key::F3) && !i.modifiers.shift) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowDown)),
                 (i.key_pressed(egui::Key::F3) && i.modifiers.shift) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowUp)),
@@ -2082,6 +2120,7 @@ impl eframe::App for App {
             }
             self.top_row1_ids.borrow_mut().clear();
             self.top_row2_ids.borrow_mut().clear();
+            self.top_menu_triggers.set(TopMenuTriggers::default());
             ui.add_space(4.0);
             self.top_bar(ui);
             ui.add_space(4.0);
@@ -2110,7 +2149,10 @@ impl eframe::App for App {
                 });
                 ui.separator();
                 self.camera_status_pill(ui);
-                if self.mode == Mode::Edit && matches!(self.view, View::Tab(_) | View::All) {
+                if self.top_bar_focus.is_some() {
+                    ui.label(RichText::new("Pane: Top bar · ←/→ move · ↓/Enter open · F6 next row · Esc back").small().color(tone::weak(ui.visuals())));
+                    ui.separator();
+                } else if self.mode == Mode::Edit && matches!(self.view, View::Tab(_) | View::All) {
                     let pane_txt = match self.focus {
                         Focus::Tabs => "Pane: Menu",
                         Focus::Groups => "Pane: Groups",

@@ -4167,3 +4167,370 @@ test("workstream 4: custom panels, AF split, responsive push rails, top-row rovi
     await srv.stop();
   }
 });
+
+test("workstream 2: shortcuts, spaced Mac/Win tooltips, focus stability, :focus-visible CSS, Escape return, hover non-theft, and cell-pop suppression", async () => {
+  const webDir = path.resolve(__dirname, "..");
+  const indexHtml = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
+
+  // --- CSS & markup static contract checks (from editor/web/index.html on disk) ---
+  assert.match(indexHtml, /#app\.compare #bar1 > :not\(#mode, #b-view, #b-undo, #b-redo, #b-more, \.right, \.vsep\) \{ display: none; \}/);
+  assert.match(indexHtml, /id="b-undo"[^>]*data-fold="14"/);
+  assert.match(indexHtml, /id="bar-compare-files"/);
+  assert.match(indexHtml, /id="bar-compare-tools"/);
+  assert.match(indexHtml, /:is\(\.popmenu, \.cmp-menu\) \.menu-key \{/);
+  assert.match(indexHtml, /\.shortcut-tbl td:first-child \{/);
+  assert.match(indexHtml, /#bar2 \.search input \{ width: clamp\(/);
+  assert.match(indexHtml, /#file strong \{[^}]*text-overflow: ellipsis;/);
+  assert.match(indexHtml, /#windows \{[^}]*max-height: calc\(100dvh - 80px\);[^}]*overflow-y: auto;[^}]*pointer-events: none;/);
+  assert.match(indexHtml, /@media \(min-width: 761px\) and \(max-width: 960px\)/);
+  assert.match(indexHtml, /\.conn-seg button:focus-visible \{ outline-offset: -2px; \}/);
+  assert.match(indexHtml, /button\.cmp-head:focus-visible \{ outline-offset: -2px; \}/);
+  assert.doesNotMatch(indexHtml, /#top :is\(#bar1, #bar2, #bar-compare\) :is\(button, select\):focus,/);
+  assert.doesNotMatch(indexHtml, /#top :is\(#bar1, #bar2, #bar-compare\) label\.check:focus-within/);
+  assert.doesNotMatch(indexHtml, /\.tile:focus-within/);
+  assert.doesNotMatch(indexHtml, /#central details > summary:focus \{/);
+  assert.doesNotMatch(indexHtml, /td\.cmp-v:focus,/);
+  assert.match(indexHtml, /#top :is\(#bar1, #bar2, #bar-compare\) label\.check:has\(:focus-visible\)/);
+  assert.match(indexHtml, /#top :is\(#bar1, #bar2, #bar-compare\):has\(:focus-visible\) button\.on:not\(:focus-visible\)/);
+  assert.match(indexHtml, /\.tile:focus-visible, \.tile:has\(:focus-visible\)/);
+  assert.match(indexHtml, /#central details > summary:focus-visible \{/);
+  assert.match(indexHtml, /td\.cmp-v:focus-visible, td\.cmp-name:focus-visible \{/);
+
+  // --- Runtime DOM sandbox tests against live backend with disk editor/web JS ---
+  const srv = await startHeadlessServer();
+  try {
+    const themesRes = await fetch(`${srv.baseUrl}/js/themes.js`);
+    assert.equal(themesRes.status, 200);
+    const themesCode = await themesRes.text();
+    const scriptNames = [
+      "state.js", "api.js", "frame.js", "menu.js", "detail.js",
+      "panels.js", "pages.js", "compare.js", "windows.js", "boot.js",
+    ];
+    const scripts = [
+      { src: "/js/themes.js", code: themesCode },
+      ...scriptNames.map((n) => ({
+        src: `/js/${n}`,
+        code: fs.readFileSync(path.join(webDir, "js", n), "utf8"),
+      })),
+    ];
+
+    const vmEnv = createDomSandbox(indexHtml, srv.baseUrl, fetch);
+    const { context, doc } = vmEnv;
+    try {
+      for (const s of scripts) {
+        vm.runInContext(s.code, context, { filename: s.src });
+      }
+      const keyOn = (target, key, opts = {}) => {
+        const ev = { type: "keydown", key, code: opts.code || "", bubbles: true, cancelable: true, ...opts };
+        doc.dispatchEvent(ev);
+        if (!ev.defaultPrevented && target && target.dispatchEvent) target.dispatchEvent(ev);
+        return ev;
+      };
+      const waitCond = async (fn, ms = 5000) => {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          if (fn()) return true;
+          await sleep(25);
+        }
+        return false;
+      };
+
+      // Login on MacIntel first (onMac === true)
+      doc.getElementById("code").value = srv.accessCode;
+      doc.getElementById("login-form").dispatchEvent({ type: "submit" });
+      assert.equal(await waitCond(() => !doc.getElementById("app").hidden && doc.getElementById("login").hidden), true, "logged in");
+
+      // Spaced Mac initial tooltips
+      assert.match(doc.getElementById("b-edit").title, /⌥ 1/);
+      assert.match(doc.getElementById("b-compare").title, /⌥ 2/);
+      assert.match(doc.getElementById("b-file").title, /⌃ ⌥ F/);
+      assert.match(doc.getElementById("b-view").title, /⌃ ⌥ V/);
+      assert.match(doc.getElementById("b-download").title, /⌘ S/);
+      assert.match(doc.getElementById("b-redo").title, /⇧ ⌘ Z/);
+      assert.match(doc.getElementById("b-camera").title, /⌘ K/);
+      assert.match(doc.getElementById("b-read").title, /⌥ ⌘ R/);
+      assert.match(doc.getElementById("b-send").title, /⌥ ⌘ W/);
+      assert.match(doc.getElementById("b-settings").title, /⌘ ,/);
+      assert.match(doc.getElementById("b-font-dec").title, /⌘ −/);
+      assert.match(doc.getElementById("b-font-inc").title, /⌘ \+/);
+      assert.match(doc.getElementById("b-swap").title, /⌘ U/);
+      assert.match(doc.getElementById("b-save-all-cmp").title, /⌥ ⌘ S/);
+      assert.match(doc.getElementById("b-cmp-menu").title, /⌃ ⌥ C/);
+      assert.match(doc.getElementById("b-menu-base").title, /⌃ ⌥ E/);
+      assert.match(doc.getElementById("b-menu-a").title, /⌃ ⌥ A/);
+      assert.match(doc.getElementById("b-menu-b").title, /⌃ ⌥ B/);
+      assert.deepEqual(
+        vm.runInContext("JSON.stringify(cmpShortcutLabels())", context),
+        JSON.stringify({ left: "⌥ ←", right: "⌥ →", prev: "⇧ F3 or ⌥ ↑", next: "F3 or ⌥ ↓" }),
+      );
+
+      // Welcome F6 / Shift+F6 / F10
+      assert.equal(await waitCond(() => !!doc.querySelector(".welcome button.card")), true, "welcome cards rendered");
+      const welcomeCard = doc.querySelector(".welcome button.card");
+      welcomeCard.focus();
+      keyOn(welcomeCard, "F6");
+      assert.equal(doc.getElementById("bar1").contains(doc.activeElement), true, "F6 on Welcome moves into #bar1");
+      keyOn(doc.activeElement, "F6", { shiftKey: true });
+      assert.equal(doc.activeElement, welcomeCard, "Shift+F6 on Welcome returns to card");
+      keyOn(welcomeCard, "F10");
+      assert.equal(doc.getElementById("bar1").contains(doc.activeElement), true, "F10 enters #bar1");
+      keyOn(doc.activeElement, "F10");
+      assert.equal(doc.activeElement, welcomeCard, "F10 inside #top returns to workspace");
+
+      // Open bundled sample (ILCE-1M2 preferred)
+      const samples = vm.runInContext("state.samples || []", context);
+      const sample = samples.find((s) => /ILCE-1M2/.test(s.model)) || samples[0];
+      assert.ok(sample, "expected at least one sample");
+      await vm.runInContext(`act("sample", { model: ${JSON.stringify(sample.model)}, firmware: ${JSON.stringify(sample.firmware)}, discard: true })`, context);
+      assert.equal(await waitCond(() => doc.getElementById("content").children.length > 0 && !doc.getElementById("app").classList.contains("nofile")), true, "sample opened");
+
+      // Render-loop tooltips keep shortcut hints
+      assert.match(doc.getElementById("b-edit").title, /⌥ 1/);
+      assert.match(doc.getElementById("b-read").title, /⌥ ⌘ R/);
+      assert.match(doc.getElementById("b-send").title, /⌥ ⌘ W/);
+      assert.match(doc.getElementById("b-camera").title, /⌘ K/);
+
+      // Switch to Win/Linux formatting check
+      assert.equal(vm.runInContext(`(onMac = false, fmtKey("⌥ ⌘ S", "Ctrl+Alt+S"))`, context), "Ctrl+Alt+S");
+      assert.deepEqual(
+        vm.runInContext("JSON.stringify(cmpShortcutLabels())", context),
+        JSON.stringify({ left: "Alt+←", right: "Alt+→", prev: "Shift+F3 or Alt+↑", next: "F3 or Alt+↓" }),
+      );
+      vm.runInContext("onMac = true", context);
+
+      // Settings > Keyboard shortcuts renders 2-column table with Close file note
+      vm.runInContext("openSettings(0)", context);
+      const scTable = doc.querySelector("#settings table.shortcut-tbl");
+      assert.ok(scTable, "Settings > Keyboard shortcuts must render 2-column table");
+      assert.equal(scTable.querySelectorAll("thead th").length, 2, "shortcut table must have 2 columns");
+      assert.match(scTable.textContent, /File ⏷ → Close file/);
+      assert.match(scTable.textContent, /⌘ W/);
+      assert.match(scTable.textContent, /⌥ ⌘ R/);
+      assert.match(scTable.textContent, /⌥ ⌘ W/);
+      assert.match(scTable.textContent, /⌘ K/);
+      vm.runInContext("closeWindow('settings')", context);
+
+      // Menu -> window -> Escape returns focus to trigger (#b-file -> Backups… -> Esc -> #b-file)
+      const bFile = doc.getElementById("b-file");
+      bFile.focus();
+      keyOn(bFile, "ƒ", { ctrlKey: true, altKey: true, code: "KeyF" });
+      assert.ok(doc.querySelector(".cmp-menu"), "Ctrl+Opt+F opens File menu on Mac even when e.key is 'ƒ'");
+      assert.ok(doc.querySelector(".cmp-menu .menu-key"), "File menu renders right-aligned .menu-key hints");
+      const backupsItem = [...doc.querySelectorAll(".cmp-menu button")].find((b) => /Backups/.test(b.textContent));
+      assert.ok(backupsItem, "File menu has Backups… item");
+      backupsItem.click();
+      assert.equal(doc.getElementById("backups").hidden, false, "Backups window opened");
+      keyOn(doc.activeElement, "Escape");
+      assert.equal(doc.getElementById("backups").hidden, true, "Escape closes Backups");
+      assert.equal(doc.activeElement, bFile, "Escape after menu->window returns focus to #b-file");
+
+      // Ctrl+Opt+V opens View menu when no dialog is open, and Escape closes cmpMenuBox BEFORE closing background non-modal window (#settings)
+      keyOn(doc.body, "√", { ctrlKey: true, altKey: true, code: "KeyV" });
+      assert.ok(doc.querySelector(".cmp-menu"), "Ctrl+Opt+V opens View menu when e.key is '√'");
+      keyOn(doc.activeElement, "Escape");
+      assert.equal(doc.querySelector(".cmp-menu"), null, "Escape closes View menu");
+      vm.runInContext("openWindow('settings')", context);
+      assert.equal(doc.getElementById("settings").hidden, false);
+      doc.getElementById("b-view").click();
+      assert.ok(doc.querySelector(".cmp-menu"), "Clicking View opens menu over non-modal Settings");
+      keyOn(doc.activeElement, "Escape");
+      assert.equal(doc.querySelector(".cmp-menu"), null, "First Escape closes View menu");
+      assert.equal(doc.getElementById("settings").hidden, false, "Background Settings stays open on first Escape");
+      keyOn(doc.activeElement, "Escape");
+      assert.equal(doc.getElementById("settings").hidden, true, "Second Escape closes Settings");
+
+      // Cmd/Ctrl+K toggles Camera Setup (#connect)
+      keyOn(doc.body, "k", { metaKey: true, code: "KeyK" });
+      assert.equal(doc.getElementById("connect").hidden, false, "Cmd+K opens Connect");
+      keyOn(doc.activeElement, "k", { metaKey: true, code: "KeyK" });
+      assert.equal(doc.getElementById("connect").hidden, true, "Cmd+K closes Connect");
+
+      // Alt+1 / Alt+2 mode switching & #b-compare/#b-edit focus stability
+      const bCmp = doc.getElementById("b-compare");
+      bCmp.focus();
+      keyOn(bCmp, " ", { code: "Space" });
+      bCmp.dispatchEvent({ type: "keyup", key: " ", code: "Space" });
+      assert.equal(vm.runInContext("view.mode", context), "compare");
+      assert.notEqual(doc.activeElement, doc.body, "Space on #b-compare keeps focus off body");
+
+      // Compare menu mnemonics (Ctrl+Opt+C / A / B on Mac, Alt+V on Win)
+      keyOn(doc.body, "ç", { ctrlKey: true, altKey: true, code: "KeyC" });
+      assert.ok(doc.querySelector(".cmp-menu"), "Ctrl+Opt+C opens Compare menu");
+      keyOn(doc.activeElement, "Escape");
+      keyOn(doc.body, "å", { ctrlKey: true, altKey: true, code: "KeyA" });
+      assert.ok(doc.querySelector(".cmp-menu"), "Ctrl+Opt+A opens File A menu");
+      keyOn(doc.activeElement, "Escape");
+      vm.runInContext("onMac = false", context);
+      keyOn(doc.body, "v", { altKey: true, code: "KeyV" });
+      assert.ok(doc.querySelector(".cmp-menu"), "Alt+V opens View menu on Win/Linux in Compare mode");
+      keyOn(doc.activeElement, "Escape");
+      vm.runInContext("onMac = true", context);
+
+      // Compare setup Clear focus fallback -> first Presets: chip, and cmpSetupRows includes [role="button"][tabindex="0"]
+      assert.equal(await waitCond(() => !!doc.querySelector('.cmp-presets button[data-ctl="cmp-clear"]')), true, "Compare presets bar rendered");
+      const modeGrp = doc.querySelector('.cmp-pick-mode[role="button"][tabindex="0"]');
+      if (modeGrp) {
+        const setupCtls = vm.runInContext("cmpSetupRows($('central')).flatMap((r) => r.ctls)", context);
+        assert.equal(setupCtls.includes(modeGrp), true, "cmpSetupRows includes mode-group [role=button][tabindex=0]");
+      }
+      const saveOpenBtn = doc.querySelector('.cmp-save-open');
+      if (saveOpenBtn && !saveOpenBtn.disabled) {
+        saveOpenBtn.click();
+        assert.ok(doc.querySelector(".cmp-save-in"), "Save preset form opened");
+        keyOn(doc.querySelector(".cmp-save-in"), "Escape");
+        assert.ok(doc.activeElement && doc.activeElement.classList.contains("cmp-save-open"), "Escape in Save preset form returns to .cmp-save-open");
+      }
+      const clearCmpBtn = doc.querySelector('[data-ctl="cmp-clear"]');
+      if (clearCmpBtn && !clearCmpBtn.disabled) {
+        clearCmpBtn.focus();
+        clearCmpBtn.click();
+        await waitCond(() => {
+          const cb = doc.querySelector('[data-ctl="cmp-clear"]');
+          return !cb || cb.disabled;
+        });
+        assert.notEqual(doc.activeElement, doc.body, "Clear disabling keeps focus off body");
+        assert.ok(doc.activeElement && doc.activeElement.closest(".cmp-presets"), "Clear fallback focuses Presets chip");
+      }
+
+      // Switch back to Edit via Alt+1 (e.code === "Digit1", e.key === "¡")
+      keyOn(doc.body, "¡", { altKey: true, code: "Digit1" });
+      assert.equal(vm.runInContext("view.mode", context), "edit", "Alt+1 switches back to Edit");
+
+      const byCtlPrefix = (rootSel, pfx) => {
+        const r = doc.querySelector(rootSel) || doc;
+        return [...r.querySelectorAll("[data-ctl]")].filter((n) => (n.getAttribute("data-ctl") || "").startsWith(pfx));
+      };
+
+      // #targets (Editing:) focus stability
+      const tgtBtns = byCtlPrefix("#targets", "target:").filter((n) => n.tagName === "BUTTON");
+      assert.ok(tgtBtns.length >= 1, "#targets buttons have stable data-ctl");
+      if (tgtBtns.length >= 2) {
+        tgtBtns[1].focus();
+        const ctl = tgtBtns[1].getAttribute("data-ctl");
+        tgtBtns[1].click();
+        await sleep(50);
+        assert.equal(doc.activeElement && doc.activeElement.getAttribute("data-ctl"), ctl, "target click preserves focus");
+        tgtBtns[0].click();
+        await sleep(50);
+      }
+
+      // #b-clear -> #search focus preservation
+      const searchEl = doc.getElementById("search");
+      const clearBtn = doc.getElementById("b-clear");
+      searchEl.value = "iso";
+      clearBtn.hidden = false;
+      clearBtn.focus();
+      clearBtn.click();
+      assert.equal(clearBtn.hidden, true);
+      assert.equal(doc.activeElement, searchEl, "#b-clear moves focus to #search before hiding");
+
+      // .rail-collapse / .rail-pin focus preservation
+      vm.runInContext("webSetRailMode('open')", context);
+      const railCollapse = doc.querySelector("#side .rail-collapse");
+      assert.ok(railCollapse, "rail-collapse rendered");
+      railCollapse.focus();
+      railCollapse.click();
+      assert.notEqual(doc.activeElement, doc.body, ".rail-collapse keeps focus off body");
+      assert.ok(doc.getElementById("side").contains(doc.activeElement), ".rail-collapse keeps focus in #side header");
+      const railNow = doc.querySelector("#side .rail-collapse");
+      if (railNow) railNow.click();
+
+      // Hover flyout on #side does NOT steal focus from #central
+      vm.runInContext("webSetRailMode('auto')", context);
+      const centralEl = doc.getElementById("central");
+      centralEl.focus();
+      vm.runInContext("setWebPaneFocus('central')", context);
+      doc.getElementById("side").dispatchEvent({ type: "mouseenter" });
+      await sleep(260);
+      assert.equal(doc.getElementById("app").classList.contains("rail-flyout-open"), true, "hover opens #side flyout visually");
+      assert.equal(doc.activeElement, centralEl, "hover flyout on #side must not steal focus from #central");
+      assert.equal(vm.runInContext("webPaneFocus", context), "central", "hover flyout on #side must not steal webPaneFocus");
+      doc.getElementById("side").dispatchEvent({ type: "mouseleave" });
+      await sleep(300);
+      vm.runInContext("webSetRailMode('open')", context);
+
+      // Memories bank/slot toggles keep focus off body (triggers full redraw via drawContent)
+      const memTabBtn = doc.querySelector('#side .mi button[data-ctl="page:memories"]');
+      if (memTabBtn) {
+        memTabBtn.click();
+        assert.equal(await waitCond(() => byCtlPrefix("#content", "mem-bank:").length > 0 || byCtlPrefix("#content", "mem-slot:").length > 0), true, "Memories rendered");
+        const slotEls = byCtlPrefix("#content", "mem-slot:");
+        const slotToClick = slotEls.find((s) => s.getAttribute("aria-pressed") !== "true") || slotEls[0];
+        if (slotToClick) {
+          const sCtl = slotToClick.getAttribute("data-ctl");
+          slotToClick.focus();
+          slotToClick.click();
+          await sleep(150);
+          assert.notEqual(doc.activeElement, doc.body, "Memories slot toggle keeps focus off body");
+          assert.equal(doc.activeElement && doc.activeElement.getAttribute("data-ctl"), sCtl, "Memories slot toggle preserves data-ctl focus");
+        }
+        const bankBtns = byCtlPrefix("#content", "mem-bank:");
+        const bankToClick = bankBtns.find((b) => !b.classList.contains("on")) || bankBtns[1];
+        if (bankToClick) {
+          const bCtl = bankToClick.getAttribute("data-ctl");
+          bankToClick.focus();
+          bankToClick.click();
+          await sleep(150);
+          assert.notEqual(doc.activeElement, doc.body, "Memories bank toggle keeps focus off body");
+          assert.equal(doc.activeElement && doc.activeElement.getAttribute("data-ctl"), bCtl, "Memories bank toggle preserves data-ctl focus");
+        }
+      }
+
+      // Detail controls preserve focus across drawDetailPane re-renders
+      vm.runInContext(`(() => {
+        const det = $("detail");
+        det.hidden = false;
+        $("app").classList.add("has-detail");
+        const r = { key: "k_rng", name: "Gain", kind: "range", value: 2, lo: 0, hi: 3, step: 1, label: "2", editable: true, changed: false };
+        drawDetailPane(r);
+        const inc = det.querySelector('[data-ctl="detail-inc"]');
+        inc.focus();
+        drawDetailPane({ ...r, value: 3, label: "3", changed: true });
+      })()`, context);
+      assert.notEqual(doc.activeElement, doc.body, "Detail + hitting hi keeps focus off body");
+      assert.equal(doc.activeElement && doc.activeElement.getAttribute("data-ctl"), "value", "Detail + disabled falls back to value input");
+      vm.runInContext(`(() => {
+        const det = $("detail");
+        const r = { key: "k_rng", name: "Gain", kind: "range", value: 2, lo: 0, hi: 3, step: 1, label: "2", editable: true, changed: true };
+        drawDetailPane(r);
+        det.querySelector('[data-ctl="detail-revert"]').focus();
+        drawDetailPane({ ...r, value: 1, label: "1", changed: false });
+      })()`, context);
+      assert.equal(doc.activeElement && doc.activeElement.getAttribute("data-ctl"), "value", "Detail Revert disappearing falls back to value input");
+      vm.runInContext(`(() => {
+        const det = $("detail");
+        det.querySelector('[data-ctl="guide-brief"]').focus();
+        drawDetailPane({ key: "k_rng", name: "Gain", kind: "range", value: 1, lo: 0, hi: 3, step: 1, label: "1", editable: true, changed: false });
+      })()`, context);
+      assert.equal(doc.activeElement && doc.activeElement.getAttribute("data-ctl"), "guide-brief", "Detail guide tab preserves focus across redraw");
+
+      // Stationary pointer .cell-pop suppression on keydown until real pointermove
+      const popSpan = doc.createElement("span");
+      popSpan.setAttribute("data-full", "Very long value text that overflows");
+      popSpan.textContent = "Very long…";
+      doc.body.append(popSpan);
+      doc.dispatchEvent({ type: "keydown", key: "ArrowDown" });
+      doc.dispatchEvent({ type: "mouseover", target: popSpan });
+      assert.equal(doc.querySelector(".cell-pop"), null, "keydown suppresses stationary-pointer .cell-pop");
+      doc.dispatchEvent({ type: "pointermove", clientX: 40, clientY: 50 });
+      doc.dispatchEvent({ type: "mouseover", target: popSpan });
+      assert.ok(doc.querySelector(".cell-pop"), "real pointermove re-enables .cell-pop");
+      doc.dispatchEvent({ type: "scroll" });
+      assert.equal(doc.querySelector(".cell-pop"), null, "scroll hides .cell-pop");
+
+      // Alt+Cmd+R / Alt+Cmd+W trigger #b-read / #b-send (check via greyed-out toast/hook)
+      let hitRead = 0, hitSend = 0;
+      doc.getElementById("b-read").addEventListener("click", () => { hitRead += 1; });
+      doc.getElementById("b-send").addEventListener("click", () => { hitSend += 1; });
+      vm.runInContext(`greyOut($("b-read"), "test-read-block"); greyOut($("b-send"), "test-send-block");`, context);
+      keyOn(doc.body, "®", { metaKey: true, altKey: true, code: "KeyR" });
+      keyOn(doc.body, "∑", { metaKey: true, altKey: true, code: "KeyW" });
+      assert.equal(hitRead, 1, "Alt+Cmd+R triggers #b-read even when e.key is '®'");
+      assert.equal(hitSend, 1, "Alt+Cmd+W triggers #b-send even when e.key is '∑'");
+    } finally {
+      vmEnv.cleanupTimers();
+    }
+  } finally {
+    await srv.stop();
+  }
+});

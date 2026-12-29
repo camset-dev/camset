@@ -180,13 +180,19 @@ impl App {
                 ui.close_menu();
             }
             ui.separator();
-            for s in &self.defs.list {
-                let text = format!("{} firmware {} ({}{})", s.model, s.firmware(), s.origin.word(), if s.overridden { ", yours is used instead" } else { "" });
-                let path = s.origin.path().map(shown_path).unwrap_or_default();
-                let r = ui.selectable_label(s.origin == self.schema.origin, text).on_hover_text(path);
-                focus_first_on_open(ui, menu_id, &r);
-                if r.clicked() {
-                    pick = Some(Some(s.origin.clone()));
+            let mut ow_items = Vec::new();
+            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                for s in &self.defs.list {
+                    let text = format!("{} firmware {} ({}{})", s.model, s.firmware(), s.origin.word(), if s.overridden { ", yours is used instead" } else { "" });
+                    let path = s.origin.path().map(shown_path).unwrap_or_default();
+                    let r = menu_check_row(ui, s.origin == self.schema.origin, text).on_hover_text(path);
+                    focus_first_on_open(ui, menu_id, &r);
+                    ow_items.push((r.clicked(), s.origin.clone()));
+                }
+            });
+            for (clicked, orig) in ow_items {
+                if clicked {
+                    pick = Some(Some(orig));
                     ui.close_menu();
                 }
             }
@@ -196,10 +202,6 @@ impl App {
 
     /// Model, save date, and whether the file's record layout matches a verified firmware.
     /// Returns the file's layout (`layout_json`) when its Describe for support… was clicked.
-    pub(crate) fn firmware_badge(&self, ui: &mut egui::Ui, c: &CamSet, signature: &str, unchecked_ok: bool) -> Option<String> {
-        self.firmware_badge_inner(ui, c, signature, unchecked_ok, None)
-    }
-
     fn firmware_badge_inner(
         &self,
         ui: &mut egui::Ui,
@@ -317,17 +319,19 @@ impl App {
         let has_edits = !self.undo.is_empty() || !self.redo.is_empty() || n_changes > 0;
         let busy = self.link_ui.camera_job.is_some();
 
+        let ctx = ui.ctx().clone();
         ui.horizontal_wrapped(|ui| {
             // Mode switcher
             let edit_allowed = self.doc.is_some() || self.compare.is_none();
+            let edit_sc = format_shortcut(&ctx, &KEY_MODE_EDIT);
             let edit_tip = if !edit_allowed {
-                "File A is closed. Open a file as A (or move B to A in Compare) to use Edit mode.".to_string()
+                format!("File A is closed. Open a file as A (or move B to A in Compare) to use Edit mode. ({edit_sc})")
             } else if self.doc.is_some() && self.letters_in_use() {
-                format!("Edit File A ({})", self.display_name_for(Src::A))
+                format!("Edit File A ({}) ({edit_sc})", self.display_name_for(Src::A))
             } else if self.doc.is_some() {
-                format!("Edit {}", self.display_name_for(Src::A))
+                format!("Edit {} ({edit_sc})", self.display_name_for(Src::A))
             } else {
-                "Edit the open file".to_string()
+                format!("Edit the open file ({edit_sc})")
             };
             let edit_resp = ui
                 .add_enabled_ui(edit_allowed, |ui| {
@@ -338,24 +342,31 @@ impl App {
                 .on_disabled_hover_text(&edit_tip);
             let edit_kbd = edit_allowed && self.register_top_bar_slot(ui, TopBarRow::Row1, &edit_resp);
             if edit_resp.clicked() || edit_kbd {
-                edit_resp.surrender_focus();
-                self.top_bar_focus = None;
-                self.top_bar_locked_id.set(None);
-                self.top_bar_activate_id.set(None);
+                let ptr_click = edit_resp.clicked() && ui.input(|i| i.pointer.any_released() || i.pointer.any_pressed());
+                if ptr_click && !edit_kbd {
+                    edit_resp.surrender_focus();
+                    self.top_bar_focus = None;
+                    self.top_bar_locked_id.set(None);
+                    self.top_bar_activate_id.set(None);
+                }
                 self.mode = Mode::Edit;
-                if self.view == View::Main && self.doc.is_some() {
+                if ptr_click && !edit_kbd && self.view == View::Main && self.doc.is_some() {
                     self.focus = Focus::Items;
                     self.ensure_single_pane_selection();
                 }
             }
+            let cmp_sc = format_shortcut(&ctx, &KEY_MODE_COMPARE);
             let cmp_resp = toolbar_toggle_button(ui, self.mode == Mode::Compare, RichText::new("Compare").strong(), Some(egui::vec2(76.0, 26.0)))
-                .on_hover_text("Compare settings side by side (files A, B, Base, live vs memories, or shooting modes)");
+                .on_hover_text(format!("Compare settings side by side (files A, B, Base, live vs memories, or shooting modes) ({cmp_sc})"));
             let cmp_kbd = self.register_top_bar_slot(ui, TopBarRow::Row1, &cmp_resp);
             if cmp_resp.clicked() || cmp_kbd {
-                cmp_resp.surrender_focus();
-                self.top_bar_focus = None;
-                self.top_bar_locked_id.set(None);
-                self.top_bar_activate_id.set(None);
+                let ptr_click = cmp_resp.clicked() && ui.input(|i| i.pointer.any_released() || i.pointer.any_pressed());
+                if ptr_click && !cmp_kbd {
+                    cmp_resp.surrender_focus();
+                    self.top_bar_focus = None;
+                    self.top_bar_locked_id.set(None);
+                    self.top_bar_activate_id.set(None);
+                }
                 self.mode = Mode::Compare;
             }
             self.top_mode_ids.set([Some(edit_resp.id), Some(cmp_resp.id)]);
@@ -398,12 +409,18 @@ impl App {
                     // Undo and Redo: always shown when a file is open, so the row does not jump
                     if has_doc {
                         ui.separator();
-                        let ur = ui.add_enabled(!self.undo.is_empty(), egui::Button::new("↺ Undo")).on_hover_text(format!("Undo the last edit ({})", format_shortcut(&ctx, &KEY_UNDO)));
+                        let undo_tip = format!("Undo the last edit ({})", format_shortcut(&ctx, &KEY_UNDO));
+                        let ur = ui.add_enabled(!self.undo.is_empty(), egui::Button::new("↺ Undo"))
+                            .on_hover_text(&undo_tip)
+                            .on_disabled_hover_text(format!("Nothing to undo ({})", format_shortcut(&ctx, &KEY_UNDO)));
                         let u_kbd = !self.undo.is_empty() && self.register_top_bar_slot(ui, TopBarRow::Row1, &ur);
                         if ur.clicked() || u_kbd {
                             self.undo();
                         }
-                        let rr = ui.add_enabled(!self.redo.is_empty(), egui::Button::new("↻ Redo")).on_hover_text(format!("Redo ({})", format_shortcut(&ctx, &KEY_REDO)));
+                        let redo_tip = format!("Redo ({})", format_shortcut(&ctx, &KEY_REDO));
+                        let rr = ui.add_enabled(!self.redo.is_empty(), egui::Button::new("↻ Redo"))
+                            .on_hover_text(&redo_tip)
+                            .on_disabled_hover_text(format!("Nothing to redo ({})", format_shortcut(&ctx, &KEY_REDO)));
                         let r_kbd = !self.redo.is_empty() && self.register_top_bar_slot(ui, TopBarRow::Row1, &rr);
                         if rr.clicked() || r_kbd {
                             self.redo();
@@ -430,10 +447,11 @@ impl App {
                     let cam_btn_text = self.camera_button_text(true);
                     let which = self.prefs.current_camera().map(|i| &self.prefs.cameras[i])
                         .and_then(|k| camera_words(&k.name, Some(&self.defs.model_words(&k.model)))).map(|w| format!("{w}\n")).unwrap_or_default();
+                    let cam_sc = format_shortcut(&ctx, &KEY_CAMERA);
                     let cam_tooltip = if helper {
-                        format!("{which}{cam_btn_text} · {state_text}\n{state_desc}\nClick to open Connect to the camera")
+                        format!("{which}{cam_btn_text} · {state_text}\n{state_desc}\nClick to open Connect to the camera ({cam_sc})")
                     } else {
-                        "Reading from and writing to the camera need the camera link program, which is not in the download. Click to see how to set it up; settings files from the card work without it.".to_string()
+                        format!("Reading from and writing to the camera need the camera link program, which is not in the download. Click to see how to set it up; settings files from the card work without it. ({cam_sc})")
                     };
                     let dot_color = if helper { dot_color } else { ui.visuals().text_color() };
                     let cr = ui.add(egui::Button::new(RichText::new(cam_btn_text).color(dot_color))).on_hover_text(cam_tooltip);
@@ -452,10 +470,11 @@ impl App {
                     // off, with the reason on hover, whenever a write would be refused (the sample, a file view only, busy)
                     let blocked = self.send_blocked();
                     if helper && has_doc {
+                        let wr_sc = format_shortcut(&ctx, &KEY_WRITE);
                         let wr_ok = blocked.is_none();
                         let wr = ui.add_enabled(wr_ok, egui::Button::new(write_label))
-                            .on_hover_text("Write this file to the camera: the camera is read first, then the Write window lists what changes before anything is written. The camera restarts")
-                            .on_disabled_hover_text(blocked.unwrap_or_default());
+                            .on_hover_text(format!("Write this file to the camera: the camera is read first, then the Write window lists what changes before anything is written. The camera restarts ({wr_sc})"))
+                            .on_disabled_hover_text(format!("{} ({wr_sc})", blocked.unwrap_or_default()));
                         let w_kbd = wr_ok && self.register_top_bar_slot(ui, TopBarRow::Row1, &wr);
                         if wr.clicked() || w_kbd {
                             self.send_to_camera();
@@ -473,13 +492,17 @@ impl App {
                         ui.separator();
                         let ctx = ui.ctx().clone();
                         let can_u = !self.undo.is_empty();
-                        let u_r = ui.add_enabled(can_u, egui::Button::new("↺ Undo")).on_hover_text(format!("Undo the last edit across A or B ({})", format_shortcut(&ctx, &KEY_UNDO)));
+                        let u_r = ui.add_enabled(can_u, egui::Button::new("↺ Undo"))
+                            .on_hover_text(format!("Undo the last edit across A or B ({})", format_shortcut(&ctx, &KEY_UNDO)))
+                            .on_disabled_hover_text(format!("Nothing to undo ({})", format_shortcut(&ctx, &KEY_UNDO)));
                         let u_kbd = can_u && self.register_top_bar_slot(ui, TopBarRow::Row1, &u_r);
                         if u_r.clicked() || u_kbd {
                             self.undo();
                         }
                         let can_r = !self.redo.is_empty();
-                        let r_r = ui.add_enabled(can_r, egui::Button::new("↻ Redo")).on_hover_text(format!("Redo ({})", format_shortcut(&ctx, &KEY_REDO)));
+                        let r_r = ui.add_enabled(can_r, egui::Button::new("↻ Redo"))
+                            .on_hover_text(format!("Redo ({})", format_shortcut(&ctx, &KEY_REDO)))
+                            .on_disabled_hover_text(format!("Nothing to redo ({})", format_shortcut(&ctx, &KEY_REDO)));
                         let r_kbd = can_r && self.register_top_bar_slot(ui, TopBarRow::Row1, &r_r);
                         if r_r.clicked() || r_kbd {
                             self.redo();
@@ -562,13 +585,20 @@ impl App {
                                         ui.label(RichText::new(mode).small().strong().color(tone::weak(ui.visuals())));
                                     }
                                     for (s, lbl, tip) in &g.items {
-                                        ui.selectable_value(&mut self.target, *s, lbl).on_hover_text(tip);
+                                        let sr = ui.selectable_value(&mut self.target, *s, lbl).on_hover_text(tip);
+                                        focus_first_on_open(ui, ui.layer_id().id, &sr);
+                                        if sr.has_focus() {
+                                            sr.scroll_to_me(None);
+                                        }
                                     }
                                 }
                             });
                         });
                     let cb_resp = named(r.response, "Other memories to edit").on_hover_text(combo_tip);
-                    let _ = self.register_top_bar_slot(ui, TopBarRow::Row2, &cb_resp);
+                    crate::window::widgets::register_combo_trigger(ui.ctx(), cb_resp.id, cb_resp.id.with("popup"));
+                    if self.register_top_bar_slot(ui, TopBarRow::Row2, &cb_resp) {
+                        crate::window::widgets::request_open_menu_trigger(ui.ctx(), cb_resp.id);
+                    }
                 }
                 ui.separator();
                 let search_w = (ui.available_width() - 280.0).clamp(175.0, 260.0);
@@ -583,12 +613,14 @@ impl App {
                     let back_r = ui.button("← Back to search").on_hover_text("Return to your active search results");
                     let back_kbd = self.register_top_bar_slot(ui, TopBarRow::Row2, &back_r);
                     if back_r.clicked() || back_kbd {
+                        self.exit_top_bar(ui.ctx());
                         self.view = View::Search;
                         self.focus = Focus::Items;
                     }
                 }
                 if !self.search.is_empty() {
                     let clr_r = named(ui.small_button("✖"), "Clear the search").on_hover_text("Clear the search");
+                    ui.ctx().data_mut(|d| d.insert_temp::<Option<egui::Id>>(egui::Id::new("camset_clear_search_id"), Some(clr_r.id)));
                     let clr_kbd = self.register_top_bar_slot(ui, TopBarRow::Row2, &clr_r);
                     if clr_r.clicked() || clr_kbd {
                         self.search.clear();
@@ -596,6 +628,8 @@ impl App {
                             self.view = View::Main;
                         }
                     }
+                } else {
+                    ui.ctx().data_mut(|d| d.insert_temp::<Option<egui::Id>>(egui::Id::new("camset_clear_search_id"), None));
                 }
                 let oc_r = ui.checkbox(&mut self.only_changed, "Only edited");
                 let oc_kbd = self.register_top_bar_slot(ui, TopBarRow::Row2, &oc_r);
@@ -741,10 +775,10 @@ impl App {
                         });
                     });
                 if let Some(b_name) = swap_target {
-                    if ui.button(RichText::new(format!("⇄ Swap to File B ({b_name})")).color(Src::B.tone(&v)))
-                        .on_hover_text(format!("Swap File A and File B so you edit {b_name} here (keeps unsaved edits on both files)"))
-                        .clicked()
-                    {
+                    let sw_r = ui.button(RichText::new(format!("⇄ Swap to File B ({b_name})")).color(Src::B.tone(&v)))
+                        .on_hover_text(format!("Swap File A and File B so you edit {b_name} here (keeps unsaved edits on both files) ({})", format_shortcut(ui.ctx(), &KEY_SWAP)));
+                    let sw_kbd = self.register_top_bar_slot(ui, TopBarRow::Row2, &sw_r);
+                    if sw_r.clicked() || sw_kbd {
                         do_swap = true;
                     }
                 }
@@ -798,138 +832,148 @@ impl App {
         let ctx = ui.ctx().clone();
         let has_doc = self.doc.is_some();
         let has_any = has_doc || self.compare.is_some() || self.base.is_some();
+        let view_sc = format_shortcut(&ctx, &menu_mnemonic_shortcut(is_mac_os(&ctx), egui::Key::V));
         let vm = focused_menu_button(ui, "View ⏷", |ui| {
             let menu_id = ui.layer_id().id;
-            ui.set_min_width(240.0);
-            let first_r = ui.add_enabled(has_any, egui::Button::new("Expand all in view").shortcut_text(format_shortcut(&ctx, &KEY_EXPAND_ALL)))
-                .on_hover_text("Expand every foldable group in the current view");
-            focus_first_on_open(ui, menu_id, &first_r);
-            if first_r.clicked()
-            {
-                self.fold_all(false);
-                ui.close_menu();
-            }
-            let r2 = ui.add_enabled(has_any, egui::Button::new("Collapse all in view").shortcut_text(format_shortcut(&ctx, &KEY_COLLAPSE_ALL)))
-                .on_hover_text("Collapse every foldable group in the current view");
-            focus_first_on_open(ui, menu_id, &r2);
-            if r2.clicked()
-            {
-                self.fold_all(true);
-                ui.close_menu();
-            }
-            ui.separator();
-            let r3 = ui.add_enabled(has_doc, egui::Button::new("Expand entire file (all tabs)"))
-                .on_hover_text("Expand every tab, group, menu heading, and screen across the open file");
-            focus_first_on_open(ui, menu_id, &r3);
-            if r3.clicked()
-            {
-                self.fold_entire_file(false);
-                ui.close_menu();
-            }
-            if ui.add_enabled(has_doc, egui::Button::new("Collapse entire file (all tabs)"))
-                .on_hover_text("Collapse every tab, group, and menu heading across the open file")
-                .clicked()
-            {
-                self.fold_entire_file(true);
-                ui.close_menu();
-            }
-            if has_any {
-                ui.separator();
-                let ctx = ui.ctx().clone();
-                let tabs_mode = self.tabs_rail_mode(&ctx);
-                ui.label(RichText::new("Menu pane").small().color(tone::weak(ui.visuals())));
-                for (m, lbl, tip) in [
-                    (RailMode::PinnedOpen, "Pinned open", "Keep the Menu pane docked open at full width"),
-                    (RailMode::AutoExpand, "Expandable (flyout)", "Keep compact icon rail and pop open on hover or arrow focus"),
-                    (RailMode::PinnedCollapsed, "Pinned collapsed", "Lock compact Sony-style icon rail without auto-expanding"),
-                ] {
-                    if ui.selectable_label(tabs_mode == m, lbl).on_hover_text(tip).clicked() {
-                        self.set_tabs_rail_mode(&ctx, m);
-                        ui.close_menu();
-                    }
+            ui.set_min_width(250.0);
+            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                let first_r = ui.add_enabled(has_any, egui::Button::new("Expand all in view").shortcut_text(format_shortcut(&ctx, &KEY_EXPAND_ALL)))
+                    .on_hover_text("Expand every foldable group in the current view");
+                focus_first_on_open(ui, menu_id, &first_r);
+                if first_r.has_focus() { first_r.scroll_to_me(None); }
+                if first_r.clicked() {
+                    self.fold_all(false);
+                    ui.close_menu();
                 }
-                if self.mode == Mode::Edit && matches!(self.view, View::Tab(_)) && has_doc {
-                    ui.add_space(2.0);
-                    let grp_mode = self.groups_rail_mode(&ctx);
-                    ui.label(RichText::new("Subgroups pane").small().color(tone::weak(ui.visuals())));
+                let r2 = ui.add_enabled(has_any, egui::Button::new("Collapse all in view").shortcut_text(format_shortcut(&ctx, &KEY_COLLAPSE_ALL)))
+                    .on_hover_text("Collapse every foldable group in the current view");
+                focus_first_on_open(ui, menu_id, &r2);
+                if r2.has_focus() { r2.scroll_to_me(None); }
+                if r2.clicked() {
+                    self.fold_all(true);
+                    ui.close_menu();
+                }
+                ui.separator();
+                let r3 = ui.add_enabled(has_doc, egui::Button::new("Expand entire file (all tabs)"))
+                    .on_hover_text("Expand every tab, group, menu heading, and screen across the open file");
+                focus_first_on_open(ui, menu_id, &r3);
+                if r3.has_focus() { r3.scroll_to_me(None); }
+                if r3.clicked() {
+                    self.fold_entire_file(false);
+                    ui.close_menu();
+                }
+                let r4 = ui.add_enabled(has_doc, egui::Button::new("Collapse entire file (all tabs)"))
+                    .on_hover_text("Collapse every tab, group, and menu heading across the open file");
+                focus_first_on_open(ui, menu_id, &r4);
+                if r4.has_focus() { r4.scroll_to_me(None); }
+                if r4.clicked() {
+                    self.fold_entire_file(true);
+                    ui.close_menu();
+                }
+                if has_any {
+                    ui.separator();
+                    let ctx = ui.ctx().clone();
+                    let tabs_mode = self.tabs_rail_mode(&ctx);
+                    ui.label(RichText::new("Menu pane").small().color(tone::weak(ui.visuals())));
                     for (m, lbl, tip) in [
-                        (RailMode::PinnedOpen, "Pinned open", "Keep the Subgroups pane docked open at full width"),
-                        (RailMode::AutoExpand, "Expandable (flyout)", "Keep compact numbered rail and pop open on hover or arrow focus"),
-                        (RailMode::PinnedCollapsed, "Pinned collapsed", "Lock compact numbered rail without auto-expanding"),
+                        (RailMode::PinnedOpen, "Pinned open", "Keep the Menu pane docked open at full width"),
+                        (RailMode::AutoExpand, "Expandable (flyout)", "Keep compact icon rail and pop open on hover or arrow focus"),
+                        (RailMode::PinnedCollapsed, "Pinned collapsed", "Lock compact Sony-style icon rail without auto-expanding"),
                     ] {
-                        if ui.selectable_label(grp_mode == m, lbl).on_hover_text(tip).clicked() {
-                            self.set_groups_rail_mode(&ctx, m);
+                        let mr = menu_check_row(ui, tabs_mode == m, lbl).on_hover_text(tip);
+                        focus_first_on_open(ui, menu_id, &mr);
+                        if mr.clicked() {
+                            self.set_tabs_rail_mode(&ctx, m);
                             ui.close_menu();
                         }
                     }
+                    if self.mode == Mode::Edit && matches!(self.view, View::Tab(_)) && has_doc {
+                        ui.add_space(2.0);
+                        let grp_mode = self.groups_rail_mode(&ctx);
+                        ui.label(RichText::new("Subgroups pane").small().color(tone::weak(ui.visuals())));
+                        for (m, lbl, tip) in [
+                            (RailMode::PinnedOpen, "Pinned open", "Keep the Subgroups pane docked open at full width"),
+                            (RailMode::AutoExpand, "Expandable (flyout)", "Keep compact numbered rail and pop open on hover or arrow focus"),
+                            (RailMode::PinnedCollapsed, "Pinned collapsed", "Lock compact numbered rail without auto-expanding"),
+                        ] {
+                            let mr = menu_check_row(ui, grp_mode == m, lbl).on_hover_text(tip);
+                            focus_first_on_open(ui, menu_id, &mr);
+                            if mr.clicked() {
+                                self.set_groups_rail_mode(&ctx, m);
+                                ui.close_menu();
+                            }
+                        }
+                    }
                 }
-            }
-            ui.separator();
-            let cur_ai = self.prefs.clean_ai_help_mode();
-            for (mode, label, tip) in [
-                (AiHelpMode::Brief, "Photographer guide: Brief", "Show concise 1-sentence AI summaries (real camera help always stays on top)"),
-                (AiHelpMode::Detailed, "Photographer guide: Detailed", "Show summary plus extended photographer tips"),
-                (AiHelpMode::Off, "Photographer guide: Off", "Hide AI photographer guide (keeps real camera help)"),
-            ] {
-                if ui.selectable_label(cur_ai == mode, label)
-                    .on_hover_text(tip)
-                    .clicked()
-                {
-                    self.set_ai_help_mode(mode);
+                ui.separator();
+                let cur_ai = self.prefs.clean_ai_help_mode();
+                for (mode, label, tip) in [
+                    (AiHelpMode::Brief, "Photographer guide: Brief", "Show concise 1-sentence AI summaries (real camera help always stays on top)"),
+                    (AiHelpMode::Detailed, "Photographer guide: Detailed", "Show summary plus extended photographer tips"),
+                    (AiHelpMode::Off, "Photographer guide: Off", "Hide AI photographer guide (keeps real camera help)"),
+                ] {
+                    let ar = menu_check_row(ui, cur_ai == mode, label).on_hover_text(tip);
+                    focus_first_on_open(ui, menu_id, &ar);
+                    if ar.clicked() {
+                        self.set_ai_help_mode(mode);
+                        ui.close_menu();
+                    }
+                }
+                ui.separator();
+                ui.label(RichText::new("Advanced / Expert").small().color(tone::weak(ui.visuals())));
+                if self.mode == Mode::Edit && has_doc && self.places() {
+                    let lr1 = menu_check_row(ui, !self.prefs.flat_list, "Layout: As on the camera")
+                        .on_hover_text("Show rows grouped and ordered as they appear on the camera");
+                    focus_first_on_open(ui, menu_id, &lr1);
+                    if lr1.clicked() {
+                        self.set_flat_list(false);
+                        ui.close_menu();
+                    }
+                    let lr2 = menu_check_row(ui, self.prefs.flat_list, "Layout: Flat list")
+                        .on_hover_text("Show each group's rows as a single flat list");
+                    focus_first_on_open(ui, menu_id, &lr2);
+                    if lr2.clicked() {
+                        self.set_flat_list(true);
+                        ui.close_menu();
+                    }
+                }
+                let raw_r = menu_check_row(ui, self.prefs.show_raw, "Show raw values")
+                    .on_hover_text("Show the stored number beside each value's name");
+                focus_first_on_open(ui, menu_id, &raw_r);
+                if raw_r.clicked() {
+                    self.prefs.show_raw = !self.prefs.show_raw;
+                    self.show_raw = self.prefs.show_raw;
+                    self.prefs.save();
                     ui.close_menu();
                 }
-            }
-            ui.separator();
-            ui.label(RichText::new("Advanced / Expert").small().color(tone::weak(ui.visuals())));
-            if self.mode == Mode::Edit && has_doc && self.places() {
-                if ui.selectable_label(!self.prefs.flat_list, "Layout: As on the camera")
-                    .on_hover_text("Show rows grouped and ordered as they appear on the camera")
-                    .clicked()
-                {
-                    self.set_flat_list(false);
+                let hid_r = menu_check_row(ui, self.expert_hidden_settings(), "Show hidden settings")
+                    .on_hover_text("Show internal and off-menu settings that do not appear in the camera's own menus");
+                focus_first_on_open(ui, menu_id, &hid_r);
+                if hid_r.clicked() {
+                    self.set_show_hidden_settings(!self.expert_hidden_settings());
                     ui.close_menu();
                 }
-                if ui.selectable_label(self.prefs.flat_list, "Layout: Flat list")
-                    .on_hover_text("Show each group's rows as a single flat list")
-                    .clicked()
-                {
-                    self.set_flat_list(true);
+                let unl_r = menu_check_row(ui, self.expert_unlock_edits(), "Unlock unverified settings")
+                    .on_hover_text("Allow editing settings not yet verified on a camera body (Save and Write to camera still flag unchecked values)");
+                focus_first_on_open(ui, menu_id, &unl_r);
+                if unl_r.clicked() {
+                    self.set_unlock_unproved_edits(!self.expert_unlock_edits());
                     ui.close_menu();
                 }
-            }
-            if ui.selectable_label(self.prefs.show_raw, "Show raw values")
-                .on_hover_text("Show the stored number beside each value's name")
-                .clicked()
-            {
-                self.prefs.show_raw = !self.prefs.show_raw;
-                self.show_raw = self.prefs.show_raw;
-                self.prefs.save();
-                ui.close_menu();
-            }
-            if ui.selectable_label(self.expert_hidden_settings(), "Show hidden settings")
-                .on_hover_text("Show internal and off-menu settings that do not appear in the camera's own menus")
-                .clicked()
-            {
-                self.set_show_hidden_settings(!self.expert_hidden_settings());
-                ui.close_menu();
-            }
-            if ui.selectable_label(self.expert_unlock_edits(), "Unlock unverified settings")
-                .on_hover_text("Allow editing settings not yet verified on a camera body (Save and Write to camera still flag unchecked values)")
-                .clicked()
-            {
-                self.set_unlock_unproved_edits(!self.expert_unlock_edits());
-                ui.close_menu();
-            }
-            if ui.selectable_label(self.prefs.expert, "Expert mode")
-                .on_hover_text("Turn Expert mode options on or off (individual options are in Settings > Editing & Compare)")
-                .clicked()
-            {
-                self.prefs.expert = !self.prefs.expert;
-                self.sync_expert_state();
-                self.prefs.save();
-                ui.close_menu();
-            }
-        }).response.on_hover_text("Expand or collapse menus and quick display options");
+                let exp_r = menu_check_row(ui, self.prefs.expert, "Expert mode")
+                    .on_hover_text("Turn Expert mode options on or off (individual options are in Settings > Editing & Compare)");
+                focus_first_on_open(ui, menu_id, &exp_r);
+                if exp_r.clicked() {
+                    self.prefs.expert = !self.prefs.expert;
+                    self.sync_expert_state();
+                    self.prefs.save();
+                    ui.close_menu();
+                }
+            });
+        }).response.on_hover_text(format!("Expand or collapse menus and quick display options ({view_sc})"));
+        let mut tr = self.top_menu_triggers.get();
+        tr.view = Some(vm.id);
+        self.top_menu_triggers.set(tr);
         if self.register_top_bar_slot(ui, TopBarRow::Row1, &vm) {
             crate::window::widgets::request_open_menu_trigger(ui.ctx(), vm.id);
         }
@@ -1103,8 +1147,13 @@ impl App {
                 ui.close_menu();
             }
         });
-        if self.register_top_bar_slot(ui, TopBarRow::Row1, &fm.response) {
-            crate::window::widgets::request_open_menu_trigger(ui.ctx(), fm.response.id);
+        let file_sc = format_shortcut(&ctx, &menu_mnemonic_shortcut(is_mac_os(&ctx), egui::Key::F));
+        let fm_resp = fm.response.on_hover_text(format!("File menu: open, FTP, recent, samples, save, export CSV, backups, history, revert, close ({file_sc})"));
+        let mut tr = self.top_menu_triggers.get();
+        tr.file = Some(fm_resp.id);
+        self.top_menu_triggers.set(tr);
+        if self.register_top_bar_slot(ui, TopBarRow::Row1, &fm_resp) {
+            crate::window::widgets::request_open_menu_trigger(ui.ctx(), fm_resp.id);
         }
         if let Some(p) = open { self.open(p); }
         if let Some((m, fw)) = pick_sample { self.open_sample_camera(&m, &fw); }
@@ -1209,8 +1258,13 @@ impl App {
                 ui.close_menu();
             }
         });
-        if self.register_top_bar_slot(ui, TopBarRow::Row1, &cm.response) {
-            crate::window::widgets::request_open_menu_trigger(ui.ctx(), cm.response.id);
+        let cmp_sc = format_shortcut(&ctx, &menu_mnemonic_shortcut(is_mac_os(&ctx), egui::Key::C));
+        let cm_resp = cm.response.on_hover_text(format!("Compare menu: save, swap, export CSV, backups, history, close all ({cmp_sc})"));
+        let mut tr = self.top_menu_triggers.get();
+        tr.compare = Some(cm_resp.id);
+        self.top_menu_triggers.set(tr);
+        if self.register_top_bar_slot(ui, TopBarRow::Row1, &cm_resp) {
+            crate::window::widgets::request_open_menu_trigger(ui.ctx(), cm_resp.id);
         }
     }
 
@@ -1232,8 +1286,13 @@ impl App {
                 ui.close_menu();
             }
         });
-        if self.register_top_bar_slot(ui, TopBarRow::Row1, &bm.response) {
-            crate::window::widgets::request_open_menu_trigger(ui.ctx(), bm.response.id);
+        let base_sc = format_shortcut(ui.ctx(), &menu_mnemonic_shortcut(is_mac_os(ui.ctx()), egui::Key::E));
+        let bm_resp = bm.response.on_hover_text(format!("Base file menu: open or close read-only three-way baseline ({base_sc})"));
+        let mut tr = self.top_menu_triggers.get();
+        tr.base = Some(bm_resp.id);
+        self.top_menu_triggers.set(tr);
+        if self.register_top_bar_slot(ui, TopBarRow::Row1, &bm_resp) {
+            crate::window::widgets::request_open_menu_trigger(ui.ctx(), bm_resp.id);
         }
         if let Some(p) = recent { self.open_base(p); }
         if let Some((_, c)) = &self.base {
@@ -1244,8 +1303,14 @@ impl App {
                 ui.label(RichText::new(chip).small().color(tone::weak(ui.visuals()))).on_hover_text(&base_tip);
             }
             let sig = self.cached_base_signature(c);
-            if let Some(l) = self.firmware_badge(ui, c, &sig, false) {
+            let mut desc_resp = None;
+            if let Some(l) = self.firmware_badge_inner(ui, c, &sig, false, Some(&mut desc_resp)) {
                 *layout_out = Some(l);
+            }
+            if let Some(dr) = desc_resp {
+                if self.register_top_bar_slot(ui, TopBarRow::Row1, &dr) {
+                    *layout_out = Some(Self::layout_json(c));
+                }
             }
         } else {
             ui.label(RichText::new("none").color(tone::weak(ui.visuals())));
@@ -1277,17 +1342,19 @@ impl App {
         let blocked = self.send_blocked_for(src);
         let mut recent = None;
 
+        let ctx = ui.ctx().clone();
         let sm = focused_menu_button(ui, RichText::new(format!("{letter} ⏷")).strong().color(src.tone(ui.visuals())), |ui| {
             let menu_id = ui.layer_id().id;
             ui.set_min_width(220.0);
-            let first_r = ui.button("Open…").on_hover_text(format!("Open a settings file as file {letter}"));
+            let first_r = ui.add(egui::Button::new("Open…").shortcut_text(format_shortcut(&ctx, &KEY_OPEN)))
+                .on_hover_text(format!("Open a settings file as file {letter}"));
             focus_first_on_open(ui, menu_id, &first_r);
             if first_r.clicked() {
                 self.ask(ui.ctx(), if src == Src::A { DialogKind::OpenA } else { DialogKind::OpenB }, None);
                 ui.close_menu();
             }
             recent = self.recent_menu(ui);
-            if helper && ui.add_enabled(!busy, egui::Button::new("⬇ Read from camera")).on_hover_text(format!("Read the camera's current settings into file {letter}")).clicked() {
+            if helper && ui.add_enabled(!busy, egui::Button::new("⬇ Read from camera").shortcut_text(format_shortcut(&ctx, &KEY_READ))).on_hover_text(format!("Read the camera's current settings into file {letter}")).clicked() {
                 if src == Src::A { self.start_camera_job(None); } else { self.read_camera_into_b(); }
                 ui.close_menu();
             }
@@ -1302,17 +1369,17 @@ impl App {
             } else {
                 format!("Save file {letter} (opens Save As… on first save to protect the original)")
             };
-            if ui.add_enabled(can_save, egui::Button::new("Save")).on_hover_text(save_tip).clicked() {
+            if ui.add_enabled(can_save, egui::Button::new("Save").shortcut_text(format_shortcut(&ctx, &KEY_SAVE))).on_hover_text(save_tip).clicked() {
                 self.save_for(src, ui.ctx());
                 ui.close_menu();
             }
-            if ui.add_enabled(can_save_as, egui::Button::new("Save As…")).on_hover_text(save_as_tip).clicked() {
+            if ui.add_enabled(can_save_as, egui::Button::new("Save As…").shortcut_text(format_shortcut(&ctx, &KEY_SAVE_AS))).on_hover_text(save_as_tip).clicked() {
                 self.save_as_for(src, ui.ctx());
                 ui.close_menu();
             }
             if helper {
                 let write_label = if n_changes > 0 { format!("⬆ Write to camera ({n_changes})…") } else { "⬆ Write to camera…".to_string() };
-                if ui.add_enabled(has_src && blocked.is_none(), egui::Button::new(write_label))
+                if ui.add_enabled(has_src && blocked.is_none(), egui::Button::new(write_label).shortcut_text(format_shortcut(&ctx, &KEY_WRITE)))
                     .on_hover_text(format!("Write file {letter} to the camera (reads the camera first)"))
                     .on_disabled_hover_text(blocked.unwrap_or_default()).clicked()
                 {
@@ -1330,8 +1397,14 @@ impl App {
                 ui.close_menu();
             }
         });
-        if self.register_top_bar_slot(ui, TopBarRow::Row1, &sm.response) {
-            crate::window::widgets::request_open_menu_trigger(ui.ctx(), sm.response.id);
+        let slot_key = if src == Src::A { egui::Key::A } else { egui::Key::B };
+        let slot_sc = format_shortcut(ui.ctx(), &menu_mnemonic_shortcut(is_mac_os(ui.ctx()), slot_key));
+        let sm_resp = sm.response.on_hover_text(format!("File {letter} menu: open, read, save, write, revert, close ({slot_sc})"));
+        let mut tr = self.top_menu_triggers.get();
+        if src == Src::A { tr.slot_a = Some(sm_resp.id); } else { tr.slot_b = Some(sm_resp.id); }
+        self.top_menu_triggers.set(tr);
+        if self.register_top_bar_slot(ui, TopBarRow::Row1, &sm_resp) {
+            crate::window::widgets::request_open_menu_trigger(ui.ctx(), sm_resp.id);
         }
         if let Some(p) = recent {
             if src == Src::A { self.open(p); } else { self.open_compare(p); }
@@ -1361,24 +1434,35 @@ impl App {
                 } else {
                     format!("Save file {letter} (opens Save As… on first save to protect the original)")
                 };
-                if named(ui.small_button("Save"), &format!("Save {letter}")).on_hover_text(quick_tip).clicked() {
+                let sr = named(ui.small_button("Save"), &format!("Save {letter}")).on_hover_text(quick_tip);
+                let s_kbd = self.register_top_bar_slot(ui, TopBarRow::Row1, &sr);
+                if sr.clicked() || s_kbd {
                     quick_save_clicked = true;
                 }
             }
-            if let Some(l) = self.firmware_badge(ui, &d.edited, &d.signature, d.unchecked_ok) {
+            let mut desc_resp = None;
+            if let Some(l) = self.firmware_badge_inner(ui, &d.edited, &d.signature, d.unchecked_ok, Some(&mut desc_resp)) {
                 *layout_out = Some(l);
             }
-            if offer_edit_anyway
-                && ui.small_button("Edit anyway…").on_hover_text(format!("Allow editing compatible settings in file {letter}")).clicked()
-            {
-                edit_anyway_clicked = true;
+            if let Some(dr) = desc_resp {
+                if self.register_top_bar_slot(ui, TopBarRow::Row1, &dr) {
+                    *layout_out = Some(Self::layout_json(&d.edited));
+                }
             }
-            if offer_edit_draft
-                && ui.small_button("Edit draft anyway…")
-                    .on_hover_text(format!("Unlock draft definition settings in file {letter} for editing outside Expert mode"))
-                    .clicked()
-            {
-                edit_draft_clicked = true;
+            if offer_edit_anyway {
+                let er = ui.small_button("Edit anyway…").on_hover_text(format!("Allow editing compatible settings in file {letter}"));
+                let e_kbd = self.register_top_bar_slot(ui, TopBarRow::Row1, &er);
+                if er.clicked() || e_kbd {
+                    edit_anyway_clicked = true;
+                }
+            }
+            if offer_edit_draft {
+                let dr = ui.small_button("Edit draft anyway…")
+                    .on_hover_text(format!("Unlock draft definition settings in file {letter} for editing outside Expert mode"));
+                let d_kbd = self.register_top_bar_slot(ui, TopBarRow::Row1, &dr);
+                if dr.clicked() || d_kbd {
+                    edit_draft_clicked = true;
+                }
             } else if draft_on {
                 ui.label(RichText::new("⚠ draft: editing on").small().color(tone::caution(ui.visuals())))
                     .on_hover_text(format!("Draft settings unlocked for editing in file {letter}; unverified edits are flagged as not checked before saving or writing"));

@@ -791,11 +791,12 @@ impl App {
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
+                .default_width(360.0)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     modal_window_scope(ui, "ftp_unlock", None, |ui| {
                     let Some(m) = &mut self.ftp.ftp_unlock else { return };
-                    ui.label(format!("Enter the encryption password for {file_label}:"));
+                    ui.add(egui::Label::new(format!("Enter the encryption password for {file_label}:")).wrap());
                     ui.add_space(6.0);
                     let resp = ui.add(
                         egui::TextEdit::singleline(&mut m.password)
@@ -826,6 +827,7 @@ impl App {
                 if let Some(m) = &mut self.ftp.ftp_unlock {
                     wipe_string(&mut m.password);
                 }
+                clear_modal_open_marker(ctx, "ftp_unlock");
                 self.ftp.ftp_unlock = None;
             } else if unlock_now {
                 if let Some((path, bytes, mut pw)) = self
@@ -838,11 +840,13 @@ impl App {
                     wipe_string(&mut pw);
                     match res {
                         Ok(()) => {
+                            clear_modal_open_marker(ctx, "ftp_unlock");
                             self.ftp.ftp_unlock = None;
                         }
                         Err(err) => {
                             if let Some(m) = &mut self.ftp.ftp_unlock {
                                 m.error = err;
+                                m.focused = false;
                             }
                         }
                     }
@@ -859,18 +863,19 @@ impl App {
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)
+                .default_width(380.0)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     modal_window_scope(ui, "ftp_save", None, |ui| {
                     let Some(m) = &mut self.ftp.ftp_save_prompt else { return };
                     if unsaved_live_servers > 0 {
-                        ui.label(
+                        ui.add(egui::Label::new(
                             RichText::new(format!(
                                 "Note: {unsaved_live_servers} edited live server profile(s) are written directly to the camera and will not be included in a saved FTPSET.DAT backup until written to the camera and read back."
                             ))
                             .small()
                             .color(tone::caution(ui.visuals())),
-                        );
+                        ).wrap());
                         ui.add_space(6.0);
                     }
                     ui.label("Choose a password to encrypt this FTPSET.DAT file:");
@@ -909,8 +914,10 @@ impl App {
                                     "Password must be at most {} characters.",
                                     camset_editor::ftpset::MAX_PASSWORD_BYTES
                                 );
+                                m.focused = false;
                             } else if m.password != m.confirm {
                                 m.error = "Passwords do not match.".into();
+                                m.focused = false;
                             } else {
                                 proceed_pw = Some(m.password.clone());
                             }
@@ -926,8 +933,10 @@ impl App {
                     wipe_string(&mut m.password);
                     wipe_string(&mut m.confirm);
                 }
+                clear_modal_open_marker(ctx, "ftp_save");
                 self.ftp.ftp_save_prompt = None;
             } else if let Some(pw) = proceed_pw {
+                clear_modal_open_marker(ctx, "ftp_save");
                 self.ftp.ftp_save_prompt = None;
                 self.ftp.ftp_save_pw = Some(pw);
                 self.ask(ctx, DialogKind::SaveFtp, Some("FTPSET.DAT".into()));
@@ -960,10 +969,11 @@ impl App {
                     .open(&mut open)
                     .collapsible(false)
                     .resizable(false)
+                    .default_width(420.0)
                     .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                     .show(ctx, |ui| {
                         modal_window_scope(ui, "ftp_write_confirm", None, |ui| {
-                        ui.label(prompt);
+                        ui.add(egui::Label::new(prompt).wrap());
                         ui.add_space(4.0);
                         let sub = if has_live {
                             "Updates the camera in memory without rebooting. Entered server passwords stay in memory only until written."

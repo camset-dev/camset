@@ -227,7 +227,11 @@ select option { background: var(--panel); color: var(--text); }
 .cmp-picker-browser .fp-search { padding: 6px 8px; }
 .cmp-picker-browser .fp-body { max-height: 260px; }
 #mymenu { gap: 3px; min-width: 12rem; padding: 6px; }
-:is(.popmenu, .cmp-menu) button { justify-content: flex-start; background: transparent; }
+:is(.popmenu, .cmp-menu) button { justify-content: flex-start; gap: 16px; background: transparent; }
+:is(.popmenu, .cmp-menu) .menu-lbl { flex: 1 1 auto; }
+:is(.popmenu, .cmp-menu) .menu-key { margin-left: auto; color: var(--weak); font-size: 0.857rem; padding-left: 8px; }
+:is(.popmenu, .cmp-menu) button:focus .menu-key,
+:is(.popmenu, .cmp-menu) button:focus-visible .menu-key { color: inherit; opacity: 0.85; }
 :is(.popmenu, .cmp-menu) button:focus { background: var(--sel-bg); color: var(--sel-fg); outline: 1px solid var(--focus); }
 /* Always-on toolbar toggles: calm neutral raised pill + crisp 2 px bottom accent underline instead of loud solid orange blocks. */
 #top :is(.mode, .menus, #sets, #cmp-filter) button.on,
@@ -270,33 +274,34 @@ select option { background: var(--panel); color: var(--text); }
   color: var(--sel-muted-fg);
   border-color: transparent;
 }
-#top :is(#bar1, #bar2, #bar-compare) :is(button, select):focus,
 #top :is(#bar1, #bar2, #bar-compare) :is(button, select):focus-visible,
-#top :is(#bar1, #bar2, #bar-compare) button.on:focus,
 #top :is(#bar1, #bar2, #bar-compare) button.on:focus-visible,
-#top :is(#bar1, #bar2, #bar-compare) label.check:focus-within {
+#top :is(#bar1, #bar2, #bar-compare) label.check:has(:focus-visible) {
   background: var(--sel-bg);
   color: var(--sel-fg);
   outline: none;
   border-radius: 2px;
 }
-#top :is(#bar1, #bar2, #bar-compare) label.check:focus-within { padding: 1px 4px; margin: -1px -4px; }
-#top :is(#bar1, #bar2, #bar-compare):focus-within button.on:not(:focus),
-#top :is(#bar1, #bar2, #bar-compare):focus-within .sel.on:not(:focus) {
+#top :is(#bar1, #bar2, #bar-compare) label.check:has(:focus-visible) { padding: 1px 4px; margin: -1px -4px; }
+#top :is(#bar1, #bar2, #bar-compare):has(:focus-visible) button.on:not(:focus-visible),
+#top :is(#bar1, #bar2, #bar-compare):has(:focus-visible) .sel.on:not(:focus-visible) {
   background: var(--sel-muted-bg);
   color: var(--sel-muted-fg);
 }
-.bar .right { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.bar .right { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; max-width: 100%; }
+#bar1.wrap .right { flex-wrap: wrap; }
 #targets { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 #targets .tsel { display: none; }
 #foot-file { display: none; }
 .search { position: relative; display: inline-flex; align-items: center; }
 .search svg { position: absolute; left: 6px; width: 13px; height: 13px; stroke: var(--weak); fill: none; stroke-width: 2; pointer-events: none; }
 .search input { width: 17.5em; padding-left: 24px; }
+#bar2 .search input { width: clamp(10rem, 22vw, 17.5em); }
 #edit-file-bar { gap: 8px; padding: 2px 0; }
 .edit-file-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 2px; background: var(--boxed); border: 1px solid var(--focus); }
 #memnote { padding: 2px 0; }
-#file strong { white-space: nowrap; }
+#file { min-width: 0; overflow: hidden; }
+#file strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 100%; }
 .top-menus { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .top-menus .menus-label { color: var(--weak); font-weight: 600; }
 .top-menus button .badge { margin-left: 4px; }
@@ -478,6 +483,14 @@ select option { background: var(--panel); color: var(--text); }
   #app.has-detail #central .grid > .row > .ctl > :is(.combo:not(.narrow), .drag, .range-gauge, .textset) { width: 100%; max-width: 15.7rem; }
   #app.has-detail #central .row { cursor: pointer; }
 }
+@media (min-width: 761px) and (max-width: 960px) {
+  #app.has-detail:not(.has-groups):not(.nofile) { grid-template-columns: min(var(--side-w, 11rem), 20vw) minmax(240px, 1fr) clamp(15rem, var(--detail-w, 22rem), 36vw); }
+  #app.has-detail:not(.has-groups):not(.nofile).rail-compact { grid-template-columns: 52px minmax(240px, 1fr) clamp(15rem, var(--detail-w, 22rem), 36vw); }
+  #app.has-groups.has-detail:not(.nofile) { grid-template-columns: min(var(--side-w, 10rem), 18vw) min(var(--groups-w, 10rem), 18vw) minmax(240px, 1fr) clamp(14rem, var(--detail-w, 20rem), 32vw); }
+  #app.has-groups.has-detail:not(.nofile).rail-compact:not(.groups-compact) { grid-template-columns: 52px min(var(--groups-w, 11rem), 20vw) minmax(240px, 1fr) clamp(15rem, var(--detail-w, 22rem), 34vw); }
+  #app.has-groups.has-detail:not(.nofile).groups-compact:not(.rail-compact) { grid-template-columns: min(var(--side-w, 11rem), 20vw) 42px minmax(240px, 1fr) clamp(15rem, var(--detail-w, 22rem), 34vw); }
+  #app.has-groups.has-detail:not(.nofile).rail-compact.groups-compact { grid-template-columns: 52px 42px minmax(240px, 1fr) clamp(15rem, var(--detail-w, 22rem), 36vw); }
+}
 @media (min-width: 1100px) {
   /* Responsive Push left rails: >= 1100px expands compact tracks inline so #central slides right with zero overlap. */
   #app.rail-compact.rail-flyout-open:not(.nofile):not(.has-groups):not(.has-detail) { grid-template-columns: var(--side-w, 13.6rem) minmax(0, 1fr); }
@@ -623,7 +636,7 @@ select option { background: var(--panel); color: var(--text); }
 #central:not(.pane-focused) .tile.focus.can::after { border-top-color: color-mix(in srgb, var(--sel-muted-fg) 84%, transparent); }
 .tile.can::after { content: ""; position: absolute; right: 6px; top: 7px; border: 4px solid transparent; border-top: 5px solid var(--weak); border-bottom: 0; pointer-events: none; }
 :where(.tile) select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
-.tile:focus-visible, .tile:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.tile:focus-visible, .tile:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 .main-kbd-hint { margin-left: auto; }
 .tile-picker button.sel { justify-content: flex-start; padding: 4px 8px; }
 .tile-picker button.sel.on { background: var(--sel-bg); color: var(--sel-fg); }
@@ -669,7 +682,7 @@ select option { background: var(--panel); color: var(--text); }
 .tcub-cell.kbd-focus,
 .rflash-row.kbd-focus,
 .screenrail.kbd-focus,
-#central details > summary:focus {
+#central details > summary:focus-visible {
   background: var(--sel-bg);
   color: var(--sel-fg);
   border-radius: 2px;
@@ -760,7 +773,7 @@ table.egrid { border-collapse: collapse; }
 #app.cmp-records #side { display: none; }
 #app.cmp-records #side-split { display: none; }
 #app.cmp-records #central { grid-column: 1 / -1; }
-#app.compare #bar1 > :not(#mode, #b-undo, #b-redo, #b-more, .right, .vsep) { display: none; }
+#app.compare #bar1 > :not(#mode, #b-view, #b-undo, #b-redo, #b-more, .right, .vsep) { display: none; }
 #app.compare #bar1 > .vsep:not(#mode + .vsep) { display: none; }
 .cmp-src-a { color: var(--strong); } .cmp-src-b { color: var(--file-b); } .cmp-src-base { color: var(--cmp-base); }
 .cmp-file { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
@@ -873,6 +886,7 @@ table.egrid.cmp th { vertical-align: bottom; }
 .egrid.cmp th.cmp-col { min-width: 9.3rem; }
 /* a column's header: a button that opens the column's menu, the header row one Tab stop that the arrows move along */
 button.cmp-head { display: block; width: 100%; padding: 1px 4px; background: transparent; color: inherit; text-align: left; white-space: normal; }
+button.cmp-head:focus-visible { outline-offset: -2px; }
 button.cmp-head[draggable="true"] { cursor: grab; }
 button.cmp-head .cmp-count { display: block; }
 th.cmp-col.cmp-dragging { opacity: 0.45; }
@@ -908,7 +922,7 @@ tr.cmp-tabhead .cmp-fold { font-size: 1.071rem; }
 tr.cmp-grouphead .cmp-fold { padding-left: 1.4em; }
 tr.cmp-subhead .cmp-fold { padding-left: 2.8em; font-weight: 600; }
 tr.cmp-cursor { outline: 1.5px solid var(--focus); outline-offset: -1px; }
-td.cmp-v:focus-visible, td.cmp-name:focus-visible, td.cmp-v:focus, td.cmp-name:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
+td.cmp-v:focus-visible, td.cmp-name:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .cmp-tag.a { color: var(--cmp-tag-a); } .cmp-tag.b { color: var(--file-b); } .cmp-tag.both { color: var(--cmp-tag-both); } .cmp-tag.conflict { color: var(--cmp-tag-conflict); }
 .cmp-mono { font-family: "egui Hack", ui-monospace, Menlo, Consolas, monospace; font-size: 0.929rem; }
 .cmp-amber { color: var(--unmapped); }
@@ -1007,7 +1021,7 @@ td.mem-td.take:hover .mem-v, td.mem-td.take:focus-visible .mem-v { outline: 1px 
 .share-toggle { font-size: 0.857rem; }
 .copy-full { margin-top: 3px; }
 /* windows: egui's Window, floating over the page */
-#windows { position: fixed; top: 68px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 16px; pointer-events: none; z-index: 4; }
+#windows { position: fixed; top: 68px; left: 0; right: 0; max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 16px; pointer-events: none; z-index: 4; }
 #backdrop { position: fixed; inset: 0; background: var(--backdrop); pointer-events: auto; }
 .window { position: relative; overscroll-behavior: contain; pointer-events: auto; width: min(640px, 100%); background: var(--panel); border: 1px solid var(--win-line); border-radius: 2px; box-shadow: 10px 20px 15px var(--shadow); max-height: calc(100vh - 90px); max-height: calc(100dvh - 90px); overflow: auto; }
 .window > .title { padding: 6px 8px; font-size: 1.357rem; border-bottom: 1px solid var(--win-line); }
@@ -1073,6 +1087,7 @@ body.density-2 .egrid td { padding-top: 5px; padding-bottom: 5px; }
 .conn-manual-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .conn-seg { display: inline-flex; border: 1px solid var(--sep); border-radius: 2px; overflow: hidden; }
 .conn-seg button { border: 0; border-radius: 0; padding: 3px 10px; background: transparent; color: var(--weak); }
+.conn-seg button:focus-visible { outline-offset: -2px; }
 .conn-seg button + button { border-left: 1px solid var(--sep); }
 .conn-seg button.on { background: var(--sel); color: var(--strong); font-weight: 600; }
 .conn-tips { margin: 4px 2px 2px; }
@@ -1083,6 +1098,8 @@ body.density-2 .egrid td { padding-top: 5px; padding-bottom: 5px; }
 .set-card { border: 1px solid var(--sep); border-radius: 2px; padding: 12px; margin-bottom: 8px; }
 .set-card > .ct, details.set-card > summary { color: var(--strong); margin-bottom: 6px; }
 details.set-card:not([open]) > summary { margin-bottom: 0; }
+.shortcut-tbl { width: 100%; }
+.shortcut-tbl td:first-child { white-space: nowrap; font-family: "egui Hack", ui-monospace, Menlo, Consolas, monospace; font-size: 0.857rem; color: var(--strong); padding-right: 16px; width: 1%; }
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; }
 .set-indent { margin-left: 18px; }
 .set-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
@@ -1387,7 +1404,7 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
       <button id="b-csv" class="in-file-menu" title="Export the active memory or Live settings as a CSV spreadsheet" hidden>Export CSV…</button>
       <button id="b-backups" class="in-file-menu" title="Every settings file as first opened, and the camera's settings at each read and around each write">📂 Backups</button>
       <span class="vsep"></span>
-      <button id="b-undo" title="Undo the last edit (Cmd/Ctrl+Z)">↺&#xFE0E; Undo</button>
+      <button id="b-undo" data-fold="14" title="Undo the last edit (Cmd/Ctrl+Z)">↺&#xFE0E; Undo</button>
       <button id="b-redo" data-fold="10" title="Redo (Shift+Cmd/Ctrl+Z)">↻&#xFE0E; Redo</button>
       <button id="b-history" class="in-file-menu" title="Every edit of this session, with its before and after, each one revertable" hidden>🕓 History</button>
       <span class="vsep"></span>
@@ -1428,7 +1445,7 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
     </div>
     <div class="bar edit-file-bar" id="edit-file-bar" hidden></div>
     <div id="bar-compare" hidden>
-      <div class="bar" role="group" aria-label="Files compared">
+      <div class="bar" id="bar-compare-files" role="group" aria-label="Files compared">
         <button id="b-cmp-menu" class="cmp-slot-btn" aria-haspopup="menu" aria-expanded="false" title="Compare actions: swap files, export CSV, backups, close all">Compare ⏷</button>
         <span class="vsep"></span>
         <span class="cmp-file cmp-base"><button id="b-menu-base" class="cmp-slot-btn" aria-label="Base file menu" aria-haspopup="menu" aria-expanded="false" title="Base file: read-only three-way baseline"><strong class="cmp-src-base">Base ⏷</strong></button><span id="cmp-base" class="cmp-file"></span></span>
@@ -1437,7 +1454,7 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
         <span class="vsep"></span>
         <span class="cmp-file"><button id="b-menu-b" class="cmp-slot-btn" aria-label="File B menu" aria-haspopup="menu" aria-expanded="false" title="File B actions: open, read from camera, download, write to camera, revert, close"><strong class="cmp-src-b">B ⏷</strong></button><span id="cmp-b" class="cmp-file"></span></span>
       </div>
-      <div class="bar" role="group" aria-label="Comparison">
+      <div class="bar" id="bar-compare-tools" role="group" aria-label="Comparison">
         <button id="b-swap" title="Swap File A and File B in place (Cmd/Ctrl+U; keeps unsaved edits on both files)">⇄&#xFE0E; Swap A ↔&#xFE0E; B</button>
         <button id="b-save-all-cmp" title="Save / download both edited files A and B (Alt+Cmd/Ctrl+S)" hidden>Save All</button>
         <button id="b-csv-cmp" title="The comparison as shown, as a spreadsheet (export only)">Export CSV…</button>

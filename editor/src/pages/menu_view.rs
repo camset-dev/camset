@@ -1403,7 +1403,7 @@ impl App {
             Mode::Compare => self.primary_doc().is_none(),
         };
         let single_content_edit = self.mode == Mode::Edit
-            && !matches!(self.view, View::Tab(_) | View::All | View::Main | View::MyMenu);
+            && matches!(self.view, View::Ftp);
         if no_doc
             || self.modal_open()
             || self.top_bar_focus.is_some()
@@ -2348,21 +2348,15 @@ impl App {
         );
         if !prev_hover_tabs && self.nav_rail.hover_expand_tabs {
             self.nav_rail.kbd_expand_tabs = false;
-            self.nav_rail.hover_saved_focus.get_or_insert(self.focus);
-            self.focus = Focus::Tabs;
         } else if !prev_hover_groups && self.nav_rail.hover_expand_groups && !self.nav_rail.hover_expand_tabs {
             self.nav_rail.kbd_expand_groups = false;
-            self.nav_rail.hover_saved_focus.get_or_insert(self.focus);
-            self.focus = Focus::Groups;
         } else if (prev_hover_tabs || prev_hover_groups)
             && !self.nav_rail.hover_expand_tabs
             && !self.nav_rail.hover_expand_groups
             && !self.nav_rail.kbd_expand_tabs
             && !self.nav_rail.kbd_expand_groups
         {
-            if let Some(prev) = self.nav_rail.hover_saved_focus.take() {
-                self.focus = prev;
-            }
+            self.nav_rail.hover_saved_focus = None;
         }
         if self.rail_responsive_push(ctx) {
             let sig_now = (self.tabs_inline_open(ctx), self.groups_inline_open(ctx));
@@ -3196,7 +3190,7 @@ impl App {
                 self.items_has_grid_row.set(false);
             }
         }
-        Self::pane_focus_bar(ui, self.focus == Focus::Tabs);
+        Self::pane_focus_bar(ui, self.workspace_pane_focused(ui.ctx(), Focus::Tabs));
         let util_col = egui::Color32::from_rgb(98, 108, 124);
         let mut next_mode: Option<RailMode> = None;
         self.rail_compact_header(ui, true, &mut next_mode);
@@ -3337,7 +3331,7 @@ impl App {
                 self.focus = Focus::Tabs;
             }
         }
-        Self::pane_focus_bar(ui, self.focus == Focus::Tabs);
+        Self::pane_focus_bar(ui, self.workspace_pane_focused(ui.ctx(), Focus::Tabs));
         let cols = self.cols.clone();
         let any_mode = self.any_mode_col(&cols);
         let bar_menu = (!any_mode).then(|| self.compare_menu()).flatten();
@@ -3401,7 +3395,7 @@ impl App {
             let tc = tab_color(&self.schema.camera, tab);
             if tc == egui::Color32::GRAY { egui::Color32::from_rgb(98, 108, 124) } else { tc }
         };
-        Self::pane_focus_bar(ui, self.focus == Focus::Groups);
+        Self::pane_focus_bar(ui, self.workspace_pane_focused(ui.ctx(), Focus::Groups));
         self.rail_compact_header(ui, false, next_mode);
         Self::rail_separator_strip(ui);
         let scroll_groups = ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::new("groups_scroll_focus")).unwrap_or(false));

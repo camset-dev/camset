@@ -912,7 +912,7 @@ impl App {
                                                 let r = cell.response.rect;
                                                 let radius = egui::CornerRadius::same(2);
                                                 if changed {
-                                                    ui.painter().rect_stroke(r, radius, egui::Stroke::new(1.5_f32, tone::edit(ui.visuals())), egui::StrokeKind::Outside);
+                                                    ui.painter().rect_stroke(r, radius, egui::Stroke::new(1.5_f32, tone::edit(ui.visuals())), egui::StrokeKind::Inside);
                                                 }
                                                 let hover = if self.expert_tech_details() { format!("{} {name}: record 0x{:04x}[{i}]", col_title(i), s.id) } else { format!("{} {name}", col_title(i)) };
                                                 let hover = match self.unnamed_why(s, cur) { Some(w) => format!("{hover}\n\n{w}"), None => hover };
