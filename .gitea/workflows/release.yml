@@ -573,17 +573,40 @@ jobs:
           key="$base/keys/win_kvm_ed25519"
           known="$base/keys/known_hosts"
           docker compose -f "$compose" up -d
+          recreated=0
           for i in $(seq 1 90); do
             if ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 ver >/dev/null 2>&1; then
               exit 0
             fi
+            running=$(docker inspect -f '{{.State.Running}}' camset-windows-kvm 2>/dev/null || echo "false")
+            if [ "$running" != "true" ]; then
+              echo "camset-windows-kvm is not running on check $i (recreated=$recreated); status and recent logs:" >&2
+              docker compose -f "$compose" ps -a >&2 || true
+              docker logs --tail 50 camset-windows-kvm >&2 || true
+              if [ "$recreated" -eq 0 ]; then
+                recreated=1
+                echo "Recreating camset-windows-kvm container cleanly (preserving volumes)..." >&2
+                docker compose -f "$compose" down || true
+                docker compose -f "$compose" up -d --force-recreate
+                sleep 5
+                continue
+              fi
+              echo "camset-windows-kvm exited again after force-recreate; failing fast." >&2
+              exit 1
+            fi
             if [ "$i" -eq 48 ]; then
-              echo "Windows KVM SSH not ready after 240s; restarting container once..." >&2
-              docker compose -f "$compose" restart || true
+              echo "Windows KVM SSH not ready after 240s while running; recent logs + recreating once:" >&2
+              docker logs --tail 50 camset-windows-kvm >&2 || true
+              recreated=1
+              docker compose -f "$compose" down || true
+              docker compose -f "$compose" up -d --force-recreate
             fi
             sleep 5
           done
-          echo "Windows KVM SSH failed to become ready" >&2
+          echo "Windows KVM SSH failed to become ready after 450s; final container logs:" >&2
+          docker compose -f "$compose" ps -a >&2 || true
+          docker logs --tail 60 camset-windows-kvm >&2 || true
+          ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 ver || true
           exit 1
 
       - name: Build, verify VersionInfo, and smoke-test Windows zip and installer on KVM
