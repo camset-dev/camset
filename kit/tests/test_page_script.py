@@ -6300,11 +6300,11 @@ const kneeInputType = kneeInputs[0]?.getAttribute("type") || "";
 // 3. Dual-card Image Quality Settings: Slot 1 -> Slot 1, Sort Recording -> Slot 1 / Slot 2
 const rmRow = (val, lbl) => row("k:rm", "Recording Media", {
   kind: "choice", editable: true, value: val, label: lbl,
-  options: [[0, "Slot 1", true, null], [2, "Sort Recording", true, null]],
+  options: [[0, "Slot 1", true, null], [1, "Slot 2", true, null], [2, "Sort Recording", true, null]],
 });
 const makeIqGrp = (rmVal, rmLbl) => ({
   name: "Image Quality/Rec", color: "#58a", clean_mode: true,
-  ui: { image_quality: { heading: "Image Quality Settings", rec_media_still_key: "k:rm", sort_value: 2, slot1_value: 0, rows: [
+  ui: { image_quality: { heading: "Image Quality Settings", rec_media_still_key: "k:rm", sort_value: 2, slot1_value: 0, slot2_value: 1, standard_label: "Single / Simult.", slot1_label: "Slot 1", slot2_label: "Slot 2", rows: [
     { label: "File Format", standard_key: "k:ff0", slot1_key: "k:ff1", slot2_key: "k:ff2", gate: "always", raw_values: [0], jh_values: [0] },
     { label: "RAW File Type", standard_key: "k:rt0", slot1_key: "k:rt1", slot2_key: "k:rt2", gate: "raw" },
   ] } },

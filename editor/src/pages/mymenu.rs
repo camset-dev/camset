@@ -565,7 +565,11 @@ impl App {
                                 RichText::new((i + 1).to_string()).color(weak)
                             };
                             let r = ui.selectable_label(is_chosen, num_txt)
-                                .on_hover_text(if is_chosen { "Selected My Menu place" } else { "Click to select this My Menu place" });
+                                .on_hover_text(if is_chosen {
+                                    format!("Selected {name} place")
+                                } else {
+                                    format!("Click to select this {name} place")
+                                });
                             if r.clicked() {
                                 if let Some((pn, pk)) = place_key.clone() {
                                     pick_place = Some((pn, pk));

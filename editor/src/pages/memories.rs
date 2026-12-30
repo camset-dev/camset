@@ -385,7 +385,8 @@ impl App {
                 (code != "—").then_some(MemorySummaryItem { caption: code, text: txt, differs, edited })
             };
 
-            // 2. Hero Exposure Strip (Shutter / Aperture / ISO / EV)
+            // 2. Hero Exposure Strip (captions from `camera.ui.memories_hud`)
+            let hud_spec = cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref());
             let shutter_item = {
                 let shutter_pair = |sec: usize| -> (String, bool) {
                     if sec == 0 {
@@ -404,7 +405,7 @@ impl App {
                             }
                         }
                     }
-                    if let Some(sh_key) = cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref()).and_then(|h| h.shutter_key.as_deref()) {
+                    if let Some(sh_key) = hud_spec.and_then(|h| h.shutter_key.as_deref()) {
                         if let Some(sh_s) = self.index_of_key(sh_key).map(|i| &self.schema.settings[i]) {
                             let (txt, edited) = setting_val(sec, sh_s);
                             if txt != "—" {
@@ -415,13 +416,13 @@ impl App {
                     let ns = cam.exposure.as_ref()
                         .map(|e| e.shutter.memory_numerator_key.as_str())
                         .filter(|k| !k.is_empty())
-                        .or_else(|| cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref()).and_then(|h| h.shutter_num_key.as_deref()))
+                        .or_else(|| hud_spec.and_then(|h| h.shutter_num_key.as_deref()))
                         .and_then(|k| self.index_of_key(k))
                         .map(|i| &self.schema.settings[i]);
                     let ds = cam.exposure.as_ref()
                         .map(|e| e.shutter.memory_denominator_key.as_str())
                         .filter(|k| !k.is_empty())
-                        .or_else(|| cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref()).and_then(|h| h.shutter_den_key.as_deref()))
+                        .or_else(|| hud_spec.and_then(|h| h.shutter_den_key.as_deref()))
                         .and_then(|k| self.index_of_key(k))
                         .map(|i| &self.schema.settings[i]);
                     if let (Some(ns), Some(ds)) = (ns, ds) {
@@ -439,11 +440,15 @@ impl App {
                     let (btxt, _) = shutter_pair(base);
                     btxt != "—" && btxt != txt
                 };
-                MemorySummaryItem { caption: "Shutter".into(), text: txt, differs, edited }
+                let shutter_cap = hud_spec
+                    .and_then(|h| h.shutter_caption.as_deref())
+                    .or_else(|| ts.and_then(|s| s.tiles.iter().find(|t| t.kind == TileKind::Fraction)).map(|t| t.caption.as_str()))
+                    .unwrap_or("—");
+                MemorySummaryItem { caption: shutter_cap.into(), text: txt, differs, edited }
             };
 
             let aperture_item = {
-                let ap_pair = |sec: usize| -> (String, bool) {
+                let ap_pair = |sec: usize| -> (String, bool, Option<String>) {
                     if let Some(t) = tile_by(&["Aperture"]) {
                         for k in t.keys_for(sec) {
                             if let Some(si) = self.index_of_key(k) {
@@ -454,7 +459,7 @@ impl App {
                                 let v = self.col_value(Col::a(sec), s);
                                 let txt = format_aperture_val(s, v);
                                 if txt != "—" {
-                                    return (txt, doc.original_value(sec, s.slot()) != v);
+                                    return (txt, doc.original_value(sec, s.slot()) != v, Some(t.caption.clone()));
                                 }
                             }
                         }
@@ -471,8 +476,7 @@ impl App {
                         .filter(|s| sec == 0 || s.in_sets)
                         .or_else(|| {
                             (sec > 0).then(|| {
-                                cam.ui.as_ref()
-                                    .and_then(|u| u.memories_hud.as_ref())
+                                hud_spec
                                     .and_then(|h| h.aperture_key.as_deref())
                                     .and_then(|k| self.index_of_key(k))
                                     .map(|i| &self.schema.settings[i])
@@ -481,100 +485,128 @@ impl App {
                         });
                     if let Some(s) = s_opt {
                         let v = self.col_value(Col::a(sec), s);
-                        return (format_aperture_val(s, v), doc.original_value(sec, s.slot()) != v);
+                        return (format_aperture_val(s, v), doc.original_value(sec, s.slot()) != v, Some(s.display_title()));
                     }
-                    ("—".into(), false)
+                    ("—".into(), false, None)
                 };
-                let (txt, edited) = ap_pair(m);
+                let (txt, edited, fb_cap) = ap_pair(m);
                 let differs = if m == base || txt == "—" {
                     false
                 } else {
-                    let (btxt, _) = ap_pair(base);
+                    let (btxt, _, _) = ap_pair(base);
                     btxt != "—" && btxt != txt
                 };
-                MemorySummaryItem { caption: "Aperture".into(), text: txt, differs, edited }
+                let aperture_cap = hud_spec
+                    .and_then(|h| h.aperture_caption.as_deref())
+                    .map(str::to_string)
+                    .or(fb_cap)
+                    .or_else(|| tile_by(&["Aperture"]).map(|t| t.caption.clone()))
+                    .unwrap_or_else(|| "—".into());
+                MemorySummaryItem { caption: aperture_cap, text: txt, differs, edited }
             };
 
-            let resolve_hud_cell = |caption: &str, tile_caps: &[&str], row_names: &[&str]| -> Option<MemorySummaryItem> {
-                let pair_for = |sec: usize| -> (String, bool) {
+            #[derive(Clone, Copy)]
+            enum HeroKind {
+                Iso,
+                Comp,
+            }
+            let resolve_hud_cell = |kind: HeroKind, caption_opt: Option<&str>, tile_caps: &[&str], row_names: &[&str]| -> MemorySummaryItem {
+                let pair_for = |sec: usize| -> (String, bool, Option<String>) {
                     if let Some(t) = tile_by(tile_caps) {
                         let res = keys_val(sec, &t.keys_for(sec));
                         if res.0 != "—" {
-                            return res;
+                            return (res.0, res.1, Some(t.caption.clone()));
                         }
                     }
-                    if caption == "ISO" {
-                        if let Some(k) = cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref()).and_then(|h| h.iso_key.as_deref()) {
-                            if let Some(si) = self.index_of_key(k) {
-                                let s = &self.schema.settings[si];
-                                if sec == 0 || s.in_sets {
-                                    let res = setting_val(sec, s);
-                                    if res.0 != "—" {
-                                        return res;
-                                    }
-                                }
-                            }
-                        }
-                        if let Some(exp) = &cam.exposure {
-                            let k = if sec > 0 && !exp.iso.memory_key.is_empty() { exp.iso.memory_key.as_str() } else { exp.iso.key.as_str() };
-                            if !k.is_empty() {
+                    match kind {
+                        HeroKind::Iso => {
+                            if let Some(k) = hud_spec.and_then(|h| h.iso_key.as_deref()) {
                                 if let Some(si) = self.index_of_key(k) {
                                     let s = &self.schema.settings[si];
                                     if sec == 0 || s.in_sets {
                                         let res = setting_val(sec, s);
                                         if res.0 != "—" {
-                                            return res;
+                                            return (res.0, res.1, Some(s.display_title()));
+                                        }
+                                    }
+                                }
+                            }
+                            if let Some(exp) = &cam.exposure {
+                                let k = if sec > 0 && !exp.iso.memory_key.is_empty() { exp.iso.memory_key.as_str() } else { exp.iso.key.as_str() };
+                                if !k.is_empty() {
+                                    if let Some(si) = self.index_of_key(k) {
+                                        let s = &self.schema.settings[si];
+                                        if sec == 0 || s.in_sets {
+                                            let res = setting_val(sec, s);
+                                            if res.0 != "—" {
+                                                return (res.0, res.1, Some(s.display_title()));
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    } else if caption == "EV" {
-                        if let Some(k) = cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref()).and_then(|h| h.comp_key.as_deref()) {
-                            if let Some(si) = self.index_of_key(k) {
-                                let s = &self.schema.settings[si];
-                                if sec == 0 || s.in_sets {
-                                    let res = setting_val(sec, s);
-                                    if res.0 != "—" {
-                                        return res;
+                        HeroKind::Comp => {
+                            if let Some(k) = hud_spec.and_then(|h| h.comp_key.as_deref()) {
+                                if let Some(si) = self.index_of_key(k) {
+                                    let s = &self.schema.settings[si];
+                                    if sec == 0 || s.in_sets {
+                                        let res = setting_val(sec, s);
+                                        if res.0 != "—" {
+                                            return (res.0, res.1, Some(s.display_title()));
+                                        }
                                     }
                                 }
                             }
-                        }
-                        if let Some(k) = cam.exposure.as_ref().map(|e| e.comp_key.as_str()).filter(|k| !k.is_empty()) {
-                            if let Some(si) = self.index_of_key(k) {
-                                let s = &self.schema.settings[si];
-                                if sec == 0 || s.in_sets {
-                                    let res = setting_val(sec, s);
-                                    if res.0 != "—" {
-                                        return res;
+                            if let Some(k) = cam.exposure.as_ref().map(|e| e.comp_key.as_str()).filter(|k| !k.is_empty()) {
+                                if let Some(si) = self.index_of_key(k) {
+                                    let s = &self.schema.settings[si];
+                                    if sec == 0 || s.in_sets {
+                                        let res = setting_val(sec, s);
+                                        if res.0 != "—" {
+                                            return (res.0, res.1, Some(s.display_title()));
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                     if let Some(s) = find_named(sec, hint, row_names) {
-                        return setting_val(sec, &s);
+                        let res = setting_val(sec, &s);
+                        return (res.0, res.1, Some(s.display_title()));
                     }
-                    ("—".into(), false)
+                    ("—".into(), false, None)
                 };
-                let (txt, edited) = pair_for(m);
+                let (txt, edited, fb_cap) = pair_for(m);
+                let caption = caption_opt
+                    .map(str::to_string)
+                    .or(fb_cap)
+                    .or_else(|| tile_by(tile_caps).map(|t| t.caption.clone()))
+                    .unwrap_or_else(|| "—".into());
                 if txt.trim().is_empty() || txt.trim() == "—" {
-                    return None;
+                    return MemorySummaryItem { caption, text: "—".into(), differs: false, edited: false };
                 }
                 let differs = if m == base {
                     false
                 } else {
-                    let (btxt, _) = pair_for(base);
+                    let (btxt, _, _) = pair_for(base);
                     btxt.trim() != "—" && !btxt.trim().is_empty() && btxt != txt
                 };
-                Some(MemorySummaryItem { caption: caption.into(), text: txt, differs, edited })
+                MemorySummaryItem { caption, text: txt, differs, edited }
             };
 
-            let iso_item = resolve_hud_cell("ISO", &["ISO"], &["ISO"])
-                .unwrap_or_else(|| MemorySummaryItem { caption: "ISO".into(), text: "—".into(), differs: false, edited: false });
-            let ev_item = resolve_hud_cell("EV", &["Exposure Comp."], &["Exposure Comp."])
-                .unwrap_or_else(|| MemorySummaryItem { caption: "EV".into(), text: "—".into(), differs: false, edited: false });
+            let iso_item = resolve_hud_cell(
+                HeroKind::Iso,
+                hud_spec.and_then(|h| h.iso_caption.as_deref()),
+                &["ISO"],
+                &["ISO"],
+            );
+            let ev_item = resolve_hud_cell(
+                HeroKind::Comp,
+                hud_spec.and_then(|h| h.comp_caption.as_deref()),
+                &["Exposure Comp."],
+                &["Exposure Comp."],
+            );
             let exposure = vec![shutter_item, aperture_item, iso_item, ev_item];
 
             // 3. Camera HUD 2-Column Parameter Grid (driven by `camera.ui.memories_hud`)

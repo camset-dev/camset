@@ -2507,7 +2507,11 @@ impl App {
             let this = ui.add_enabled(tab_ctx.is_some(), egui::SelectableLabel::new(!all, "This tab"))
                 .on_hover_text(match &tab_ctx {
                     Some(t) => format!("The search lists the hits of the {t} tab shown before it"),
-                    None => "Open a camera tab (such as Shooting or Focus) before searching to filter within that tab".to_string(),
+                    None => match self.schema.tabs.as_slice() {
+                        [a, b, ..] => format!("Open a camera tab (such as {a} or {b}) before searching to filter within that tab"),
+                        [a] => format!("Open a camera tab (such as {a}) before searching to filter within that tab"),
+                        [] => "Open a camera tab before searching to filter within that tab".to_string(),
+                    },
                 });
             if this.clicked() && all && tab_ctx.is_some() {
                 want_all = Some(false);

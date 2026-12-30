@@ -190,14 +190,41 @@ pub(crate) fn rec_media_block(
     ))
 }
 
-pub(crate) fn non_sort_iq_col_header(rm_val: Option<i64>, iq: Option<&ImageQualityUiSpec>, show_all: bool) -> &'static str {
+pub(crate) fn iq_standard_label(iq: Option<&ImageQualityUiSpec>) -> &str {
+    iq.and_then(|spec| spec.standard_label.as_deref()).unwrap_or("Primary")
+}
+
+pub(crate) fn iq_slot1_label<'a>(iq: Option<&'a ImageQualityUiSpec>, rm: Option<&'a Setting>) -> &'a str {
+    iq.and_then(|spec| spec.slot1_label.as_deref())
+        .or_else(|| rm.and_then(|r| iq?.slot1_value.and_then(|v| r.label_for(v))))
+        .unwrap_or("1")
+}
+
+pub(crate) fn iq_slot2_label<'a>(iq: Option<&'a ImageQualityUiSpec>, rm: Option<&'a Setting>) -> &'a str {
+    iq.and_then(|spec| spec.slot2_label.as_deref())
+        .or_else(|| rm.and_then(|r| iq?.slot2_value.and_then(|v| r.label_for(v))))
+        .unwrap_or("2")
+}
+
+pub(crate) fn iq_simult_label<'a>(iq: Option<&'a ImageQualityUiSpec>, rm: Option<&'a Setting>) -> &'a str {
+    iq.and_then(|spec| spec.simult_label.as_deref())
+        .or_else(|| rm.and_then(|r| iq?.simult_value.and_then(|v| r.label_for(v))))
+        .unwrap_or("1 & 2")
+}
+
+pub(crate) fn non_sort_iq_col_header<'a>(
+    rm_val: Option<i64>,
+    iq: Option<&'a ImageQualityUiSpec>,
+    rm: Option<&'a Setting>,
+    show_all: bool,
+) -> &'a str {
     if show_all {
-        return "Single / Simult.";
+        return iq_standard_label(iq);
     }
     match (rm_val, iq) {
-        (Some(v), Some(spec)) if spec.slot1_value == Some(v) => "Slot 1",
-        (Some(v), Some(spec)) if spec.slot2_value == Some(v) => "Slot 2",
-        (Some(v), Some(spec)) if spec.simult_value == Some(v) => "Slot 1 & 2",
+        (Some(v), Some(spec)) if spec.slot1_value == Some(v) => iq_slot1_label(iq, rm),
+        (Some(v), Some(spec)) if spec.slot2_value == Some(v) => iq_slot2_label(iq, rm),
+        (Some(v), Some(spec)) if spec.simult_value == Some(v) => iq_simult_label(iq, rm),
         _ => "Value",
     }
 }
@@ -898,8 +925,18 @@ impl App {
                             }
                         }
                         if let Some(heif) = is_heif {
-                            let tag = if heif { "Format: HEIF" } else { "Format: JPEG" };
-                            ui.label(RichText::new(tag).small().color(tone::weak(&v)));
+                            let iq_spec = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref());
+                            let fmt_lbl = iq_spec
+                                .and_then(|spec| if heif { spec.heif_label.as_deref() } else { spec.jpeg_label.as_deref() })
+                                .map(str::to_string)
+                                .or_else(|| {
+                                    let sw_i = block.jh_switch_idx?;
+                                    let sw_s = &active_rows[sw_i][0];
+                                    let sw_v = self.doc.as_ref()?.value(self.target, sw_s.slot());
+                                    Some(Self::describe(sw_s, sw_v))
+                                })
+                                .unwrap_or_else(|| if heif { "Format B" } else { "Format A" }.to_string());
+                            ui.label(RichText::new(format!("Format: {fmt_lbl}")).small().color(tone::weak(&v)));
                         }
                         if block.has_dual_slots {
                             let cb = ui.checkbox(&mut show_all, RichText::new("All columns").small());
@@ -909,7 +946,15 @@ impl App {
                             }
                             ui.ctx().data_mut(|d| d.insert_temp(all_id, show_all));
                         } else if show_jh_toggle {
-                            let cb = ui.checkbox(&mut show_all, RichText::new("Show JPEG & HEIF").small());
+                            let iq_spec = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref());
+                            let toggle_lbl = match (
+                                iq_spec.and_then(|s| s.jpeg_label.as_deref()),
+                                iq_spec.and_then(|s| s.heif_label.as_deref()),
+                            ) {
+                                (Some(j), Some(h)) => format!("Show {j} & {h}"),
+                                _ => "Show all formats".to_string(),
+                            };
+                            let cb = ui.checkbox(&mut show_all, RichText::new(toggle_lbl).small());
                             crate::window::widgets::record_detail_custom_widget(ui, in_detail, &cb);
                             if crate::window::widgets::take_detail_custom_activate(ui, in_detail, cb.id) {
                                 show_all = !show_all;
@@ -941,20 +986,23 @@ impl App {
                 let (s2_raw, s2_jh) = fmt_gate(block.rows.first().and_then(|r| r.s2_idx), true);
 
                 let iq_spec = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref());
-                let rm_val = block.rec_media.as_ref()
+                let rm_ref = block.rec_media.as_ref();
+                let rm_val = rm_ref
                     .and_then(|o| self.doc.as_ref().and_then(|d| d.value(self.target, o.slot())));
-                let mut cols: Vec<(&str, bool, bool)> = Vec::new();
+                let s1_hdr = iq_slot1_label(iq_spec, rm_ref).to_string();
+                let s2_hdr = iq_slot2_label(iq_spec, rm_ref).to_string();
+                let mut cols: Vec<(String, bool, bool)> = Vec::new();
                 if !block.has_dual_slots {
-                    cols.push(("Value", std_raw, std_jh));
+                    cols.push(("Value".to_string(), std_raw, std_jh));
                 } else if show_all {
-                    cols.push((non_sort_iq_col_header(rm_val, iq_spec, true), std_raw, std_jh));
-                    cols.push(("Slot 1", s1_raw, s1_jh));
-                    cols.push(("Slot 2", s2_raw, s2_jh));
+                    cols.push((non_sort_iq_col_header(rm_val, iq_spec, rm_ref, true).to_string(), std_raw, std_jh));
+                    cols.push((s1_hdr, s1_raw, s1_jh));
+                    cols.push((s2_hdr, s2_raw, s2_jh));
                 } else if is_sort {
-                    cols.push(("Slot 1", s1_raw, s1_jh));
-                    cols.push(("Slot 2", s2_raw, s2_jh));
+                    cols.push((s1_hdr, s1_raw, s1_jh));
+                    cols.push((s2_hdr, s2_raw, s2_jh));
                 } else {
-                    cols.push((non_sort_iq_col_header(rm_val, iq_spec, false), std_raw, std_jh));
+                    cols.push((non_sort_iq_col_header(rm_val, iq_spec, rm_ref, false).to_string(), std_raw, std_jh));
                 }
 
                 ui.add_space(3.0);
@@ -965,7 +1013,7 @@ impl App {
                     .show(ui, |ui| {
                         ui.label(RichText::new("Parameter").small().strong().color(tone::weak(&v)));
                         for (hdr, _, _) in &cols {
-                            ui.label(RichText::new(*hdr).small().strong());
+                            ui.label(RichText::new(hdr.as_str()).small().strong());
                         }
                         ui.end_row();
 
@@ -986,7 +1034,8 @@ impl App {
                             let any_cell_enabled = row_idxs.iter().enumerate().any(|(ci, opt_ri)| {
                                 opt_ri.is_some_and(|ri| {
                                     let s = &active_rows[ri][0];
-                                    let (_, raw_ok, jh_ok) = cols[ci];
+                                    let raw_ok = cols[ci].1;
+                                    let jh_ok = cols[ci].2;
                                     let gated_off = foreign || (is_raw_row && !raw_ok) || (is_jh_row && !jh_ok);
                                     !gated_off && editable && s.scalar && s.values.len() >= 2 && self.shape_ok(s) && self.locked_why(s, self.target).is_none()
                                 })
@@ -1014,7 +1063,8 @@ impl App {
                                     ui.label(RichText::new("—").small().color(tone::weak(&v)));
                                     continue;
                                 };
-                                let (_, raw_ok, jh_ok) = cols[ci];
+                                let raw_ok = cols[ci].1;
+                                    let jh_ok = cols[ci].2;
                                 let gated_off = foreign || (is_raw_row && !raw_ok) || (is_jh_row && !jh_ok);
                                 let _ = self.draw_compact_iq_cell(ui, ("iq_c", ri, ci), ri, gated_off, ctx);
                             }
@@ -1548,8 +1598,8 @@ impl App {
         let rm = self.find_stills_recording_media();
         let rm_name = rm.map_or("recording media", |r| r.name.as_str());
         let iq = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref());
-        let s1_lbl = iq.and_then(|q| q.slot1_value).and_then(|v| rm?.label_for(v)).unwrap_or("Slot 1");
-        let s2_lbl = iq.and_then(|q| q.slot2_value).and_then(|v| rm?.label_for(v)).unwrap_or("Slot 2");
+        let s1_lbl = iq_slot1_label(iq, rm);
+        let s2_lbl = iq_slot2_label(iq, rm);
         let sim_lbl = iq.and_then(|q| q.simult_value).and_then(|v| rm?.label_for(v)).unwrap_or("both slots simultaneously");
         let sort_lbl = iq.and_then(|q| q.sort_value).and_then(|v| rm?.label_for(v)).unwrap_or("split-slot mode");
         Some(match col {
@@ -1576,8 +1626,11 @@ impl App {
                             .and_then(|u| u.image_quality.as_ref())
                             .and_then(|iq| iq.slot1_value);
                         let activate = slot1_val.and_then(|sv| rm.label_for(sv).map(|ul| (rm_sec, rm.slot(), sv, rm.name.clone(), ul.to_string())));
+                        let iq_spec = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref());
+                        let s1_lbl = iq_slot1_label(iq_spec, Some(rm));
+                        let s2_lbl = iq_slot2_label(iq_spec, Some(rm));
                         return Some(crate::pages::detail::GreyLine {
-                            text: format!("Hidden on the camera while {} = {sort_lbl} (the camera uses the separate Slot 1 and Slot 2 settings instead).", rm.name),
+                            text: format!("Hidden on the camera while {} = {sort_lbl} (the camera uses the separate {s1_lbl} and {s2_lbl} settings instead).", rm.name),
                             is_rule: true,
                             activate,
                             muted: None,
@@ -1682,28 +1735,33 @@ impl App {
     pub(crate) fn compare_iq_row_title(&self, cols: &[Col], is_main: bool, tile_or_group: &str, s: &Setting) -> Option<String> {
         let (prefix, col, is_copy) = self.dual_slot_iq_info(s)?;
         let (any_sort, _) = self.compare_iq_col_modes(cols);
+        let iq_spec = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref());
+        let rm = self.find_stills_recording_media();
+        let std_lbl = iq_standard_label(iq_spec);
+        let s1_lbl = iq_slot1_label(iq_spec, rm);
+        let s2_lbl = iq_slot2_label(iq_spec, rm);
         let mut base = match col {
             IqCol::Standard => {
                 if is_copy {
-                    format!("{prefix} (Single / Simult., copy)")
+                    format!("{prefix} ({std_lbl}, copy)")
                 } else if !self.expert_hidden_settings() && self.camera_layout() && !self.menus().is_empty() && !any_sort {
                     prefix
                 } else {
-                    format!("{prefix} (Single / Simult.)")
+                    format!("{prefix} ({std_lbl})")
                 }
             }
             IqCol::Slot1 => {
                 if is_copy {
-                    format!("{prefix} (Slot 1, copy)")
+                    format!("{prefix} ({s1_lbl}, copy)")
                 } else {
-                    format!("{prefix} (Slot 1)")
+                    format!("{prefix} ({s1_lbl})")
                 }
             }
             IqCol::Slot2 => {
                 if is_copy {
-                    format!("{prefix} (Slot 2, copy)")
+                    format!("{prefix} ({s2_lbl}, copy)")
                 } else {
-                    format!("{prefix} (Slot 2)")
+                    format!("{prefix} ({s2_lbl})")
                 }
             }
         };

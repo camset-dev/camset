@@ -549,8 +549,14 @@ function groupRows(g, where) {
     return { endIdx, headLabel, summary: { text: fnGroups.length >= 2 ? `${fnGroups.length} sets · 12 slots` : "12 slots", active: false }, nodes: [wrap, ...drawExtraLines(extraLines)] };
   };
 
+  const joinOxford = (names) => {
+    if (!names.length) return "modes";
+    if (names.length === 1) return names[0];
+    if (names.length === 2) return `${names[0]} and ${names[1]}`;
+    return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+  };
   const SURFACES = ["Rear", "D-Pad", "Top", "Front", "Lens", "Dials"];
-  const makePickCell = (r, { followVals = null, dimmed = false } = {}) => {
+  const makePickCell = (r, { followVals = null, followLabel = "", dimmed = false } = {}) => {
     let cur = r;
     const cellBtn = el("button", {
       class: "ck-cell",
@@ -561,7 +567,9 @@ function groupRows(g, where) {
     const applyCell = (nr) => {
       cur = nr;
       const sv = String(nr.label != null ? nr.label : nr.value);
-      const hint = Array.isArray(followVals) && followVals.includes(nr.value) ? " (↳ Still)" : "";
+      const hint = Array.isArray(followVals) && followVals.includes(nr.value)
+        ? (followLabel ? ` (↳ ${followLabel})` : " (↳ primary)")
+        : "";
       setText(cellBtn, sv + hint + (nr.changed ? " ✏" : ""));
       cellBtn.title = `${nr.name}: ${sv}${nr.changed ? " (edited)" : ""}${nr.editable ? "" : " (locked)"}`;
       cellBtn.disabled = !nr.editable;
@@ -607,8 +615,9 @@ function groupRows(g, where) {
     if (!ext) return null;
     const { headDepth, endIdx, setLabels, dialRows, extraLines } = ext;
     const hdrs = setLabels.length ? setLabels : ["My Dial 1", "My Dial 2", "My Dial 3"];
+    const allMenus = (state && Array.isArray(state.menus)) ? state.menus.map((m) => m.name).filter(Boolean) : [];
     const wrap = el("div", { class: "mydial-wrap", "data-depth": String(headDepth + 1), style: { "--depth": String(headDepth + 1) } },
-      el("div", { class: "small weak" }, "Temporary dial assignments toggled by a custom key; shared across modes."),
+      el("div", { class: "small weak" }, `Temporary dial assignments toggled by a custom key; shared across ${allMenus.length >= 2 ? joinOxford(allMenus) : "modes"}.`),
       el("div", { class: "scrollx" }, el("table", { class: "egrid mydial-tbl" },
         el("thead", {}, el("tr", {}, el("th", {}, "Dial / Wheel"), ...hdrs.map((lbl) => el("th", {}, lbl)))),
         el("tbody", {}, ...dialRows.map((dr) => el("tr", { "data-nav-stop": "row", "data-nav-id": `mydial:${dr.dialName}` },
@@ -667,14 +676,22 @@ function groupRows(g, where) {
     const { headLine, headDepth, endIdx, panel, dialRows, separateRow, extraLines, hasOtherCol } = ext;
     const modeLabel = customKeyModeLabel(headLine.head, panel, []);
     const movieMenus = (state && Array.isArray(state.movie_menus)) ? state.movie_menus : [];
+    const allMenus = (state && Array.isArray(state.menus)) ? state.menus.map((m) => m.name).filter(Boolean) : [];
+    const movieAmp = movieMenus.length ? movieMenus.join(" & ") : modeLabel;
+    const movieSlash = movieMenus.length ? movieMenus.join(" / ") : modeLabel;
     const activeMenu = curMenu() || "";
     const activeIsMovie = movieMenus.includes(activeMenu);
     const panelIsMovie = movieMenus.some((mm) => mm.toLowerCase() === modeLabel.toLowerCase());
+    const primaryMenu = allMenus.find((m) => !movieMenus.some((mm) => mm.toLowerCase() === m.toLowerCase()))
+      || (!panelIsMovie ? modeLabel : "primary");
     const matchesActive = !!activeMenu && (activeIsMovie === panelIsMovie);
+    const tabLbl = (typeof view !== "undefined" && view && view.tab) ? view.tab : "This tab";
     const summaryText = panelIsMovie
-      ? (matchesActive ? "Movie & S&Q (Active menu mode)" : "Movie & S&Q")
-      : (activeIsMovie ? "Stills only (Setup lists both Still & Movie)" : "Stills");
-    const headControls = [el("span", { class: "mode-badge" + (matchesActive ? " on" : "") }, panelIsMovie ? "Movie & S&Q" : "Stills")];
+      ? (matchesActive ? `${movieAmp} (Active menu mode)` : movieAmp)
+      : (activeIsMovie
+        ? (movieMenus.length ? `${primaryMenu} only (${tabLbl} lists both ${primaryMenu} & ${movieMenus[0]})` : `${primaryMenu} only (${tabLbl} lists all modes)`)
+        : primaryMenu);
+    const headControls = [el("span", { class: "mode-badge" + (matchesActive ? " on" : "") }, panelIsMovie ? movieAmp : primaryMenu)];
     let separated = true;
     if (separateRow && typeof panel.separate_on_value === "number" && typeof panel.separate_off_value === "number") {
       const [onV, offV] = [panel.separate_on_value, panel.separate_off_value];
@@ -704,12 +721,12 @@ function groupRows(g, where) {
       el("div", { class: "scrollx" }, el("table", { class: "egrid dial-wheel-tbl" },
         el("thead", {}, el("tr", {},
           el("th", {}, "Dial / Wheel"),
-          el("th", {}, hasOtherCol ? (panelIsMovie ? "Movie / S&Q M" : "M Mode") : (panelIsMovie ? "Movie / S&Q Dial" : "Assigned Function")),
+          el("th", {}, hasOtherCol ? (panelIsMovie ? `${movieSlash} M` : "M Mode") : (panelIsMovie ? `${movieSlash} Dial` : "Assigned Function")),
           hasOtherCol ? el("th", {}, "Other Modes (P / A / S)") : null)),
         el("tbody", {}, ...dialRows.map((dr) => el("tr", { "data-nav-stop": "row", "data-nav-id": `dial:${modeLabel}:${dr.dialLabel}` },
           el("th", { scope: "row" }, dr.dialLabel),
-          el("td", {}, dr.mRow ? makePickCell(dr.mRow, { followVals }) : el("span", { class: "weak" }, "—")),
-          hasOtherCol ? el("td", {}, dr.otherRow ? makePickCell(dr.otherRow, { followVals, dimmed: !separated }) : el("span", { class: "weak" }, "—")) : null))))));
+          el("td", {}, dr.mRow ? makePickCell(dr.mRow, { followVals, followLabel: primaryMenu }) : el("span", { class: "weak" }, "—")),
+          hasOtherCol ? el("td", {}, dr.otherRow ? makePickCell(dr.otherRow, { followVals, followLabel: primaryMenu, dimmed: !separated }) : el("span", { class: "weak" }, "—")) : null))))));
     return { endIdx, summary: { text: summaryText, active: matchesActive }, nodes: [wrap, ...drawExtraLines(extraLines)] };
   };
   const drawPresetFocusZoom = (startIdx) => {
@@ -1067,22 +1084,33 @@ function groupRows(g, where) {
     };
     const fmtRow = (iqFmtSpec && matrixRows.find((r) => r.label === iqFmtSpec.label)) || matrixRows[0];
     const gStd = gateFor(fmtRow && fmtRow.std, false), gS1 = gateFor(fmtRow && fmtRow.s1, true), gS2 = gateFor(fmtRow && fmtRow.s2, true);
+    const rmOptLbl = (val) => {
+      if (typeof val !== "number" || !rmRow || !Array.isArray(rmRow.options)) return "";
+      const hit = rmRow.options.find((o) => Array.isArray(o) && o[0] === val);
+      return hit && hit[1] ? stripRawLabel(String(hit[1])) : "";
+    };
+    const stdLbl = (iqSpec && iqSpec.standard_label) || "Primary";
+    const s1Lbl = (iqSpec && iqSpec.slot1_label) || rmOptLbl(iqSpec && iqSpec.slot1_value) || "1";
+    const s2Lbl = (iqSpec && iqSpec.slot2_label) || rmOptLbl(iqSpec && iqSpec.slot2_value) || "2";
+    const simLbl = (iqSpec && iqSpec.simult_label) || rmOptLbl(iqSpec && iqSpec.simult_value) || `${s1Lbl} & ${s2Lbl}`;
+    const jpegLbl = (iqSpec && iqSpec.jpeg_label) || "Format A";
+    const heifLbl = (iqSpec && iqSpec.heif_label) || "Format B";
     const nonSortHeader = (all) => {
-      if (all) return "Single / Simult.";
+      if (all) return stdLbl;
       if (rmRow && iqSpec) {
-        if (rmRow.value === iqSpec.slot1_value) return "Slot 1";
-        if (rmRow.value === iqSpec.slot2_value) return "Slot 2";
-        if (rmRow.value === iqSpec.simult_value) return "Slot 1 & 2";
+        if (rmRow.value === iqSpec.slot1_value) return s1Lbl;
+        if (rmRow.value === iqSpec.slot2_value) return s2Lbl;
+        if (rmRow.value === iqSpec.simult_value) return simLbl;
       }
-      if (rmLabel === "Slot 1" || rmLabel === "Slot 2") return rmLabel;
+      if (rmLabel && (rmLabel === s1Lbl || rmLabel === s2Lbl)) return rmLabel;
       return "Value";
     };
     const cols = !hasDualSlots
       ? [["std", "Value", gStd]]
       : showAll
-        ? [["std", nonSortHeader(true), gStd], ["s1", "Slot 1", gS1], ["s2", "Slot 2", gS2]]
+        ? [["std", nonSortHeader(true), gStd], ["s1", s1Lbl, gS1], ["s2", s2Lbl, gS2]]
         : isSort
-          ? [["s1", "Slot 1", gS1], ["s2", "Slot 2", gS2]]
+          ? [["s1", s1Lbl, gS1], ["s2", s2Lbl, gS2]]
           : [["std", nonSortHeader(false), gStd]];
 
     const showToggle = hasDualSlots || (separateJh && isHeif !== null);
@@ -1124,10 +1152,10 @@ function groupRows(g, where) {
     }
     const topBarKids = [
       rmRow ? el("span", { class: "iq-rm" }, rmLabelNode, rmSelectNode) : null,
-      isHeif !== null ? el("span", { class: "mode-badge" }, isHeif ? "Format: HEIF" : "Format: JPEG") : null,
+      isHeif !== null ? el("span", { class: "mode-badge" }, `Format: ${isHeif ? heifLbl : jpegLbl}`) : null,
       showToggle ? el("label", { class: "check small" },
         el("input", { type: "checkbox", checked: showAll, onchange: (e) => { if (e.target.checked) xp.iqAll.add(fk); else xp.iqAll.delete(fk); redraw(); } }),
-        hasDualSlots ? " All columns" : " Show JPEG & HEIF") : null,
+        hasDualSlots ? " All columns" : ` Show ${jpegLbl} & ${heifLbl}`) : null,
     ].filter(Boolean);
     const topBar = topBarKids.length ? el("div", { class: "iq-bar", ...((rmRow || showToggle) ? { "data-nav-stop": "row", "data-nav-id": `iqbar:${fk}` } : {}) }, ...topBarKids) : null;
     const tbl = el("table", { class: "egrid iq-tbl" },

@@ -1936,30 +1936,40 @@ impl App {
         };
 
         if let (Some(d), Some(v)) = (dm, val) {
+            let label_prefix_match = |st: &str, lbl: &str| -> bool {
+                let head = lbl.split([' ', '(']).next().unwrap_or("");
+                !head.is_empty() && st.to_ascii_lowercase().starts_with(&head.to_ascii_lowercase())
+            };
             if d.speed_prio_values.contains(&v) {
-                let badge = primary_short.unwrap_or_else(|| "Spd Cont.".into());
+                let badge = primary_short.unwrap_or_else(|| raw_trim.to_string());
                 return (badge, raw_trim.to_string());
             }
             if d.single_burst_values.contains(&v) {
                 let badge = primary_short
                     .filter(|p| p.starts_with("Burst "))
                     .or_else(|| d.burst_key.as_deref().and_then(comp_of).and_then(|(_, sh)| sh))
-                    .unwrap_or_else(|| "Single Burst".into());
-                return match badge.strip_prefix("Burst ") {
-                    Some(spd) => (badge.clone(), format!("Single Burst Shooting: {spd}")),
-                    None => (badge, raw_trim.to_string()),
+                    .unwrap_or_else(|| raw_trim.to_string());
+                return match (badge.strip_prefix("Burst "), d.single_burst_label.as_deref()) {
+                    (Some(spd), Some(lbl)) => (badge.clone(), format!("{lbl}: {spd}")),
+                    _ => (badge, raw_trim.to_string()),
                 };
             }
             if d.cont_values.contains(&v) {
                 let badge = primary_short
                     .filter(|p| p.starts_with("Cont. "))
                     .or_else(|| d.cont_speed_key.as_deref().and_then(comp_of).and_then(|(_, sh)| sh))
-                    .unwrap_or_else(|| "Cont.".into());
+                    .unwrap_or_else(|| raw_trim.to_string());
                 return match badge.strip_prefix("Cont. ") {
                     Some(sp) => {
-                        let mut hover = format!("Continuous Shooting: {sp}");
+                        let mut hover = match d.cont_label.as_deref() {
+                            Some(lbl) => format!("{lbl}: {sp}"),
+                            None => raw_trim.to_string(),
+                        };
                         if let Some(fps) = eshutter_fps(sp) {
-                            hover.push_str(&format!(" ({fps} E-Shutter)"));
+                            match d.eshutter_suffix.as_deref().filter(|s| !s.is_empty()) {
+                                Some(suf) => hover.push_str(&format!(" ({fps} {suf})")),
+                                None => hover.push_str(&format!(" ({fps})")),
+                            }
                         }
                         (badge, hover)
                     }
@@ -1971,11 +1981,11 @@ impl App {
                 let badge = primary_short
                     .filter(|p| p != "Cont. Timer")
                     .or_else(|| sub.as_ref().and_then(|(_, sh)| sh.clone()))
-                    .unwrap_or_else(|| "Cont. Timer".into());
-                let hover = match sub.map(|(t, _)| t) {
-                    Some(st) if !st.to_ascii_lowercase().starts_with("self-timer") => format!("Self-timer (Cont.): {st}"),
-                    Some(st) => st,
-                    None => raw_trim.to_string(),
+                    .unwrap_or_else(|| raw_trim.to_string());
+                let hover = match (sub.map(|(t, _)| t), d.cont_timer_label.as_deref()) {
+                    (Some(st), Some(lbl)) if !label_prefix_match(&st, lbl) => format!("{lbl}: {st}"),
+                    (Some(st), _) => st,
+                    (None, _) => raw_trim.to_string(),
                 };
                 return (badge, hover);
             }
@@ -1984,11 +1994,11 @@ impl App {
                 let badge = primary_short
                     .filter(|p| p != "Self-timer")
                     .or_else(|| sub.as_ref().and_then(|(_, sh)| sh.clone()))
-                    .unwrap_or_else(|| "Self-timer".into());
-                let hover = match sub.map(|(t, _)| t) {
-                    Some(st) if !st.to_ascii_lowercase().starts_with("self-timer") => format!("Self-timer (Single): {st}"),
-                    Some(st) => st,
-                    None => raw_trim.to_string(),
+                    .unwrap_or_else(|| raw_trim.to_string());
+                let hover = match (sub.map(|(t, _)| t), d.single_timer_label.as_deref()) {
+                    (Some(st), Some(lbl)) if !label_prefix_match(&st, lbl) => format!("{lbl}: {st}"),
+                    (Some(st), _) => st,
+                    (None, _) => raw_trim.to_string(),
                 };
                 return (badge, hover);
             }
@@ -1996,20 +2006,22 @@ impl App {
                 let badge = primary_short
                     .filter(|p| p.starts_with("WB BRK "))
                     .or_else(|| d.wb_bracket_key.as_deref().and_then(comp_of).and_then(|(_, sh)| sh))
-                    .unwrap_or_else(|| "WB BRK".into());
+                    .unwrap_or_else(|| raw_trim.to_string());
+                let lbl = d.wb_bracket_label.as_deref().unwrap_or(raw_trim);
                 return match badge.strip_prefix("WB BRK ") {
-                    Some(sp) => (badge.clone(), format!("White Balance Bracket: {sp}")),
-                    None => (badge, "White Balance Bracket".into()),
+                    Some(sp) => (badge.clone(), format!("{lbl}: {sp}")),
+                    None => (badge, lbl.to_string()),
                 };
             }
             if d.dro_bracket_values.contains(&v) {
                 let badge = primary_short
                     .filter(|p| p.starts_with("DRO BRK "))
                     .or_else(|| d.dro_bracket_key.as_deref().and_then(comp_of).and_then(|(_, sh)| sh))
-                    .unwrap_or_else(|| "DRO BRK".into());
+                    .unwrap_or_else(|| raw_trim.to_string());
+                let lbl = d.dro_bracket_label.as_deref().unwrap_or(raw_trim);
                 return match badge.strip_prefix("DRO BRK ") {
-                    Some(sp) => (badge.clone(), format!("DRO Bracket: {sp}")),
-                    None => (badge, "DRO Bracket".into()),
+                    Some(sp) => (badge.clone(), format!("{lbl}: {sp}")),
+                    None => (badge, lbl.to_string()),
                 };
             }
         }
@@ -2022,12 +2034,8 @@ impl App {
             if let Some(brk) = brk_opt {
                 if !short.contains("EV") {
                     if let Some((_, Some(sub_sh))) = brk.sub_key.as_deref().and_then(comp_of) {
-                        let hover = match brk.kind.as_deref() {
-                            Some("cont") => format!("Cont. Bracket ({sub_sh})"),
-                            Some("single") => format!("Single Bracket ({sub_sh})"),
-                            _ => format!("{raw_trim} ({sub_sh})"),
-                        };
-                        return (sub_sh, hover);
+                        let lbl = brk.label.as_deref().unwrap_or(raw_trim);
+                        return (sub_sh.clone(), format!("{lbl} ({sub_sh})"));
                     }
                 }
             }
@@ -2040,18 +2048,10 @@ impl App {
             d.brackets.iter().find(|b| is_dm_primary && val.is_some_and(|v| b.drive_values.contains(&v)))
         }) {
             if let Some((_, Some(sub_sh))) = brk.sub_key.as_deref().and_then(comp_of) {
-                let hover = match brk.kind.as_deref() {
-                    Some("cont") => format!("Cont. Bracket ({sub_sh})"),
-                    Some("single") => format!("Single Bracket ({sub_sh})"),
-                    _ => format!("{raw_trim} ({sub_sh})"),
-                };
-                return (sub_sh, hover);
+                let lbl = brk.label.as_deref().unwrap_or(raw_trim);
+                return (sub_sh.clone(), format!("{lbl} ({sub_sh})"));
             }
-            let fb = match brk.kind.as_deref() {
-                Some("cont") => "Cont. BRK",
-                Some("single") => "Single BRK",
-                _ => raw_trim,
-            };
+            let fb = brk.short_label.as_deref().unwrap_or(raw_trim);
             return (fb.to_string(), raw_trim.to_string());
         }
 

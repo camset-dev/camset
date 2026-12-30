@@ -1961,6 +1961,18 @@
       "file_format_key": {
        "$ref": "#/$defs/key_ref"
       },
+      "shutter_caption": {
+       "type": "string"
+      },
+      "aperture_caption": {
+       "type": "string"
+      },
+      "iso_caption": {
+       "type": "string"
+      },
+      "comp_caption": {
+       "type": "string"
+      },
       "stills_items": {
        "type": "array",
        "items": {
@@ -2091,6 +2103,27 @@
         "type": "integer"
        }
       },
+      "cont_label": {
+       "type": "string"
+      },
+      "single_burst_label": {
+       "type": "string"
+      },
+      "cont_timer_label": {
+       "type": "string"
+      },
+      "single_timer_label": {
+       "type": "string"
+      },
+      "wb_bracket_label": {
+       "type": "string"
+      },
+      "dro_bracket_label": {
+       "type": "string"
+      },
+      "eshutter_suffix": {
+       "type": "string"
+      },
       "brackets": {
        "type": "array",
        "items": {
@@ -2107,6 +2140,12 @@
            "wb",
            "dro"
           ]
+         },
+         "label": {
+          "type": "string"
+         },
+         "short_label": {
+          "type": "string"
          },
          "drive_values": {
           "type": "array",
@@ -2253,6 +2292,24 @@
        "items": {
         "type": "integer"
        }
+      },
+      "standard_label": {
+       "type": "string"
+      },
+      "slot1_label": {
+       "type": "string"
+      },
+      "slot2_label": {
+       "type": "string"
+      },
+      "simult_label": {
+       "type": "string"
+      },
+      "jpeg_label": {
+       "type": "string"
+      },
+      "heif_label": {
+       "type": "string"
       },
       "rows": {
        "type": "array",

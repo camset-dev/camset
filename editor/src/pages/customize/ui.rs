@@ -1,5 +1,14 @@
 use super::*;
 
+fn join_oxford(names: &[&str]) -> String {
+    match names {
+        [] => "modes".to_string(),
+        [a] => (*a).to_string(),
+        [a, b] => format!("{a} and {b}"),
+        [head @ .., last] => format!("{}, and {last}", head.join(", ")),
+    }
+}
+
 impl App {
     pub(super) fn menu_collapsible_heading_inner_ui(
         &self,
@@ -437,9 +446,22 @@ impl App {
         ctx: &mut MenuPanelCtx<'_>,
     ) {
         let HeadingSpec { depth, path, at, .. } = heading;
-        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some(("Shared across Still & Movie", false)), ctx) {
+        let movie_menus = self.schema.camera.ui.as_ref().map(|u| u.movie_menus.as_slice()).unwrap_or(&[]);
+        let menu_names: Vec<&str> = self.menus().iter().map(|m| m.name.as_str()).filter(|s| !s.is_empty()).collect();
+        let primary_opt = self.schema.camera.mode_names().into_iter().find(|n| !movie_menus.iter().any(|mm| mm.eq_ignore_ascii_case(n)))
+            .or_else(|| menu_names.iter().find(|n| !movie_menus.iter().any(|mm| mm.eq_ignore_ascii_case(n))).map(|s| (*s).to_string()));
+        let head_summary = match (&primary_opt, movie_menus.first()) {
+            (Some(p), Some(mv)) => format!("Shared across {p} & {mv}"),
+            _ if menu_names.len() >= 2 => format!("Shared across {}", join_oxford(&menu_names)),
+            _ => "Shared across modes".to_string(),
+        };
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some((&head_summary, false)), ctx) {
             return;
         }
+        let shared_note = format!(
+            "Temporary dial assignments toggled by a custom key; shared across {}.",
+            if menu_names.len() >= 2 { join_oxford(&menu_names) } else { "modes".to_string() }
+        );
         let (tab, gname, active_rows, current, moved, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.foreign);
         let fold_id = menu_rows::fold_id(path, at);
         let v = ui.visuals().clone();
@@ -452,7 +474,7 @@ impl App {
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 0, bottom: 0 })
             .show(ui, |ui| {
                 ui.set_max_width(inner_w);
-                ui.label(RichText::new("Temporary dial assignments toggled by a custom key; shared across Still, Movie, and S&Q.").small().color(tone::weak(&v)));
+                ui.label(RichText::new(shared_note).small().color(tone::weak(&v)));
                 ui.add_space(4.0);
                 egui::Grid::new(("my_dial_grid", tab, gname, &fold_id, self.target))
                     .num_columns(4)
@@ -527,14 +549,23 @@ impl App {
         let active_is_movie = active_menu.as_deref().is_some_and(|m| movie_menus.iter().any(|mm| mm.eq_ignore_ascii_case(m)));
         let panel_is_movie = movie_menus.iter().any(|mm| mm.eq_ignore_ascii_case(&panel.mode_label));
         let matches_active = active_menu.as_deref().is_some_and(|_| active_is_movie == panel_is_movie);
+        let movie_amp = if movie_menus.is_empty() { panel.mode_label.clone() } else { movie_menus.join(" & ") };
+        let movie_slash = if movie_menus.is_empty() { panel.mode_label.clone() } else { movie_menus.join(" / ") };
+        let non_movie_menu = self.menus().iter().map(|m| m.name.as_str()).find(|n| !n.is_empty() && !movie_menus.iter().any(|mm| mm.eq_ignore_ascii_case(n))).map(str::to_string);
+        let primary_mode = self.schema.camera.mode_names().into_iter().find(|n| !movie_menus.iter().any(|mm| mm.eq_ignore_ascii_case(n)))
+            .or_else(|| non_movie_menu.clone())
+            .unwrap_or_else(|| if !panel_is_movie { panel.mode_label.clone() } else { "primary mode".to_string() });
         let summary_text = if panel_is_movie {
-            if matches_active { "Movie & S&Q (Active menu mode)" } else { "Movie & S&Q" }
+            if matches_active { format!("{movie_amp} (Active menu mode)") } else { movie_amp.clone() }
         } else if active_is_movie {
-            "Stills only (Setup lists both Still & Movie)"
+            match (&non_movie_menu, movie_menus.first()) {
+                (Some(nm), Some(mv)) => format!("{primary_mode} only ({} lists both {nm} & {mv})", ctx.tab),
+                _ => format!("{primary_mode} only ({} lists all modes)", ctx.tab),
+            }
         } else {
-            "Stills"
+            primary_mode.clone()
         };
-        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some((summary_text, matches_active)), ctx) {
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some((&summary_text, matches_active)), ctx) {
             return;
         }
         let (tab, gname, active_rows, current, moved, editable, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.editable, ctx.foreign);
@@ -601,11 +632,13 @@ impl App {
                     .spacing([12.0, 4.0])
                     .show(ui, |ui| {
                         ui.label(RichText::new("Dial / Wheel").strong());
+                        let m_col_hdr = format!("{movie_slash} M");
+                        let dial_col_hdr = format!("{movie_slash} Dial");
                         if panel.has_other_col {
-                            ui.label(RichText::new(if panel_is_movie { "Movie / S&Q M" } else { "M Mode" }).strong());
+                            ui.label(RichText::new(if panel_is_movie { m_col_hdr.as_str() } else { "M Mode" }).strong());
                             ui.label(RichText::new("Other Modes (P / A / S)").strong());
                         } else {
-                            ui.label(RichText::new(if panel_is_movie { "Movie / S&Q Dial" } else { "Assigned Function" }).strong());
+                            ui.label(RichText::new(if panel_is_movie { dial_col_hdr.as_str() } else { "Assigned Function" }).strong());
                         }
                         ui.end_row();
                         let draw_cell = |app: &mut Self, ui: &mut egui::Ui, cell: Option<usize>, muted: bool, pick_item: &mut Option<(String, String)>| {
@@ -621,7 +654,7 @@ impl App {
                             let val_str = app.row_value(s);
                             let mut disp = val_str.clone();
                             if panel_is_movie && cur_v.is_some_and(|v| panel.follow_custom_values.contains(&v)) {
-                                disp = format!("{val_str} (uses Stills)");
+                                disp = format!("{val_str} (uses {primary_mode})");
                             }
                             let shown = if edited { format!("{EDIT_MARK} {disp}") } else { disp };
                             let mut vt = RichText::new(shown);

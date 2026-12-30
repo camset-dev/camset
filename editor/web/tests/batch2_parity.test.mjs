@@ -7,14 +7,14 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_JS = path.resolve(HERE, "..", "js");
 const CUST_RS = path.resolve(HERE, "..", "..", "src", "pages", "customize.rs");
+const DEFS_DIR = path.resolve(HERE, "..", "..", "definitions");
 
-function extractResolvePanelSurfaces(panelsSrc) {
-  const start = panelsSrc.indexOf("const resolvePanelSurfaces = (controls) => {");
-  assert.ok(start >= 0, "resolvePanelSurfaces definition not found in panels.js");
-  const end = panelsSrc.indexOf("  };\n  const makePickCell", start);
-  assert.ok(end > start, "resolvePanelSurfaces closing brace not found in panels.js");
-  const body = panelsSrc.slice(start, end + 4);
-  return new Function(`${body}\nreturn resolvePanelSurfaces;`)();
+function customKeySurfaceMap(fileName) {
+  const def = JSON.parse(fs.readFileSync(path.join(DEFS_DIR, fileName), "utf8"));
+  const nameByKey = new Map(def.settings.map((s) => [s.key, s.name]));
+  const panel = def.camera.ui.panels.find((p) => p.kind === "custom_keys");
+  assert.ok(panel, `${fileName} must include a custom_keys panel`);
+  return new Map(panel.controls.map((c) => [nameByKey.get(c.key), c.surface]));
 }
 
 test("detail.js removes loadOpt typo and handles slots in drawDetailPane", () => {
@@ -26,57 +26,29 @@ test("detail.js removes loadOpt typo and handles slots in drawDetailPane", () =>
   assert.ok(slotsBranch > drawDetailStart, "drawDetailPane must handle r.kind === 'slots'");
 });
 
-test("panels.js resolvePanelSurfaces matches desktop customize.rs", () => {
+test("panels.js and customize.rs rely on declarative camera.ui surface metadata (Decision 20)", () => {
   const panelsSrc = fs.readFileSync(path.join(WEB_JS, "panels.js"), "utf8");
   const custRs = fs.readFileSync(CUST_RS, "utf8");
-  const resolvePanelSurfaces = extractResolvePanelSurfaces(panelsSrc);
 
-  // Surface::Top includes Product Showcase and Background Defocus in both Desktop and Web.
-  assert.match(custRs, /"product showcase"/);
-  assert.match(custRs, /"background defocus"/);
-  assert.match(panelsSrc, /"product showcase"/);
-  assert.match(panelsSrc, /"background defocus"/);
+  assert.match(panelsSrc, /SURF_LABELS\s*=\s*\{\s*rear:\s*"Rear",\s*dpad:\s*"D-Pad",\s*top:\s*"Top",\s*front:\s*"Front",\s*lens:\s*"Lens",\s*dials:\s*"Dials"\s*\}/);
+  assert.ok(!panelsSrc.includes("resolvePanelSurfaces"), "panels.js must not hold resolvePanelSurfaces");
+  assert.ok(!panelsSrc.includes('"product showcase"'), "panels.js must not hardcode product showcase surface heuristic");
+  assert.ok(!panelsSrc.includes('"background defocus"'), "panels.js must not hardcode background defocus surface heuristic");
+  assert.ok(!panelsSrc.includes("rating set(custom key)"), "panels.js must not hardcode rating set(custom key) heuristic");
+  assert.ok(!custRs.includes('"product showcase"'), "customize.rs must not hardcode product showcase surface heuristic");
+  assert.ok(!custRs.includes('"background defocus"'), "customize.rs must not hardcode background defocus surface heuristic");
 
-  // Cinema Line (hasC6): C5, C6, C7 move to Top.
-  const fxControls = [
-    { row: { name: "Custom Key (Still): Custom Button 1" }, surface: "Front" },
-    { row: { name: "Custom Key (Still): Custom Button 5" }, surface: "Front" },
-    { row: { name: "Custom Key (Still): Custom Button 6" }, surface: "Rear" },
-    { row: { name: "Custom Key (Still): Custom Button 7" }, surface: "Rear" },
-  ];
-  resolvePanelSurfaces(fxControls);
-  assert.deepEqual(
-    fxControls.map((c) => c.surface),
-    ["Front", "Top", "Top", "Top"],
-  );
+  const fx3 = customKeySurfaceMap("ILME-FX3_fw7.02.json");
+  assert.equal(fx3.get("Custom Key (Still): Custom Button 5"), "top");
+  assert.equal(fx3.get("Custom Key (Still): Custom Button 6"), "top");
 
-  // Top-C1/C2 pro body (MOVIE/C1 after C3/C4): C1 stays on Top.
-  const proControls = [
-    { row: { name: "Custom Key (Still): AEL Button" }, surface: "Rear" },
-    { row: { name: "Custom Key (Still): Custom Button 3" }, surface: "Rear" },
-    { row: { name: "Custom Key (Still): Custom Button 1" }, surface: "Rear" },
-    { row: { name: "Custom Key (Still): MOVIE Button" }, surface: "Rear" },
-  ];
-  resolvePanelSurfaces(proControls);
-  assert.deepEqual(
-    proControls.map((c) => c.surface),
-    ["Rear", "Rear", "Top", "Top"],
-  );
+  const a1m2 = customKeySurfaceMap("ILCE-1M2_fw4.00.json");
+  assert.equal(a1m2.get("Custom Key (Still): Custom Button 1"), "top");
+  assert.equal(a1m2.get("Custom Key (Still): Custom Button 5"), "front");
 
-  // Standard body (MOVIE/C1 before C3/C4): C1 & MOVIE stay on Rear.
-  const stdControls = [
-    { row: { name: "Custom Key (Still): AEL Button" }, surface: "Rear" },
-    { row: { name: "Custom Key (Still): MOVIE Button" }, surface: "Top" },
-    { row: { name: "Custom Key (Still): Custom Button 1" }, surface: "Top" },
-    { row: { name: "Custom Key (Still): Custom Button 3" }, surface: "Rear" },
-  ];
-  resolvePanelSurfaces(stdControls);
-  assert.deepEqual(
-    stdControls.map((c) => c.surface),
-    ["Rear", "Rear", "Rear", "Rear"],
-  );
+  const zve10m2 = customKeySurfaceMap("ZV-E10M2_fw1.02.json");
+  assert.equal(zve10m2.get("Custom Key (Still): Product Showcase Button"), "top");
 
-  // Playback Filter Condition hides Rating Set(Custom Key) and is valid rating ... selecting in internalFlags.
-  assert.match(panelsSrc, /rating set\(custom key\)/);
-  assert.match(panelsSrc, /is valid rating.*selecting/s);
+  const a7m4 = customKeySurfaceMap("ILCE-7M4_fw6.02.json");
+  assert.equal(a7m4.get("Custom Key (Still): Custom Button 1"), "rear");
 });

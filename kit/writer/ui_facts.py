@@ -1270,13 +1270,25 @@ def _build_memories_hud(doc: dict, settings: list[dict]) -> dict | None:
         out["shutter_den_key"] = sh["memory_denominator_key"]
     if sh.get("memory_key"):
         out["shutter_key"] = sh["memory_key"]
+    if (
+        out.get("shutter_num_key")
+        or out.get("shutter_den_key")
+        or out.get("shutter_key")
+        or sh
+    ):
+        out["shutter_caption"] = "Shutter"
+    if out.get("aperture_key") or ap:
+        out["aperture_caption"] = "Aperture"
     iso = exp.get("iso") or {}
     if iso.get("memory_key"):
         out["iso_key"] = iso["memory_key"]
     elif iso.get("key"):
         out["iso_key"] = iso["key"]
+    if out.get("iso_key") or iso:
+        out["iso_caption"] = "ISO"
     if exp.get("comp_key"):
         out["comp_key"] = exp["comp_key"]
+        out["comp_caption"] = "EV"
 
     def _find_set(*row_labels: str) -> str | None:
         for rl in row_labels:
@@ -1462,6 +1474,16 @@ def _build_drive_mode(settings: list[dict], cam: dict | None = None) -> dict | N
     ):
         if vlist:
             out[field] = vlist
+    for lbl_field, present, lbl_val in (
+        ("cont_label", cont_vals, "Continuous Shooting"),
+        ("single_burst_label", burst_vals, "Single Burst Shooting"),
+        ("cont_timer_label", cont_timer_vals, "Self-timer (Cont.)"),
+        ("single_timer_label", single_timer_vals, "Self-timer (Single)"),
+        ("wb_bracket_label", wb_brk_vals, "White Balance Bracket"),
+        ("dro_bracket_label", dro_brk_vals, "DRO Bracket"),
+    ):
+        if present:
+            out[lbl_field] = lbl_val
     cont_speed_s = next(
         (
             s for s in settings
@@ -1516,11 +1538,18 @@ def _build_drive_mode(settings: list[dict], cam: dict | None = None) -> dict | N
             esh[spd] = hit
     if esh:
         out["eshutter_speed_keys"] = esh
+        out["eshutter_suffix"] = "E-Shutter"
     brackets: list[dict] = []
     order_s = next(
         (s for s in settings if not _is_expert_only(s) and (s.get("row") or [None])[0] == "Drive Mode" and "bracket order" in (s.get("name") or "").lower()),
         None,
     )
+    bracket_labels = {
+        "cont": ("Cont. Bracket", "Cont. BRK"),
+        "single": ("Single Bracket", "Single BRK"),
+        "wb": ("White Balance Bracket", "WB BRK"),
+        "dro": ("DRO Bracket", "DRO BRK"),
+    }
     for bkind, needles, sub_kw in (
         ("cont", ("cont. bracket",), ("cont. bracket", "bracket multi")),
         ("single", ("single bracket",), ("single bracket", "bracket single")),
@@ -1539,7 +1568,8 @@ def _build_drive_mode(settings: list[dict], cam: dict | None = None) -> dict | N
             ),
             None,
         )
-        b_entry: dict = {"kind": bkind, "drive_values": dvals}
+        b_lbl, b_short = bracket_labels[bkind]
+        b_entry: dict = {"kind": bkind, "label": b_lbl, "short_label": b_short, "drive_values": dvals}
         if sub_s:
             b_entry["sub_key"] = sub_s["key"]
         if order_s:
@@ -1863,6 +1893,9 @@ def _build_image_quality(settings: list[dict]) -> dict | None:
         (s for s in settings if not _is_expert_only(s) and (s.get("row") or [None])[0] == "Rec. Media Settings" and ("Movie" in (s.get("name") or "") or (s.get("name") or "").endswith("#1"))),
         None,
     )
+    rm_s1_lbl: str | None = None
+    rm_s2_lbl: str | None = None
+    rm_sim_lbl: str | None = None
     if rm_still:
         out["rec_media_still_key"] = rm_still["key"]
         for c, l in rm_still.get("values") or []:
@@ -1871,10 +1904,13 @@ def _build_image_quality(settings: list[dict]) -> dict | None:
                 out["sort_value"] = int(c)
             elif ls == "Slot 1":
                 out["slot1_value"] = int(c)
+                rm_s1_lbl = ls
             elif ls == "Slot 2":
                 out["slot2_value"] = int(c)
+                rm_s2_lbl = ls
             elif ls == "Simult. Recording":
                 out["simult_value"] = int(c)
+                rm_sim_lbl = ls
     if rm_movie:
         out["rec_media_movie_key"] = rm_movie["key"]
     rm_keys = [s["key"] for s in settings if not _is_expert_only(s) and (s.get("row") or [None])[0] == "Rec. Media Settings"]
@@ -1941,7 +1977,46 @@ def _build_image_quality(settings: list[dict]) -> dict | None:
                 if s_jh_vs:
                     entry["slot_jh_values"] = s_jh_vs
     if rows_map:
-        out["rows"] = list(rows_map.values())
+        rows_out = list(rows_map.values())
+        out["rows"] = rows_out
+        has_dual = any(r.get("standard_key") for r in rows_out) and any(
+            r.get("slot1_key") or r.get("slot2_key") for r in rows_out
+        )
+        if has_dual:
+            out["standard_label"] = "Single / Simult."
+            out["slot1_label"] = rm_s1_lbl or "Slot 1"
+            out["slot2_label"] = rm_s2_lbl or "Slot 2"
+        else:
+            if rm_s1_lbl:
+                out["slot1_label"] = rm_s1_lbl
+            if rm_s2_lbl:
+                out["slot2_label"] = rm_s2_lbl
+        if rm_s1_lbl == "Slot 1" and rm_s2_lbl == "Slot 2" and ("simult_value" in out or has_dual):
+            out["simult_label"] = "Slot 1 & 2"
+        elif rm_s1_lbl and rm_s2_lbl and ("simult_value" in out or has_dual):
+            out["simult_label"] = f"{rm_s1_lbl} & {rm_s2_lbl}"
+        elif rm_sim_lbl:
+            out["simult_label"] = rm_sim_lbl
+        has_sep_jh = any(r.get("gate") == "jpeg" for r in rows_out) and any(
+            r.get("gate") == "heif" for r in rows_out
+        )
+        if jh or has_sep_jh:
+            out["jpeg_label"] = "JPEG"
+            out["heif_label"] = "HEIF"
+    else:
+        if rm_s1_lbl:
+            out["slot1_label"] = rm_s1_lbl
+        if rm_s2_lbl:
+            out["slot2_label"] = rm_s2_lbl
+        if rm_s1_lbl == "Slot 1" and rm_s2_lbl == "Slot 2" and "simult_value" in out:
+            out["simult_label"] = "Slot 1 & 2"
+        elif rm_s1_lbl and rm_s2_lbl and "simult_value" in out:
+            out["simult_label"] = f"{rm_s1_lbl} & {rm_s2_lbl}"
+        elif rm_sim_lbl:
+            out["simult_label"] = rm_sim_lbl
+        if jh:
+            out["jpeg_label"] = "JPEG"
+            out["heif_label"] = "HEIF"
     return out or None
 
 

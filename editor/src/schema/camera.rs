@@ -191,6 +191,10 @@ pub struct MemoriesHudSpec {
     pub creative_look_key: Option<String>,
     pub picture_profile_key: Option<String>,
     pub file_format_key: Option<String>,
+    pub shutter_caption: Option<String>,
+    pub aperture_caption: Option<String>,
+    pub iso_caption: Option<String>,
+    pub comp_caption: Option<String>,
     pub stills_items: Vec<MemoriesHudItemSpec>,
     pub video_items: Vec<MemoriesHudItemSpec>,
 }
@@ -221,6 +225,13 @@ pub struct DriveModeUiSpec {
     pub wb_bracket_key: Option<String>,
     pub dro_bracket_key: Option<String>,
     pub eshutter_speed_keys: std::collections::BTreeMap<String, String>,
+    pub cont_label: Option<String>,
+    pub single_burst_label: Option<String>,
+    pub cont_timer_label: Option<String>,
+    pub single_timer_label: Option<String>,
+    pub wb_bracket_label: Option<String>,
+    pub dro_bracket_label: Option<String>,
+    pub eshutter_suffix: Option<String>,
     pub brackets: Vec<DriveBracketSpec>,
 }
 
@@ -228,6 +239,8 @@ pub struct DriveModeUiSpec {
 #[serde(default)]
 pub struct DriveBracketSpec {
     pub kind: Option<String>,
+    pub label: Option<String>,
+    pub short_label: Option<String>,
     pub drive_values: Vec<i64>,
     pub sub_key: Option<String>,
     pub order_key: Option<String>,
@@ -271,6 +284,12 @@ pub struct ImageQualityUiSpec {
     pub simult_value: Option<i64>,
     pub jh_switch_key: Option<String>,
     pub jh_heif_values: Vec<i64>,
+    pub standard_label: Option<String>,
+    pub slot1_label: Option<String>,
+    pub slot2_label: Option<String>,
+    pub simult_label: Option<String>,
+    pub jpeg_label: Option<String>,
+    pub heif_label: Option<String>,
     pub rows: Vec<ImageQualityRowSpec>,
 }
 
