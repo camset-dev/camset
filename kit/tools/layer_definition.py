@@ -239,9 +239,9 @@ def _sync_proved_grey_rules(
 
     grey_fields = ("inactive_when", *grey_rules.FIELDS)
     for s in settings:
-        if not is_camera_proved(s, None) or isinstance(grey_rules_tbl.get(s.get("key")), dict):
+        if isinstance(grey_rules_tbl.get(s.get("key")), dict):
             continue
-        others = [o for o in settings if o is not s]
+        others = [{k: v for k, v in o.items() if k not in grey_fields} for o in settings if o is not s]
         for gf in grey_fields:
             if gf not in s:
                 continue

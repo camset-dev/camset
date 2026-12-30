@@ -220,8 +220,8 @@ def test_layer_definition_metadata_preservation_and_relational_integrity():
         "order": 10,
         "in_sets": False,
         "scalar": True,
-        "values": [[0, "Auto"], [1, "Fine"]],
-        "proved": {"values": [0, 1], "evidence_tier": "unverified"},
+        "values": [[0, "Auto"], [1, "Fine"], [2, "Extra Fine"]],
+        "proved": {"values": [0, 1, 2], "evidence_tier": "unverified"},
         "row": ["Clean Setting Name"],
         "row_at": [1],
     }
@@ -253,8 +253,16 @@ def test_layer_definition_metadata_preservation_and_relational_integrity():
     out_doc, _stats = layer_definition.layer(base_doc, ov_doc)
     out = out_doc["settings"][0]
     assert out["name"] == "Clean Setting Name"
-    assert [c for c, _ in out["values"]] == [0, 1]
+    assert [c for c, _ in out["values"]] == [0, 1, 2]
     assert out["proved"]["values"] == [0]
+
+    # A 2-option Draft promoted with only 1 value is held back as unverified (Decision 16 one_short)
+    short_base = copy.deepcopy(base_doc)
+    short_base["settings"][0]["values"] = [[0, "Auto"], [1, "Fine"]]
+    short_base["settings"][0]["proved"] = {"values": [0, 1], "evidence_tier": "unverified"}
+    short_doc, short_stats = layer_definition.layer(short_base, ov_doc)
+    assert short_stats["skipped_one_short"] == ["global:0x0010"]
+    assert short_doc["settings"][0]["proved"]["evidence_tier"] == "unverified"
 
     # Wide [0, 32767] overlay fallback without discrete values keeps base values and drops range
     ov_wide = copy.deepcopy(ov_s)
@@ -264,7 +272,7 @@ def test_layer_definition_metadata_preservation_and_relational_integrity():
     ov_doc["settings"] = [ov_wide]
     out_wide_doc, _ = layer_definition.layer(base_doc, ov_doc)
     out_wide = out_wide_doc["settings"][0]
-    assert "range" not in out_wide and out_wide["values"] == [[0, "Auto"], [1, "Fine"]]
+    assert "range" not in out_wide and out_wide["values"] == [[0, "Auto"], [1, "Fine"], [2, "Extra Fine"]]
 
     doc = {
         "settings": [

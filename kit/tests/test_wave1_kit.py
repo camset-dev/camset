@@ -737,6 +737,14 @@ def test_layer_definition_preserves_private_evidence_and_metadata(tmp_path, monk
                 inactive_when={"record": 0x0010, "name": "KeepEv", "values": [1], "unlock": 0, "unlock_label": "Off"},
                 order=3,
             ),
+            mk_setting(
+                "global:0x0016",
+                "DanglingDraft",
+                [[0, "A"]],
+                {"values": [0], "evidence_tier": "unverified"},
+                inactive_when={"record": 0x9999, "name": "Missing", "values": [1], "unlock": 0, "unlock_label": "Off"},
+                order=4,
+            ),
         ],
     }
     overlay = {
@@ -763,8 +771,9 @@ def test_layer_definition_preserves_private_evidence_and_metadata(tmp_path, monk
     assert by["global:0x0012"]["shown_as"] == {"divide": 10, "decimals": 1}
     assert by["global:0x0012"]["unproved_reason"] == {"kind": "state", "why": "State value."}
     assert [m["value"] for m in by["global:0x0012"]["not_offered"]] == [0, 3]
-    # Unverified Draft target loses stale inactive_when
-    assert "inactive_when" not in by["global:0x0014"]
+    # Valid base inactive_when on unverified Draft target is preserved; dangling rule is pruned
+    assert by["global:0x0014"]["inactive_when"]["record"] == 0x0010
+    assert "inactive_when" not in by["global:0x0016"]
 
     # layer_definition --write preserves fitting private evidence in <out>.evidence.json
     base_p = tmp_path / f"{cam}.json"
