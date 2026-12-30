@@ -1608,14 +1608,26 @@ function findHeadlessShellBinary() {
     const full = path.join(dir, exe);
     if (fs.existsSync(full)) return full;
   }
-  const home = os.homedir();
+  const homes = new Set([os.homedir()].filter(Boolean));
+  try {
+    const infoHome = os.userInfo().homedir;
+    if (infoHome) homes.add(infoHome);
+  } catch {}
+  if (process.platform === "darwin" && process.env.USER) {
+    homes.add(path.join("/Users", process.env.USER));
+  }
   const roots = [
     process.env.XDG_CACHE_HOME && path.join(process.env.XDG_CACHE_HOME, "camset", "browsers", "chrome-headless-shell"),
-    path.join(home, ".cache", "camset", "browsers", "chrome-headless-shell"),
-    path.join(home, ".cache", "puppeteer", "chrome-headless-shell"),
-    path.join(home, "Library", "Caches", "ms-playwright"),
     process.env.XDG_CACHE_HOME && path.join(process.env.XDG_CACHE_HOME, "ms-playwright"),
   ];
+  for (const home of homes) {
+    roots.push(
+      path.join(home, ".cache", "camset", "browsers", "chrome-headless-shell"),
+      path.join(home, ".cache", "puppeteer", "chrome-headless-shell"),
+      path.join(home, ".cache", "ms-playwright"),
+      path.join(home, "Library", "Caches", "ms-playwright"),
+    );
+  }
   if (process.platform === "win32" && process.env.LOCALAPPDATA) {
     roots.push(
       path.join(process.env.LOCALAPPDATA, "camset", "browsers", "chrome-headless-shell"),
@@ -1651,23 +1663,40 @@ function findHeadlessShellBinary() {
   return found[0]?.path || null;
 }
 
+function allowMacGuiChromeApp() {
+  const isGithubHostedVm =
+    process.env.GITHUB_ACTIONS === "true" &&
+    process.env.GITHUB_SERVER_URL === "https://github.com" &&
+    process.env.GITEA_ACTIONS !== "true";
+  return (
+    process.platform !== "darwin" ||
+    process.env.CAMSET_ALLOW_GUI_CHROME === "1" ||
+    isGithubHostedVm
+  );
+}
+
 function findChromeBinary() {
   if (process.env.CHROME_BIN && fs.existsSync(process.env.CHROME_BIN)) {
     return process.env.CHROME_BIN;
   }
   const headlessShell = findHeadlessShellBinary();
   if (headlessShell) return headlessShell;
-  const candidates = [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  const candidates = [];
+  if (allowMacGuiChromeApp()) {
+    candidates.push(
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "/Applications/Chromium.app/Contents/MacOS/Chromium",
+      "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    );
+  }
+  candidates.push(
     "/usr/bin/google-chrome",
     "/usr/bin/google-chrome-stable",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
     "/usr/bin/microsoft-edge",
     "/usr/bin/microsoft-edge-stable",
-  ];
+  );
   if (process.platform === "win32") {
     const roots = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA].filter(Boolean);
     for (const root of roots) {
@@ -1943,11 +1972,24 @@ async function launchHeadlessChrome(chromeBin) {
       `--user-data-dir=${userDataDir}`,
       "about:blank",
     ],
-    { stdio: ["ignore", "pipe", "pipe"] },
+    { stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" },
   );
   const exitPromise = new Promise((resolve) => proc.once("exit", resolve));
   let ws = null;
   let cdp = null;
+  const killTree = (sig) => {
+    if (process.platform === "win32") {
+      try { proc.kill(); } catch {}
+      return;
+    }
+    if (proc.pid) {
+      try {
+        process.kill(-proc.pid, sig);
+        return;
+      } catch {}
+    }
+    try { proc.kill(sig); } catch {}
+  };
 
   const stop = async () => {
     if (cdp) {
@@ -1960,13 +2002,13 @@ async function launchHeadlessChrome(chromeBin) {
         sleep(1_000).then(() => false),
       ]);
       if (!graceful && proc.exitCode === null) {
-        proc.kill(process.platform === "win32" ? undefined : "SIGTERM");
+        killTree("SIGTERM");
         const stopped = await Promise.race([
           exitPromise.then(() => true),
           sleep(2_000).then(() => false),
         ]);
         if (!stopped && proc.exitCode === null) {
-          proc.kill("SIGKILL");
+          killTree("SIGKILL");
           await Promise.race([exitPromise, sleep(3_000)]);
         }
       }
@@ -2075,9 +2117,11 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
       process.env.CAMSET_ALLOW_NO_BROWSER !== "1" &&
       (process.env.CAMSET_REQUIRE_BROWSER === "1" || Boolean(process.env.CI));
     if (requireBrowser) {
-      assert.fail(
-        "Chromium/Chrome/Edge executable not found while running in CI (install Chrome/Chromium/Edge or set CHROME_BIN)",
-      );
+      const hint =
+        process.platform === "darwin" && !allowMacGuiChromeApp()
+          ? "chrome-headless-shell not found on macOS (install it under ~/.cache/camset/browsers/chrome-headless-shell, or set CHROME_BIN or CAMSET_ALLOW_GUI_CHROME=1; GUI .app Chrome bundles pollute the macOS Dock)"
+          : "Chromium/Chrome/Edge executable not found while running in CI (install Chrome/Chromium/Edge or set CHROME_BIN)";
+      assert.fail(hint);
     }
     t.skip("Chromium/Chrome executable not found");
     return;
