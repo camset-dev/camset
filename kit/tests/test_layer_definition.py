@@ -826,3 +826,122 @@ def test_layer_preserves_menu_code_row_at_and_screens():
     assert fa.get("menu_code") == 0x0351
     assert fa.get("row_at") == [14]
     assert fa.get("row_icons") == ["Still"]
+
+
+def test_one_short_promotion_held_back_unless_unproved_state_reason(tmp_path, monkeypatch):
+    cam_path = tmp_path / "camera_ILCE-TEST_fw1.00.json"
+    cam_path.write_text(
+        json.dumps({"model": "ILCE-TEST", "section_counts": [100, 50], "tab_colors": {"Shooting": [214, 69, 80]}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(definitions, "camera_file", lambda _k: cam_path)
+
+    base = _doc(
+        [
+            _setting(
+                "global:0x048d", "Auto Power OFF Temp.", [[0, "Standard"], [1, "High"]],
+                {"values": [0, 1], "evidence_tier": "unverified"},
+                order=1,
+            ),
+            _setting(
+                "global:0x048e", "Full Toggle", [[0, "Off"], [1, "On"]],
+                {"values": [0, 1], "evidence_tier": "unverified"},
+                order=2,
+            ),
+        ],
+        provenance={"evidence_tier": "unverified"},
+    )
+    overlay = _doc([
+        _setting("global:0x048d", "Auto Power OFF Temp.", [[0, "Standard"]], {"values": [0]}, order=1),
+        _setting("global:0x048e", "Full Toggle", [[0, "Off"], [1, "On"]], {"values": [0, 1]}, order=2),
+    ])
+
+    empty_tbl = hand_tables.Tables(**hand_tables.empty(), HAND_EVIDENCE=None)
+    monkeypatch.setattr(hand_tables, "load", lambda _k, evidence=True: empty_tbl)
+    pub, stats = L.layer(base, overlay)
+    by = {s["key"]: s for s in pub["settings"]}
+    assert stats["skipped_one_short"] == ["global:0x048d"]
+    assert stats["promoted"] == 1
+    assert by["global:0x048d"]["proved"]["evidence_tier"] == "unverified"
+    assert by["global:0x048e"]["proved"] == {"values": [0, 1]}
+
+    reason_data = hand_tables.empty()
+    reason_data["UNPROVED"] = {"global:0x048d": ("state", "Auto Power OFF Temp.", "High requires confirmation.")}
+    monkeypatch.setattr(hand_tables, "load", lambda _k, evidence=True: hand_tables.Tables(**reason_data, HAND_EVIDENCE=None))
+    pub2, stats2 = L.layer(base, overlay)
+    by2 = {s["key"]: s for s in pub2["settings"]}
+    assert stats2["skipped_one_short"] == []
+    assert stats2["promoted"] == 2
+    assert by2["global:0x048d"]["proved"] == {"values": [0]}
+    assert by2["global:0x048d"]["unproved_reason"] == {"kind": "state", "why": "High requires confirmation."}
+
+
+def test_firmware_base_grey_rules_preserved_across_mixed_transition(tmp_path, monkeypatch):
+    cam_doc = {
+        "model": "ILCE-TEST",
+        "section_counts": [100, 50],
+        "tab_colors": {"Shooting": [214, 69, 80]},
+        "live_mode": {"key": "global:0x13bf", "modes": {"0": "Stills", "1": "Movie", "2": "S&Q"}},
+        "menus": [
+            {"name": "Still", "modes": ["Stills"]},
+            {"name": "Movie", "modes": ["Movie"]},
+            {"name": "S&Q", "modes": ["S&Q"]},
+        ],
+    }
+    cam_path = tmp_path / "camera_ILCE-TEST_fw1.00.json"
+    cam_path.write_text(json.dumps(cam_doc), encoding="utf-8")
+    monkeypatch.setattr(definitions, "camera_file", lambda _k: cam_path)
+    monkeypatch.setattr(hand_tables, "load", lambda _k, evidence=True: hand_tables.Tables(**hand_tables.empty(), HAND_EVIDENCE=None))
+
+    blocker_rule = {"record": 0x0500, "name": "Draft Blocker", "values": [0], "unlock": 1, "unlock_label": "On"}
+    opt_rule = [{"option_values": [1], "all": [blocker_rule]}]
+
+    base = _doc(
+        [
+            _setting(
+                "global:0x0500", "Draft Blocker", [[0, "Off"], [1, "On"]],
+                {"values": [0, 1], "evidence_tier": "unverified"},
+                order=1,
+            ),
+            _setting(
+                "global:0x0501", "Promoted Target", [[0, "A"], [1, "B"]],
+                {"values": [0, 1], "evidence_tier": "unverified"},
+                order=2,
+                row=["Promoted Target"], row_at=[0], row_menus=["Movie", "S&Q"],
+                inactive_when=blocker_rule, grey_in=["S&Q"], option_inactive=opt_rule,
+            ),
+            _setting(
+                "global:0x0502", "Still Unverified", [[0, "Off"], [1, "On"]],
+                {"values": [0, 1], "evidence_tier": "unverified"},
+                order=3,
+                row=["Still Unverified"], row_at=[1], row_menus=["Movie", "S&Q"],
+                inactive_when=blocker_rule, grey_in=["S&Q"],
+            ),
+            _setting(
+                "global:0x0503", "Narrowed Menu Target", [[0, "Off"], [1, "On"]],
+                {"values": [0, 1], "evidence_tier": "unverified"},
+                order=4,
+                grey_in=["S&Q"],
+            ),
+        ],
+        provenance={"evidence_tier": "unverified"},
+    )
+    base["camera"]["live_mode"] = copy.deepcopy(cam_doc["live_mode"])
+    base["camera"]["menus"] = copy.deepcopy(cam_doc["menus"])
+    overlay = _doc([
+        _setting("global:0x0501", "Promoted Target", [[0, "A"], [1, "B"]], {"values": [0, 1]}, order=2),
+        _setting(
+            "global:0x0503", "Narrowed Menu Target", [[0, "Off"], [1, "On"]], {"values": [0, 1]},
+            order=4, row=["Narrowed Menu Target"], row_at=[2], row_menus=["Still"],
+        ),
+    ])
+    pub, _ = L.layer(base, overlay)
+    by = {s["key"]: s for s in pub["settings"]}
+
+    assert pub["provenance"]["evidence_tier"] == "mixed"
+    assert by["global:0x0501"]["inactive_when"] == blocker_rule
+    assert by["global:0x0501"]["grey_in"] == ["S&Q"]
+    assert by["global:0x0501"]["option_inactive"] == opt_rule
+    assert by["global:0x0502"]["inactive_when"] == blocker_rule
+    assert by["global:0x0502"]["grey_in"] == ["S&Q"]
+    assert "grey_in" not in by["global:0x0503"]
