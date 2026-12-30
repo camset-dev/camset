@@ -1502,6 +1502,23 @@ fn rejects_inverted_ranges_non_positive_step_oversized_reads_and_windows_reserve
 }
 
 #[test]
+fn shipped_samples_prefer_verified_over_an_earlier_mixed_model() {
+    let user = scratch("sample_tiers");
+    let defs = Definitions::load(Some(shipped()), vec![shipped()], user.clone(), &[]);
+    let samples = defs.samples();
+    let mut verified = defs.list[samples[0].0].clone();
+    assert!(!verified.has_unverified_draft());
+    let mut mixed = verified.clone();
+    verified.model = "Z".into();
+    mixed.model = "A".into();
+    mixed.provenance = Some(load::Provenance { evidence_tier: "mixed".into(), ..Default::default() });
+    assert!(mixed.is_mixed_draft());
+    let sorted = Definitions::collect_samples(&[mixed, verified]);
+    assert_eq!(sorted[0].0, 1);
+    let _ = std::fs::remove_dir_all(user);
+}
+
+#[test]
 fn mirror_stride_in_accepts_trailing_spare_slots_and_checks_all_shipped_samples() {
     let user = scratch("w3_mirrors");
     let defs = Definitions::load(Some(shipped()), vec![shipped()], user.clone(), &[]);
