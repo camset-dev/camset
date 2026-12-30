@@ -652,7 +652,7 @@ function fileMenuItems() {
     ["Open…", "Open a settings file the camera saved (.DAT)", () => $("f-open").click(), { key: fmtKey("⌘ O", "Ctrl+O") }],
     ["FTP Settings (FTPSET.DAT)…", "Open an encrypted Sony FTP settings file (FTPSET.DAT)", () => $("f-open").click(), { off: ftpOff }],
   ];
-  if (hasHelper) {
+  if (hasHelper && s.ftp_supported !== false) {
     items.push([
       "⬇ Read FTP from camera",
       "Download the camera's live internal FTP transfer settings directly from memory (no file on the memory card needed)",
@@ -845,7 +845,7 @@ function drawReport(rep, busy) {
       rep.retry ? el("button", { disabled: busy, onclick: () => act("retry") }, "Try again") : null,
       !rep.ok && !rep.in_desktop ? el("button", { onclick: changeConnection, title: "Open Connect to the camera: choose USB or network and find the camera" }, "Change connection") : null,
       rep.offer_usb ? el("button", { disabled: busy, onclick: () => replaceAct("switch_usb", {}, null, "Switch to USB and read", reading, "Read anyway"),
-        title: "Set the link to USB (camera in PC Remote) and read the camera" }, "Switch to USB and read") : null,
+        title: rep.switch_usb_hover || "Set the link to USB and read the camera" }, "Switch to USB and read") : null,
       rep.put_back ? el("button", { disabled: busy, title: `Write the camera's settings read at ${rep.put_back}, just before the last write; the camera restarts`,
         onclick: () => act("put_back") }, plain(`↩ Put the camera back as it was at ${rep.put_back}`)) : null));
 }
@@ -930,10 +930,6 @@ function webRailHeaderBtns(isTabs, isFlyout) {
   return { lead: webRailCollapseBtn(isTabs), pin: null };
 }
 
-function webRailToggleBtn() {
-  return webRailCollapseBtn(true);
-}
-
 function webGroupsRailToggleBtn() {
   return webRailCollapseBtn(false);
 }
@@ -987,8 +983,6 @@ function cmpHasMode() {
 
 const WEB_RAIL_KEY = "camset_web_rail_mode";
 const WEB_GROUPS_RAIL_KEY = "camset_web_groups_rail_mode";
-const WEB_RAIL_BREAKPOINT = 1440;
-const WEB_GROUPS_RAIL_BREAKPOINT = 1100;
 const parseWebRailMode = (v) => (v === "open" || v === "auto" || v === "collapsed") ? v : null;
 let webRailModePref = (() => {
   try { return parseWebRailMode(localStorage.getItem(WEB_RAIL_KEY)); } catch { return null; }
@@ -1001,8 +995,6 @@ let webRailHoverIn = 0;
 let webRailHoverOut = 0;
 let webGroupsHoverIn = 0;
 let webGroupsHoverOut = 0;
-let webRailHoverPrevFocus = null;
-let webGroupsHoverPrevFocus = null;
 let webPriorWorkspacePane = "side";
 let webPriorWorkspaceFocus = null;
 
@@ -1078,7 +1070,6 @@ function webRailSetKbdOpen(on) {
   const app = $("app");
   if (!app) return;
   const open = Boolean(on && webRailEffectiveMode() === "auto");
-  if (open) webRailHoverPrevFocus = null;
   app.classList.toggle("rail-kbd-open", open);
   if (open) app.classList.remove("groups-kbd-open");
   webRailApply();
@@ -1096,7 +1087,6 @@ function webGroupsSetKbdOpen(on) {
   const app = $("app");
   if (!app) return;
   const open = Boolean(on && webGroupsEffectiveMode() === "auto");
-  if (open) webGroupsHoverPrevFocus = null;
   app.classList.toggle("groups-kbd-open", open);
   if (open) {
     app.classList.remove("rail-kbd-open");
@@ -1268,21 +1258,21 @@ function syncWebPaneLayout() {
 }
 
 function webRailIconKind(ctl, label, menuName) {
-  const c = String(ctl || ""), low = String(label || "").toLowerCase();
-  const movie = /^(movie|s&q)$/i.test(String(menuName || ""));
+  const c = String(ctl || "");
   if (c === "page:all" || c === "entry:all") return "sliders";
   if (c === "page:main" || c === "entry:main") return "home";
-  if (c === "page:mymenu" || c === "entry:mymenu" || low.startsWith("my menu")) return "star";
-  if (c === "page:memories" || low.startsWith("memor")) return "memories";
-  if (c === "page:edits" || low.startsWith("all edits")) return "edits";
-  if (c === "page:ftp" || low.includes("ftp")) return "ftp";
-  if (c === "page:unmapped" || c === "page:records" || low.startsWith("unmap") || low.startsWith("record") || low.includes("not in")) return "records";
-  if (low.includes("shoot") || low.includes("camera")) return movie ? "camera-movie" : "camera-still";
-  if (low.includes("exposure") || low.includes("color")) return "exposure";
-  if (low.includes("focus") || low.includes("af")) return "focus";
-  if (low.includes("play")) return "playback";
-  if (low.includes("net")) return "network";
-  if (low.includes("setup")) return "setup";
+  if (c === "page:mymenu" || c === "entry:mymenu") return "star";
+  if (c === "page:memories") return "memories";
+  if (c === "page:edits") return "edits";
+  if (c === "page:ftp") return "ftp";
+  if (c === "page:unmapped" || c === "page:records") return "records";
+  const icons = (state && state.tab_icons) || {};
+  const movieMenus = (state && Array.isArray(state.movie_menus)) ? state.movie_menus : [];
+  const movie = movieMenus.includes(String(menuName || ""));
+  const tabKey = c.startsWith("tab:") ? c.slice(4) : (c.startsWith("entry:") ? c.slice(6) : String(label || "").replace(/\s+\(\d+\)\s*$/, "").trim());
+  const kind = icons[tabKey] || icons[String(label || "").trim()];
+  if (kind === "camera") return movie ? "camera-movie" : "camera-still";
+  if (kind) return kind;
   return "records";
 }
 
@@ -2938,7 +2928,6 @@ function initWebRail() {
       if (app?.classList.contains("groups-hover-open")) {
         clearTimeout(webGroupsHoverOut);
         webGroupsHoverOut = setTimeout(() => {
-          webGroupsHoverPrevFocus = null;
           webGroupsSetHoverOpen(false);
         }, 250);
       }
@@ -3017,7 +3006,6 @@ function initWebRail() {
     if (!$("app").classList.contains("rail-hover-open")) return;
     clearTimeout(webRailHoverOut);
     webRailHoverOut = setTimeout(() => {
-      webRailHoverPrevFocus = null;
       webRailSetHoverOpen(false);
     }, 250);
   });
@@ -3140,7 +3128,7 @@ function drawSide() {
     ftpEntry,
   ] : [
     menuHead(),
-    (!Array.isArray(s.main_sets) || s.main_sets.length > 0) ? item({ label: "Main", color: "var(--main-mark)", on: showing("main"), onclick: go("main"), ctl: "page:main" }) : null,
+    (!Array.isArray(s.main_sets) || s.main_sets.length > 0) ? item({ label: s.main_title || "Main", color: "var(--main-mark)", on: showing("main"), onclick: go("main"), ctl: "page:main" }) : null,
     // My Menu, a tab of its own on the camera, under Main as in the window
     mm ? item({ label: mm.label, color: mm.color, on: showing("mymenu"), onclick: go("mymenu"), edited: mm.edited, title: mm.title,
       badgeTitle: `places and settings edited in ${mm.name}`, ctl: "page:mymenu" }) : null,

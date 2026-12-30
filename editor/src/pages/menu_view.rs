@@ -90,31 +90,18 @@ enum Item {
     Also(usize, usize, Vec<String>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum HoldSubTrigger {
-    IsoAuto,
-    SpotMetering,
-    ContBracket,
-    SingleBracket,
-    WbBracket,
-    DroBracket,
-    AnyBracket,
-    ContShooting,
+    ParentValues(Vec<i64>),
+    Always,
     ExpertAlways,
 }
 
 impl HoldSubTrigger {
-    pub(crate) fn matches_parent_label(self, label: &str) -> bool {
-        let low = label.trim().to_ascii_lowercase();
+    pub(crate) fn matches_parent_value(&self, val: Option<i64>) -> bool {
         match self {
-            Self::IsoAuto => low == "auto" || low == "iso auto",
-            Self::SpotMetering => low == "spot" || low.starts_with("spot:") || low.starts_with("spot "),
-            Self::ContBracket => low.contains("cont. bracket"),
-            Self::SingleBracket => low.contains("single bracket"),
-            Self::WbBracket => low.contains("wb bracket"),
-            Self::DroBracket => low.contains("dro bracket"),
-            Self::AnyBracket => low.contains("bracket"),
-            Self::ContShooting => low.contains("cont. shooting") || low.contains("speed prior"),
+            Self::ParentValues(vs) => val.is_some_and(|v| vs.contains(&v)),
+            Self::Always => true,
             Self::ExpertAlways => false,
         }
     }
@@ -132,35 +119,12 @@ pub(crate) struct HoldSubRow {
     pub(crate) slots: Vec<Option<HoldSubSlot>>,
 }
 
-/// Match a custom-hold companion, bracket, or expert snapshot setting to its parent row in the Hold matrix.
-pub(crate) fn classify_hold_companion(raw_name: &str) -> Option<(&'static str, &'static str, HoldSubTrigger)> {
-    let trimmed = raw_name.trim();
-    let stripped = trimmed
-        .strip_prefix("Recall Custom hold:")
-        .or_else(|| trimmed.strip_prefix("Recall custom hold:"))
-        .unwrap_or(trimmed)
-        .trim();
-    let low = stripped.to_ascii_lowercase();
-    let out = match low.as_str() {
-        "iso auto minimum" => ("ISO", "ISO AUTO Min", HoldSubTrigger::IsoAuto),
-        "iso auto maximum" => ("ISO", "ISO AUTO Max", HoldSubTrigger::IsoAuto),
-        "spot size" => ("Metering Mode", "Spot size", HoldSubTrigger::SpotMetering),
-        "cont. bracket setting" | "drive mode bracket multi" => ("Drive Mode", "Cont. Bracket", HoldSubTrigger::ContBracket),
-        "single bracket setting" | "drive mode bracket single" => ("Drive Mode", "Single Bracket", HoldSubTrigger::SingleBracket),
-        "wb bracket setting" | "drive mode bracket white balance" => ("Drive Mode", "WB Bracket", HoldSubTrigger::WbBracket),
-        "dro bracket setting" | "drive mode bracket dro" => ("Drive Mode", "DRO Bracket", HoldSubTrigger::DroBracket),
-        "bracket order" | "drive mode bracket order" => ("Drive Mode", "Bracket Order", HoldSubTrigger::AnyBracket),
-        "continuous speed (remembered)" => ("Drive Mode", "Cont. Speed", HoldSubTrigger::ContShooting),
-        "exposure step" => ("Exposure Comp.", "Exposure step", HoldSubTrigger::ExpertAlways),
-        _ => return None,
-    };
-    Some(out)
-}
-
 pub(crate) struct CustomHoldCell {
     pub(crate) reg_idx: usize,
     pub(crate) reg_elem: Option<u16>,
     pub(crate) val_idx: Option<usize>,
+    pub(crate) on_value: Option<i64>,
+    pub(crate) off_value: Option<i64>,
 }
 
 pub(crate) struct CustomHoldRow {
@@ -170,35 +134,10 @@ pub(crate) struct CustomHoldRow {
     pub(crate) subs: Vec<HoldSubRow>,
 }
 
-/// Parse an array-backed `"Recall Custom hold: <Param> registered"` row name into `<Param>`.
-fn parse_array_hold_registered(raw: &str) -> Option<&str> {
-    let trimmed = raw.trim();
-    let rest = trimmed
-        .strip_prefix("Recall Custom hold:")
-        .or_else(|| trimmed.strip_prefix("Recall custom hold:"))?
-        .trim();
-    let param = rest.strip_suffix(" registered")?.trim();
-    (!param.is_empty()).then_some(param)
-}
-
 pub(crate) struct CustomHoldMatrix {
     pub(crate) holds: Vec<String>,
     pub(crate) rows: Vec<CustomHoldRow>,
     pub(crate) extra_rows: Vec<(usize, usize)>,
-}
-
-/// Dynamically resolve `(registered_value, not_registered_value)` from a toggle's value labels so
-/// inverted encodings work without hard-coding raw numbers; returns `None` if either label is absent.
-pub(crate) fn registered_pair(s: &Setting) -> Option<(i64, i64)> {
-    let reg = s.values.iter().find(|(_, l)| {
-        let low = l.trim().to_ascii_lowercase();
-        low == "registered" || low == "on"
-    }).map(|(v, _)| *v)?;
-    let unreg = s.values.iter().find(|(_, l)| {
-        let low = l.trim().to_ascii_lowercase();
-        low == "not registered" || low == "off"
-    }).map(|(v, _)| *v)?;
-    Some((reg, unreg))
 }
 
 pub(crate) fn heading_span(lines: &[Line], start_li: usize) -> Option<usize> {
@@ -216,14 +155,20 @@ pub(crate) fn heading_span(lines: &[Line], start_li: usize) -> Option<usize> {
     Some(end_li)
 }
 
-fn preset_focus_zoom_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, usize)> {
+fn preset_focus_zoom_block(
+    lines: &[Line],
+    rows: &[Vec<Setting>],
+    start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
+) -> Option<(usize, usize)> {
     let Line::Heading { label, .. } = lines.get(start_li)? else {
         return None;
     };
-    if label != "Preset Focus/Zoom" {
-        return None;
-    }
+    let panel = ui_spec?.panels.iter().find(|p| {
+        p.kind == "preset_focus_zoom" && p.heading.last().is_some_and(|h| h == label)
+    })?;
     let end_li = heading_span(lines, start_li)?;
+    let primary_key = panel.keys.first().map(String::as_str);
     let mut primary: Option<usize> = None;
     let mut fallback: Option<usize> = None;
     let mut matched = 0usize;
@@ -235,15 +180,14 @@ fn preset_focus_zoom_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usiz
         if App::expert_only(s) {
             continue;
         }
-        if s.row.first().map(String::as_str) != Some("Preset Focus/Zoom") || s.scalar || s.index.is_some() {
+        if !panel.keys.contains(&s.key) || s.scalar || s.index.is_some() {
             return None;
         }
         matched += 1;
         if fallback.is_none() {
             fallback = Some(*index);
         }
-        let low = s.name.to_ascii_lowercase();
-        if primary.is_none() && (low.ends_with("slot registered") || low.ends_with("lens name") || low.ends_with("preset focus zoom enable")) {
+        if primary.is_none() && primary_key == Some(s.key.as_str()) {
             primary = Some(*index);
         }
     }
@@ -266,16 +210,22 @@ pub(crate) struct FocusAreaLimitBlock {
     extra_lines: Vec<usize>,
 }
 
-fn focus_area_limit_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, FocusAreaLimitBlock)> {
+fn focus_area_limit_block(
+    lines: &[Line],
+    rows: &[Vec<Setting>],
+    start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
+) -> Option<(usize, FocusAreaLimitBlock)> {
     let Line::Heading { label, .. } = lines.get(start_li)? else {
         return None;
     };
-    if label != "Focus Area Limit" {
-        return None;
-    }
+    let panel = ui_spec?.panels.iter().find(|p| {
+        p.kind == "focus_area_limit" && p.heading.last().is_some_and(|h| h == label)
+    })?;
     let end_li = heading_span(lines, start_li)?;
-    let mut items = Vec::new();
+    let mut row_by_key: std::collections::HashMap<&str, (usize, usize)> = Default::default();
     let mut extra_lines = Vec::new();
+    let slot_keys: std::collections::HashSet<&str> = panel.slots.iter().map(|sl| sl.key.as_str()).collect();
     for (li, l) in lines.iter().enumerate().take(end_li).skip(start_li + 1) {
         let Line::Row { index, .. } = l else {
             if !matches!(l, Line::Heading { .. }) {
@@ -289,29 +239,30 @@ fn focus_area_limit_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize
         if App::expert_only(s) {
             continue;
         }
-        let Some((allow_val, block_val)) = crate::pages::checklists::checkbox_pair(s) else {
+        if slot_keys.contains(s.key.as_str()) {
+            row_by_key.insert(s.key.as_str(), (*index, li));
+        } else {
+            extra_lines.push(li);
+        }
+    }
+    let mut items = Vec::new();
+    for sl in &panel.slots {
+        let Some(&(index, li)) = row_by_key.get(sl.key.as_str()) else {
+            continue;
+        };
+        let (Some(allow_val), Some(block_val)) = (sl.on_value, sl.off_value) else {
             extra_lines.push(li);
             continue;
         };
-        let raw_name = s.name.trim();
-        let after_prefix = raw_name.strip_prefix("Focus Area Limit").unwrap_or(raw_name).trim();
-        let after_ctx = if let Some(rest) = after_prefix.strip_prefix('[') {
-            rest.split_once(']').map_or(after_prefix, |(_, r)| r).trim()
+        let item_lbl = if sl.label.is_empty() {
+            rows[index][0].name.clone()
         } else {
-            after_prefix
-        };
-        let clean_tail = after_ctx.strip_prefix(':').unwrap_or(after_ctx).trim();
-        let (is_tracking, item_lbl) = if let Some(r) = clean_tail.strip_prefix("Tracking:") {
-            (true, r.trim().to_string())
-        } else if let Some(r) = clean_tail.strip_prefix("Tracking ") {
-            (true, r.trim().to_string())
-        } else {
-            (false, clean_tail.to_string())
+            sl.label.clone()
         };
         items.push(FocusAreaLimitItem {
-            row_idx: *index,
-            label: if item_lbl.is_empty() { raw_name.to_string() } else { item_lbl },
-            is_tracking,
+            row_idx: index,
+            label: item_lbl,
+            is_tracking: sl.group.as_deref() == Some("tracking"),
             allow_val,
             block_val,
         });
@@ -319,28 +270,6 @@ fn focus_area_limit_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize
     if items.len() < 4 {
         return None;
     }
-    let rank_of = |lbl: &str| -> (usize, String) {
-        let low = lbl.trim().to_ascii_lowercase();
-        let r = match low.as_str() {
-            "wide" => 0,
-            "zone" => 1,
-            "center" | "center fix" => 2,
-            "spot: xs" | "flexible spot xs" | "spot xs" => 3,
-            "spot: s" | "flexible spot s" | "spot s" => 4,
-            "spot: m" | "flexible spot m" | "spot m" => 5,
-            "spot: l" | "flexible spot l" | "spot l" => 6,
-            "spot: xl" | "flexible spot xl" | "spot xl" => 7,
-            "flexible spot" => 7,
-            "expand spot" | "expand flexible spot" | "expanded flexible spot" => 8,
-            "custom 1" => 9,
-            "custom 2" => 10,
-            "custom 3" => 11,
-            "custom" => 12,
-            _ => 99,
-        };
-        (r, low)
-    };
-    items.sort_by(|a, b| a.is_tracking.cmp(&b.is_tracking).then_with(|| rank_of(&a.label).cmp(&rank_of(&b.label))));
     Some((end_li, FocusAreaLimitBlock { items, extra_lines }))
 }
 
@@ -378,8 +307,18 @@ pub(crate) fn hold_short_titles(holds: &[String]) -> Vec<String> {
 /// Collect a multi-hold custom registration matrix structurally from `lines[start_li..]`, pairing each
 /// `<Param>: registered` toggle with its registered `<Param>` value row per hold. Returns `None` if no such
 /// toggles exist or any toggle lacks explicit Registered/Not-registered labels, stopping before non-hold sub-sections.
-pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_names: &[String], start_li: usize) -> Option<(usize, CustomHoldMatrix)> {
-    let Line::Heading { depth: head_depth, .. } = &lines.get(start_li)? else { return None };
+pub(crate) fn custom_hold_matrix(
+    lines: &[Line],
+    rows: &[Vec<Setting>],
+    _def_names: &[String],
+    start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
+) -> Option<(usize, CustomHoldMatrix)> {
+    let ch = ui_spec?.custom_holds.as_ref()?;
+    let Line::Heading { label, depth: head_depth, .. } = &lines.get(start_li)? else { return None };
+    if !ch.heading.last().is_some_and(|h| h == label) {
+        return None;
+    }
     let mut end_li = start_li + 1;
     while end_li < lines.len() {
         match &lines[end_li] {
@@ -389,8 +328,27 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
             _ => end_li += 1,
         }
     }
-    // Check each child sub-heading (depth == head_depth + 1) and keep child sections that hold either
-    // `: registered` toggles (Hold 1..3) or companion/bracket rows (e.g. Drive Mode Cont./Single Bracket).
+    let mut row_by_key: std::collections::HashMap<&str, usize> = Default::default();
+    for (ri, grp) in rows.iter().enumerate() {
+        if let Some(s) = grp.first() {
+            row_by_key.insert(s.key.as_str(), ri);
+        }
+    }
+    let mut known_keys: std::collections::HashSet<&str> = Default::default();
+    for r in &ch.rows {
+        for c in &r.cells {
+            known_keys.insert(c.reg_key.as_str());
+            if let Some(vk) = c.val_key.as_deref() {
+                known_keys.insert(vk);
+            }
+        }
+        for sub in &r.subs {
+            for sl in &sub.slots {
+                known_keys.insert(sl.key.as_str());
+            }
+        }
+    }
+    // Trim trailing sibling sub-headings that carry zero custom-hold keys.
     let mut trimmed_end = end_li;
     let mut i = start_li + 1;
     while i < end_li {
@@ -403,13 +361,11 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
                         _ => sub_end += 1,
                     }
                 }
-                let has_reg_or_companion = lines[(i + 1)..sub_end].iter().any(|l| {
+                let has_any = lines[(i + 1)..sub_end].iter().any(|l| {
                     let Line::Row { index, .. } = l else { return false };
-                    let Some(s) = rows.get(*index).and_then(|r| r.first()) else { return false };
-                    let canon = def_names.get(*index).map(String::as_str).unwrap_or(s.name.as_str());
-                    s.name.ends_with(": registered") || classify_hold_companion(canon).is_some() || classify_hold_companion(&s.name).is_some()
+                    rows.get(*index).and_then(|r| r.first()).is_some_and(|s| known_keys.contains(s.key.as_str()))
                 });
-                if !has_reg_or_companion {
+                if !has_any {
                     trimmed_end = i;
                     break;
                 }
@@ -421,125 +377,77 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
     }
     end_li = trimmed_end;
 
-    let mut holds: Vec<String> = Vec::new();
-    let mut param_names: Vec<String> = Vec::new();
-    let mut by_hold_param: std::collections::HashMap<(usize, String), CustomHoldCell> = Default::default();
-    let mut used: std::collections::HashSet<usize> = Default::default();
-    let hold_index = |holds: &mut Vec<String>, name: String| -> usize {
-        if let Some(p) = holds.iter().position(|h| h == &name) { p } else { holds.push(name); holds.len() - 1 }
-    };
-    for l in &lines[(start_li + 1)..end_li] {
-        let Line::Row { index, .. } = l else { continue };
-        let Some(s) = rows.get(*index).and_then(|r| r.first()) else { continue };
-        let Some(hold) = s.row.get(1).cloned() else { continue };
-        if let Some(param) = s.name.strip_suffix(": registered") {
-            registered_pair(s)?;
-            let hi = hold_index(&mut holds, hold);
-            if !param_names.iter().any(|n| n == param) {
-                param_names.push(param.to_string());
-            }
-            used.insert(*index);
-            by_hold_param.entry((hi, param.to_string()))
-                .and_modify(|c| {
-                    c.reg_idx = *index;
-                    c.reg_elem = None;
-                })
-                .or_insert(CustomHoldCell { reg_idx: *index, reg_elem: None, val_idx: None });
-        }
-    }
-    if holds.len() >= 2 {
-        for l in &lines[(start_li + 1)..end_li] {
-            let Line::Row { index, .. } = l else { continue };
-            if used.contains(index) {
-                continue;
-            }
-            let Some(s) = rows.get(*index).and_then(|r| r.first()) else { continue };
-            if s.scalar || s.index.is_some() || (s.count as usize) < holds.len() {
-                continue;
-            }
-            let canon = def_names.get(*index).map(String::as_str).unwrap_or(s.name.as_str());
-            let Some(param) = parse_array_hold_registered(canon).or_else(|| parse_array_hold_registered(&s.name)) else {
-                continue;
-            };
-            registered_pair(s)?;
-            if !param_names.iter().any(|n| n == param) {
-                param_names.push(param.to_string());
-            }
-            used.insert(*index);
-            for hi in 0..holds.len() {
-                by_hold_param.entry((hi, param.to_string()))
-                    .or_insert(CustomHoldCell { reg_idx: *index, reg_elem: Some(hi as u16), val_idx: None });
-            }
-        }
-    }
-    for l in &lines[(start_li + 1)..end_li] {
-        let Line::Row { index, .. } = l else { continue };
-        let Some(s) = rows.get(*index).and_then(|r| r.first()) else { continue };
-        let canon = def_names.get(*index).map(String::as_str).unwrap_or(s.name.as_str());
-        if canon.ends_with(": registered") { continue; }
-        let Some(hold) = s.row.get(1) else { continue };
-        let Some(hi) = holds.iter().position(|h| h == hold) else { continue };
-        let key = if by_hold_param.contains_key(&(hi, canon.to_string())) {
-            Some((hi, canon.to_string()))
-        } else {
-            s.row.get(2).cloned().filter(|lbl| by_hold_param.contains_key(&(hi, lbl.clone()))).map(|lbl| (hi, lbl))
-        };
-        if let Some(cell) = key.and_then(|k| by_hold_param.get_mut(&k)) {
-            cell.val_idx = Some(*index);
-            used.insert(*index);
-        }
-    }
-    if holds.len() < 2 || param_names.len() < 2 {
+    // Preserve up to 3 display slots matching camera-ordered `ch.slots`.
+    let holds: Vec<String> = ch.slots.iter().map(|s| {
+        rows.iter().filter_map(|r| r.first()).find_map(|st| {
+            st.row.get(1).filter(|h| h.ends_with(&s.index.to_string())).cloned()
+        }).unwrap_or_else(|| s.label.clone())
+    }).collect();
+    if holds.len() < 2 {
         return None;
     }
-    let mut subs_by_param: Vec<Vec<HoldSubRow>> = (0..param_names.len()).map(|_| Vec::new()).collect();
-    for l in &lines[(start_li + 1)..end_li] {
-        let Line::Row { index, .. } = l else { continue };
-        if used.contains(index) {
-            continue;
-        }
-        let Some(s) = rows.get(*index).and_then(|r| r.first()) else { continue };
-        let canon = def_names.get(*index).map(String::as_str).unwrap_or(s.name.as_str());
-        let Some((parent_param, sub_label, trigger)) = classify_hold_companion(canon).or_else(|| classify_hold_companion(&s.name)) else {
-            continue;
-        };
-        let Some(pi) = param_names.iter().position(|p| p == parent_param) else {
-            continue;
-        };
-        let is_array = !s.scalar && s.index.is_none() && (s.count as usize) >= holds.len();
-        if is_array {
-            let slots = (0..holds.len())
-                .map(|hi| Some(HoldSubSlot::ArrayElem { row_idx: *index, elem: hi as u16 }))
-                .collect();
-            subs_by_param[pi].push(HoldSubRow {
-                label: sub_label.to_string(),
-                trigger,
-                slots,
-            });
-            used.insert(*index);
-        } else {
-            let hi = s.row.get(1)
-                .and_then(|h| holds.iter().position(|x| x == h))
-                .or_else(|| s.index.map(|idx| idx as usize).filter(|&idx| idx < holds.len()));
-            if let Some(hi) = hi {
-                let entry = if let Some(existing) = subs_by_param[pi].iter_mut().find(|sr| sr.label == sub_label && sr.trigger == trigger) {
-                    existing
-                } else {
-                    subs_by_param[pi].push(HoldSubRow {
-                        label: sub_label.to_string(),
-                        trigger,
-                        slots: vec![None; holds.len()],
-                    });
-                    subs_by_param[pi].last_mut().expect("just pushed")
-                };
-                if entry.slots[hi].is_none() {
-                    entry.slots[hi] = Some(HoldSubSlot::IndexedRow { row_idx: *index });
-                }
-                used.insert(*index);
-            } else if s.index.is_some() {
-                used.insert(*index);
+    let slot_pos = |slot_num: usize| -> Option<usize> { ch.slots.iter().position(|s| s.index == slot_num) };
+    let mut used: std::collections::HashSet<usize> = Default::default();
+    let mut keyed_rows: Vec<(Vec<i64>, bool, usize, CustomHoldRow)> = Vec::new();
+    for (orig_idx, r) in ch.rows.iter().enumerate() {
+        let mut cells: Vec<Option<CustomHoldCell>> = (0..holds.len()).map(|_| None).collect();
+        for c in &r.cells {
+            let Some(hi) = slot_pos(c.slot) else { continue };
+            let Some(&reg_idx) = row_by_key.get(c.reg_key.as_str()) else { continue };
+            let val_idx = c.val_key.as_deref().and_then(|k| row_by_key.get(k).copied());
+            used.insert(reg_idx);
+            if let Some(vi) = val_idx {
+                used.insert(vi);
             }
+            cells[hi] = Some(CustomHoldCell {
+                reg_idx,
+                reg_elem: c.reg_elem,
+                val_idx,
+                on_value: c.on_value,
+                off_value: c.off_value,
+            });
         }
+        if cells.iter().all(Option::is_none) {
+            continue;
+        }
+        let mut subs: Vec<HoldSubRow> = Vec::new();
+        for sub in &r.subs {
+            let mut slots: Vec<Option<HoldSubSlot>> = vec![None; holds.len()];
+            for sl in &sub.slots {
+                let Some(hi) = slot_pos(sl.slot) else { continue };
+                let Some(&ri) = row_by_key.get(sl.key.as_str()) else { continue };
+                used.insert(ri);
+                slots[hi] = Some(match sl.elem {
+                    Some(elem) => HoldSubSlot::ArrayElem { row_idx: ri, elem },
+                    None => HoldSubSlot::IndexedRow { row_idx: ri },
+                });
+            }
+            if slots.iter().all(Option::is_none) {
+                continue;
+            }
+            let trigger = match sub.trigger_kind.as_str() {
+                "parent_values" => HoldSubTrigger::ParentValues(sub.trigger_values.clone()),
+                "expert_always" => HoldSubTrigger::ExpertAlways,
+                _ => HoldSubTrigger::Always,
+            };
+            subs.push(HoldSubRow { label: sub.label.clone(), trigger, slots });
+        }
+        let hold1_val = cells.first()
+            .and_then(|c| c.as_ref())
+            .and_then(|c| c.val_idx)
+            .and_then(|vi| rows.get(vi).and_then(|rg| rg.first()));
+        let display_name = hold1_val
+            .and_then(|s| s.row.get(2).cloned())
+            .filter(|lbl| !lbl.trim().is_empty())
+            .unwrap_or_else(|| r.label.clone());
+        let (has_at, sort_at) = match hold1_val.filter(|s| s.row_at.len() >= 3) {
+            Some(s) => (true, s.row_at.clone()),
+            None => (false, Vec::new()),
+        };
+        keyed_rows.push((sort_at, has_at, orig_idx, CustomHoldRow { canon: r.canon.clone(), name: display_name, cells, subs }));
+    }
+    if keyed_rows.len() < 2 {
+        return None;
     }
     let extra_rows = lines[(start_li + 1)..end_li]
         .iter()
@@ -548,22 +456,6 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
             _ => None,
         })
         .collect();
-    let mut keyed_rows: Vec<(Vec<i64>, bool, usize, CustomHoldRow)> = param_names.into_iter().zip(subs_by_param).enumerate().map(|(orig_idx, (canon, subs))| {
-        let cells: Vec<Option<CustomHoldCell>> = (0..holds.len()).map(|hi| by_hold_param.remove(&(hi, canon.clone()))).collect();
-        let hold1_val = cells.first()
-            .and_then(|c| c.as_ref())
-            .and_then(|c| c.val_idx)
-            .and_then(|vi| rows.get(vi).and_then(|r| r.first()));
-        let display_name = hold1_val
-            .and_then(|s| s.row.get(2).cloned())
-            .filter(|lbl| !lbl.trim().is_empty())
-            .unwrap_or_else(|| canon.clone());
-        let (has_at, sort_at) = match hold1_val.filter(|s| s.row_at.len() >= 3) {
-            Some(s) => (true, s.row_at.clone()),
-            None => (false, Vec::new()),
-        };
-        (sort_at, has_at, orig_idx, CustomHoldRow { canon, name: display_name, cells, subs })
-    }).collect();
     keyed_rows.sort_by(|a, b| {
         let ka = if a.1 { (0u8, a.0.as_slice(), a.2) } else { (1u8, &[][..], a.2) };
         let kb = if b.1 { (0u8, b.0.as_slice(), b.2) } else { (1u8, &[][..], b.2) };
@@ -593,7 +485,7 @@ pub(crate) enum CustomBlock {
     IntervalBulb(usize, crate::pages::camera_panels::IntervalBulbBlock),
     RegFlash(usize, crate::pages::camera_panels::RegFlashBlock),
     ZebraCustom(usize, crate::pages::camera_panels::ZebraCustomBlock),
-    FilePreview(usize, crate::pages::camera_panels::FilePreviewBlock),
+    FilePreview(usize, Box<crate::pages::camera_panels::FilePreviewBlock>),
     Brightness(usize, crate::pages::camera_panels::BrightnessBlock),
 }
 
@@ -665,64 +557,66 @@ pub(crate) fn detect_custom_entry(
     def_names: &[String],
     rec_media_iq: Option<&Setting>,
     li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
 ) -> Option<CustomEntry> {
     if let Some(Line::Row { index, depth: 0 }) = lines.get(li) {
-        let (end_li, iq) = crate::pages::image_quality::single_slot_image_quality_block(lines, active_rows, def_names, li)?;
+        let (end_li, iq) = crate::pages::image_quality::single_slot_image_quality_block(lines, active_rows, li, ui_spec)?;
         let at = active_rows[*index][0].row_at.clone();
+        let iq_lbl = ui_spec.and_then(|u| u.image_quality.as_ref()).and_then(|q| q.heading.as_deref()).unwrap_or("Image Quality").to_string();
         return Some(CustomEntry {
             block: CustomBlock::ImageQuality(end_li, Box::new(iq)),
-            label: "Image Quality Settings".into(),
+            label: iq_lbl.clone(),
             depth: 0,
-            path: vec!["Image Quality Settings".into()],
+            path: vec![iq_lbl],
             at,
         });
     }
     let Line::Heading { label, depth, path, at } = lines.get(li)? else { return None };
     let mut heading_label = label.clone();
-    let block = if let Some((end_li, matrix)) = custom_hold_matrix(lines, active_rows, def_names, li) {
+    let block = if let Some((end_li, matrix)) = custom_hold_matrix(lines, active_rows, def_names, li, ui_spec) {
         CustomBlock::Hold(end_li, matrix)
-    } else if let Some((end_li, grid)) = crate::pages::customize::fn_menu_grid(lines, active_rows, li) {
+    } else if let Some((end_li, grid)) = crate::pages::customize::fn_menu_grid(lines, active_rows, li, ui_spec) {
         if let Some(disp) = &grid.display_label {
             heading_label = disp.clone();
         }
         CustomBlock::FnGrid(end_li, grid)
-    } else if let Some((end_li, grid)) = crate::pages::customize::my_dial_grid(lines, active_rows, li) {
+    } else if let Some((end_li, grid)) = crate::pages::customize::my_dial_grid(lines, active_rows, li, ui_spec) {
         CustomBlock::MyDials(end_li, grid)
-    } else if let Some((end_li, panel)) = crate::pages::customize::dial_wheel_panel(lines, active_rows, li) {
+    } else if let Some((end_li, panel)) = crate::pages::customize::dial_wheel_panel(lines, active_rows, li, ui_spec) {
         CustomBlock::DialWheel(end_li, panel)
-    } else if let Some((end_li, primary_idx)) = preset_focus_zoom_block(lines, active_rows, li) {
+    } else if let Some((end_li, primary_idx)) = preset_focus_zoom_block(lines, active_rows, li, ui_spec) {
         CustomBlock::PresetFocusZoom(end_li, primary_idx)
-    } else if let Some((end_li, fal)) = focus_area_limit_block(lines, active_rows, li) {
+    } else if let Some((end_li, fal)) = focus_area_limit_block(lines, active_rows, li, ui_spec) {
         CustomBlock::FocusAreaLimit(end_li, fal)
-    } else if let Some((end_li, iq)) = crate::pages::image_quality::image_quality_block(lines, active_rows, def_names, rec_media_iq.cloned(), li) {
+    } else if let Some((end_li, iq)) = crate::pages::image_quality::image_quality_block(lines, active_rows, rec_media_iq.cloned(), li, ui_spec) {
         CustomBlock::ImageQuality(end_li, Box::new(iq))
-    } else if let Some((end_li, rm)) = crate::pages::image_quality::rec_media_block(lines, active_rows, li) {
+    } else if let Some((end_li, rm)) = crate::pages::image_quality::rec_media_block(lines, active_rows, li, ui_spec) {
         CustomBlock::RecMedia(end_li, rm)
-    } else if let Some((end_li, cb)) = crate::pages::image_quality::codec_settings_block(lines, active_rows, def_names, li) {
+    } else if let Some((end_li, cb)) = crate::pages::image_quality::codec_settings_block(lines, active_rows, li, ui_spec) {
         CustomBlock::CodecSettings(end_li, cb)
-    } else if let Some((end_li, panel)) = crate::pages::customize::custom_key_panel(lines, active_rows, li) {
+    } else if let Some((end_li, panel)) = crate::pages::customize::custom_key_panel(lines, active_rows, li, ui_spec) {
         CustomBlock::Keys(end_li, panel)
-    } else if let Some((end_li, cf)) = crate::pages::checklists::copy_form_block(lines, active_rows, li) {
+    } else if let Some((end_li, cf)) = crate::pages::checklists::copy_form_block(lines, active_rows, li, ui_spec) {
         CustomBlock::CopyForm(end_li, cf)
-    } else if let Some((end_li, stars)) = crate::pages::checklists::star_rating_block(lines, active_rows, li) {
+    } else if let Some((end_li, stars)) = crate::pages::checklists::star_rating_block(lines, active_rows, li, ui_spec) {
         CustomBlock::Stars(end_li, stars)
-    } else if let Some((end_li, chk)) = crate::pages::checklists::checklist_block(lines, active_rows, li) {
+    } else if let Some((end_li, chk)) = crate::pages::checklists::checklist_block(lines, active_rows, li, ui_spec) {
         CustomBlock::Checklist(end_li, chk)
-    } else if let Some((end_li, disp)) = crate::pages::checklists::disp_block(lines, active_rows, li) {
+    } else if let Some((end_li, disp)) = crate::pages::checklists::disp_block(lines, active_rows, li, ui_spec) {
         CustomBlock::Disp(end_li, disp)
-    } else if let Some((end_li, pfc)) = crate::pages::checklists::playback_filter_block(lines, active_rows, li) {
+    } else if let Some((end_li, pfc)) = crate::pages::checklists::playback_filter_block(lines, active_rows, li, ui_spec) {
         CustomBlock::PlaybackFilter(end_li, pfc)
-    } else if let Some((end_li, tcub)) = crate::pages::camera_panels::time_code_user_bit_block(lines, active_rows, li) {
+    } else if let Some((end_li, tcub)) = crate::pages::camera_panels::time_code_user_bit_block(lines, active_rows, li, ui_spec) {
         CustomBlock::TimeCodeUserBit(end_li, tcub)
-    } else if let Some((end_li, iv)) = crate::pages::camera_panels::interval_bulb_block(lines, active_rows, li) {
+    } else if let Some((end_li, iv)) = crate::pages::camera_panels::interval_bulb_block(lines, active_rows, li, ui_spec) {
         CustomBlock::IntervalBulb(end_li, iv)
-    } else if let Some((end_li, rf)) = crate::pages::camera_panels::reg_flash_block(lines, active_rows, li) {
+    } else if let Some((end_li, rf)) = crate::pages::camera_panels::reg_flash_block(lines, active_rows, li, ui_spec) {
         CustomBlock::RegFlash(end_li, rf)
-    } else if let Some((end_li, zb)) = crate::pages::camera_panels::zebra_custom_block(lines, active_rows, li) {
+    } else if let Some((end_li, zb)) = crate::pages::camera_panels::zebra_custom_block(lines, active_rows, li, ui_spec) {
         CustomBlock::ZebraCustom(end_li, zb)
-    } else if let Some((end_li, fp)) = crate::pages::camera_panels::file_preview_block(lines, active_rows, li) {
-        CustomBlock::FilePreview(end_li, fp)
-    } else if let Some((end_li, br)) = crate::pages::camera_panels::brightness_block(lines, active_rows, li) {
+    } else if let Some((end_li, fp)) = crate::pages::camera_panels::file_preview_block(lines, active_rows, li, ui_spec) {
+        CustomBlock::FilePreview(end_li, Box::new(fp))
+    } else if let Some((end_li, br)) = crate::pages::camera_panels::brightness_block(lines, active_rows, li, ui_spec) {
         CustomBlock::Brightness(end_li, br)
     } else {
         return None;
@@ -1041,28 +935,19 @@ impl App {
 
     pub(crate) fn cached_rec_media_iq(&self) -> Option<Setting> {
         let sig = (self.schema_gen, self.schema.settings.len(), self.target, self.expert_hidden_settings());
+        let rec_media_key = self.schema.camera.ui.as_ref()
+            .and_then(|u| u.image_quality.as_ref())
+            .and_then(|iq| iq.rec_media_still_key.as_deref())?;
         let is_rec_media_sort = |o: &Setting| {
             o.placed()
-                && o.tab == "Shooting"
                 && (self.expert_hidden_settings() || !Self::expert_only(o))
                 && (self.target == 0 || o.in_sets)
-                && o.values.iter().any(|(_, l)| l == "Sort Recording")
-        };
-        let is_rec_media_still_fallback = |o: &Setting| {
-            o.placed()
-                && o.tab == "Shooting"
-                && (self.expert_hidden_settings() || !Self::expert_only(o))
-                && (self.target == 0 || o.in_sets)
-                && o.row.first().map(String::as_str) == Some("Rec. Media Settings")
-                && !o.name.contains("Movie")
-                && !o.name.ends_with("#1")
-                && o.values.iter().any(|(_, l)| l == "Slot 1")
-                && o.values.iter().any(|(_, l)| l == "Slot 2")
+                && o.key == rec_media_key
         };
         if let Some((c_sig, opt_idx)) = *self.caches.rec_media_iq_cache.borrow() {
             if c_sig == sig {
                 let idx = opt_idx?;
-                if let Some(s) = self.schema.settings.get(idx).filter(|s| is_rec_media_sort(s) || is_rec_media_still_fallback(s)) {
+                if let Some(s) = self.schema.settings.get(idx).filter(|s| is_rec_media_sort(s)) {
                     return Some(match self.menu_shown() {
                         Some(m) => self.listed_record(s, self.target, &m),
                         None => s.clone(),
@@ -1070,8 +955,7 @@ impl App {
                 }
             }
         }
-        let found = self.schema.settings.iter().position(is_rec_media_sort)
-            .or_else(|| self.schema.settings.iter().position(is_rec_media_still_fallback));
+        let found = self.schema.settings.iter().position(is_rec_media_sort);
         *self.caches.rec_media_iq_cache.borrow_mut() = Some((sig, found));
         found.map(|i| {
             let s = &self.schema.settings[i];
@@ -1572,75 +1456,30 @@ impl App {
         }
     }
 
-    /// Humanize internal remembered-orientation, non-Sort, `(box)`, grid-index, and verbose titles for display.
+    /// Strip generic trailing copy markers when no definition `display_name` overrides the raw title.
+    #[cfg(test)]
     pub(crate) fn humanize_flat_name(name: &str) -> String {
-        match name {
-            "Exposure mode stored in the memory (P/A/S/M), the value the camera recalls" => {
-                return "Memory Recall Exposure Mode (P/A/S/M)".to_string();
-            }
-            "Exposure mode last registered to a memory slot (P/A/S/M)" => {
-                return "Last Registered Exposure Mode (P/A/S/M)".to_string();
-            }
-            "Finder Frame Rate (memory sets)" => {
-                return "Finder Frame Rate (Memory Recall)".to_string();
-            }
-            _ => {}
-        }
-        let mut s = if let Some(rest) = name.strip_prefix("IS Valid Copy Target Image Rating ") {
-            format!("Copy: Target Img (Rating) {rest}")
-        } else if let Some(rest) = name.strip_prefix("Focus Area remembered (") {
-            let mut chs = rest.chars();
-            match chs.next() {
-                Some(first) => format!("Focus Area ({}{}", first.to_uppercase(), chs.as_str()),
-                None => name.to_string(),
-            }
-        } else if let Some(rest) = name.strip_prefix("Custom area remembered (") {
-            let mut chs = rest.chars();
-            match chs.next() {
-                Some(first) => format!("Registered AF Area ({}{}", first.to_uppercase(), chs.as_str()),
-                None => name.to_string(),
-            }
-        } else if let Some(prefix) = name.strip_suffix(" (one slot)") {
-            format!("{prefix} (Single / Simult.)")
-        } else if let Some(prefix) = name.strip_suffix(" (one slot, copy)") {
-            format!("{prefix} (Single / Simult.)")
-        } else {
-            name.to_string()
-        };
-        if s.starts_with("Playback Filter Condition: ") {
-            if let Some(prefix) = s.strip_suffix(" (box)") {
-                return prefix.to_string();
-            }
-        }
-        if s.contains(" (vertical, orientation 1)") {
-            s = s.replace(" (vertical, orientation 1)", " (vertical, grip up)");
-        }
-        if s.contains(" (vertical, orientation 2)") {
-            s = s.replace(" (vertical, orientation 2)", " (vertical, grip down)");
-        }
-        s = s.replace("; grid index)", ")")
-            .replace(", grid index)", ")")
-            .replace(" (grid index)", "");
-        if let Some(prefix) = s.strip_suffix(", copy)") {
-            s = format!("{prefix})");
-        }
-        if let Some(prefix) = s.strip_suffix(" (copy)") {
-            s = prefix.to_string();
-        }
-        s
+        Setting::strip_copy_suffix(name)
     }
 
     /// Context-complete, humanized setting name for flattened lists (without record ID).
     pub(crate) fn flat_setting_name(group: &str, s: &Setting) -> String {
-        let mut base = Self::humanize_flat_name(&s.name);
+        let mut base = s.display_title();
         if s.row.len() >= 2 && s.under_option.is_none() {
-            if s.row[0] == "Interval Shoot Func." {
-                if let Some(rest) = base.strip_prefix("Interval Rec ") {
-                    base = rest.to_string();
-                }
-            } else if s.row[0] == "BULB Timer Settings" && !base.eq_ignore_ascii_case("BULB Timer") {
-                if let Some(rest) = base.strip_prefix("BULB ").or_else(|| base.strip_prefix("Bulb ")) {
-                    base = rest.to_string();
+            if s.row.len() == 2 {
+                let leaf = crate::menu_rows::drawn(&s.row[1]);
+                if !leaf.is_empty()
+                    && !base.contains(':')
+                    && !base.contains('(')
+                    && base.len() > leaf.len()
+                    && base.ends_with(leaf)
+                    && base[..base.len() - leaf.len()].ends_with(' ')
+                {
+                    let b_w0 = base.split_whitespace().next().unwrap_or("");
+                    let r_w0 = s.row[0].split_whitespace().next().unwrap_or("");
+                    if !b_w0.is_empty() && b_w0.eq_ignore_ascii_case(r_w0) {
+                        base = leaf.to_string();
+                    }
                 }
             }
             let base_low = base.to_ascii_lowercase();
@@ -1706,7 +1545,7 @@ impl App {
         if let Some((li, _)) = lines.iter().enumerate().find(|(_, l)| {
             matches!(l, Line::Heading { path, at, .. } if menu_rows::fold_id(path, at) == fold_id)
         }) {
-            if let Some((_, grid)) = crate::pages::customize::fn_menu_grid(lines, rows, li) {
+            if let Some((_, grid)) = crate::pages::customize::fn_menu_grid(lines, rows, li, self.schema.camera.ui.as_ref()) {
                 ids.extend(grid.extra_fold_ids);
             }
         }
@@ -1715,7 +1554,7 @@ impl App {
 
     /// Setting name, optionally badged with its record ID (e.g. "0x01d8" or "0x05db[0]") when show_record_ids is on.
     pub(crate) fn setting_title(&self, s: &Setting) -> String {
-        let base = Self::humanize_flat_name(&s.name);
+        let base = s.display_title();
         if self.shows_record_ids() {
             format!("{base}  {}", s.record_id_hex())
         } else {
@@ -1723,20 +1562,22 @@ impl App {
         }
     }
 
-    /// When `White Balance` stands on `C.Temp./Filter`, format the active Kelvin temperature and filter offsets for inline menus.
+    /// When a WB owner setting stands on its declared `C.Temp./Filter` option (`camera.ui.wb_ctemp`),
+    /// format the active Kelvin temperature and filter offsets for inline menus.
     pub(crate) fn wb_ctemp_inline_summary(&self, target: usize, s: &Setting) -> Option<String> {
-        if s.row.as_slice() != ["White Balance"] || s.under_option.is_some() {
+        let wb = self.schema.camera.ui.as_ref()?.wb_ctemp.as_ref()?;
+        if !wb.owner_keys.iter().any(|k| k == &s.key) || s.under_option.is_some() {
             return None;
         }
         let doc = self.doc.as_ref()?;
         let cur = doc.value(target, s.slot())?;
-        let lbl = s.label_for(cur)?;
-        if lbl != "C.Temp./Filter" && lbl != "Color Temp Color Filter" {
+        if !wb.option_values.contains(&cur) {
             return None;
         }
+        let lbl = s.label_for(cur)?;
         let subs = self.beside_in(target, s.shown_in.as_deref(), s);
         let mut parts = Vec::new();
-        if let Some((k_sub, _)) = subs.iter().find(|(x, opt)| opt == "C.Temp./Filter" && crate::pages::detail::is_wb_kelvin_sub(x)) {
+        if let Some((k_sub, _)) = subs.iter().find(|(x, opt)| opt == lbl && wb.kelvin_keys.iter().any(|k| k == &x.key)) {
             let kv = doc.value(target, k_sub.slot());
             let kl = Self::describe(k_sub, kv);
             if !kl.is_empty() && kl != "-" && kl != "—" {
@@ -1744,18 +1585,20 @@ impl App {
             }
         }
         let mut offs = Vec::new();
-        if let Some((ab_sub, _)) = subs.iter().find(|(x, opt)| opt == "C.Temp./Filter" && crate::pages::detail::wb_fine_tune_axis(&x.name) == Some("A-B")) {
+        if let Some((ab_sub, _)) = subs.iter().find(|(x, opt)| opt == lbl && crate::pages::detail::grid_2d_axis(x) == Some("x")) {
             let av = doc.value(target, ab_sub.slot()).unwrap_or(0);
             if av != 0 {
-                let hi = ab_sub.range.map_or(7000, |(_, h)| if h == 14000 { 7000 } else { h });
-                offs.push(crate::pages::detail::format_wb_offset(av, 'B', 'A', hi));
+                if let Some(txt) = Self::photographer_number(ab_sub, av) {
+                    offs.push(txt);
+                }
             }
         }
-        if let Some((gm_sub, _)) = subs.iter().find(|(x, opt)| opt == "C.Temp./Filter" && crate::pages::detail::wb_fine_tune_axis(&x.name) == Some("G-M")) {
+        if let Some((gm_sub, _)) = subs.iter().find(|(x, opt)| opt == lbl && crate::pages::detail::grid_2d_axis(x) == Some("y")) {
             let gv = doc.value(target, gm_sub.slot()).unwrap_or(0);
             if gv != 0 {
-                let hi = gm_sub.range.map_or(7000, |(_, h)| if h == 14000 { 7000 } else { h });
-                offs.push(crate::pages::detail::format_wb_offset(gv, 'M', 'G', hi));
+                if let Some(txt) = Self::photographer_number(gm_sub, gv) {
+                    offs.push(txt);
+                }
             }
         }
         if !offs.is_empty() {
@@ -1778,31 +1621,40 @@ impl App {
         id
     }
 
-    /// True when `s` is a secondary stored-data record belonging to `AF Area Registration`
-    /// (orientation tables, registered spot/zone/custom/tracking box coordinates, status flags)
-    /// that should stay out of the middle `Items` pane in clean mode across all 16 cameras and
-    /// appear in the right `Detail` inspector instead.
-    pub(crate) fn is_af_registration_stored_data_row(s: &Setting) -> bool {
-        let low = s.name.to_ascii_lowercase();
-        if s.row.first().map(String::as_str) == Some("AF Area Registration") {
-            return low != "af area registration";
-        }
-        if s.row.first().map(String::as_str) == Some("Focus Area") {
-            return low.contains("(af area reg.")
-                || low.starts_with("registered af area")
-                || low.starts_with("af area registration");
-        }
-        false
+    /// True when `s` is a master AF area registration row declared in `camera.ui.af_registration`.
+    pub(crate) fn is_af_registration_master_row(&self, s: &Setting) -> bool {
+        self.schema.camera.ui.as_ref()
+            .and_then(|u| u.af_registration.as_ref())
+            .is_some_and(|af| af.master_keys.iter().any(|k| k == &s.key))
     }
 
-    /// True when any stored companion record for `AF Area Registration` is edited in `target`.
+    /// True when `s` is a secondary stored-data record belonging to AF area registration
+    /// (`camera.ui.af_registration.stored_data_keys`) hidden from the middle `Items` pane in clean mode.
+    pub(crate) fn is_af_registration_stored_data_row(&self, s: &Setting) -> bool {
+        self.schema.camera.ui.as_ref()
+            .and_then(|u| u.af_registration.as_ref())
+            .is_some_and(|af| af.stored_data_keys.iter().any(|k| k == &s.key))
+    }
+
+    /// True when `s.row[0]` owns an orientation group in `camera.ui.orientation_groups`.
+    pub(crate) fn has_orientation_owner_row(&self, s: &Setting) -> bool {
+        let Some(row0) = s.row.first().map(String::as_str) else { return false };
+        self.schema.camera.ui.as_ref().is_some_and(|u| {
+            u.orientation_groups.iter().any(|og| og.owner_row.as_deref() == Some(row0))
+        })
+    }
+
+    /// True when any stored companion record for AF area registration is edited in `target`.
     pub(crate) fn af_registration_companion_changed(&self, target: usize) -> bool {
         let Some(doc) = &self.doc else { return false };
-        self.schema.settings.iter().any(|x| {
-            kept_in(x, target)
-                && (Self::is_af_registration_stored_data_row(x)
-                    || (x.row.is_empty() && x.name.starts_with("AF Area Registration")))
-                && Self::setting_changed_in(doc, target, x)
+        let Some(af) = self.schema.camera.ui.as_ref().and_then(|u| u.af_registration.as_ref()) else {
+            return false;
+        };
+        af.stored_data_keys.iter().any(|k| {
+            self.index_of_key(k).is_some_and(|i| {
+                let x = &self.schema.settings[i];
+                kept_in(x, target) && Self::setting_changed_in(doc, target, x)
+            })
         })
     }
 
@@ -1813,10 +1665,7 @@ impl App {
         let mut out = Vec::new();
         let clean = !self.prefs.flat_list;
         let show_hidden = self.expert_hidden_settings();
-        let is_contrast_dup = |s: &Setting| -> bool {
-            let low = s.name.to_ascii_lowercase();
-            low.contains("contrast-detect") || low.contains("contrast detect")
-        };
+        let screen_hidden = self.schema.camera.ui.as_ref().map(|u| u.screen_hidden_keys.as_slice()).unwrap_or(&[]);
 
         for (li, l) in lines.iter().enumerate() {
             if hidden[li] {
@@ -1831,7 +1680,7 @@ impl App {
                 continue;
             }
             let orient_rows = if clean {
-                self.collect_orientation_rows("Focus Area", self.target, false)
+                s.row.first().map_or_else(Vec::new, |r0| self.collect_orientation_rows(r0, self.target, false))
             } else {
                 Vec::new()
             };
@@ -1844,7 +1693,7 @@ impl App {
                 }
                 let x = &rows[i][0];
                 !orient_keys.contains(x.key.as_str())
-                    && (show_hidden || (!x.expert && !is_contrast_dup(x) && !Self::is_af_registration_stored_data_row(x)))
+                    && (show_hidden || (!x.expert && !screen_hidden.contains(&x.key) && !self.is_af_registration_stored_data_row(x)))
             };
             for pane in menu_rows::screen_panes(s, rows) {
                 let kept: Vec<usize> = pane.rows.into_iter().filter(|&i| keep_screen_row(i)).collect();
@@ -1860,32 +1709,23 @@ impl App {
                 let open = self.folded.contains(&Self::fold_key(tab, group, &id));
                 out.push(Item::Also(also.len(), depth + 1, id));
                 if open {
-                    if clean && self.target > 0 {
-                        let bucket_of = |x: &Setting| -> usize {
-                            let low = x.name.to_ascii_lowercase();
-                            if low.contains("af area reg") {
-                                3
-                            } else if low.contains("custom 1") || low.contains("custom 2") || low.contains("custom 3") || low.contains("frame size") {
-                                0
-                            } else if low.contains("vertical") {
-                                2
-                            } else {
-                                1
-                            }
-                        };
-                        let titles = [
-                            "Custom 1–3 AF box sizes",
-                            "AF frame positions — Horizontal",
-                            "AF frame positions — Vertical",
-                            "Registered AF area positions",
-                        ];
-                        for (bi, title) in titles.iter().enumerate() {
-                            let group_rows: Vec<usize> = also.iter().copied().filter(|&i| bucket_of(&rows[i][0]) == bi).collect();
+                    let also_groups = self.schema.camera.ui.as_ref().map(|u| u.also_kept_groups.as_slice()).unwrap_or(&[]);
+                    if clean && self.target > 0 && !also_groups.is_empty() {
+                        let mut grouped: std::collections::HashSet<usize> = Default::default();
+                        for grp in also_groups {
+                            let group_rows: Vec<usize> = also
+                                .iter()
+                                .copied()
+                                .filter(|&i| grp.keys.iter().any(|k| k == &rows[i][0].key))
+                                .collect();
                             if !group_rows.is_empty() {
-                                out.push(Item::Pane((*title).to_string(), depth + 1));
+                                grouped.extend(group_rows.iter().copied());
+                                out.push(Item::Pane(grp.title.clone(), depth + 1));
                                 out.extend(group_rows.into_iter().map(|i| Item::Member(i, depth + 2)));
                             }
                         }
+                        let rest: Vec<usize> = also.iter().copied().filter(|i| !grouped.contains(i)).collect();
+                        out.extend(rest.into_iter().map(|i| Item::Member(i, depth + 1)));
                     } else {
                         out.extend(also.into_iter().map(|i| Item::Member(i, depth + 1)));
                     }
@@ -2080,7 +1920,7 @@ impl App {
                         let def_names: Vec<String> = rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
                         let mut li = 0usize;
                         while li < lines.len() {
-                            if let Some(entry) = detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                            if let Some(entry) = detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li, self.schema.camera.ui.as_ref()) {
                                 let w = ROW_INDENT * entry.depth as f32 + text_w(&entry.label, &btn_font) + 210.0;
                                 max_w = max_w.max(w);
                                 li = entry.block.end_li().max(li + 1);
@@ -2101,7 +1941,7 @@ impl App {
                                 Line::Row { index, depth } | Line::Screen { index, depth } => {
                                     let s0 = &rows[*index][0];
                                     if !show_hidden
-                                        && (Self::is_af_registration_stored_data_row(s0)
+                                        && (self.is_af_registration_stored_data_row(s0)
                                             || self.is_internal_mode_row(s0, self.target))
                                     {
                                         li += 1;
@@ -2631,17 +2471,16 @@ fn rail_surface_colors(
     (fill, fg, stroke)
 }
 
-/// Sony Soft · Set B exact 8-bit HDMI active/inactive surface palette for a left-menu icon tile.
-/// Returns `(tile_fill, icon_fg, border_stroke)`. Falls back to `rail_surface_colors` if a non-Sony custom color is needed.
+/// Surface palette for a left-menu icon tile. Camera tabs use `base_col` from `camera.tab_colors`
+/// (via `rail_surface_colors`); neutral editor-only surfaces (`Home`, `Star`, utility views) keep neutral tones.
 fn sony_rail_surface_colors(
     v: &egui::Visuals,
     icon: RailIcon,
-    _base_col: egui::Color32,
+    base_col: egui::Color32,
     selected: bool,
     hovered: bool,
 ) -> (egui::Color32, egui::Color32, egui::Stroke) {
     let rgb = egui::Color32::from_rgb;
-    // (active_bg, active_fg, dark_in_bg, dark_in_fg, dark_hov_bg, dark_hov_fg, light_in_bg, light_in_fg, light_hov_bg)
     let (act_bg, act_fg, d_bg, d_fg, d_hov, d_hfg, l_bg, l_fg, l_hov) = match icon {
         RailIcon::Home => (
             rgb(0xf0, 0xee, 0xef), rgb(0x00, 0x00, 0x00),
@@ -2657,48 +2496,6 @@ fn sony_rail_surface_colors(
             rgb(0xe4, 0xe4, 0xe6), rgb(0x4a, 0x4a, 0x4e),
             rgb(0xd6, 0xd6, 0xda),
         ),
-        RailIcon::CameraStill | RailIcon::CameraMovie => (
-            rgb(0xca, 0x0c, 0x35), egui::Color32::WHITE,
-            rgb(0x44, 0x0b, 0x12), rgb(0xc4, 0xad, 0xb2),
-            rgb(0x63, 0x11, 0x1c), rgb(0xf5, 0xe6, 0xe9),
-            rgb(0xf8, 0xdc, 0xe2), rgb(0x9e, 0x09, 0x29),
-            rgb(0xf2, 0xc6, 0xd0),
-        ),
-        RailIcon::Exposure => (
-            rgb(0xd1, 0x2c, 0x97), egui::Color32::WHITE,
-            rgb(0x44, 0x08, 0x35), rgb(0xc4, 0xac, 0xbf),
-            rgb(0x64, 0x10, 0x4e), rgb(0xf5, 0xe6, 0xf1),
-            rgb(0xf8, 0xdd, 0xef), rgb(0xa3, 0x1e, 0x74),
-            rgb(0xf0, 0xc4, 0xe2),
-        ),
-        RailIcon::Focus => (
-            rgb(0x90, 0x1b, 0xd8), egui::Color32::WHITE,
-            rgb(0x35, 0x09, 0x48), rgb(0xbd, 0xae, 0xd0),
-            rgb(0x4f, 0x10, 0x6a), rgb(0xef, 0xe8, 0xf6),
-            rgb(0xee, 0xdc, 0xfb), rgb(0x70, 0x14, 0xaa),
-            rgb(0xe2, 0xc3, 0xf7),
-        ),
-        RailIcon::Playback => (
-            rgb(0x08, 0x71, 0xea), egui::Color32::WHITE,
-            rgb(0x02, 0x25, 0x48), rgb(0xa2, 0xb9, 0xcc),
-            rgb(0x06, 0x3b, 0x6e), rgb(0xe6, 0xf0, 0xf8),
-            rgb(0xdb, 0xea, 0xfe), rgb(0x06, 0x56, 0xb5),
-            rgb(0xc3, 0xdc, 0xfb),
-        ),
-        RailIcon::Network => (
-            rgb(0x1a, 0xa8, 0x37), egui::Color32::WHITE,
-            rgb(0x14, 0x3d, 0x12), rgb(0xa2, 0xc1, 0xa6),
-            rgb(0x1f, 0x59, 0x1c), rgb(0xe6, 0xf5, 0xe8),
-            rgb(0xdc, 0xfc, 0xe7), rgb(0x12, 0x7d, 0x28),
-            rgb(0xc2, 0xf4, 0xd3),
-        ),
-        RailIcon::Setup => (
-            rgb(0x94, 0x7a, 0x02), egui::Color32::WHITE,
-            rgb(0x35, 0x24, 0x00), rgb(0xbf, 0xb1, 0x96),
-            rgb(0x52, 0x38, 0x04), rgb(0xf5, 0xee, 0xe0),
-            rgb(0xfe, 0xf3, 0xc7), rgb(0x78, 0x62, 0x02),
-            rgb(0xfa, 0xe6, 0xa0),
-        ),
         RailIcon::Sliders | RailIcon::Memories | RailIcon::Edits | RailIcon::Ftp | RailIcon::Records => (
             rgb(0x55, 0x5c, 0x68), egui::Color32::WHITE,
             rgb(0x26, 0x29, 0x30), rgb(0xa8, 0xb0, 0xbc),
@@ -2706,6 +2503,15 @@ fn sony_rail_surface_colors(
             rgb(0xe6, 0xe8, 0xec), rgb(0x47, 0x4d, 0x59),
             rgb(0xd7, 0xdc, 0xe3),
         ),
+        RailIcon::CameraStill
+        | RailIcon::CameraMovie
+        | RailIcon::Exposure
+        | RailIcon::Focus
+        | RailIcon::Playback
+        | RailIcon::Network
+        | RailIcon::Setup => {
+            return rail_surface_colors(v, base_col, selected, hovered);
+        }
     };
     if selected {
         let border_col = if icon == RailIcon::Home && !v.dark_mode {
@@ -2887,36 +2693,30 @@ fn paint_rail_icon(painter: &egui::Painter, c: egui::Pos2, icon: RailIcon, fg: e
 }
 
 impl App {
-    pub(crate) fn tab_rail_icon_and_color(&self, key: &BarKey, label: &str, entry_color: Option<egui::Color32>) -> (RailIcon, egui::Color32) {
+    pub(crate) fn tab_rail_icon_and_color(&self, key: &BarKey, _label: &str, entry_color: Option<egui::Color32>) -> (RailIcon, egui::Color32) {
         let slate_main = egui::Color32::from_rgb(112, 120, 134);
         let slate_util = egui::Color32::from_rgb(98, 108, 124);
-        let is_movie_menu = self
-            .menu_shown()
-            .is_some_and(|m| m.eq_ignore_ascii_case("Movie") || m.eq_ignore_ascii_case("S&Q"));
+        let is_movie_menu = self.menu_shown().is_some_and(|m| {
+            self.schema.camera.ui.as_ref().is_some_and(|u| u.movie_menus.contains(&m))
+        });
         match key {
             BarKey::All => (RailIcon::Sliders, slate_util),
             BarKey::Main => (RailIcon::Home, entry_color.unwrap_or(slate_main)),
             BarKey::MyMenu => (RailIcon::Star, entry_color.unwrap_or(egui::Color32::from_rgb(104, 108, 118))),
             BarKey::Tab(t) => {
-                let low = t.to_ascii_lowercase();
-                let icon = if low.contains("shoot") || low.contains("camera") {
-                    if is_movie_menu { RailIcon::CameraMovie } else { RailIcon::CameraStill }
-                } else if low.contains("exposure") || low.contains("color") {
-                    RailIcon::Exposure
-                } else if low.contains("focus") || low.contains("af") {
-                    RailIcon::Focus
-                } else if low.contains("play") {
-                    RailIcon::Playback
-                } else if low.contains("net") {
-                    RailIcon::Network
-                } else if low.contains("setup") {
-                    RailIcon::Setup
-                } else if low.contains("memor") {
-                    RailIcon::Memories
-                } else if label.starts_with("My") {
-                    RailIcon::Star
-                } else {
-                    RailIcon::Records
+                let kind = self.schema.camera.ui.as_ref()
+                    .and_then(|u| u.tab_icons.get(t.as_str()))
+                    .map(String::as_str);
+                let icon = match kind {
+                    Some("camera") => if is_movie_menu { RailIcon::CameraMovie } else { RailIcon::CameraStill },
+                    Some("exposure") => RailIcon::Exposure,
+                    Some("focus") => RailIcon::Focus,
+                    Some("playback") => RailIcon::Playback,
+                    Some("network") => RailIcon::Network,
+                    Some("setup") => RailIcon::Setup,
+                    Some("memories") => RailIcon::Memories,
+                    Some("star") => RailIcon::Star,
+                    _ => RailIcon::Records,
                 };
                 let col = entry_color.unwrap_or_else(|| {
                     let tc = tab_color(&self.schema.camera, t);

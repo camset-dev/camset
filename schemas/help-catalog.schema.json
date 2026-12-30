@@ -35,6 +35,20 @@
     "type": "string",
     "minLength": 1
    }
+  },
+  "submenus": {
+   "type": "object",
+   "description": "Photographer guide entries for menu submenu headings and custom panel headings, keyed by heading label.",
+   "additionalProperties": {
+    "$ref": "#/$defs/entry"
+   }
+  },
+  "no_record": {
+   "type": "object",
+   "description": "Photographer guide entries for camera-only menu rows (rows not stored in CAMSET*.DAT), keyed by normalized row label or group key.",
+   "additionalProperties": {
+    "$ref": "#/$defs/entry"
+   }
   }
  },
  "$defs": {

@@ -240,7 +240,7 @@ impl App {
             return false;
         }
         let changed = self.doc_for(src).is_some_and(|d| {
-            d.edited.sections.iter().zip(&d.original.sections).any(|(a, b)| a.records != b.records)
+            d.edited.sections.iter().zip(&d.original.sections).any(|(a, b)| a.records() != b.records())
         });
         if let Some(d) = self.doc_for_mut(src) {
             if changed {
@@ -1226,7 +1226,11 @@ impl App {
         for (m, stride) in mirrors {
             match index {
                 Some(i) if i & camset::FIELD != 0 => m.sync_bytes(edited, sec, id, (i & !camset::FIELD) as usize, 2, *stride),
-                Some(_) => {}
+                Some(i) => {
+                    if let Some(es) = edited.sections.get(sec).and_then(|s| s.get(id)).map(|r| r.elem_size as usize).filter(|&es| es > 0) {
+                        m.sync_bytes(edited, sec, id, (i as usize) * es, es, *stride);
+                    }
+                }
                 None => m.sync_record(edited, sec, id, *stride),
             }
         }

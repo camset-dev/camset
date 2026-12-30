@@ -52,6 +52,57 @@ def only(d, keys) -> dict | None:
     return {k: d[k] for k in keys if k in d} if isinstance(d, dict) else None
 
 
+VIEWER_UI_KEYS = (
+    "tab_icons",
+    "movie_menus",
+    "also_kept_label",
+    "memory_menu_rows",
+    "memories_hud",
+    "drive_mode",
+    "image_quality",
+    "codec_groups",
+)
+VIEWER_TEXT_KEYS = ("main_title", "my_menu_name", "off_menu_name")
+
+
+def viewer_ui(cam: dict | None) -> dict:
+    """Lean subset of `camera.ui` consumed by proof_viewer.html (public and local builds)."""
+    ui = (cam or {}).get("ui") or {}
+    out = {}
+    for k in VIEWER_UI_KEYS:
+        val = ui.get(k)
+        if not val:
+            continue
+        if k == "codec_groups":
+            out[k] = [
+                {
+                    **{ck: cv for ck, cv in cg.items() if ck not in ("formats", "capture_fps_by_value", "interval_sec_by_value")},
+                    "formats": [
+                        {fk: fv for fk, fv in fmt.items() if fk not in ("rate_buckets_by_value", "fps_by_value")}
+                        for fmt in cg.get("formats") or []
+                    ],
+                }
+                for cg in val
+            ]
+        elif k == "memories_hud":
+            out[k] = {
+                hk: [
+                    {ik: iv for ik, iv in item.items() if ik != "tile_captions"}
+                    for item in hv
+                ] if hk in ("stills_items", "video_items") else hv
+                for hk, hv in val.items()
+            }
+        else:
+            out[k] = val
+    return out
+
+
+def viewer_text(cam: dict | None) -> dict:
+    """Lean subset of `camera.text` consumed by proof_viewer.html."""
+    txt = (cam or {}).get("text") or {}
+    return {k: txt[k] for k in VIEWER_TEXT_KEYS if txt.get(k)}
+
+
 def _is_unverified(doc: dict, s: dict | None = None) -> bool:
     """Whether `doc` (or setting `s`'s proof within `doc`) is firmware-extracted unverified (`Draft`)."""
     doc_tier = (doc.get("provenance") or {}).get("evidence_tier")
@@ -111,6 +162,12 @@ def public_records(doc) -> list:
             r["oh"] = [[v, opts[v], [], "own"] for v in sorted(opts)]
         if s.get("shown_as"):
             r["sa"] = s["shown_as"]
+        if nf := s.get("number_format"):
+            r["nf"] = nf
+        if sl := s.get("short_labels"):
+            r["sl"] = sl
+        if dl := s.get("display_labels"):
+            r["dl"] = dl
         if s.get("range"):
             r["rg"], r["u"] = True, s.get("unit") or ""          # a number's unit, as the editor writes one (the Main tiles)
         elif s.get("unit"):
@@ -287,7 +344,7 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
                         x.setdefault("kids", []).append(pane)
                     kept = menu_rows.also_kept(s, rows)
                     if kept:
-                        head = node(f"{menu_rows.ALSO_KEPT} ({len(kept)})", (), mode)
+                        head = node(f"{menu_rows.also_kept_label(doc)} ({len(kept)})", (), mode)
                         head["kids"] = [node(rows[i][0].get("name") or "", [y["key"] for y in rows[i]], mode)
                                         for i in kept]
                         x.setdefault("kids", []).append(head)
@@ -362,16 +419,22 @@ def public_data(doc, where: Path) -> dict:
     if pv is not None:
         pv.RUN_ROOT = None          # no camera's runs: My Menu and the Main page from the definition alone
     recs = public_records(doc)
-    # Pool identical value lists shared by >= 2 settings to shrink the public JSON bundle without data loss.
-    val_sigs = [json.dumps(r["vals"], ensure_ascii=False, separators=(",", ":")) if r.get("vals") else None for r in recs]
-    pool_counts = collections.Counter(sig for sig in val_sigs if sig is not None)
+    # Pool identical value / short_label / display_label lists shared by >= 2 settings to shrink the public JSON bundle.
+    pool_fields = ("vals", "sl", "dl")
+    val_sigs = [
+        (r, fld, json.dumps(r[fld], ensure_ascii=False, separators=(",", ":")))
+        for r in recs
+        for fld in pool_fields
+        if r.get(fld) and isinstance(r.get(fld), list)
+    ]
+    pool_counts = collections.Counter(sig for _, _, sig in val_sigs)
     val_pool, pool_idx = [], {}
-    for r, sig in zip(recs, val_sigs, strict=True):
-        if sig is not None and pool_counts[sig] >= 2:
+    for r, fld, sig in val_sigs:
+        if pool_counts[sig] >= 2:
             if sig not in pool_idx:
                 pool_idx[sig] = len(val_pool)
-                val_pool.append(r["vals"])
-            r["vals"] = pool_idx[sig]
+                val_pool.append(r[fld])
+            r[fld] = pool_idx[sig]
     cam = doc.get("camera") or {}
     sample = public_sample(doc, where)
     main = pv.main_page(doc, where.parent) if pv is not None else None
@@ -382,16 +445,27 @@ def public_data(doc, where: Path) -> dict:
     # One row set per camera menu (including hidden/internal items so "Show hidden (+N)" reveals them in place),
     # plus "menu_expert" for All; omit duplicate "menu" when "menus" is present.
     menus = [menu_block(m, public_menu(doc, expert=True, cam_menu=m)) for m in menu_rows.menu_list(doc)]
+    mem_sets = cam.get("memory_sets") or {}
     data = {"public": True, "model": doc.get("model"), "camera": public_key(doc, where), "pictures": 0,
             "file": {"name": sample.name, "b64": base64.b64encode(sample.read_bytes()).decode()} if sample else None,
             "values": sample.name if sample else "",
             "colors": cam.get("tab_colors") or {}, "format": cam.get("file"),
-            "memory_names": (cam.get("memory_sets") or {}).get("names") or {},
-            "memory_modes": (cam.get("memory_sets") or {}).get("modes") or {},
+            "memory_names": mem_sets.get("names") or {},
+            "memory_modes": mem_sets.get("modes") or {},
             "records": {r["k"]: r for r in recs},
             "menu_name": (first_menu(doc) or {}).get("name"), "menu_names": [m["name"] for m in menu_rows.menu_list(doc)],
             "my_menu": pv.my_menu(doc, where.parent) if pv is not None else None,
             "main": main, "guides": [], "help_source": {"own": helps} if helps else {}}
+    if ui := viewer_ui(cam):
+        data["ui"] = ui
+    if text := viewer_text(cam):
+        data["text"] = text
+    if section_counts := cam.get("section_counts"):
+        data["section_counts"] = section_counts
+    if short_names := mem_sets.get("short_names"):
+        data["memory_short"] = short_names
+    if "dial" in mem_sets:
+        data["memory_dial"] = mem_sets["dial"]
     if val_pool:
         data["val_pool"] = val_pool
     if _is_unverified(doc):
@@ -531,9 +605,15 @@ def _pool_inline_strings(inline: dict) -> tuple[list[str], dict]:
                 seen.add(v)
                 order.append(v)
 
+    pair_fields = ("vals", "sl", "dl")
     for d in inline.values():
         if not isinstance(d, dict):
             continue
+        for entry in d.get("val_pool") or []:
+            if isinstance(entry, list):
+                for p in entry:
+                    if isinstance(p, (list, tuple)) and len(p) >= 2:
+                        count_str(p[1])
         recs = d.get("records")
         if not isinstance(recs, dict):
             continue
@@ -542,6 +622,12 @@ def _pool_inline_strings(inline: dict) -> tuple[list[str], dict]:
                 continue
             for fld in _POOL_RECORD_FIELDS:
                 count_str(r.get(fld))
+            for fld in pair_fields:
+                arr = r.get(fld)
+                if isinstance(arr, list):
+                    for p in arr:
+                        if isinstance(p, (list, tuple)) and len(p) >= 2:
+                            count_str(p[1])
             for o in r.get("oh") or []:
                 if isinstance(o, (list, tuple)) and len(o) >= 2:
                     count_str(o[1])
@@ -550,6 +636,14 @@ def _pool_inline_strings(inline: dict) -> tuple[list[str], dict]:
     if not pool:
         return [], inline
     idx = {s: i for i, s in enumerate(pool)}
+
+    def _pool_pairs(arr):
+        return [
+            [p[0], idx[p[1]], *p[2:]]
+            if isinstance(p, (list, tuple)) and len(p) >= 2 and isinstance(p[1], str) and p[1] in idx
+            else p
+            for p in arr
+        ]
 
     pooled_inline = {}
     for k, d in inline.items():
@@ -566,16 +660,18 @@ def _pool_inline_strings(inline: dict) -> tuple[list[str], dict]:
                 v = nr.get(fld)
                 if isinstance(v, str) and v in idx:
                     nr[fld] = idx[v]
+            for fld in pair_fields:
+                arr = nr.get(fld)
+                if isinstance(arr, list) and arr:
+                    nr[fld] = _pool_pairs(arr)
             oh = nr.get("oh")
             if isinstance(oh, list) and oh:
-                nr["oh"] = [
-                    [o[0], idx[o[1]], *o[2:]]
-                    if isinstance(o, (list, tuple)) and len(o) >= 2 and isinstance(o[1], str) and o[1] in idx
-                    else o
-                    for o in oh
-                ]
+                nr["oh"] = _pool_pairs(oh)
             new_recs[rk] = nr
-        pooled_inline[k] = {**d, "records": new_recs}
+        nd = {**d, "records": new_recs}
+        if isinstance(d.get("val_pool"), list) and d["val_pool"]:
+            nd["val_pool"] = [_pool_pairs(e) if isinstance(e, list) else e for e in d["val_pool"]]
+        pooled_inline[k] = nd
     return pool, pooled_inline
 
 

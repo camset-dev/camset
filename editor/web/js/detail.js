@@ -188,7 +188,7 @@ function buildCustomPanelPinnedHead(panelMeta, activeRow = null) {
     if (hMode !== "off" && activeRow.affects) {
       metaChipNodes.push(el("span", { class: "affects-badge" }, `Affects: ${activeRow.affects}`));
     }
-    const modesChip = humanizeModesChip(activeRow.modes);
+    const modesChip = String(activeRow.modes_label || activeRow.modes || "").trim();
     if (modesChip && modesChip.toLowerCase() !== String(activeRow.affects || "").trim().toLowerCase()) {
       metaChipNodes.push(el("span", { class: "modes", title: h.modes }, modesChip));
     }
@@ -216,7 +216,7 @@ function buildCustomPanelPinnedHead(panelMeta, activeRow = null) {
     const headKids = [
       el("div", { class: "d-crumb" }, el("span", {}, crumbParts.join(" › ") || "Camera menu"), makeDetailGuideTabs()),
       el("div", { class: "d-head" },
-        el("h2", { class: "d-title" }, humanizeDisplayTitle(activeRow.full_name || activeRow.name)),
+        el("h2", { class: "d-title" }, humanizeDisplayTitle(activeRow.full_display_name || activeRow.full_name || activeRow.display_name || activeRow.name)),
         expert && activeRow.record_id ? el("span", { class: "d-rec" }, activeRow.record_id) : null),
     ];
     if (activeRow.iq_role_note) headKids.push(el("div", { class: "small weak", "data-iq-role": "" }, activeRow.iq_role_note));
@@ -359,11 +359,11 @@ function openInlineDetailPicker(r, anchor, opts = {}) {
   const box = el("div", {
     class: "d-sec d-inline-picker",
     role: "region",
-    "aria-label": humanizeDisplayTitle(r.full_name || r.name),
+    "aria-label": humanizeDisplayTitle(r.full_display_name || r.full_name || r.display_name || r.name),
   },
     el("div", { class: "fp-head" },
       el("div", {},
-        el("div", { class: "strong" }, humanizeDisplayTitle(r.full_name || r.name)),
+        el("div", { class: "strong" }, humanizeDisplayTitle(r.full_display_name || r.full_name || r.display_name || r.name)),
         (!hasPinnedHead && r.changed)
           ? el("div", { class: "small weak", style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px" } },
               el("span", {}, `Original: ${r.original || "(empty)"}`),
@@ -676,43 +676,48 @@ function intervalDurationSummary(startSec, intervalSec, shots) {
   return `Shooting Time: ${formatCameraShootingTime(span)}  (${shots} shots × ${formatMmSs(intervalSec)}${startTail})`;
 }
 
-function zebraBandSummary(isLowerLimit, stdVal, rangeVal, lowerVal) {
+function zebraBandSummary(isLowerLimit, stdVal, rangeVal, lowerVal, ireMax = 100) {
+  const scale = Math.max(1, ireMax + 1);
   if (isLowerLimit) {
-    const lo = Math.max(0, Math.min(109, lowerVal || 0));
-    return { summary: `${lo}+ IRE (${lo}% – 109%+)`, tLo: lo / 110, tHi: 1 };
+    const lo = Math.max(0, Math.min(ireMax, lowerVal || 0));
+    return { summary: `${lo}+ IRE (${lo}% – ${ireMax}%+)`, tLo: lo / scale, tHi: 1 };
   }
-  const lo = Math.max(0, Math.min(109, (stdVal || 0) - (rangeVal || 0)));
-  const hi = Math.max(0, Math.min(109, (stdVal || 0) + (rangeVal || 0)));
-  return { summary: `${lo}% – ${hi}% IRE (${stdVal}% ± ${rangeVal}%)`, tLo: lo / 110, tHi: Math.min(110, hi + 1) / 110 };
+  const lo = Math.max(0, Math.min(ireMax, (stdVal || 0) - (rangeVal || 0)));
+  const hi = Math.max(0, Math.min(ireMax, (stdVal || 0) + (rangeVal || 0)));
+  return { summary: `${lo}% – ${hi}% IRE (${stdVal}% ± ${rangeVal}%)`, tLo: lo / scale, tHi: Math.min(scale, hi + 1) / scale };
 }
 
-function extractZebraRows(rowList) {
+function extractZebraRows(rowList, zPanel = null) {
+  if (!zPanel || !zPanel.mode_key) return null;
   const list = (rowList || []).filter(Boolean);
-  const typeRow = list.find((r) => Array.isArray(r.options) && r.options.length === 2
-    && /\btype$/i.test(String(r.name || "").trim())
-    && r.options.some(([, l]) => /lower/i.test(String(l || "")))
-    && r.options.some(([, l]) => /standard/i.test(String(l || ""))));
+  const byK = (k) => (k ? (list.find((r) => r.key === k) || null) : null);
+  const typeRow = byK(zPanel.mode_key);
   if (!typeRow) return null;
-  const stdRow = list.find((r) => /\bstandard$/i.test(String(r.name || "").trim())) || null;
-  const rangeRow = list.find((r) => /\brange$/i.test(String(r.name || "").trim())) || null;
-  const lowerRow = list.find((r) => /\blower limit$/i.test(String(r.name || "").trim())) || null;
+  const stdRow = byK(zPanel.std_key);
+  const rangeRow = byK(zPanel.range_key);
+  const lowerRow = byK(zPanel.lower_key);
   if (!stdRow && !lowerRow) return null;
-  const isLower = String(typeRow.label || "").toLowerCase().includes("lower");
-  const sv = stdRow && typeof stdRow.value === "number" ? stdRow.value : 70;
-  const rv = rangeRow && typeof rangeRow.value === "number" ? rangeRow.value : 5;
-  const lv = lowerRow && typeof lowerRow.value === "number" ? lowerRow.value : 100;
-  const { summary, tLo, tHi } = zebraBandSummary(isLower, sv, rv, lv);
-  return { typeRow, stdRow, rangeRow, lowerRow, isLower, sv, rv, lv, summary, tLo, tHi };
+  const ireMax = typeof zPanel.ire_max === "number" && zPanel.ire_max > 0 ? zPanel.ire_max : 100;
+  const defs = Array.isArray(zPanel.defaults) && zPanel.defaults.length === 3 ? zPanel.defaults : [70, 5, 100];
+  const isLower = Array.isArray(zPanel.lower_values) && zPanel.lower_values.includes(typeRow.value);
+  const sv = stdRow && typeof stdRow.value === "number" ? stdRow.value : defs[0];
+  const rv = rangeRow && typeof rangeRow.value === "number" ? rangeRow.value : defs[1];
+  const lv = lowerRow && typeof lowerRow.value === "number" ? lowerRow.value : defs[2];
+  const { summary, tLo, tHi } = zebraBandSummary(isLower, sv, rv, lv, ireMax);
+  return { typeRow, stdRow, rangeRow, lowerRow, isLower, sv, rv, lv, ireMax, summary, tLo, tHi };
 }
 
 function makeZebraBandCard(zr, depth = null) {
+  const ireMax = zr.ireMax || 100;
+  const scale = Math.max(1, ireMax + 1);
   const fillLeft = `${(zr.tLo * 100).toFixed(2)}%`;
   const fillW = `${Math.max(2, (zr.tHi - zr.tLo) * 100).toFixed(2)}%`;
-  const stdPct = `${((Math.max(0, Math.min(109, zr.sv)) / 110) * 100).toFixed(2)}%`;
+  const stdPct = `${((Math.max(0, Math.min(ireMax, zr.sv)) / scale) * 100).toFixed(2)}%`;
+  const tick100Pct = `${((Math.min(100, ireMax) / scale) * 100).toFixed(2)}%`;
   const track = el("div", { class: "zebra-ire-track" },
     el("div", { class: "zebra-ire-fill", style: { left: fillLeft, width: fillW } }),
     !zr.isLower ? el("div", { class: "zebra-ire-std", style: { left: stdPct }, title: `Standard ${zr.sv}%` }) : null,
-    el("div", { class: "zebra-ire-100", title: "100% IRE reference" }));
+    el("div", { class: "zebra-ire-100", style: { left: tick100Pct }, title: "100% IRE reference" }));
   const card = el("div", { class: "zebra-band-card" },
     el("div", { class: "zebra-band-head" },
       el("span", { class: "small weak" }, "IRE Band:"),
@@ -722,71 +727,87 @@ function makeZebraBandCard(zr, depth = null) {
       el("span", {}, "0%"),
       el("span", {}, "50%"),
       el("span", {}, "70%"),
-      el("span", {}, "109%+")));
+      el("span", {}, `${ireMax}%+`)));
   return el("div", {
     class: "zebra-band-wrap",
     ...(depth !== null ? { "data-depth": String(depth), style: { "--depth": String(depth) } } : {}),
   }, card);
 }
 
-function stillsFilePreview(prefix, folderLabel, numberLabel) {
+function stillsFilePreview(prefix, folderLabel, numberLabel, spec = null, folderVal = null, numberVal = null) {
   const cleaned = String(prefix || "").trim().replace(/\0/g, "");
-  const pfx = cleaned || "DSC";
-  const folder = String(folderLabel || "").toLowerCase().includes("date") ? "100YMMDD" : "100MSDCF";
-  const numTag = String(numberLabel || "").trim().toLowerCase() === "reset" ? "Reset → 00001" : "Series";
-  return `DCIM/${folder}/${pfx}00001.ARW  (${numTag})`;
+  const pfx = cleaned || (spec && spec.default_prefix) || "IMG";
+  const isDate = (folderVal !== null && folderVal !== undefined && spec && Array.isArray(spec.date_folder_values) && spec.date_folder_values.length)
+    ? spec.date_folder_values.includes(folderVal)
+    : String(folderLabel || "").toLowerCase().includes("date");
+  const folder = isDate
+    ? ((spec && spec.date_folder) || "YYYYMMDD")
+    : ((spec && spec.default_folder) || "100MEDIA");
+  const ext = (spec && spec.sample_ext) || "";
+  const stem = (spec && spec.sample_stem) || "00001";
+  const isReset = (numberVal !== null && numberVal !== undefined && spec && Array.isArray(spec.reset_values) && spec.reset_values.length)
+    ? spec.reset_values.includes(numberVal)
+    : String(numberLabel || "").trim().toLowerCase() === "reset";
+  const numTag = isReset ? "Reset → 00001" : "Series";
+  const tmpl = (spec && spec.still_template) || "DCIM/{folder}/{prefix}{num}{ext}";
+  const rendered = tmpl
+    .replaceAll("{folder}", folder)
+    .replaceAll("{prefix}", pfx)
+    .replaceAll("{num}", stem)
+    .replaceAll("{ext}", ext);
+  return `${rendered}  (${numTag})`;
 }
 
-function movieFilePreview(fmtLabel, title, camId, reel, camPos) {
-  const t = String(title || "").trim() || "C";
+function movieFilePreview(fmtVal, fmtLabel, title, camId, reel, camPos, spec = null) {
+  const defPfx = (spec && spec.default_prefix) || "C";
+  const ext = (spec && spec.sample_ext) || "";
+  const t = String(title || "").trim() || defPfx;
+  const cid = String(camId || "").trim() || "A";
+  const r = String(Math.max(1, Math.min(999, Math.round(Number(reel) || 1)))).padStart(3, "0");
+  const pos = String(camPos || "").trim() || "C";
   const low = String(fmtLabel || "").toLowerCase();
-  if (low.includes("cam id")) {
-    const cid = String(camId || "").trim() || "A";
-    const r = String(Math.max(1, Math.min(999, Math.round(Number(reel) || 1)))).padStart(3, "0");
-    const pos = String(camPos || "").trim() || "C";
-    return `${cid}${r}${pos}0001_YYMMDD_0000.MP4`;
+  const fmts = (spec && Array.isArray(spec.movie_formats)) ? spec.movie_formats : [];
+  let hit = (typeof fmtVal === "number")
+    ? fmts.find((f) => Array.isArray(f.match_values) && f.match_values.includes(fmtVal))
+    : null;
+  if (!hit) {
+    hit = fmts.find((f) => f.match_token && low.includes(String(f.match_token).toLowerCase()));
   }
-  if (low.includes("date + title")) return `YYYYMMDD_${t}0001.MP4`;
-  if (low.includes("title + date")) return `${t}_YYYYMMDD_0001.MP4`;
-  if (low.includes("title")) return `${t}0001.MP4`;
-  return "C0001.MP4";
+  const tmpl = (hit && hit.template) || (spec && spec.sample_stem ? `${spec.sample_stem}${ext}` : "C0001.MP4");
+  return tmpl
+    .replaceAll("{title}", t)
+    .replaceAll("{default_prefix}", defPfx)
+    .replaceAll("{cam_id}", cid)
+    .replaceAll("{reel:03}", r)
+    .replaceAll("{reel}", r)
+    .replaceAll("{cam_pos}", pos)
+    .replaceAll("{ext}", ext);
 }
 
-function parseBracketLabel(label) {
-  const stripped = String(label || "").replace(/\s+\[-?\d+\]$/, "").trim();
-  const idx = stripped.lastIndexOf(": ");
-  const body = (idx >= 0 ? stripped.slice(idx + 2) : stripped).trim().replace(/\s*\((?:HW|old)\)$/i, "").trim();
-  const m = /^([0-9]+(?:\.[0-9]+)?)\s*EV\s+(\d+)(.*)$/i.exec(body);
-  if (!m) return null;
-  const evStep = `${m[1]} EV`;
-  const count = m[2];
-  const rest = (m[3] || "").trim().toLowerCase();
-  let col = count;
-  if (count === "2") {
-    if (rest.endsWith("+") || rest.includes("plus")) col = "2+";
-    else if (rest.endsWith("-") || rest.endsWith("−") || rest.includes("minus")) col = "2−";
-    else return null;
+function decodeZoneMask4x2(mask) {
+  let minC = 4, maxC = 0, minR = 2, maxR = 0, any = false;
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 4; col++) {
+      if (mask & (1 << (row * 4 + col))) {
+        any = true;
+        if (col < minC) minC = col;
+        if (col > maxC) maxC = col;
+        if (row < minR) minR = row;
+        if (row > maxR) maxR = row;
+      }
+    }
   }
-  return { evStep, col };
+  return any ? [minC / 4, minR / 2, (maxC + 1) / 4, (maxR + 1) / 2] : null;
 }
 
 function makeTouchPadAreaPicker(r, set) {
   if (r.kind !== "choice" || !Array.isArray(r.options) || r.options.length !== 9) return null;
-  const zoneMap = {
-    "whole screen": [0, 0, 1, 1],
-    "right 1/2": [0.5, 0, 1, 1],
-    "right 1/4": [0.75, 0, 1, 1],
-    "upper right": [0.5, 0, 1, 0.5],
-    "lower right": [0.5, 0.5, 1, 1],
-    "left 1/2": [0, 0, 0.5, 1],
-    "left 1/4": [0, 0, 0.25, 1],
-    "upper left": [0, 0, 0.5, 0.5],
-    "lower left": [0, 0.5, 0.5, 1],
-  };
+  if (!Array.isArray(r.touch_pad_zones) || r.touch_pad_zones.length !== 9) return null;
+  const declZones = new Map(r.touch_pad_zones.map((z) => [z.value, { mask: z.mask, rect: decodeZoneMask4x2(z.mask) }]));
   const cleanOpts = r.options.map(([v, l]) => [v, String(l || "").replace(/\s+\[-?\d+\]$/, "").trim()]);
-  if (!cleanOpts.every(([, l]) => Object.prototype.hasOwnProperty.call(zoneMap, l.toLowerCase()))) return null;
+  if (!cleanOpts.every(([v]) => { const z = declZones.get(v); return z && z.rect; })) return null;
   const curOpt = cleanOpts.find(([v]) => v === r.value);
-  const curRect = (curOpt && zoneMap[curOpt[1].toLowerCase()]) || [0, 0, 1, 1];
+  const curRect = (curOpt && declZones.get(curOpt[0]).rect) || [0, 0, 1, 1];
   const zoneBox = el("div", {
     class: "tpad-zone",
     style: {
@@ -796,50 +817,59 @@ function makeTouchPadAreaPicker(r, set) {
       height: `${(curRect[3] - curRect[1]) * 100}%`,
     },
   });
-  const btnFor = (want, short) => {
-    const found = cleanOpts.find(([, l]) => l.toLowerCase() === want);
-    if (!found) return null;
-    const on = found[0] === r.value;
-    return el("button", {
-      class: "small tpad-btn" + (on ? " on" : ""),
-      type: "button",
-      disabled: !r.editable,
-      "aria-pressed": String(on),
-      title: found[1],
-      onclick: () => { if (!on) set({ value: found[0] }); },
-    }, short);
-  };
+  const groupBtns = (grp) => cleanOpts
+    .filter(([v]) => declZones.get(v).group === grp)
+    .map(([v, label]) => {
+      const z = declZones.get(v);
+      const on = v === r.value;
+      return el("button", {
+        class: "small tpad-btn" + (on ? " on" : ""),
+        type: "button",
+        disabled: !r.editable,
+        "aria-pressed": String(on),
+        title: label,
+        onclick: () => { if (!on) set({ value: v }); },
+      }, z.short_label || label);
+    });
+  const wholeBtns = groupBtns("whole");
+  const leftBtns = groupBtns("left");
+  const rightBtns = groupBtns("right");
+  const otherBtns = cleanOpts
+    .filter(([v]) => !["whole", "left", "right"].includes(declZones.get(v).group))
+    .map(([v, label]) => {
+      const z = declZones.get(v);
+      const on = v === r.value;
+      return el("button", {
+        class: "small tpad-btn" + (on ? " on" : ""),
+        type: "button",
+        disabled: !r.editable,
+        "aria-pressed": String(on),
+        title: label,
+        onclick: () => { if (!on) set({ value: v }); },
+      }, z.short_label || label);
+    });
   return el("div", { class: "tpad-wrap" },
     el("div", { class: "small weak" }, "Rear screen active touch area:"),
     el("div", { class: "tpad-body" },
       el("div", { class: "tpad-lcd", title: curOpt ? curOpt[1] : undefined }, zoneBox),
       el("div", { class: "tpad-btns" },
-        el("div", { class: "tpad-row" }, btnFor("whole screen", "Whole Screen")),
-        el("div", { class: "tpad-row" }, el("span", { class: "small weak" }, "Left:"), btnFor("left 1/2", "1/2"), btnFor("left 1/4", "1/4"), btnFor("upper left", "Upper"), btnFor("lower left", "Lower")),
-        el("div", { class: "tpad-row" }, el("span", { class: "small weak" }, "Right:"), btnFor("right 1/2", "1/2"), btnFor("right 1/4", "1/4"), btnFor("upper right", "Upper"), btnFor("lower right", "Lower")))));
+        wholeBtns.length ? el("div", { class: "tpad-row" }, ...wholeBtns) : null,
+        leftBtns.length ? el("div", { class: "tpad-row" }, el("span", { class: "small weak" }, "Left:"), ...leftBtns) : null,
+        rightBtns.length ? el("div", { class: "tpad-row" }, el("span", { class: "small weak" }, "Right:"), ...rightBtns) : null,
+        otherBtns.length ? el("div", { class: "tpad-row" }, ...otherBtns) : null)));
 }
 
 function makeBracket2dMatrix(r, set) {
-  if (r.kind !== "choice" || !Array.isArray(r.options) || r.options.length < 12) return null;
-  const evSteps = [];
-  const colsSeen = [];
+  const bg = r && r.bracket_grid;
+  if (r.kind !== "choice" || !bg || !Array.isArray(bg.rows) || !Array.isArray(bg.cols) || !Array.isArray(bg.cells)) return null;
+  if (bg.rows.length < 2 || bg.cols.length < 2 || !bg.cells.length) return null;
+  const labelByVal = new Map(Array.isArray(r.options) ? r.options.map(([v, l]) => [v, String(l || "")]) : []);
   const cells = new Map();
-  let parsed = 0;
-  for (const [val, lbl] of r.options) {
-    const p = parseBracketLabel(lbl);
-    if (!p) continue;
-    parsed += 1;
-    if (!evSteps.includes(p.evStep)) evSteps.push(p.evStep);
-    if (!colsSeen.includes(p.col)) colsSeen.push(p.col);
-    const ck = `${p.evStep}|${p.col}`;
-    const isLegacy = /\((?:HW|old)\)\s*$/i.test(String(lbl || "").replace(/\s+\[-?\d+\]$/, ""));
-    const prev = cells.get(ck);
-    if (!prev || val === r.value || (!isLegacy && /\((?:HW|old)\)/i.test(prev[1]))) cells.set(ck, [val, lbl]);
+  for (const c of bg.cells) {
+    cells.set(`${c.row}|${c.col}`, [c.value, labelByVal.get(c.value) || ""]);
   }
-  if (parsed < 12 || evSteps.length < 2 || colsSeen.length < 2) return null;
-  evSteps.sort((a, b) => (parseFloat(a) || 99) - (parseFloat(b) || 99));
-  const colOrder = ["3", "5", "7", "9", "2+", "2−"];
-  const cols = [...colOrder.filter((c) => colsSeen.includes(c)), ...colsSeen.filter((c) => !colOrder.includes(c))];
+  const evSteps = bg.rows;
+  const cols = bg.cols;
   const tbl = el("table", { class: "egrid brk-tbl" },
     el("thead", {}, el("tr", {}, el("th", {}, "Step"), ...cols.map((c) => el("th", {}, c)))),
     el("tbody", {}, ...evSteps.map((ev) => el("tr", {},
@@ -866,8 +896,13 @@ function makeBracket2dMatrix(r, set) {
 function makeAfFrameCanvas(r) {
   const af = r && r.af_frame;
   if (!af || typeof af !== "object") return null;
-  const cx = Math.max(af.x_lo, Math.min(af.x_hi, 320));
-  const cy = Math.max(af.y_lo, Math.min(af.y_hi, 240));
+  const cw = (af.canvas_w > 0) ? af.canvas_w : (af.x_hi + 1);
+  const ch = (af.canvas_h > 0) ? af.canvas_h : (af.y_hi + 1);
+  if (!(cw > 0 && ch > 0)) return null;
+  const mx = Math.max(1, cw - 1);
+  const my = Math.max(1, ch - 1);
+  const cx = Math.max(af.x_lo, Math.min(af.x_hi, Math.round(cw / 2)));
+  const cy = Math.max(af.y_lo, Math.min(af.y_hi, Math.round(ch / 2)));
   const atCenter = af.x === cx && af.y === cy;
   const commitCoords = async (nx, ny) => {
     if (!af.editable) return;
@@ -875,30 +910,30 @@ function makeAfFrameCanvas(r) {
     if (ny !== af.y) await setSetting({ ...r, key: af.y_key }, { value: ny });
   };
   const info = (af.box_w > 0 && af.box_h > 0)
-    ? `640×480 viewfinder frame — (${af.x}, ${af.y}) · box ${af.box_w}×${af.box_h}`
-    : `640×480 viewfinder frame — (${af.x}, ${af.y})`;
+    ? `${cw}×${ch} viewfinder frame — (${af.x}, ${af.y}) · box ${af.box_w}×${af.box_h}`
+    : `${cw}×${ch} viewfinder frame — (${af.x}, ${af.y})`;
   const coordsEl = el("span", { class: "small weak" }, info);
   const dotEl = el("div", {
     class: "af-dot",
-    style: { left: `${(Math.max(0, Math.min(639, af.x)) / 639) * 100}%`, top: `${(Math.max(0, Math.min(479, af.y)) / 479) * 100}%` },
+    style: { left: `${(Math.max(0, Math.min(mx, af.x)) / mx) * 100}%`, top: `${(Math.max(0, Math.min(my, af.y)) / my) * 100}%` },
   });
-  const hasBounds = af.x_lo > 0 || af.x_hi < 639 || af.y_lo > 0 || af.y_hi < 479;
+  const hasBounds = af.x_lo > 0 || af.x_hi < mx || af.y_lo > 0 || af.y_hi < my;
   const boundsEl = hasBounds ? el("div", {
     class: "af-bounds",
     style: {
-      left: `${(af.x_lo / 639) * 100}%`,
-      top: `${(af.y_lo / 479) * 100}%`,
-      width: `${((af.x_hi - af.x_lo) / 639) * 100}%`,
-      height: `${((af.y_hi - af.y_lo) / 479) * 100}%`,
+      left: `${(af.x_lo / mx) * 100}%`,
+      top: `${(af.y_lo / my) * 100}%`,
+      width: `${((af.x_hi - af.x_lo) / mx) * 100}%`,
+      height: `${((af.y_hi - af.y_lo) / my) * 100}%`,
     },
   }) : null;
   const boxEl = (af.box_w > 0 && af.box_h > 0) ? el("div", {
     class: "af-box",
     style: {
-      left: `${(Math.max(0, af.x - af.box_w / 2) / 639) * 100}%`,
-      top: `${(Math.max(0, af.y - af.box_h / 2) / 479) * 100}%`,
-      width: `${Math.min(100, (af.box_w / 639) * 100)}%`,
-      height: `${Math.min(100, (af.box_h / 479) * 100)}%`,
+      left: `${(Math.max(0, af.x - af.box_w / 2) / mx) * 100}%`,
+      top: `${(Math.max(0, af.y - af.box_h / 2) / my) * 100}%`,
+      width: `${Math.min(100, (af.box_w / mx) * 100)}%`,
+      height: `${Math.min(100, (af.box_h / my) * 100)}%`,
     },
   }) : null;
   const canvas = el("div", { class: "af-canvas" + (af.editable ? "" : " ro") },
@@ -913,13 +948,13 @@ function makeAfFrameCanvas(r) {
       if (!rect || !rect.width || !rect.height) return null;
       const u = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
       const v = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
-      const nx = Math.max(af.x_lo, Math.min(af.x_hi, Math.round(u * 639)));
-      const ny = Math.max(af.y_lo, Math.min(af.y_hi, Math.round(v * 479)));
-      dotEl.style.left = `${(nx / 639) * 100}%`;
-      dotEl.style.top = `${(ny / 479) * 100}%`;
+      const nx = Math.max(af.x_lo, Math.min(af.x_hi, Math.round(u * mx)));
+      const ny = Math.max(af.y_lo, Math.min(af.y_hi, Math.round(v * my)));
+      dotEl.style.left = `${(nx / mx) * 100}%`;
+      dotEl.style.top = `${(ny / my) * 100}%`;
       coordsEl.textContent = (af.box_w > 0 && af.box_h > 0)
-        ? `640×480 viewfinder frame — (${nx}, ${ny}) · box ${af.box_w}×${af.box_h}`
-        : `640×480 viewfinder frame — (${nx}, ${ny})`;
+        ? `${cw}×${ch} viewfinder frame — (${nx}, ${ny}) · box ${af.box_w}×${af.box_h}`
+        : `${cw}×${ch} viewfinder frame — (${nx}, ${ny})`;
       return [nx, ny];
     };
     canvas.addEventListener("pointerdown", (ev) => {
@@ -946,7 +981,7 @@ function makeAfFrameCanvas(r) {
         type: "button",
         disabled: !af.editable || atCenter,
         onclick: () => commitCoords(cx, cy),
-      }, "Center (320, 240)")),
+      }, `Center (${cx}, ${cy})`)),
     canvas);
 }
 
@@ -1105,11 +1140,15 @@ function drawRow(r) {
         }, text);
       }),
     ];
+    const mrRange = mr.range_label
+      || (mr.slots.length >= 2 && mr.slots[0].mr && mr.slots[mr.slots.length - 1].mr
+        ? `${mr.slots[0].mr}–${mr.slots[mr.slots.length - 1].mr}`
+        : (mr.slots.length === 1 && mr.slots[0].mr ? mr.slots[0].mr : "MR"));
     if (mr.has_memories) {
       pills.push(el("button", {
         type: "button",
         class: "small",
-        title: "Compare and copy Live and MR1–MR3 memory slots side by side",
+        title: `Compare and copy Live and ${mrRange} memory slots side by side`,
         onclick: () => {
           if (typeof memView !== "undefined" && memView) {
             memView.bank = mr.dedicated ? `mode:${mr.bank}` : "dial";
@@ -1121,11 +1160,12 @@ function drawRow(r) {
     }
     const curSlot = mr.slots.find((sl) => sl.section === curTarget);
     const stateWord = curSlot ? (curSlot.registered === true ? "registered" : curSlot.registered === false ? "empty on body" : "saved slot") : "";
+    const cardTail = mr.card_presets_note ? ` · ${mr.card_presets_note}` : "";
     const subText = curSlot
       ? (curSlot.summary
-          ? `${curSlot.name} (${stateWord}): ${curSlot.summary} · card M1–M4 are separate CAMSET01–04.DAT files`
-          : `${curSlot.name} (${stateWord}) · card M1–M4 are stored as separate CAMSET01–04.DAT files`)
-      : `${mr.dedicated ? `${mr.bank} MR1–MR3` : (mr.has_dial === false ? "Memories MR1–MR3" : "Dial MR1–MR3")} presets in this file · card M1–M4 live as separate CAMSET01–04.DAT files`;
+          ? `${curSlot.name} (${stateWord}): ${curSlot.summary}${cardTail}`
+          : `${curSlot.name} (${stateWord})${cardTail}`)
+      : `${mr.dedicated ? `${mr.bank} ${mrRange}` : (mr.has_dial === false ? `Memories ${mrRange}` : `Dial ${mrRange}`)} presets in this file${cardTail}`;
     under.push(el("div", { class: "mr-recall-strip", "data-mr-recall": "" },
       el("div", { class: "mr-recall-pills" }, ...pills),
       el("div", { class: "small weak mr-recall-sub" }, subText)));
@@ -1213,9 +1253,10 @@ function drawRow(r) {
   // greyed on the camera in only some of the modes this menu stands for; Column-3 HDMI hints live in detail only
   if (r.grey_note && !String(r.grey_note).includes("HDMI device")) more.push(el("span", { class: "weak", "data-grey": "" }, r.grey_note));
   // the record id beside the name, as Settings asks (the Main page's rows keep their tile's caption)
+  const baseName = (r.depth === undefined && !r.col && r.flat_name) ? r.flat_name : (r.display_name || r.name);
   const rowLabel = (!expert && typeof humanizeDisplayTitle === "function")
-    ? humanizeDisplayTitle((r.depth === undefined && !r.col && r.flat_name) ? r.flat_name : r.name)
-    : ((r.depth === undefined && !r.col && r.flat_name) ? r.flat_name : r.name);
+    ? humanizeDisplayTitle(baseName)
+    : baseName;
   const name = el("div", { class: "name", "data-ctl": "name" }, rowLabel, expert && r.record_id && !r.caption ? `\u00a0\u00a0${r.record_id}` : null);
   // dimmed where the camera greys it in every mode the menu stands for (`dim`; an older answer: where it is greyed)
   const dim = "dim" in r ? r.dim : !!r.inactive;
@@ -1455,34 +1496,25 @@ function formatWbOffset(v, negCh, posCh, hi) {
   return `${ch}${mag}`;
 }
 
-function wbFineTuneAxis(name) {
-  const s = String(name || "");
-  if (!/(wb fine-tune|white balance adjustment|white balance:)/i.test(s)) return null;
-  if (s.includes("A-B")) return "A-B";
-  if (s.includes("G-M")) return "G-M";
-  return null;
-}
-
-function wbPadBounds(lo, hi, val) {
-  if (lo === -14000 && hi === 14000 && Math.abs(val) <= 7000) return [-7000, 7000];
+function wbPadBounds(sub, fallbackLo, fallbackHi, val) {
+  const lo = (sub && typeof sub.lo === "number") ? sub.lo : fallbackLo;
+  const hi = (sub && typeof sub.hi === "number") ? sub.hi : fallbackHi;
+  const pb = sub && sub.grid_2d && Array.isArray(sub.grid_2d.pad_bounds) && sub.grid_2d.pad_bounds.length === 2
+    ? sub.grid_2d.pad_bounds
+    : null;
+  if (pb && val >= pb[0] && val <= pb[1]) return [pb[0], pb[1]];
   return [lo, hi];
-}
-
-function isWbKelvinSub(s) {
-  if (!s || s.kind !== "choice" || !Array.isArray(s.options) || s.options.length < 50) return false;
-  const rx = /^\d{4}\s*K(?:\s+\[-?\d+\])?$/i;
-  const first = String(s.options[0][1] || "").trim();
-  const last = String(s.options[s.options.length - 1][1] || "").trim();
-  return rx.test(first) && rx.test(last);
 }
 
 function drawWbFineTuneGrid(abSub, gmSub, option, kelvinSub = null) {
   const hasAb = !!abSub;
+  const gridDivs = Math.max(1, (gmSub.grid_2d && gmSub.grid_2d.grid_divisions) || (abSub && abSub.grid_2d && abSub.grid_2d.grid_divisions) || 14);
+  const liveOnlyNote = (gmSub.grid_2d && gmSub.grid_2d.live_only_note) || null;
   const abVal = hasAb && typeof abSub.value === "number" ? abSub.value : 0;
   const gmVal = typeof gmSub.value === "number" ? gmSub.value : 0;
-  const [abLo, abHi] = hasAb ? wbPadBounds(typeof abSub.lo === "number" ? abSub.lo : -7000, typeof abSub.hi === "number" ? abSub.hi : 7000, abVal) : [-7000, 7000];
+  const [abLo, abHi] = hasAb ? wbPadBounds(abSub, -7000, 7000, abVal) : [-7000, 7000];
   const abStep = hasAb ? Math.max(1, abSub.step || 500) : 500;
-  const [gmLo, gmHi] = wbPadBounds(typeof gmSub.lo === "number" ? gmSub.lo : -7000, typeof gmSub.hi === "number" ? gmSub.hi : 7000, gmVal);
+  const [gmLo, gmHi] = wbPadBounds(gmSub, -7000, 7000, gmVal);
   const gmStep = Math.max(1, gmSub.step || 250);
   const editable = hasAb ? !!(abSub.editable && gmSub.editable) : !!gmSub.editable;
   const kelvinOpts = (kelvinSub && kelvinSub.kind === "choice" && Array.isArray(kelvinSub.options)) ? kelvinSub.options : null;
@@ -1506,19 +1538,19 @@ function drawWbFineTuneGrid(abSub, gmSub, option, kelvinSub = null) {
   });
 const _wbBgCache = new Map();
 
-function getWbBgCanvas(W, H, hasAb) {
-  const key = `${W}x${H}:${hasAb ? 1 : 0}`;
+function getWbBgCanvas(W, H, hasAb, divs = 14) {
+  const key = `${W}x${H}:${hasAb ? 1 : 0}:${divs}`;
   const hit = _wbBgCache.get(key);
   if (hit) return hit;
   const off = el("canvas", { width: String(W), height: String(H) });
   const ctx = typeof off.getContext === "function" ? off.getContext("2d") : null;
   if (!ctx || typeof ctx.createImageData !== "function" || typeof ctx.putImageData !== "function") return null;
-  paintWbBackground(ctx, W, H, hasAb);
+  paintWbBackground(ctx, W, H, hasAb, divs);
   _wbBgCache.set(key, off);
   return off;
 }
 
-function paintWbBackground(ctx, W, H, hasAb) {
+function paintWbBackground(ctx, W, H, hasAb, divs = 14) {
   if (typeof ctx.createImageData === "function") {
     const img = ctx.createImageData(W, H);
     const data = img.data;
@@ -1544,8 +1576,8 @@ function paintWbBackground(ctx, W, H, hasAb) {
   }
   ctx.strokeStyle = "rgba(0,0,0,0.18)";
   ctx.lineWidth = 1;
-  for (let k = 1; k < 14; k++) {
-    const p = (k / 14) * W;
+  for (let k = 1; k < divs; k++) {
+    const p = (k / divs) * W;
     ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, H); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(W, p); ctx.stroke();
   }
@@ -1569,9 +1601,9 @@ function paintWbBackground(ctx, W, H, hasAb) {
     coordsEl.textContent = coordsText(curAb, curGm);
     const ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
     if (!ctx) return;
-    const bg = typeof ctx.drawImage === "function" ? getWbBgCanvas(W, H, hasAb) : null;
+    const bg = typeof ctx.drawImage === "function" ? getWbBgCanvas(W, H, hasAb, gridDivs) : null;
     if (bg) ctx.drawImage(bg, 0, 0);
-    else paintWbBackground(ctx, W, H, hasAb);
+    else paintWbBackground(ctx, W, H, hasAb, gridDivs);
     const nx = hasAb ? Math.max(0, Math.min(1, (curAb - abLo) / (abHi - abLo))) : 0.5;
     const ny = Math.max(0, Math.min(1, 1 - (curGm - gmLo) / (gmHi - gmLo)));
     const x = nx * W, y = ny * H;
@@ -1703,7 +1735,7 @@ function paintWbBackground(ctx, W, H, hasAb) {
       el("span", {}), el("span", { class: "wb-axis wb-axis-g" }, "G"), el("span", {}),
       el("span", { class: "wb-axis wb-axis-b" }, "B"), canvas, el("span", { class: "wb-axis wb-axis-a" }, "A"),
       el("span", {}), el("span", { class: "wb-axis wb-axis-m" }, "M"), el("span", {})),
-    !hasAb ? el("div", { class: "wb-pad-note" }, "For Custom WB 1–3, Live settings in a settings file store only the G–M shift (the A–B shift stays with the custom WB reading on the camera body; Memory slots store both axes). Base Kelvin (K) is captured optically via [Custom Setup] — choose C.Temp./Filter to dial a K value.") : null);
+    !hasAb && liveOnlyNote ? el("div", { class: "wb-pad-note" }, liveOnlyNote) : null);
 }
 
 /** Trailing Copy and Reset rows at the bottom of a Picture Profile (PP*) parameter page. */
@@ -1765,13 +1797,13 @@ function renderPpActionsBar(pp, onDone) {
 }
 
 /** Render Horizontal / Vertical (Grip Up) / Vertical (Grip Down) values side by side, editable when rows exist. */
-function drawOrientationTable(orientations, switchVhNote, lookupFn, editable = true, switchesArea = true) {
+function drawOrientationTable(orientations, switchVhNote, lookupFn, editable = true, switchesArea = true, switchVhName = null) {
   const cols = [
     ["Horizontal", "h", "h_key"],
     ["Vertical (Grip Up)", "up", "up_key"],
     ["Vertical (Grip Down)", "down", "down_key"],
   ];
-  const unusedTip = "Stored in file, but unused on the camera until Switch V/H AF Area is set to AF Point + AF Area";
+  const unusedTip = `Stored in file, but unused on the camera until ${switchVhName || "the orientation switch"} enables vertical AF area switching`;
   const makeCell = (o, [colTitle, txtKey, rowKeyProp], ci) => {
     const dimVert = ci >= 1 && !switchesArea;
     const rowKey = o[rowKeyProp];
@@ -1835,26 +1867,12 @@ function drawOrientationTable(orientations, switchVhNote, lookupFn, editable = t
     el("div", { class: "scrollx" }, tbl));
 }
 
-/** Shorten comma-separated camera mode strings (`still image, movie, S&Q` -> `Stills, Movie, S&Q`). */
-function humanizeModesChip(modes) {
-  return String(modes || "")
-    .split(",")
-    .map((p) => {
-      const t = p.trim();
-      if (t === "still image" || t === "still images" || t === "stills") return "Stills";
-      if (t === "movie" || t === "movies") return "Movie";
-      return t;
-    })
-    .filter(Boolean)
-    .join(", ");
-}
-
 function webMemoryStorageChip(r) {
   if (r.stored === "sets") {
     const label = (state && Array.isArray(state.dial) && state.dial.length)
       ? (state.dial.length === 1 ? `M${state.dial[0]}` : `M${state.dial[0]}–${state.dial[state.dial.length - 1]}`)
       : "In memories";
-    return el("span", { class: "weak", title: "Registering a memory (Camera Set. Memory) copies this setting into it. The Memories page shows them side by side." }, label);
+    return el("span", { class: "weak", title: (state && state.row_hovers && state.row_hovers.sets) || "Registering a memory copies this setting into it. The Memories page shows them side by side." }, label);
   }
   if (r.stored === "live") {
     return el("span", { class: "weak", title: (state && state.row_hovers && state.row_hovers.live) || "The memories don't keep it" }, "Live only");
@@ -1902,11 +1920,11 @@ function rowLeadDetail(r) {
   if (r.modes) meta.push(el("span", { class: "modes", title: h.modes }, `Applies in: ${r.modes}`));
   // where the camera greys it whatever the file holds (`grey_in`)
   if (r.grey_in) meta.push(el("span", { class: "modes", "data-grey-in": "" }, r.grey_in));
-  if (r.stored === "sets") meta.push(el("span", { class: "weak", title: "Registering a memory (Camera Set. Memory) copies this setting into it. The Memories page shows them side by side." }, "Kept in the memories too"));
+  if (r.stored === "sets") meta.push(el("span", { class: "weak", title: h.sets || "Registering a memory copies this setting into it. The Memories page shows them side by side." }, "Kept in the memories too"));
   if (r.stored === "live" && tech) meta.push(el("span", { class: "weak", title: h.live }, "Live settings only"));
   if (r.record && tech) meta.push(el("span", { class: "weak", title: h.record }, r.record));
   if (meta.length) out.push(el("div", { class: "meta" }, ...meta));
-  if (r.camera_wide) out.push(el("div", { class: "weak wide-note" }, "Camera-wide setting: applies across Still, Movie, and S&Q modes."));
+  if (r.camera_wide) out.push(el("div", { class: "weak wide-note" }, r.camera_wide_note || "Camera-wide setting: applies across all shooting modes."));
   return out;
 }
 
@@ -1926,24 +1944,32 @@ function rowTailDetail(r) {
     const visSubs = (r.subs.rows || []).filter((x) => x.option === r.subs.now || x.changed || x.key === xp.subFocus);
     const drawnPads = new Set();
     const pairedOpts = new Set();
+    const axisOf = (sub) => {
+      if (sub && sub.grid_2d && sub.grid_2d.axis === "x") return "A-B";
+      if (sub && sub.grid_2d && sub.grid_2d.axis === "y") return "G-M";
+      return null;
+    };
+    const wbKelvinKeys = new Set((state && state.wb_ctemp && Array.isArray(state.wb_ctemp.kelvin_keys)) ? state.wb_ctemp.kelvin_keys : []);
     for (const abSub of visSubs) {
-      if (wbFineTuneAxis(abSub.name) !== "A-B") continue;
-      const gmName = String(abSub.name).replace("A-B", "G-M");
-      const gmSub = visSubs.find((g) => g.option === abSub.option && g.name === gmName)
-        || visSubs.find((g) => g.option === abSub.option && wbFineTuneAxis(g.name) === "G-M");
+      if (axisOf(abSub) !== "A-B") continue;
+      const gmSub = (abSub.grid_2d && abSub.grid_2d.with && visSubs.find((g) => g.key === abSub.grid_2d.with))
+        || visSubs.find((g) => g.option === abSub.option && axisOf(g) === "G-M");
       if (!gmSub) continue;
-      const pid = `${abSub.option}::${abSub.name}`;
+      const pid = `${abSub.option}::${abSub.key}`;
       if (drawnPads.has(pid)) continue;
       drawnPads.add(pid);
       pairedOpts.add(abSub.option);
-      const kelvinSub = visSubs.find((k) => k.option === abSub.option && isWbKelvinSub(k)) || null;
+      const kelvinSub = (abSub.grid_2d && abSub.grid_2d.kelvin_key && visSubs.find((k) => k.key === abSub.grid_2d.kelvin_key))
+        || (gmSub.grid_2d && gmSub.grid_2d.kelvin_key && visSubs.find((k) => k.key === gmSub.grid_2d.kelvin_key))
+        || visSubs.find((k) => k.option === abSub.option && wbKelvinKeys.has(k.key)) || null;
       box.append(drawWbFineTuneGrid(abSub, gmSub, abSub.option, kelvinSub));
     }
     for (const gmSub of visSubs) {
-      if (wbFineTuneAxis(gmSub.name) !== "G-M") continue;
+      if (axisOf(gmSub) !== "G-M") continue;
       if (pairedOpts.has(gmSub.option)) continue;
       pairedOpts.add(gmSub.option);
-      const kelvinSub = visSubs.find((k) => k.option === gmSub.option && isWbKelvinSub(k)) || null;
+      const kelvinSub = (gmSub.grid_2d && gmSub.grid_2d.kelvin_key && visSubs.find((k) => k.key === gmSub.grid_2d.kelvin_key))
+        || visSubs.find((k) => k.option === gmSub.option && wbKelvinKeys.has(k.key)) || null;
       box.append(drawWbFineTuneGrid(null, gmSub, gmSub.option, kelvinSub));
     }
     for (const s of visSubs) {
@@ -1975,22 +2001,15 @@ function rowTailDetail(r) {
   }
   if (Array.isArray(r.orientations) && r.orientations.length) {
     const hasCur = r.orientations.some((o) => o.current);
-    const vhOff = /^switch v\/h af area/i.test(r.name || "") && /^off\b/i.test(String(r.label || "").replace(/\s+\[-?\d+\]$/, "").trim());
+    const vhOff = !!r.is_orientation_switch && /^off\b/i.test(String(r.label || "").replace(/\s+\[-?\d+\]$/, "").trim());
     const switchesArea = r.switch_vh_switches_area !== false && !vhOff;
     out.push(el("details", { class: "af-orient", open: hasCur },
       el("summary", { class: "strong" }, "Saved values by camera orientation"),
-      drawOrientationTable(r.orientations, r.switch_vh_note, (k) => knownRowsByKey.get(k), !r.col, switchesArea)));
+      drawOrientationTable(r.orientations, r.switch_vh_note, (k) => knownRowsByKey.get(k), !r.col, switchesArea, r.switch_vh_name || null)));
   }
   if (Array.isArray(r.hold_companions) && r.hold_companions.length) {
-    const pName = String(r.full_name || r.name || "").replace(/: registered$/, "");
-    const title = pName === "ISO" ? "ISO AUTO range saved per Custom Hold"
-      : pName === "Metering Mode" ? "Spot Metering size saved per Custom Hold"
-      : pName === "Drive Mode" ? "Bracket settings saved per Custom Hold"
-      : "Exposure step saved per Custom Hold";
-    const subNote = pName === "ISO" ? "Used when a Custom Hold's ISO is set to AUTO."
-      : pName === "Metering Mode" ? "Used when a Custom Hold's Metering Mode is set to Spot."
-      : pName === "Drive Mode" ? "Used when a Custom Hold's Drive Mode is set to a Bracket mode."
-      : "Stored with each Custom Hold registration.";
+    const title = r.hold_companions_heading || "Companion settings saved per Custom Hold";
+    const subNote = r.hold_companions_subtitle || "Stored with each Custom Hold registration.";
     const regOff = r.kind === "choice" && Array.isArray(r.options) && r.options.length === 2
       && /^(not registered|unchecked|invalid|not ticked|off)$/i.test(String(r.label || "").replace(/\s+\[-?\d+\]$/, "").trim());
     out.push(el("div", { class: "subs hold-comp-detail" },
@@ -2017,25 +2036,29 @@ function rowTailDetail(r) {
   // the values the gate holds back, in the window's words (hidden_words), as its detail panel says them
   if (r.hidden_words && tech) out.push(el("div", { class: "weak" }, r.hidden_words));
   if (r.dial_control) {
+    const link = r.dial_control.setup_link;
+    const ovName = (link && link.name) || "Mode dial override";
+    const ovTab = (link && link.tab) || "Setup";
+    const ovLbl = r.dial_control.override_label || "Set with Menu";
     if (r.dial_control.locked) {
       out.push(el("div", { class: "small weak", "data-dial-control": "" }, "Controlled by the camera's physical Mode Dial (the camera applies the hardware dial position when a settings file is loaded)."));
-      if (r.dial_control.setup_link) {
+      if (link) {
         const now = r.dial_control.now || "Set with Dial";
-        out.push(el("div", { class: "small" }, `Software override: Shooting Mode Dial is currently '${now}'. Switch it to 'Set with Menu' to choose P / A / S / M in software.`));
+        out.push(el("div", { class: "small" }, `Software override: ${ovName} is currently '${now}'. Switch it to '${ovLbl}' to choose P / A / S / M in software.`));
         out.push(el("div", { class: "d-actions" }, el("button", {
           type: "button",
           class: "small",
-          onclick: () => openSetting(r.dial_control.setup_link),
-        }, "Open Shooting Mode Dial in Setup ›")));
+          onclick: () => openSetting(link),
+        }, `Open ${ovName} in ${ovTab} ›`)));
       }
     } else {
-      out.push(el("div", { class: "small weak", "data-dial-control": "" }, "Shooting Mode Dial is set to 'Set with Menu' — P / A / S / M is controlled in software."));
-      if (r.dial_control.setup_link) {
+      out.push(el("div", { class: "small weak", "data-dial-control": "" }, `${ovName} is set to '${ovLbl}' — P / A / S / M is controlled in software.`));
+      if (link) {
         out.push(el("div", { class: "d-actions" }, el("button", {
           type: "button",
           class: "small",
-          onclick: () => openSetting(r.dial_control.setup_link),
-        }, "Shooting Mode Dial in Setup ›")));
+          onclick: () => openSetting(link),
+        }, `${ovName} in ${ovTab} ›`)));
       }
     }
   } else if (r.kind === "fixed") out.push(el("div", { class: "weak" }, "Only one value is known for this setting, so it cannot be changed here."));
@@ -2086,38 +2109,6 @@ function makeDetailGuideTabs() {
 
 function humanizeDisplayTitle(name) {
   let s = String(name || "");
-  if (s === "Exposure mode stored in the memory (P/A/S/M), the value the camera recalls") {
-    return "Memory Recall Exposure Mode (P/A/S/M)";
-  }
-  if (s === "Exposure mode last registered to a memory slot (P/A/S/M)") {
-    return "Last Registered Exposure Mode (P/A/S/M)";
-  }
-  if (s === "Finder Frame Rate (memory sets)") {
-    return "Finder Frame Rate (Memory Recall)";
-  }
-  if (s.startsWith("IS Valid Copy Target Image Rating ")) {
-    s = "Copy: Target Img (Rating) " + s.slice("IS Valid Copy Target Image Rating ".length);
-  }
-  if (s.startsWith("Focus Area remembered (")) {
-    const rest = s.slice("Focus Area remembered (".length);
-    if (rest) return "Focus Area (" + rest[0].toUpperCase() + rest.slice(1);
-  }
-  if (s.startsWith("Custom area remembered (")) {
-    const rest = s.slice("Custom area remembered (".length);
-    if (rest) return "Registered AF Area (" + rest[0].toUpperCase() + rest.slice(1);
-  }
-  if (s.endsWith(" (one slot)")) return s.slice(0, -11) + " (Single / Simult.)";
-  if (s.endsWith(" (one slot, copy)")) return s.slice(0, -17) + " (Single / Simult.)";
-  if (s.startsWith("Playback Filter Condition: ") && s.endsWith(" (box)")) {
-    return s.slice(0, -6);
-  }
-  if (s.includes(" (vertical, orientation 1)")) {
-    s = s.replaceAll(" (vertical, orientation 1)", " (vertical, grip up)");
-  }
-  if (s.includes(" (vertical, orientation 2)")) {
-    s = s.replaceAll(" (vertical, orientation 2)", " (vertical, grip down)");
-  }
-  s = s.replaceAll("; grid index)", ")").replaceAll(", grid index)", ")").replaceAll(" (grid index)", "");
   if (s.endsWith(", copy)")) s = s.slice(0, -7) + ")";
   if (s.endsWith(" (copy)")) s = s.slice(0, -7);
   return s;
@@ -2152,7 +2143,7 @@ function drawDetailPane(r) {
     el("span", {}, crumbParts.join(" › ") || "Setting"),
     makeDetailGuideTabs());
   const headEl = el("div", { class: "d-head" },
-    el("h2", { class: "d-title" }, humanizeDisplayTitle(r.full_name || r.name)),
+    el("h2", { class: "d-title" }, humanizeDisplayTitle(r.full_display_name || r.full_name || r.display_name || r.name)),
     expert && r.record_id ? el("span", { class: "d-rec" }, r.record_id) : null);
 
   // Single compact inline metadata chip row (deduplicates Affects, Applies in, and memory storage)
@@ -2160,7 +2151,7 @@ function drawDetailPane(r) {
   if (hMode !== "off" && r.affects) {
     metaChipNodes.push(el("span", { class: "affects-badge" }, `Affects: ${r.affects}`));
   }
-  const modesChip = humanizeModesChip(r.modes);
+  const modesChip = String(r.modes_label || r.modes || "").trim();
   if (modesChip && modesChip.toLowerCase() !== String(r.affects || "").trim().toLowerCase()) {
     metaChipNodes.push(el("span", { class: "modes", title: h.modes }, modesChip));
   }
@@ -2424,20 +2415,26 @@ function drawDetailPane(r) {
   if (proofMeta.length) kids.push(el("div", { class: "meta" }, ...proofMeta));
 
   if (r && !r.col && (!isWebDetailActive() || view.flat)) {
-    if (r.image_quality_link && view.group !== "Image Quality/Rec") {
+    if (r.image_quality_link && view.group !== r.image_quality_link.open_group) {
+      const lnk = r.image_quality_link;
+      const lName = lnk.name || "Image Quality";
+      const lTip = "Open " + [lnk.open_tab, lnk.open_group, lName].filter(Boolean).join(" › ");
       kids.push(el("div", { class: "d-sec" }, el("button", {
         type: "button",
         class: "small rm-cross-link",
-        title: "Open Shooting › Image Quality/Rec › Image Quality Settings",
-        onclick: () => openCrossMenuLink(r.image_quality_link),
-      }, "Image Quality Settings ›")));
+        title: lTip,
+        onclick: () => openCrossMenuLink(lnk),
+      }, `${lName} ›`)));
     } else if (r.rec_media_link) {
+      const lnk = r.rec_media_link;
+      const lName = lnk.name || "Recording Media";
+      const lTip = "Open " + [lnk.open_tab, lnk.open_group, lName].filter(Boolean).join(" › ");
       kids.push(el("div", { class: "d-sec" }, el("button", {
         type: "button",
         class: "small iq-cross-link",
-        title: "Open Shooting › Media › Rec. Media Settings",
-        onclick: () => openCrossMenuLink(r.rec_media_link),
-      }, "Rec. Media Settings ›")));
+        title: lTip,
+        onclick: () => openCrossMenuLink(lnk),
+      }, `${lName} ›`)));
     }
   }
 
@@ -2465,23 +2462,9 @@ function drawDetailPane(r) {
   }
 }
 
-const HEADING_GUIDES = {
-  "Image Quality Settings": ["RAW & JPEG/HEIF", "Sets still-image file format (RAW, JPEG, HEIF), compression, quality, and pixel dimensions—either shared across cards or split per slot.", "Use Slot 1, Slot 2, or Simult. Recording when shooting to a single card or mirroring backups, or switch Recording Media to Sort Recording to unlock separate Slot 1 and Slot 2 columns."],
-  "Movie Settings": ["Movie", "Configures recording frame rate and bitrate/color sampling for the active Movie File Format.", "Pick frame rate first (24p/25p for cinema cadence, 30p for web, 60p/120p for smooth motion or slow-motion retiming), then choose 10-bit 4:2:2 when grading Log/HLG."],
-  "S&Q Settings": ["S&Q", "Sets output playback frame rate and sensor capture rate for in-camera Slow & Quick motion video (recorded without audio).", "Capturing faster than the playback rate produces smooth slow motion, while slower capture produces time-compressed quick motion."],
-  "Time-lapse Settings": ["Time-lapse", "Configures interval capture timing and output frame rate for in-camera time-lapse movies.", "Shorter intervals (1–2 s) smooth clouds and traffic; longer intervals (5–30 s) suit stars, shadows, and construction."],
-  "Custom Key/Dial Set.": ["Controls & Dials", "Assigns physical buttons and dials separately for Stills, Movie/S&Q, and Playback.", "Keep critical actions (Tracking On, Eye AF, White Balance, Focus Magnifier) on identical buttons across Stills and Movie, or toggle Compare across modes to audit all modes side by side."],
-  "Fn Menu Settings": ["Controls & Dials", "Configures the 12 quick-access Function (Fn) menu tiles for Stills and Movie/S&Q.", "Reserve Fn slots for settings you adjust between scenes—leaving moment-to-moment controls on physical buttons."],
-  "My Dial Settings": ["Controls & Dials", "Registers up to three alternate dial-assignment banks recalled via a custom button.", "Handy for temporarily remapping control dials to Kelvin White Balance, ISO, or Audio Level without leaving the viewfinder."],
-  "Rec. Media Settings": ["Cards & Files", "Configures dual-slot card selection, simultaneous backup, sort routing, and automatic card overflow.", "Pair matching speed-rated cards when using Simult. Recording so burst buffer clearing and high-bitrate video are not bottlenecked by a slower card."],
-  "File/Folder Settings": ["Cards & Files", "Configures still-image file numbering (Series vs Reset), custom 3-character filename prefix, and Standard vs Date folder naming.", "Keep File Number on Series and assign each camera body a unique 3-character prefix so filenames from multi-body shoots never collide in post."],
-  "File Settings": ["Movie & S&Q", "Configures movie clip numbering, filename format, and custom clip title prefix.", "Use Title + Date or Cam ID + Reel# on multi-camera productions so dailies sort chronologically and identify which body shot each clip."],
-};
-
 function normalizeGuideInfo(guide, label, group) {
   if (guide && guide.brief) return [guide.affects || group || "Camera menu", guide.brief, guide.detailed || ""];
   if (Array.isArray(guide) && guide.length >= 2) return [guide[0] || group || "Camera menu", guide[1], guide[2] || ""];
-  if (HEADING_GUIDES[label]) return HEADING_GUIDES[label];
   return [group || "Camera menu", `Groups related ${label} settings in the camera menu.`, `Expand ${label} to inspect and edit the settings inside it.`];
 }
 
@@ -2578,7 +2561,7 @@ function drawNoRecordDetailPane(label, guide = null) {
       (guideMode !== "off" && gInfo[0]) ? el("span", { class: "affects-badge" }, `Affects: ${gInfo[0]}`) : null),
     makeGuideBoxNode(gInfo));
   const scrollBody = el("div", { class: "d-scroll-body" },
-    el("div", { class: "d-sec" }, ...noRecordDetailNodes(label)));
+    el("div", { class: "d-sec" }, ...noRecordDetailNodes(label, guide)));
   pane.replaceChildren(pinnedHead, scrollBody);
   if (typeof syncHelpTabs === "function") syncHelpTabs();
 }

@@ -1,44 +1,18 @@
 //! Wave 3 camera-parity panels and detail-pane visual controls across Desktop (`egui`):
 //! - `Time Code Preset` (`HH:MM:SS:FF`) & `User Bit Preset` (`XX XX XX XX` hex bytes)
-//! - `Interval Shoot Func.` & `BULB Timer Settings` (`MM:SS` timers + computed shooting span)
+//! - Interval & Bulb timers (`MM:SS` timers + computed shooting span)
 //! - `Reg. Flash Shooting Set` (`Shutter Speed Range` + `ISO` compact 2-item editor)
-//! - `Zebra Level > Custom 1/2` (`0..109+` IRE band card + Std+Range / Lower Limit toggle)
+//! - Zebra custom IRE band card (`Std+Range` / `Lower Limit` toggle)
 //! - `File/Folder Settings` & `File Settings` (live card folder/filename preview)
 //! - `Touch Pad Settings > Operation Area` (9-zone `4:3` LCD overlay picker)
 //! - 2-axis `Exposure Bracketing` (`EV Step × Shots`) matrix
-//! - `640×480` 2D AF Frame & Custom Box viewfinder canvas
+//! - 2D AF Frame & Custom Box viewfinder canvas
 //!
-//! All detection relies strictly on definition setting labels, row paths, option values, and
-//! `Setting::frame` metadata (decision 20).
+//! All detection relies strictly on declarative `camera.ui` metadata and `Setting::frame` (decision 20).
 
 use crate::*;
 
 use crate::pages::menu_view::{heading_span, ROW_INDENT as INDENT};
-
-fn is_off_label(lbl: &str) -> bool {
-    let low = lbl.trim().to_ascii_lowercase();
-    low == "off" || low == "not ticked" || low == "iso off" || low == "invalid" || low == "disable"
-}
-
-fn is_on_label(lbl: &str) -> bool {
-    let low = lbl.trim().to_ascii_lowercase();
-    low == "on" || low == "ticked" || low == "iso on" || low == "valid" || low == "enable"
-}
-
-pub(crate) fn toggle_on_off_pair(s: &Setting) -> Option<(i64, i64)> {
-    if s.values.len() != 2 {
-        return None;
-    }
-    let (v0, l0) = (s.values[0].0, s.values[0].1.as_str());
-    let (v1, l1) = (s.values[1].0, s.values[1].1.as_str());
-    if is_on_label(l0) && is_off_label(l1) {
-        Some((v0, v1))
-    } else if is_on_label(l1) && is_off_label(l0) {
-        Some((v1, v0))
-    } else {
-        None
-    }
-}
 
 fn draw_dashed_rect(painter: &egui::Painter, rect: egui::Rect, stroke: egui::Stroke) {
     let seg = 4.0_f32;
@@ -67,6 +41,7 @@ pub(crate) struct TimeCodeUserBitBlock {
     pub(crate) is_user_bit: bool,
     pub(crate) slots: [usize; 4],
     pub(crate) tc_format_idx: Option<usize>,
+    pub(crate) df_values: Vec<i64>,
     pub(crate) expert_rows: Vec<usize>,
     pub(crate) extra_lines: Vec<usize>,
 }
@@ -75,18 +50,28 @@ pub(crate) fn time_code_user_bit_block(
     lines: &[Line],
     rows: &[Vec<Setting>],
     start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
 ) -> Option<(usize, TimeCodeUserBitBlock)> {
     let Line::Heading { label, depth, .. } = lines.get(start_li)? else {
         return None;
     };
-    if *depth != 0 || (label != "Time Code Preset" && label != "User Bit Preset") {
+    if *depth != 0 {
         return None;
     }
-    let is_user_bit = label == "User Bit Preset";
+    let panel = ui_spec.and_then(|u| {
+        u.panels.iter().find(|p| {
+            matches!(p.kind.as_str(), "timecode" | "user_bit") && p.heading.last().is_some_and(|h| h == label)
+        })
+    })?;
+    if panel.keys.len() != 4 {
+        return None;
+    }
+    let is_user_bit = panel.kind == "user_bit";
     let end_li = heading_span(lines, start_li)?;
-    let mut part_idxs: Vec<usize> = Vec::new();
+    let mut row_by_key: std::collections::HashMap<&str, usize> = Default::default();
     let mut expert_rows: Vec<usize> = Vec::new();
     let mut extra_lines: Vec<usize> = Vec::new();
+    let panel_key_set: std::collections::HashSet<&str> = panel.keys.iter().map(String::as_str).collect();
 
     for (li, line) in lines.iter().enumerate().take(end_li).skip(start_li + 1) {
         match line {
@@ -94,77 +79,27 @@ pub(crate) fn time_code_user_bit_block(
                 let s = &rows[*index][0];
                 if App::expert_only(s) {
                     expert_rows.push(*index);
+                } else if panel_key_set.contains(s.key.as_str()) {
+                    row_by_key.insert(s.key.as_str(), *index);
                 } else {
-                    part_idxs.push(*index);
+                    extra_lines.push(li);
                 }
             }
             Line::Heading { .. } => {}
             _ => extra_lines.push(li),
         }
     }
-    if part_idxs.len() != 4 {
-        return None;
-    }
-
-    let ordered = if is_user_bit {
-        let mut by_byte = [None; 4];
-        for &ri in &part_idxs {
-            let low = rows[ri][0].name.to_ascii_lowercase();
-            let slot = if low.ends_with("byte 1") {
-                Some(0)
-            } else if low.ends_with("byte 2") {
-                Some(1)
-            } else if low.ends_with("byte 3") {
-                Some(2)
-            } else if low.ends_with("byte 4") {
-                Some(3)
-            } else {
-                None
-            };
-            if let Some(pos) = slot.filter(|&p| by_byte[p].is_none()) {
-                by_byte[pos] = Some(ri);
-            }
-        }
-        if by_byte.iter().all(Option::is_some) {
-            [by_byte[0]?, by_byte[1]?, by_byte[2]?, by_byte[3]?]
-        } else {
-            part_idxs.sort_by_key(|&ri| rows[ri][0].id);
-            [part_idxs[0], part_idxs[1], part_idxs[2], part_idxs[3]]
-        }
-    } else {
-        let mut by_hmsf = [None; 4];
-        for &ri in &part_idxs {
-            let low = rows[ri][0].name.to_ascii_lowercase();
-            let slot = if low.contains("hour") {
-                Some(0)
-            } else if low.contains("minute") {
-                Some(1)
-            } else if low.contains("second") {
-                Some(2)
-            } else if low.contains("frame") {
-                Some(3)
-            } else {
-                None
-            };
-            if let Some(pos) = slot.filter(|&p| by_hmsf[p].is_none()) {
-                by_hmsf[pos] = Some(ri);
-            }
-        }
-        if by_hmsf.iter().all(Option::is_some) {
-            [by_hmsf[0]?, by_hmsf[1]?, by_hmsf[2]?, by_hmsf[3]?]
-        } else {
-            part_idxs.sort_by_key(|&ri| rows[ri][0].id);
-            [part_idxs[0], part_idxs[1], part_idxs[2], part_idxs[3]]
-        }
-    };
-
+    let ordered = [
+        *row_by_key.get(panel.keys[0].as_str())?,
+        *row_by_key.get(panel.keys[1].as_str())?,
+        *row_by_key.get(panel.keys[2].as_str())?,
+        *row_by_key.get(panel.keys[3].as_str())?,
+    ];
     let tc_format_idx = if is_user_bit {
         None
     } else {
-        rows.iter().position(|r| {
-            !App::expert_only(&r[0])
-                && r[0].row.as_slice() == ["Time Code Format"]
-                && r[0].values.iter().any(|(_, l)| l.eq_ignore_ascii_case("DF"))
+        panel.format_key.as_deref().and_then(|fk| {
+            rows.iter().position(|r| !App::expert_only(&r[0]) && r[0].key == fk)
         })
     };
 
@@ -174,6 +109,7 @@ pub(crate) fn time_code_user_bit_block(
             is_user_bit,
             slots: ordered,
             tc_format_idx,
+            df_values: panel.df_values.clone(),
             expert_rows,
             extra_lines,
         },
@@ -194,8 +130,13 @@ impl TimeCodeUserBitBlock {
                 let fs = &active_rows[fi][0];
                 app.doc.as_ref()
                     .and_then(|d| d.value(app.target, fs.slot()))
-                    .and_then(|v| fs.label_for(v))
-                    .is_some_and(|l| l.eq_ignore_ascii_case("DF"))
+                    .is_some_and(|v| {
+                        if !self.df_values.is_empty() {
+                            self.df_values.contains(&v)
+                        } else {
+                            fs.label_for(v).is_some_and(|l| l.eq_ignore_ascii_case("DF"))
+                        }
+                    })
             });
             let sep = if is_df { ';' } else { ':' };
             (format!("{:02}:{:02}:{:02}{sep}{:02}", vals[0], vals[1], vals[2], vals[3]), active)
@@ -420,7 +361,7 @@ impl App {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Interval Shoot Func. & BULB Timer Settings (MM:SS + span calculator)
+// 2. Interval & Bulb Timer panels (MM:SS + span calculator)
 // ---------------------------------------------------------------------------
 
 pub(crate) fn format_mm_ss(total_sec: i64) -> String {
@@ -470,6 +411,7 @@ pub(crate) enum IntervalFieldKind {
 
 pub(crate) struct IntervalBulbBlock {
     pub(crate) is_bulb: bool,
+    pub(crate) toggle_pair: Option<(i64, i64)>,
     pub(crate) rows: Vec<(usize, IntervalFieldKind)>,
     pub(crate) expert_rows: Vec<usize>,
     pub(crate) extra_lines: Vec<usize>,
@@ -479,15 +421,35 @@ pub(crate) fn interval_bulb_block(
     lines: &[Line],
     rows: &[Vec<Setting>],
     start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
 ) -> Option<(usize, IntervalBulbBlock)> {
     let Line::Heading { label, depth, .. } = lines.get(start_li)? else {
         return None;
     };
-    if *depth != 0 || (label != "Interval Shoot Func." && label != "BULB Timer Settings") {
+    if *depth != 0 {
         return None;
     }
-    let is_bulb = label == "BULB Timer Settings";
+    let panel = ui_spec?.panels.iter().find(|p| {
+        p.kind == "interval_bulb" && p.heading.last().is_some_and(|h| h == label)
+    })?;
+    let is_bulb = panel.sub_kind.as_deref() == Some("bulb");
     let end_li = heading_span(lines, start_li)?;
+    let mut role_by_key: std::collections::HashMap<&str, IntervalFieldKind> = Default::default();
+    let mut toggle_pair: Option<(i64, i64)> = None;
+    for sl in &panel.slots {
+        let rk = match sl.role.as_deref() {
+            Some("toggle") => {
+                toggle_pair = sl.on_value.zip(sl.off_value);
+                IntervalFieldKind::Toggle
+            }
+            Some("start_time") => IntervalFieldKind::StartTime,
+            Some("interval") => IntervalFieldKind::Interval,
+            Some("shots") => IntervalFieldKind::Shots,
+            Some("exposure_time") => IntervalFieldKind::ExposureTime,
+            _ => IntervalFieldKind::Other,
+        };
+        role_by_key.insert(sl.key.as_str(), rk);
+    }
     let mut item_rows: Vec<(usize, IntervalFieldKind)> = Vec::new();
     let mut expert_rows: Vec<usize> = Vec::new();
     let mut extra_lines: Vec<usize> = Vec::new();
@@ -500,21 +462,7 @@ pub(crate) fn interval_bulb_block(
                     expert_rows.push(*index);
                     continue;
                 }
-                let leaf = s.row.last().map(String::as_str).unwrap_or("");
-                let low = s.name.to_ascii_lowercase();
-                let kind = if leaf == "Interval Shooting" || leaf == "BULB Timer" || toggle_on_off_pair(s).is_some() && (low.contains("interval") && low.contains("mode") || low == "interval shooting" || low.contains("bulb timer")) {
-                    IntervalFieldKind::Toggle
-                } else if (leaf == "Shooting Start Time" || low.contains("start time")) && s.range.is_some() {
-                    IntervalFieldKind::StartTime
-                } else if (leaf == "Shooting Interval" || low.contains("shooting interval")) && s.range.is_some() {
-                    IntervalFieldKind::Interval
-                } else if (leaf == "Number of Shots" || low.contains("number of shots")) && s.range.is_some() {
-                    IntervalFieldKind::Shots
-                } else if (leaf == "Exposure Time" || low.contains("exposure time")) && s.range.is_some() {
-                    IntervalFieldKind::ExposureTime
-                } else {
-                    IntervalFieldKind::Other
-                };
+                let kind = role_by_key.get(s.key.as_str()).copied().unwrap_or(IntervalFieldKind::Other);
                 item_rows.push((*index, kind));
             }
             Line::Heading { .. } => {}
@@ -532,6 +480,7 @@ pub(crate) fn interval_bulb_block(
         end_li,
         IntervalBulbBlock {
             is_bulb,
+            toggle_pair,
             rows: item_rows,
             expert_rows,
             extra_lines,
@@ -550,8 +499,8 @@ impl IntervalBulbBlock {
         let ri = self.rows.iter().find_map(|(i, k)| (*k == IntervalFieldKind::Toggle).then_some(*i))?;
         let s = &active_rows[ri][0];
         let v = app.doc.as_ref().and_then(|d| d.value(app.target, s.slot()))?;
-        let lbl = s.label_for(v)?;
-        Some(!is_off_label(lbl))
+        let (on_v, _) = self.toggle_pair?;
+        Some(v == on_v)
     }
 
     pub(crate) fn collapsed_summary(&self, app: &App, active_rows: &[Vec<Setting>]) -> Option<(String, bool)> {
@@ -788,9 +737,14 @@ impl App {
 pub(crate) struct RegFlashBlock {
     pub(crate) ss_toggle: Option<usize>,
     pub(crate) iso_toggle: Option<usize>,
+    pub(crate) ss_label: String,
+    pub(crate) iso_label: String,
+    pub(crate) ss_pair: Option<(i64, i64)>,
+    pub(crate) iso_pair: Option<(i64, i64)>,
     pub(crate) ss_min: Option<usize>,
     pub(crate) ss_max: Option<usize>,
     pub(crate) flash_iso: Option<usize>,
+    pub(crate) flash_iso_auto_val: Option<i64>,
     pub(crate) iso_min: Option<usize>,
     pub(crate) iso_max: Option<usize>,
     pub(crate) extra_rows: Vec<usize>,
@@ -801,17 +755,25 @@ pub(crate) fn reg_flash_block(
     lines: &[Line],
     rows: &[Vec<Setting>],
     start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
 ) -> Option<(usize, RegFlashBlock)> {
     let Line::Heading { label, depth, .. } = lines.get(start_li)? else {
         return None;
     };
-    if *depth != 0 || label != "Reg. Flash Shooting Set" {
+    let panel = ui_spec?.panels.iter().find(|p| {
+        p.kind == "reg_flash" && p.heading.last().is_some_and(|h| h == label)
+    })?;
+    if *depth != 0 || panel.slots.is_empty() {
         return None;
     }
     let end_li = heading_span(lines, start_li)?;
+    let slot_by_key: std::collections::HashMap<&str, &camset_editor::schema::UiPanelSlotSpec> =
+        panel.slots.iter().map(|sl| (sl.key.as_str(), sl)).collect();
     let (mut ss_toggle, mut iso_toggle) = (None, None);
+    let (mut ss_label, mut iso_label) = (String::from("SS Range"), String::from("ISO"));
+    let (mut ss_pair, mut iso_pair) = (None, None);
     let (mut ss_min, mut ss_max) = (None, None);
-    let (mut flash_iso, mut iso_min, mut iso_max) = (None, None, None);
+    let (mut flash_iso, mut flash_iso_auto_val, mut iso_min, mut iso_max) = (None, None, None, None);
     let mut extra_rows = Vec::new();
     let mut expert_rows = Vec::new();
     let mut matched_cnt = 0usize;
@@ -823,31 +785,49 @@ pub(crate) fn reg_flash_block(
             expert_rows.push(*index);
             continue;
         }
-        let low = s.name.to_ascii_lowercase();
-        let leaf = s.row.last().map(|r| r.to_ascii_lowercase()).unwrap_or_default();
-        if s.values.len() == 2 && (low.contains("ss range") || low.contains("shutter speed range") || leaf == "shutter speed range") && ss_toggle.is_none() {
-            ss_toggle = Some(*index);
-            matched_cnt += 1;
-        } else if s.values.len() == 2 && (low.ends_with("iso") || leaf == "iso") && iso_toggle.is_none() {
-            iso_toggle = Some(*index);
-            matched_cnt += 1;
-        } else if (low.contains("shutter speed min") || low.contains("ss range") && low.contains("min") || leaf == "minimum speed") && ss_min.is_none() {
-            ss_min = Some(*index);
-            matched_cnt += 1;
-        } else if (low.contains("shutter speed max") || low.contains("ss range") && low.contains("max") || leaf == "maximum speed") && ss_max.is_none() {
-            ss_max = Some(*index);
-            matched_cnt += 1;
-        } else if s.values.len() >= 10 && (low.contains("iso auto min") || leaf.contains("iso auto min")) && iso_min.is_none() {
-            iso_min = Some(*index);
-            matched_cnt += 1;
-        } else if s.values.len() >= 10 && (low.contains("iso auto max") || leaf.contains("iso auto max")) && iso_max.is_none() {
-            iso_max = Some(*index);
-            matched_cnt += 1;
-        } else if s.values.len() >= 10 && (low.contains("iso") || leaf == "iso") && flash_iso.is_none() {
-            flash_iso = Some(*index);
-            matched_cnt += 1;
-        } else {
+        let Some(sl) = slot_by_key.get(s.key.as_str()).copied() else {
             extra_rows.push(*index);
+            continue;
+        };
+        match sl.role.as_deref().unwrap_or("") {
+            "ss_toggle" if ss_toggle.is_none() => {
+                ss_toggle = Some(*index);
+                if !sl.label.is_empty() {
+                    ss_label = sl.label.clone();
+                }
+                ss_pair = sl.on_value.zip(sl.off_value);
+                matched_cnt += 1;
+            }
+            "iso_toggle" if iso_toggle.is_none() => {
+                iso_toggle = Some(*index);
+                if !sl.label.is_empty() {
+                    iso_label = sl.label.clone();
+                }
+                iso_pair = sl.on_value.zip(sl.off_value);
+                matched_cnt += 1;
+            }
+            "ss_min" if ss_min.is_none() => {
+                ss_min = Some(*index);
+                matched_cnt += 1;
+            }
+            "ss_max" if ss_max.is_none() => {
+                ss_max = Some(*index);
+                matched_cnt += 1;
+            }
+            "iso_min" if iso_min.is_none() => {
+                iso_min = Some(*index);
+                matched_cnt += 1;
+            }
+            "iso_max" if iso_max.is_none() => {
+                iso_max = Some(*index);
+                matched_cnt += 1;
+            }
+            "flash_iso" if flash_iso.is_none() => {
+                flash_iso = Some(*index);
+                flash_iso_auto_val = sl.on_value;
+                matched_cnt += 1;
+            }
+            _ => extra_rows.push(*index),
         }
     }
     if matched_cnt < 3 {
@@ -858,9 +838,14 @@ pub(crate) fn reg_flash_block(
         RegFlashBlock {
             ss_toggle,
             iso_toggle,
+            ss_label,
+            iso_label,
+            ss_pair,
+            iso_pair,
             ss_min,
             ss_max,
             flash_iso,
+            flash_iso_auto_val,
             iso_min,
             iso_max,
             extra_rows,
@@ -870,32 +855,35 @@ pub(crate) fn reg_flash_block(
 }
 
 impl RegFlashBlock {
-    fn is_on(&self, app: &App, active_rows: &[Vec<Setting>], idx: Option<usize>) -> bool {
+    fn is_on(&self, app: &App, active_rows: &[Vec<Setting>], idx: Option<usize>, pair: Option<(i64, i64)>) -> bool {
         let Some(ri) = idx else { return false };
         let s = &active_rows[ri][0];
         let Some(v) = app.doc.as_ref().and_then(|d| d.value(app.target, s.slot())) else {
             return false;
         };
-        s.label_for(v).is_some_and(|l| !is_off_label(l))
+        let Some((on_v, _)) = pair else {
+            return false;
+        };
+        v == on_v
     }
 
     pub(crate) fn collapsed_summary(&self, app: &App, active_rows: &[Vec<Setting>]) -> Option<(String, bool)> {
         let ss_active = match self.ss_toggle {
-            Some(_) => self.is_on(app, active_rows, self.ss_toggle),
+            Some(_) => self.is_on(app, active_rows, self.ss_toggle, self.ss_pair),
             None => self.ss_min.is_some() || self.ss_max.is_some(),
         };
         let iso_active = match self.iso_toggle {
-            Some(_) => self.is_on(app, active_rows, self.iso_toggle),
+            Some(_) => self.is_on(app, active_rows, self.iso_toggle, self.iso_pair),
             None => self.flash_iso.is_some() || self.iso_min.is_some() || self.iso_max.is_some(),
         };
         let accent = (self.ss_toggle.is_some() && ss_active) || (self.iso_toggle.is_some() && iso_active);
         let text = match (ss_active, iso_active) {
-            (true, true) => "SS Range + ISO",
-            (true, false) => "Shutter Speed Range",
-            (false, true) => "ISO",
-            (false, false) => "None registered",
+            (true, true) => format!("{} + {}", self.ss_label, self.iso_label),
+            (true, false) => self.ss_label.clone(),
+            (false, true) => self.iso_label.clone(),
+            (false, false) => "None registered".to_string(),
         };
-        Some((text.to_string(), accent))
+        Some((text, accent))
     }
 }
 
@@ -915,14 +903,12 @@ impl App {
         }
         let (active_rows, current, foreign) = (ctx.active_rows, ctx.current, ctx.foreign);
         let in_detail = ctx.tab.starts_with("__detail");
-        let ss_on = block.is_on(self, active_rows, block.ss_toggle);
-        let iso_on = block.is_on(self, active_rows, block.iso_toggle);
+        let ss_on = block.is_on(self, active_rows, block.ss_toggle, block.ss_pair);
+        let iso_on = block.is_on(self, active_rows, block.iso_toggle, block.iso_pair);
         let iso_is_auto = block.flash_iso.is_none_or(|ri| {
             let s = &active_rows[ri][0];
-            self.doc.as_ref()
-                .and_then(|d| d.value(self.target, s.slot()))
-                .and_then(|v| s.label_for(v))
-                .is_none_or(|l| l.to_ascii_uppercase().contains("AUTO"))
+            let v = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
+            block.flash_iso_auto_val.is_none_or(|av| v.is_none_or(|cur| cur == av))
         });
 
         let indent = INDENT * (depth + 1) as f32;
@@ -930,7 +916,7 @@ impl App {
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 2, bottom: 4 })
             .show(ui, |ui| {
-                ui.label(RichText::new("Menu shows Shutter Speed Range and ISO as checkboxes; registered parameters open alongside each.").small().color(tone::weak(&v)));
+                ui.label(RichText::new(format!("Menu shows {} and {} as checkboxes; registered parameters open alongside each.", block.ss_label, block.iso_label)).small().color(tone::weak(&v)));
                 ui.add_space(3.0);
 
                 egui::Frame::new()
@@ -946,9 +932,9 @@ impl App {
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
                                 if let Some(ri) = block.ss_toggle {
-                                    self.draw_reg_flash_toggle(ui, ri, "Shutter Speed Range", ctx);
+                                    self.draw_reg_flash_toggle(ui, ri, &block.ss_label, block.ss_pair, ctx);
                                 } else {
-                                    ui.label(RichText::new("Shutter Speed Range").small().strong());
+                                    ui.label(RichText::new(&block.ss_label).small().strong());
                                 }
                                 if let Some(min_ri) = block.ss_min {
                                     let min_s = &active_rows[min_ri][0];
@@ -963,7 +949,7 @@ impl App {
                                         }
                                         Some(r)
                                     } else {
-                                        ui.label(lbl_rt).on_hover_text("Enable Shutter Speed Range to edit");
+                                        ui.label(lbl_rt).on_hover_text(format!("Enable {} to edit", block.ss_label));
                                         None
                                     };
                                     let enabled = self.draw_panel_choice_cell_styled(ui, ("rf_ss_min", min_ri, 0), min_ri, foreign || ss_off, foreign || ss_off, ctx);
@@ -986,7 +972,7 @@ impl App {
                                         }
                                         Some(r)
                                     } else {
-                                        ui.label(lbl_rt).on_hover_text("Enable Shutter Speed Range to edit");
+                                        ui.label(lbl_rt).on_hover_text(format!("Enable {} to edit", block.ss_label));
                                         None
                                     };
                                     let enabled = self.draw_panel_choice_cell_styled(ui, ("rf_ss_max", max_ri, 1), max_ri, foreign || ss_off, foreign || ss_off, ctx);
@@ -1006,9 +992,9 @@ impl App {
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
                                 if let Some(ri) = block.iso_toggle {
-                                    self.draw_reg_flash_toggle(ui, ri, "ISO", ctx);
+                                    self.draw_reg_flash_toggle(ui, ri, &block.iso_label, block.iso_pair, ctx);
                                 } else {
-                                    ui.label(RichText::new("ISO").small().strong());
+                                    ui.label(RichText::new(&block.iso_label).small().strong());
                                 }
                                 if let Some(f_ri) = block.flash_iso {
                                     let fs = &active_rows[f_ri][0];
@@ -1093,7 +1079,7 @@ impl App {
                             ui.add_space(4.0);
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
-                                ui.label(RichText::new("Shutter Speed Range & ISO values haven't been camera-proved on this body yet (view-only by default).").small().color(tone::note(&v)));
+                                ui.label(RichText::new(format!("{} & {} values haven't been camera-proved on this body yet (view-only by default).", block.ss_label, block.iso_label)).small().color(tone::note(&v)));
                                 let ub = ui.small_button("Unlock unverified settings")
                                     .on_hover_text("Allow editing unproved settings in this file (Save and Write to camera still flag unchecked values)");
                                 crate::window::widgets::record_detail_custom_widget(ui, in_detail, &ub);
@@ -1133,6 +1119,7 @@ impl App {
         ui: &mut egui::Ui,
         ri: usize,
         title: &str,
+        pair: Option<(i64, i64)>,
         ctx: &mut MenuPanelCtx<'_>,
     ) {
         let MenuPanelCtx { tab, active_rows, current, moved, editable, foreign, actions, pick_item, .. } = &mut *ctx;
@@ -1147,7 +1134,7 @@ impl App {
         let sel = current == Some(ri);
         let can = editable && !foreign && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
         let lock_tip = self.inline_lock_hover(s, editable && !foreign);
-        if let Some((on_v, off_v)) = toggle_on_off_pair(s) {
+        if let Some((on_v, off_v)) = pair {
             let mut chk = cur == Some(on_v);
             let lbl = if edited { format!("{EDIT_MARK} {title}") } else { title.to_string() };
             let mut rt = RichText::new(lbl).small().strong();
@@ -1191,6 +1178,7 @@ impl App {
 pub(crate) struct BrightnessBlock {
     pub(crate) setup_idx: usize,
     pub(crate) manual_idx: usize,
+    pub(crate) auto_values: Vec<i64>,
     pub(crate) expert_rows: Vec<usize>,
 }
 
@@ -1198,7 +1186,7 @@ impl BrightnessBlock {
     fn is_manual(&self, app: &App, active_rows: &[Vec<Setting>]) -> bool {
         let s = &active_rows[self.setup_idx][0];
         let v = app.doc.as_ref().and_then(|d| d.value(app.target, s.slot()));
-        App::describe(s, v).trim().eq_ignore_ascii_case("manual")
+        !self.auto_values.is_empty() && v.is_some_and(|val| !self.auto_values.contains(&val))
     }
 
     pub(crate) fn visible_rows(&self, app: &App, active_rows: &[Vec<Setting>]) -> Vec<usize> {
@@ -1215,13 +1203,16 @@ pub(crate) fn brightness_block(
     lines: &[Line],
     rows: &[Vec<Setting>],
     start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
 ) -> Option<(usize, BrightnessBlock)> {
     let Line::Heading { label, depth: 0, .. } = lines.get(start_li)? else {
         return None;
     };
-    if label != "Monitor Brightness" && label != "Viewfinder Bright." {
-        return None;
-    }
+    let panel = ui_spec?.panels.iter().find(|p| {
+        p.kind == "brightness" && p.heading.last().is_some_and(|h| h == label)
+    })?;
+    let setup_key = panel.setup_key.as_deref()?;
+    let manual_key = panel.manual_key.as_deref()?;
     let end_li = heading_span(lines, start_li)?;
     let mut setup_idx = None;
     let mut manual_idx = None;
@@ -1233,14 +1224,13 @@ pub(crate) fn brightness_block(
             expert_rows.push(*index);
             continue;
         }
-        let last = s.row.last().map(String::as_str).unwrap_or("");
-        if last == "Brightness Setup" || (s.values.len() == 2 && s.values.iter().any(|(_, l)| l.eq_ignore_ascii_case("Manual"))) {
+        if s.key == setup_key {
             setup_idx = Some(*index);
-        } else if last == "Manual Brightness" || s.values.iter().any(|(_, l)| l == "±0" || l == "+2") {
+        } else if s.key == manual_key {
             manual_idx = Some(*index);
         }
     }
-    Some((end_li, BrightnessBlock { setup_idx: setup_idx?, manual_idx: manual_idx?, expert_rows }))
+    Some((end_li, BrightnessBlock { setup_idx: setup_idx?, manual_idx: manual_idx?, auto_values: panel.auto_values.clone(), expert_rows }))
 }
 
 impl App {
@@ -1280,7 +1270,7 @@ impl App {
                         for ri in vis {
                             let s = &ctx.active_rows[ri][0];
                             let is_setup = ri == block.setup_idx;
-                            let lbl = if is_setup { "Brightness Setup" } else { "Manual Brightness" };
+                            let lbl = s.row.last().map(String::as_str).unwrap_or(s.name.as_str());
                             let edited = ctx.active_rows[ri].iter().any(|l| self.changed(l));
                             let mut rt = RichText::new(if edited { format!("{EDIT_MARK} {lbl}") } else { lbl.to_string() }).small();
                             if edited {

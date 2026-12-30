@@ -70,15 +70,46 @@ def read(path: Path, doc) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))["settings"] if path.exists() else {}
 
 
-def write(path: Path, doc, table: dict, source: str) -> None:
+def read_menu_guides(path: Path, doc) -> dict:
+    """{"submenus": {...}, "no_record": {...}} from a help file for doc's camera; empty when missing or refused."""
+    why = refused(path, doc)
+    if why or not path.exists():
+        return {}
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    out = {}
+    for k in ("submenus", "no_record"):
+        if isinstance(raw.get(k), dict) and raw[k]:
+            out[k] = raw[k]
+    return out
+
+
+def write(path: Path, doc, table: dict, source: str, menu_guides: dict | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     rel = Path("../" * (len(path.relative_to(ROOT).parts) - 1)) / "schemas" / "help-file.schema.json"
     out = {"$schema": rel.as_posix(), "model": doc["model"], "firmware": doc["layouts"][0]["firmware"],
            "source": source, "settings": dict(sorted(table.items()))}
+    if menu_guides:
+        for k in ("submenus", "no_record"):
+            if menu_guides.get(k):
+                out[k] = dict(sorted(menu_guides[k].items()))
     path.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 
 
 FIELDS = ("help", "guide", "affects", "option_help")
+
+
+def take_menu_guides(doc) -> dict:
+    """Remove and return doc['menu_guides'] if present."""
+    g = doc.pop("menu_guides", None)
+    return g if isinstance(g, dict) else {}
+
+
+def put_menu_guides(doc, guides: dict) -> None:
+    """Populate doc['menu_guides'] when non-empty."""
+    clean = {k: dict(sorted(guides[k].items())) for k in ("submenus", "no_record")
+             if isinstance(guides.get(k), dict) and guides[k]}
+    if clean:
+        doc["menu_guides"] = clean
 
 
 def taken(doc) -> dict:

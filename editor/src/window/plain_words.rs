@@ -49,10 +49,10 @@ pub(crate) fn cause_sentence(token: &str) -> Option<&'static str> {
         "upload_refused_playback" => "The camera refused the file because it is in Playback, so nothing was written. Press Playback or half-press the shutter to return to the shooting screen, then try again.",
         "download_refused_no_card" => "The camera refused to give its settings file because no usable memory card is inserted. Insert an unlocked memory card, stay on the shooting screen, and try again.",
         "upload_refused_no_card" => "The camera refused the file because no usable memory card is inserted, so nothing was written. Insert an unlocked memory card, stay on the shooting screen, and try again.",
-        "download_refused_memory_recall" => "The camera refused to give its settings file because it is in Memory Recall (mode dial 1, 2, or 3, or M1–M4). Switch to P, A, S, M, or Auto on the shooting screen and try again.",
-        "upload_refused_memory_recall" => "The camera refused the file because it is in Memory Recall (mode dial 1, 2, or 3, or M1–M4), so nothing was written. Switch to P, A, S, M, or Auto on the shooting screen and try again.",
-        "download_refused" => "The camera refused to give its settings file. Switch to P, A, S, M, or Auto (not mode dial on 1, 2, or 3, or M1–M4 Memory Recall), leave it on the shooting screen (not in a menu or playback) with an unlocked memory card in, and try again.",
-        "upload_refused" => "The camera refused the file, so nothing was written to it. Switch to P, A, S, M, or Auto (not mode dial on 1, 2, or 3, or M1–M4 Memory Recall), leave it on the shooting screen (not in a menu or playback) with an unlocked memory card in, and try again.",
+        "download_refused_memory_recall" => "The camera refused to give its settings file because it is in Memory Recall. Switch to a standard shooting mode on the shooting screen and try again.",
+        "upload_refused_memory_recall" => "The camera refused the file because it is in Memory Recall, so nothing was written. Switch to a standard shooting mode on the shooting screen and try again.",
+        "download_refused" => "The camera refused to give its settings file. Switch out of Memory Recall to a standard shooting mode, leave it on the shooting screen (not in a menu or playback) with an unlocked memory card in, and try again.",
+        "upload_refused" => "The camera refused the file, so nothing was written to it. Switch out of Memory Recall to a standard shooting mode, leave it on the shooting screen (not in a menu or playback) with an unlocked memory card in, and try again.",
         "not_a_settings_file" => "The file to send is not a settings file the camera saved, so nothing was sent. Open one from the camera's card, or read the camera first.",
         _ => return None,
     })
@@ -70,16 +70,41 @@ pub(crate) fn timeout_sentence(secs: u64) -> String {
 }
 
 /// What happened and what to do, when the output says: a helper the camera job stopped (`helper_timeout`), else the
-/// helper's own cause (`probe_cause`, `cause_sentence`).
-pub(crate) fn cause_words(text: &str) -> Option<String> {
-    helper_timeout(text).map(timeout_sentence).or_else(|| probe_cause(text).and_then(cause_sentence).map(str::to_string))
+/// helper's own cause (`probe_cause`, consulting `causes` overrides before `cause_sentence`).
+pub(crate) fn cause_words_with(text: &str, causes: Option<&std::collections::BTreeMap<String, String>>) -> Option<String> {
+    helper_timeout(text).map(timeout_sentence).or_else(|| {
+        probe_cause(text).and_then(|tok| {
+            causes
+                .and_then(|m| m.get(tok))
+                .map(String::as_str)
+                .or_else(|| cause_sentence(tok))
+                .map(str::to_string)
+        })
+    })
 }
 
-/// A failed camera action in plain words: the sentence for what stopped it (`cause_words`, a warning), or, when the
+/// What happened and what to do, when the output says: a helper the camera job stopped (`helper_timeout`), else the
+/// helper's own cause (`probe_cause`, `cause_sentence`).
+#[cfg(test)]
+pub(crate) fn cause_words(text: &str) -> Option<String> {
+    cause_words_with(text, None)
+}
+
+/// A failed camera action in plain words: the sentence for what stopped it (`cause_words_with`, a warning), or, when the
 /// output names nothing, what to check for the link, worded by the camera's definition (`hint`) when it has words for
 /// it.
+#[cfg(test)]
 pub(crate) fn cause_lines_with(text: &str, network: bool, hint: Option<&str>) -> Vec<(String, bool)> {
-    match (cause_words(text), hint) {
+    cause_lines_with_causes(text, network, hint, None)
+}
+
+pub(crate) fn cause_lines_with_causes(
+    text: &str,
+    network: bool,
+    hint: Option<&str>,
+    causes: Option<&std::collections::BTreeMap<String, String>>,
+) -> Vec<(String, bool)> {
+    match (cause_words_with(text, causes), hint) {
         (Some(said), _) => vec![(said, true)],
         (None, Some(h)) => vec![(h.to_string(), false)],
         (None, None) if network => vec![("Check the camera is on, on the same network as this computer, with network remote control on, on the shooting screen, and with no USB cable to a computer. The steps are in Connect to the camera.".to_string(), false)],
@@ -89,9 +114,20 @@ pub(crate) fn cause_lines_with(text: &str, network: bool, hint: Option<&str>) ->
 
 /// A failed action's report lines: the cause first, then the action's own lines; without a cause, the action's own
 /// lines, then what to check (worded by the camera's definition, `hint`, when it has words for it).
+#[cfg(test)]
 pub(crate) fn failure_lines_with(text: &str, network: bool, own: Vec<(String, bool)>, hint: Option<&str>) -> Vec<(String, bool)> {
-    let lines = cause_lines_with(text, network, hint);
-    let (cause, rest) = if cause_words(text).is_some() { (lines, Vec::new()) } else { (Vec::new(), lines) };
+    failure_lines_with_causes(text, network, own, hint, None)
+}
+
+pub(crate) fn failure_lines_with_causes(
+    text: &str,
+    network: bool,
+    own: Vec<(String, bool)>,
+    hint: Option<&str>,
+    causes: Option<&std::collections::BTreeMap<String, String>>,
+) -> Vec<(String, bool)> {
+    let lines = cause_lines_with_causes(text, network, hint, causes);
+    let (cause, rest) = if cause_words_with(text, causes).is_some() { (lines, Vec::new()) } else { (Vec::new(), lines) };
     cause.into_iter().chain(own).chain(rest).collect()
 }
 

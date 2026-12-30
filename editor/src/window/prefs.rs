@@ -1044,7 +1044,7 @@ pub(crate) mod prefs_tests {
         assert!(app.allow_unobserved);
         assert!(app.allow_raw_edits);
         assert!(!app.cmp_mem.matrix_only_diff);
-        assert_eq!(app.cols.len(), 7, "the definition's default columns and the Movie memories (0..=6)");
+        assert_eq!(app.cols.len(), 13, "the definition's default columns and every additional shooting mode's memories (0..=12)");
 
         // Non-expert disables raw edits and unobserved values
         let prefs_non_expert = Prefs {

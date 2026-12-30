@@ -1,10 +1,7 @@
 //! HTTP API endpoints for encrypted Sony FTP transfer settings (`FTPSET.DAT`).
 
 use super::*;
-use camset_editor::ftpset::{
-    is_case_file, wipe_bytes, FtpFieldKind, FtpFieldView, FtpSource, DIR_HIERARCHY_CHOICES, OVERWRITE_CHOICES,
-    PASSIVE_CHOICES, ROOT_CERT_CHOICES, SECURE_PROTOCOL_CHOICES,
-};
+use camset_editor::ftpset::{is_case_file, wipe_bytes, FtpFieldKind, FtpFieldView, FtpSource};
 
 pub(super) const WEB_FTP_IN_DESKTOP: &str = "Encrypted FTP settings and passwords stay on the computer running the editor (or over loopback / HTTPS) by default. Turn on \"Use HTTPS (TLS)\" or tick \"Allow FTP settings over the local network\" in Settings > Camera support & web page (or pass --web-tls / --web-allow-ftp).";
 
@@ -34,14 +31,15 @@ fn ftp_field_json(f: &FtpFieldView) -> Value {
     })
 }
 
-fn live_choices_json() -> Value {
-    let pack = |c: &[(u64, &str)]| -> Vec<Value> { c.iter().map(|(v, l)| json!([v, l])).collect() };
+fn live_choices_json(spec: Option<&camset_editor::schema::FtpServerSpec>) -> Value {
+    let pack = |c: &[(u64, String)]| -> Vec<Value> { c.iter().map(|(v, l)| json!([v, l])).collect() };
+    let empty: &[(u64, String)] = &[];
     json!({
-        "passive_mode": pack(PASSIVE_CHOICES),
-        "secure_protocol": pack(SECURE_PROTOCOL_CHOICES),
-        "directory_hierarchy": pack(DIR_HIERARCHY_CHOICES),
-        "overwrite": pack(OVERWRITE_CHOICES),
-        "root_cert_error": pack(ROOT_CERT_CHOICES),
+        "passive_mode": pack(spec.map_or(empty, |s| s.passive_mode.as_slice())),
+        "secure_protocol": pack(spec.map_or(empty, |s| s.secure_protocol.as_slice())),
+        "directory_hierarchy": pack(spec.map_or(empty, |s| s.directory_hierarchy.as_slice())),
+        "overwrite": pack(spec.map_or(empty, |s| s.overwrite.as_slice())),
+        "root_cert_error": pack(spec.map_or(empty, |s| s.root_cert_error.as_slice())),
     })
 }
 
@@ -68,7 +66,7 @@ impl App {
             return json!({ "open": false });
         };
         let defs = self.ftp_record_defs(ftp);
-        let server_count = ftp.server_count();
+        let server_count = ftp.server_count_for(self.schema.camera.ftp_server.as_ref());
         let slot = if server_count > 0 { server_slot.min(server_count - 1) } else { 0 };
         let has_live = ftp.has_live_servers();
         let servers: Vec<Value> = (0..server_count)
@@ -115,8 +113,9 @@ impl App {
         } else {
             Value::Null
         };
+        let ftp_spec = self.schema.camera.ftp_server.as_ref();
         let write_error = if has_live {
-            ftp.validate_changed_servers().err()
+            ftp.validate_changed_servers(ftp_spec).err()
         } else {
             None
         };
@@ -131,7 +130,8 @@ impl App {
             "live_server_edits": ftp.changed_live_server_count(),
             "general_edits": ftp.general_changed_count(),
             "write_error": write_error,
-            "live_choices": if has_live { live_choices_json() } else { Value::Null },
+            "live_choices": if has_live { live_choices_json(ftp_spec) } else { Value::Null },
+            "limits": ftp_spec.map(|s| json!(s.limits)).unwrap_or(Value::Null),
             "live_server": live_server,
             "slot": slot,
             "servers": servers,
@@ -253,6 +253,7 @@ impl App {
                 let Some(field) = body["field"].as_str() else {
                     return WebReply::error(400, "Name a field to update.");
                 };
+                let ftp_spec = self.schema.camera.ftp_server.as_ref();
                 let Some(ftp) = &mut self.ftp.ftp_doc else {
                     return WebReply::error(409, "No FTP settings file is open.");
                 };
@@ -262,6 +263,7 @@ impl App {
                     body["text"].as_str(),
                     body["uint"].as_u64(),
                     body["flag"].as_bool(),
+                    ftp_spec,
                 ) {
                     return WebReply::error(400, &why);
                 }
@@ -350,7 +352,7 @@ impl App {
                     if ftp.changed_count() == 0 {
                         return WebReply::error(400, "No FTP edits to write to the camera.");
                     }
-                    if let Err(why) = ftp.validate_changed_servers() {
+                    if let Err(why) = ftp.validate_changed_servers(self.schema.camera.ftp_server.as_ref()) {
                         return WebReply::error(400, &why);
                     }
                 }

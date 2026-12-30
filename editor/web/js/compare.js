@@ -5,7 +5,7 @@
 // value into file A, the three-way tags and merge, a difference cursor and the change map. The
 // columns, filters, folds and cursor are the page's own; every copy is an edit of the open file.
 
-const EMPTY_SLOT_TIP = 'Not set up on the camera yet ("No settings registered."). The settings file stores placeholder values in this slot, but the camera ignores it until you save to it once via MENU → Shooting → Shooting Mode → Camera Set. Memory.';
+const emptySlotTip = () => (state && state.empty_slot_tip) || "Not set up on the camera yet. The settings file stores placeholder values in this slot, but the camera ignores it until you save to it once.";
 
 let cmpIncludePerBody = false;
 
@@ -715,7 +715,7 @@ function cmpPicker(j, perModeLive = true) {
     let title = isAll
       ? `Toggle ${cmpSecTip(sec, long)} across all open files (Alt-click or Solo: isolate)`
       : `${cmpSecTip(sec, long)} (Alt-click or Solo: isolate · Shift-click: all open files)`;
-    if (isEmpty) title += `\n\n${EMPTY_SLOT_TIP}`;
+    if (isEmpty) title += `\n\n${emptySlotTip()}`;
     const ariaLabel = `${letter} ${short}`;
     const dataCol = isAll ? `all:${sec}` : cmpColId({ src, section: sec, mode: null });
     return el("button", { class: "sel" + (on ? " on" : "") + (isEmpty ? " cmp-slot-empty" : ""), title, "aria-label": ariaLabel, "aria-pressed": String(on), "data-col": dataCol, onclick: (e) => {
@@ -861,14 +861,14 @@ function cmpCopyAllItems(j) {
             `Copy the ${j.rows.length} shown setting(s) from ${from.name} into ${to.name}`,
             () => act("copy_rows", cmpWhere({ from: fromT, to: toT, keys: j.rows.map((r) => r.key) }))]);
           items.push([`Copy ALL settings: ${from.name} → ${to.name}`,
-            "Copy every setting across all menus (Stills, Movie, S&Q) and whole My Menu",
+            (state && state.copy_all_tip) || "Copy every setting across all menus",
             () => act("copy_rows", cmpWhere({ from: fromT, to: toT, all: true, include_per_body: cmpIncludePerBody }))]);
         } else {
           items.push([`Copy shown rows (${j.rows.length}): ${from.name} → ${to.name}`,
             `Copy all ${j.rows.length} shown setting(s) from ${from.name} into ${to.name}`,
             () => act("copy_rows", cmpWhere({ from: fromT, to: toT, keys: j.rows.map((r) => r.key) }))]);
           items.push([`Copy ALL settings: ${from.name} → ${to.name}`,
-            "Copy every setting across all menus (Stills, Movie, S&Q) and whole My Menu",
+            (state && state.copy_all_tip) || "Copy every setting across all menus",
             () => act("copy_rows", cmpWhere({ from: fromT, to: toT, all: true, include_per_body: cmpIncludePerBody }))]);
         }
       }
@@ -876,8 +876,8 @@ function cmpCopyAllItems(j) {
     const hasCross = j.cols.some((a) => editableTargets.some((b) => a.src !== b.src));
     if (hasCross) {
       items.push("-");
-      items.push([`${cmpIncludePerBody ? "✓ " : ""}Include file name prefix & Exposure Std. Adjust`,
-        "When off (recommended for B-cam cloning), Copy ALL settings preserves Set File Name, Title Name, and Exposure Std. Adjust on the destination body.",
+      items.push([`${cmpIncludePerBody ? "✓ " : ""}${(state && state.per_body_label) || "Include file name prefix & meter calibration"}`,
+        (state && state.per_body_hover) || "When off (recommended for B-cam cloning), Copy ALL settings preserves per-body values on the destination file.",
         () => { cmpIncludePerBody = !cmpIncludePerBody; redrawCompare(); }]);
     }
   }
@@ -997,15 +997,15 @@ function cmpPresetsBar(j) {
   if (dial.length) {
     const hasModeDial = j.has_dial !== false;
     const dialSlots = dial.map(([sec]) => [sec, null]);
-    const is123 = dial.length === 3 && dial[0][0] === 1 && dial[1][0] === 2 && dial[2][0] === 3;
+    const dialRange = dial.length >= 2 ? `${dial[0][0]}–${dial[dial.length - 1][0]}` : "";
     if (!hasPerModeAll) {
-      const lvdLbl = hasModeDial ? "Live vs Dial" : (is123 ? "Live vs 1–3" : "Live vs Memories");
+      const lvdLbl = hasModeDial ? "Live vs Dial" : (dialRange ? `Live vs ${dialRange}` : "Live vs Memories");
       const lvdTip = hasModeDial ? "Compare Live settings against the Dial memories" : "Compare Live settings against the saved memory slots";
       presets.push([lvdLbl, lvdTip, cmpExpandSlots(j, scopeSources, [[0, null], ...dialSlots], cmp.pairBySlot, true)]);
     }
     const dialTarget = cmpExpandSlots(j, scopeSources, dialSlots, cmp.pairBySlot, true);
     if (dialTarget.length >= 2) {
-      const dialLbl = hasModeDial ? (is123 ? "Dial 1–3" : "Dial only") : (is123 ? "Memories 1–3" : "Memories only");
+      const dialLbl = hasModeDial ? (dialRange ? `Dial ${dialRange}` : "Dial only") : (dialRange ? `Memories ${dialRange}` : "Memories only");
       const dialTip = hasModeDial ? "Compare the Dial memories without Live" : "Compare the saved memory slots without Live";
       presets.push([dialLbl, dialTip, dialTarget]);
     }
@@ -1984,7 +1984,7 @@ function cmpHeadMenu(j, i) {
   for (const t of j.cols.filter((col) => col.editable && !cmpColEq(col, c))) {
     items.push([`Copy all shown rows to ${t.name}`, null, () => act("copy_rows", cmpWhere({ from: cmpColTuple(c), to: cmpColTuple(t), keys: j.rows.map((r) => r.key) }))]);
     if (filtered || j.cols.length >= 2) {
-      items.push([`Copy ALL settings to ${t.name}`, "Copy every setting across all menus (Stills, Movie, S&Q) and whole My Menu", () => act("copy_rows", cmpWhere({ from: cmpColTuple(c), to: cmpColTuple(t), all: true, include_per_body: cmpIncludePerBody }))]);
+      items.push([`Copy ALL settings to ${t.name}`, (state && state.copy_all_tip) || "Copy every setting across all menus", () => act("copy_rows", cmpWhere({ from: cmpColTuple(c), to: cmpColTuple(t), all: true, include_per_body: cmpIncludePerBody }))]);
     }
   }
   return items;
@@ -2142,14 +2142,14 @@ function cmpHead(j, c, i, on) {
   const secInfo = (j.all_sections || j.sections || []).find(([sec]) => sec === c.section);
   const secLong = secInfo ? secInfo[2] : c.name;
   let baseTip = c.mode ? `${c.mode} · ${cmpSecTip(c.section, secLong)}` : cmpSecTip(c.section, secLong);
-  if (c.empty) baseTip += ` (Not set up)\n${EMPTY_SLOT_TIP}`;
+  if (c.empty) baseTip += ` (Not set up)\n${emptySlotTip()}`;
   const canDrag = (j.cols || []).length >= 2;
   const headTip = canDrag ? `${baseTip}\nDrag header to reorder` : baseTip;
   const emptyWord = c.empty ? " (Not set up)" : "";
   const b = el("button", { class: "cmp-head", title: headTip, draggable: canDrag ? "true" : null, tabindex: on ? "0" : "-1", "data-ctl": on ? "head" : null, "data-col": cmpColId(c),
     "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": `${c.name}${emptyWord}${c.editable ? "" : ro}: ${count}` },
   el("span", { class: "cmp-src-" + c.src }, c.name),
-  c.empty ? el("span", { class: "cmp-empty-chip", title: EMPTY_SLOT_TIP }, "Not set up") : null,
+  c.empty ? el("span", { class: "cmp-empty-chip", title: emptySlotTip() }, "Not set up") : null,
   (j.mixed_systems && c.system) ? el("span", { class: "cmp-sys-chip", title: "Video system this file was saved under" }, c.system) : null, cmpLock(c), el("span", { class: "cmp-head-chev", "aria-hidden": "true" }, " ▾"), el("span", { class: "small weak cmp-count" }, count));
   b.addEventListener("click", () => cmpHeadOpen(j, i, b));
   b.addEventListener("keydown", (e) => cmpHeadKey(e, b));

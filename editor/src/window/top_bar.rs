@@ -1002,7 +1002,11 @@ impl App {
                 self.ask(ui.ctx(), DialogKind::OpenFtp, None);
                 ui.close_menu();
             }
+            let ftp_supported = self.doc.is_none()
+                || self.schema.camera.ftp_server.is_some()
+                || !self.schema.camera.ftp_records.is_empty();
             if self.have_helper()
+                && ftp_supported
                 && ui.add_enabled(self.link_ui.camera_job.is_none(), egui::Button::new("⬇ Read FTP from camera"))
                     .on_hover_text("Download the camera's live internal FTP transfer settings directly from memory (no file on the memory card needed)")
                     .clicked()

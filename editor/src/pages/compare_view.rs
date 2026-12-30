@@ -28,6 +28,16 @@ impl CmpStop {
 }
 
 impl App {
+    pub(crate) fn copy_all_tip(&self) -> String {
+        let modes = self.schema.camera.mode_names();
+        let modes_part = if modes.is_empty() { String::new() } else { format!(" ({})", modes.join(", ")) };
+        let mm_part = if self.has_mymenu_page() {
+            format!(" and whole {}", self.schema.camera.text.my_menu_name())
+        } else {
+            String::new()
+        };
+        format!("Copy every setting across all menus{modes_part}{mm_part}")
+    }
     fn unpinned_live_menu_idx(&self) -> Option<usize> {
         let menus = self.menus();
         if menus.len() < 2 {
@@ -569,7 +579,7 @@ impl App {
                                         };
                                         let mut tip = format!("Toggle {full_short} across all open files\nAlt-click (or Solo): show only these");
                                         if all_empty {
-                                            tip.push_str(&format!("\n\n{}", Self::EMPTY_MEMORY_SLOT_TIP));
+                                            tip.push_str(&format!("\n\n{}", self.empty_memory_slot_tip()));
                                         }
                                         let r = named(ui.toggle_value(&mut on, btn_lbl), &a11y)
                                             .on_hover_text(tip);
@@ -744,7 +754,7 @@ impl App {
             })
                 .body(|mut body| {
                     let clip = body.ui_mut().clip_rect();
-                    for (ri, r) in base_sec.records.iter().enumerate() {
+                    for (ri, r) in base_sec.records().iter().enumerate() {
                         let off = offsets.get(ri).copied().unwrap_or_default();
                         let setting = self.setting_at(in_set, r.id);
                         let raw_differs = cols.iter().any(|c| {
@@ -871,7 +881,7 @@ impl App {
                         ui.label(RichText::new("Not set up").small().color(tone::weak(ui.visuals())));
                     })
                     .response
-                    .on_hover_text(Self::EMPTY_MEMORY_SLOT_TIP);
+                    .on_hover_text(self.empty_memory_slot_tip());
             }
             if self.video_systems_note().is_some() {
                 if let Some(sys) = self.set_for(c.src).and_then(|d| d.video_system().and_then(|(_, n)| n)) {
@@ -1225,17 +1235,22 @@ impl App {
             }
             if !dial_secs.is_empty() {
                 let has_mode_dial = !self.schema.camera.dial().is_empty();
+                let dial_range = if dial_secs.len() >= 2 {
+                    Some(format!("{}–{}", dial_secs[0], dial_secs[dial_secs.len() - 1]))
+                } else {
+                    None
+                };
                 if !has_per_mode_all {
                     let slots: Vec<(usize, Option<usize>)> = std::iter::once((0, None))
                         .chain(dial_secs.iter().map(|&s| (s, None)))
                         .collect();
                     let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
                     let (lvd_lbl, lvd_tip) = if has_mode_dial {
-                        ("Live vs Dial", "Compare Live settings against the Dial memories")
-                    } else if dial_secs == [1, 2, 3] {
-                        ("Live vs 1–3", "Compare Live settings against the saved memory slots")
+                        ("Live vs Dial".to_string(), "Compare Live settings against the Dial memories")
+                    } else if let Some(ref rng) = dial_range {
+                        (format!("Live vs {rng}"), "Compare Live settings against the saved memory slots")
                     } else {
-                        ("Live vs Memories", "Compare Live settings against the saved memory slots")
+                        ("Live vs Memories".to_string(), "Compare Live settings against the saved memory slots")
                     };
                     let r = ui.selectable_label(cols_match(&target), lvd_lbl)
                         .on_hover_text(lvd_tip);
@@ -1248,9 +1263,15 @@ impl App {
                 let dial_target = self.expand_slots_for_sources(&scope_sources, &dial_slots, &all_secs, per_mode_live);
                 if dial_target.len() >= 2 {
                     let (dial_lbl, dial_tip) = if has_mode_dial {
-                        (if dial_secs == [1, 2, 3] { "Dial 1–3" } else { "Dial only" }, "Compare the Dial memories without Live")
+                        (
+                            dial_range.as_deref().map_or_else(|| "Dial only".to_string(), |rng| format!("Dial {rng}")),
+                            "Compare the Dial memories without Live",
+                        )
                     } else {
-                        (if dial_secs == [1, 2, 3] { "Memories 1–3" } else { "Memories only" }, "Compare the saved memory slots without Live")
+                        (
+                            dial_range.as_deref().map_or_else(|| "Memories only".to_string(), |rng| format!("Memories {rng}")),
+                            "Compare the saved memory slots without Live",
+                        )
                     };
                     let r = ui.selectable_label(cols_match(&dial_target), dial_lbl)
                         .on_hover_text(dial_tip);
@@ -1773,7 +1794,7 @@ impl App {
                         self.status = msg;
                         ui.close_menu();
                     }
-                    if ui.button(format!("Copy ALL settings: {fnm} → {tnm}")).on_hover_text("Copy every setting across all menus (Stills, Movie, S&Q) and whole My Menu").clicked() {
+                    if ui.button(format!("Copy ALL settings: {fnm} → {tnm}")).on_hover_text(self.copy_all_tip()).clicked() {
                         let (acts, copied_n, skipped_pb) = self.copy_all_across_menus(*from, *to, self.cmp_mem.include_per_body_copy);
                         actions.extend(acts);
                         let mut msg = format!("{copied_n} row(s) copied from {fnm} into {tnm} across all menus");
@@ -1800,20 +1821,24 @@ impl App {
             }
             if has_cross_file {
                 ui.separator();
-                ui.checkbox(&mut self.cmp_mem.include_per_body_copy, "Include file name prefix & Exposure Std. Adjust")
-                    .on_hover_text("When off (recommended for B-cam cloning), Copy ALL settings preserves Set File Name, Title Name, and Exposure Std. Adjust on the destination body.");
+                let ui_ref = self.schema.camera.ui.as_ref();
+                let pb_lbl = ui_ref.and_then(|u| u.per_body_label.as_deref()).unwrap_or("Include file name prefix & meter calibration");
+                let pb_hover = ui_ref.and_then(|u| u.per_body_hover.as_deref()).unwrap_or("When off, Copy ALL settings preserves per-body identity and meter calibration settings on the destination file.");
+                ui.checkbox(&mut self.cmp_mem.include_per_body_copy, pb_lbl)
+                    .on_hover_text(pb_hover);
             }
             // Whole-set Recall / Register actions for all memory slots (dial & non-dial banks) in File A.
             if self.editable_src(Src::A) && self.n_sections_for(Src::A) > 1 {
                 ui.separator();
                 ui.label(RichText::new(if self.letters_in_use() { "Whole memory sets (File A)" } else { "Whole memory sets" }).small().weak());
                 let max_s = self.n_sections_for(Src::A);
+                let empty_tip = self.empty_memory_slot_tip();
                 for sec in 1..max_s {
                     let (recall_lbl, recall_tip, recall_said) = self.recall_words(sec, "", "");
                     let (reg_lbl, reg_tip, reg_said) = self.register_words(sec, "", "");
                     let empty_unedited = self.col_is_unedited_empty(Col::a(sec));
                     if ui.add_enabled(!empty_unedited, egui::Button::new(recall_lbl))
-                        .on_hover_text(if empty_unedited { Self::EMPTY_MEMORY_SLOT_TIP } else { &recall_tip })
+                        .on_hover_text(if empty_unedited { empty_tip.as_str() } else { &recall_tip })
                         .clicked()
                     {
                         let mem_rows = self.memory_rows();
@@ -1945,7 +1970,7 @@ impl App {
             }
         };
         // a row changed with Compare's picker stays shown until a filter changes (`cmp_kept`)
-        let row_subs = Self::resolve_rows_sub_sections(&rows);
+        let row_subs = Self::resolve_rows_sub_sections(&rows, self.schema.camera.ui.as_ref());
         let kept = |k: usize| self.cmp_mem.cmp_kept.as_ref().is_some_and(|(t, n)| rows[k].0 == *t && rows[k].2[0].key == *n);
         let picked: Vec<usize> = (0..rows.len())
             .filter(|&k| {

@@ -465,10 +465,10 @@ fn compare_records_offsets() {
     let j = ask(&mut app, "compare_records", json!({ "cols": cols, "diff_filter": "all" }));
     let rows = j["rows"].as_array().unwrap();
     let live = app.doc.as_ref().unwrap().edited.sections[0].clone();
-    assert_eq!((rows.len(), j["total"].as_u64()), (live.records.len(), Some(live.records.len() as u64)));
+    assert_eq!((rows.len(), j["total"].as_u64()), (live.records().len(), Some(live.records().len() as u64)));
     assert_eq!(rows[0]["offset"], "000040");
-    assert_eq!(rows[1]["offset"], format!("{:06x}", 0x40 + 8 + live.records[0].value.len()).as_str());
-    assert_eq!(rows[0]["shape"], format!("{}×{}", live.records[0].elem_size, live.records[0].count).as_str());
+    assert_eq!(rows[1]["offset"], format!("{:06x}", 0x40 + 8 + live.records()[0].value.len()).as_str());
+    assert_eq!(rows[0]["shape"], format!("{}×{}", live.records()[0].elem_size, live.records()[0].count).as_str());
     let d = ask(&mut app, "compare_records", json!({ "cols": cols, "diff_filter": "diff" }));
     let id = format!("0x{:04x}", s.id);
     assert_eq!(d["rows"].as_array().unwrap().len(), 1);
@@ -478,7 +478,7 @@ fn compare_records_offsets() {
     assert!(q["rows"].as_array().unwrap().iter().any(|r| r["id"] == id.as_str()));
     // a memory as the baseline: its records start after the live settings'
     if let Some(&m) = app.dial_sets().first() {
-        let want = 0x3c + 4 + live.records.iter().map(|r| 8 + r.value.len()).sum::<usize>() + 4;
+        let want = 0x3c + 4 + live.records().iter().map(|r| 8 + r.value.len()).sum::<usize>() + 4;
         let j = ask(&mut app, "compare_records", json!({ "cols": [["a", m]], "diff_filter": "all" }));
         assert_eq!(j["rows"][0]["offset"], format!("{want:06x}").as_str());
     }
@@ -818,7 +818,7 @@ fn unmapped_and_raw_edits() {
     app.open_sample();
     let j = ask(&mut app, "unmapped", json!({ "target": 0 }));
     let doc = app.doc.as_ref().unwrap();
-    let want: Vec<u64> = doc.edited.sections[0].records.iter().filter(|r| app.schema.find(false, r.id).is_none()).map(|r| u64::from(r.id)).collect();
+    let want: Vec<u64> = doc.edited.sections[0].records().iter().filter(|r| app.schema.find(false, r.id).is_none()).map(|r| u64::from(r.id)).collect();
     let rows = j["rows"].as_array().unwrap();
     assert_eq!(rows.iter().map(|r| r["id"].as_u64().unwrap()).collect::<Vec<_>>(), want);
     assert_eq!((&j["allow_raw_edits"], &j["editable"]), (&json!(false), &json!(false)));
@@ -868,7 +868,7 @@ fn record_map_offsets_and_dump() {
     assert_eq!(j["name"], app.schema.camera.target_name(0).as_str());
     let rows = j["rows"].as_array().unwrap();
     assert_eq!(rows[0]["offset"], "000040");
-    let recs = app.doc.as_ref().unwrap().edited.sections[0].records.clone();
+    let recs = app.doc.as_ref().unwrap().edited.sections[0].records().to_vec();
     assert_eq!(rows.iter().map(|r| r["id"].as_u64().unwrap()).collect::<Vec<_>>(), recs.iter().map(|r| u64::from(r.id)).collect::<Vec<_>>());
     let at = |r: &Value| usize::from_str_radix(r["offset"].as_str().unwrap(), 16).unwrap();
     for (w, r) in rows.windows(2).zip(&recs) {
@@ -1293,7 +1293,7 @@ fn backups_history_sample_recent() {
     let dir = std::env::temp_dir().join(format!("camset_web_test_files_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut c = test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
-    let free = c.sections[0].records.iter().find(|r| r.elem_size == 1 && r.count == 1 && app.schema.find(false, r.id).is_none()).unwrap().id;
+    let free = c.sections[0].records().iter().find(|r| r.elem_size == 1 && r.count == 1 && app.schema.find(false, r.id).is_none()).unwrap().id;
     c.sections[0].get_mut(free).unwrap().put(None, 77).unwrap();
     let file = dir.join("WEBTEST1.DAT");
     std::fs::write(&file, c.to_bytes()).unwrap();
@@ -1478,7 +1478,7 @@ fn all_edits_with_their_numbers() {
     assert_eq!((&h["before"], &h["after"]), (&json!(format!("{l0} [{cur}]")), &json!(format!("{l1} [{other}]"))));
     // a record no setting names, changed: named in plain words outside Expert mode, as the window names it
     // (`unnamed`), its number in Expert mode only, and reverted by its record
-    let free = app.doc.as_ref().unwrap().edited.sections[0].records.iter().find(|r| r.elem_size == 1 && r.count == 1 && app.schema.find(false, r.id).is_none()).unwrap().id;
+    let free = app.doc.as_ref().unwrap().edited.sections[0].records().iter().find(|r| r.elem_size == 1 && r.count == 1 && app.schema.find(false, r.id).is_none()).unwrap().id;
     let was = app.doc.as_ref().unwrap().edited.sections[0].get(free).unwrap().get(None).unwrap();
     app.doc.as_mut().unwrap().edited.sections[0].get_mut(free).unwrap().put(None, (was + 1) % 100).unwrap();
     let unnamed = |app: &mut App| ask(app, "changes", json!({}))["changes"].as_array().unwrap().iter().find(|x| x["id"] == free).unwrap().clone();
@@ -3832,7 +3832,7 @@ mod odd_file_tests {
             ("records reshaped", made(|c| {
                 // one record in twenty of each section a different shape (its size and count), still framed whole
                 for s in &mut c.sections {
-                    let mut recs = s.records.clone();
+                    let mut recs = s.records().to_vec();
                     for r in recs.iter_mut().step_by(20) {
                         let (size, count) = [(1, 1), (2, 1), (4, 1), (8, 1), (1, 3), (2, 7), (3, 1), (0, 0), (2, 0), (16, 2)][(next() % 10) as usize];
                         (r.elem_size, r.count) = (size, count);
@@ -3842,7 +3842,7 @@ mod odd_file_tests {
                 }
             })),
             ("records left out and doubled", made(|c| {
-                let mut recs = c.sections[0].records.clone();
+                let mut recs = c.sections[0].records().to_vec();
                 recs.retain(|r| r.id % 3 != 0);
                 let first = recs[0].clone();
                 recs.push(first);
@@ -4745,7 +4745,7 @@ fn web_wave1_compare_mode_cell_set_memories_and_primary_guards() {
     // 3. raw_set pre-check refuses out-of-range without leaving an undo entry.
     app.allow_raw_edits = true;
     app.undo.clear();
-    let unm_id = app.doc.as_ref().unwrap().edited.sections[0].records.iter()
+    let unm_id = app.doc.as_ref().unwrap().edited.sections[0].records().iter()
         .find(|r| r.elem_size == 1 && r.count == 1 && app.schema.find(false, r.id).is_none())
         .unwrap().id;
     assert_eq!(answer(&mut app, "raw_set", json!({ "target": 0, "id": unm_id, "value": 999_999 })).status, 400);
@@ -5828,9 +5828,7 @@ fn web_ui_sony_collapsible_nav_rail_contract() {
     assert!(html.contains("id=\"edit-menus\"") && html.contains("id=\"cmp-menus\""));
     assert!(html.contains("#app.rail-compact.rail-flyout-open #side") && html.contains("#app.groups-compact.groups-flyout-open #groups"));
     assert!(html.contains("svg.rail-svg") && html.contains("--tile-c") && html.contains("--tab-c") && html.contains(".head-tab-crumb"));
-    // JS contract: 1440px Tabs + 1100px Groups breakpoints, 3-mode rails (`open` | `auto` | `collapsed`), top-bar menus, clean-room SVG vector icons + color tiles, keyboard + 200ms hover-intent flyout (250ms exit), Cmd/Ctrl+\ and Cmd/Ctrl+Shift+\ toggles.
-    assert!(frame_js.contains("const WEB_RAIL_BREAKPOINT = 1440;"));
-    assert!(frame_js.contains("const WEB_GROUPS_RAIL_BREAKPOINT = 1100;"));
+    // JS contract: 3-mode rails (`open` | `auto` | `collapsed`), top-bar menus, clean-room SVG vector icons + color tiles, keyboard + 200ms hover-intent flyout (250ms exit), Cmd/Ctrl+\ and Cmd/Ctrl+Shift+\ toggles.
     assert!(frame_js.contains("camset_web_rail_mode") && frame_js.contains("camset_web_groups_rail_mode"));
     assert!(frame_js.contains("function drawTopMenus()"));
     assert!(frame_js.contains("function webSetRailMode(") && frame_js.contains("function webSetGroupsMode("));

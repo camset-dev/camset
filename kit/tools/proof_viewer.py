@@ -340,14 +340,15 @@ def place(doc) -> tuple:
                             f"Run the kit on the camera (docs/QUICKSTART.md), then run this again. {public}")
 
 
-def from_edges(run: Path, keys: Keys, here: Path, ev):
+def from_edges(run: Path, keys: Keys, here: Path, ev, row_title: str | None = None):
     """Edge-check frames and values from an --edges run (edges.jsonl), left out when held(run)."""
     ep = run / "edges.jsonl"
     if held(run) or not ep.exists():
         return
+    base_title = row_title or "Reg. Custom Shoot Set"
     for r in read_log(ep):
         area = r.get("area") or ""
-        row = f"Reg. Custom Shoot Set ({area})" if area else "Reg. Custom Shoot Set"
+        row = f"{base_title} ({area})" if area else base_title
         frames = r.get("frames") if isinstance(r.get("frames"), dict) else {}
         values = r.get("values") if isinstance(r.get("values"), dict) else {}
         for tag, vals in values.items():
@@ -396,7 +397,7 @@ def from_events(run: Path, keys: Keys, here: Path, ev):
                 ev[sk].append({"v": v, "how": "event", "run": run.name, "row": row, "label": r.get("note") or r.get("kind") or "", "frames": shots})
 
 
-def collect(settings, here: Path) -> dict:
+def collect(settings, here: Path, row_title: str | None = None) -> dict:
     """The evidence of every setting, from the kit's runs; a run that opened a row an owner decision names (held) is
     left out whole: neither its frames nor its steps reach the page."""
     keys, ev = Keys(settings), collections.defaultdict(list)
@@ -408,7 +409,7 @@ def collect(settings, here: Path) -> dict:
         for log in ("drive.jsonl", "hand.jsonl"):
             if (run / log).exists():
                 from_steps(run, log, keys, here, ev)
-        from_edges(run, keys, here, ev)
+        from_edges(run, keys, here, ev, row_title=row_title)
         from_events(run, keys, here, ev)
     return ev
 
@@ -429,7 +430,7 @@ class Place(placement.Place):
             if not mine or not last:          # the factory defaults have no proofs: beside the family before them
                 continue
             tab, cg, cgi = last
-            rank = carousel_order(f["prefix"])
+            rank = carousel_order(f["prefix"], f)
             for r in mine:
                 sub = r["g"][f["prefix"].rfind(" ") + 1:] or r["g"]
                 r.update({"t": tab, "cg": cg, "cgi": cgi, "fam": f["title"], "sub": sub, "so": rank.get(sub, 999)})
@@ -443,16 +444,25 @@ def map_rows(f: Path) -> list | None:
         return None
 
 
-def carousel_order(prefix: str) -> dict:
-    """A family's subsections in the order the camera's carousel shows them, read in pass 1: Creative Look's
-    (FL2 and FL3 follow FL there, not BW as in the file). Picture Profile's carousel was read out of order
-    (PP5 last), so profiles keep their numbers' order."""
-    if not prefix.startswith("Creative Look") or RUN_ROOT is None:
+def carousel_order(prefix: str, family: dict | None = None) -> dict:
+    """A family's subsections in the order the camera's carousel shows them, read in pass 1 (for families whose
+    carousel matches their menu row and is not marked copy_reset)."""
+    if RUN_ROOT is None:
+        return {}
+    if family is not None:
+        if family.get("copy_reset"):
+            return {}
+        owner_row = family.get("owner_row")
+        if not owner_row and prefix.endswith(" "):
+            owner_row = [prefix.strip()]
+    else:
+        owner_row = [prefix.strip()] if prefix.startswith("Creative Look") else None
+    if not owner_row:
         return {}
     rows = map_rows(RUN_ROOT / "kit2_pass1" / "map_all.json") or []
     rank = {}
     for row in rows:
-        if row.get("path") == ["Creative Look"]:
+        if row.get("path") == owner_row:
             for o in row.get("options") or []:
                 rank.setdefault(o["label"].split("(")[0].strip(), len(rank))
     return rank
@@ -497,6 +507,9 @@ def records(doc, ev) -> list:
                     **({"x": True} if s.get("expert") else {}),
                     **({"txt": True} if s.get("text") else {}),
                     **({"sa": s["shown_as"]} if s.get("shown_as") else {}),
+                    **({"nf": s["number_format"]} if s.get("number_format") else {}),
+                    **({"sl": s["short_labels"]} if s.get("short_labels") else {}),
+                    **({"dl": s["display_labels"]} if s.get("display_labels") else {}),
                     **({"u": s["unit"]} if s.get("unit") else {}),
                     **({"vsv": s["video_system_values"]} if s.get("video_system_values") else {}),
                     "ev": ev.get(s["key"], []), **place.of(s)})
@@ -767,7 +780,7 @@ def _make_tree_node(nid: str, label: str, recs: list[str], mode=None, kids: list
     return x
 
 
-def _structure_screen_node(x: dict, by_key: dict) -> bool:
+def _structure_screen_node(x: dict, by_key: dict, also_kept: str | None = None) -> bool:
     """Structure a two-pane screen row (e.g. Focus Area) into its master record plus rail panes and Also Kept children."""
     recs = x.get("recs") or []
     if x.get("kids") or x.get("subs") or len(recs) <= 1:
@@ -796,7 +809,7 @@ def _structure_screen_node(x: dict, by_key: dict) -> bool:
     if kept_grps:
         kept_kids = [_make_tree_node(f"{x['id']}:ak{ki}", (by_key.get(g[0]) or {}).get("name") or g[0], g, mode)
                      for ki, g in enumerate(kept_grps)]
-        kids.append(_make_tree_node(f"{x['id']}:also", f"{menu_rows.ALSO_KEPT} ({len(kept_grps)})", [], mode, kept_kids))
+        kids.append(_make_tree_node(f"{x['id']}:also", f"{also_kept or menu_rows.ALSO_KEPT} ({len(kept_grps)})", [], mode, kept_kids))
     x["recs"] = master_grp
     x["kids"] = kids
     x["screen"] = 0
@@ -846,19 +859,46 @@ def _iq_param_rank(prefix: str) -> int:
     return 4
 
 
-def _structure_image_quality_node(x: dict, by_key: dict) -> bool:
+def _structure_image_quality_node(x: dict, by_key: dict, iq_spec: dict | None = None) -> bool:
     """Group dual-slot Image Quality Settings records into Standard / Slot 1 / Slot 2 subsections matching the editor."""
     recs = x.get("recs") or []
-    if x.get("l") != "Image Quality Settings" or x.get("kids") or x.get("subs") or len(recs) < 4:
+    want_heading = (iq_spec or {}).get("heading") or "Image Quality Settings"
+    if x.get("l") != want_heading or x.get("kids") or x.get("subs") or len(recs) < 4:
         return False
     buckets: dict[str, list[tuple[int, int, int, str, list[str]]]] = {"one": [], "slot1": [], "slot2": []}
     other: list[tuple[str, list[str]]] = []
+    key_meta: dict[str, tuple[str, int, str]] = {}
+    dn_meta: dict[str, tuple[str, int, str]] = {}
+    spec_rows = (iq_spec or {}).get("rows") or []
+    for ri, row in enumerate(spec_rows):
+        rlbl = row.get("label") or ""
+        for field, slot in (("standard_key", "one"), ("slot1_key", "slot1"), ("slot2_key", "slot2")):
+            rk = row.get(field)
+            if rk:
+                key_meta[rk] = (slot, ri, rlbl)
+                rec = by_key.get(rk) or {}
+                dn = rec.get("display_name") or rec.get("name")
+                if dn:
+                    dn_meta[dn] = (slot, ri, rlbl)
     for gi, grp in enumerate(_group_linked_keys(recs, by_key)):
-        name = (by_key.get(grp[0]) or {}).get("name") or grp[0]
-        slot, label, is_copy = _iq_slot_and_label(name)
-        if slot is not None:
-            base = label[:-7].strip() if is_copy and label.endswith(" (copy)") else label
-            buckets[slot].append((_iq_param_rank(base), 1 if is_copy else 0, gi, label, grp))
+        rec0 = by_key.get(grp[0]) or {}
+        name = rec0.get("name") or grp[0]
+        hit = key_meta.get(grp[0])
+        is_copy = False
+        if hit is None and rec0.get("expert") and rec0.get("display_name") in dn_meta:
+            hit = dn_meta[rec0["display_name"]]
+            is_copy = True
+        if hit is not None:
+            slot, rank, rlbl = hit
+            label = f"{rlbl} (copy)" if is_copy else rlbl
+            buckets[slot].append((rank, 1 if is_copy else 0, gi, label, grp))
+        elif not spec_rows:
+            slot, label, is_copy = _iq_slot_and_label(name)
+            if slot is not None:
+                base = label[:-7].strip() if is_copy and label.endswith(" (copy)") else label
+                buckets[slot].append((_iq_param_rank(base), 1 if is_copy else 0, gi, label, grp))
+            else:
+                other.append((name, grp))
         else:
             other.append((name, grp))
     if not (buckets["one"] and (buckets["slot1"] or buckets["slot2"])):
@@ -1017,12 +1057,14 @@ def tree_menu(doc, recs, here: Path, tree: dict, shared_modes: dict | None = Non
     # a row the camera tells from a row of its label beside it by its icon alone: the icon's words beside its label, as
     # the definition keeps them (ROW_ICONS, placement.icon_words; the definition's row_icons), its label the camera's
     words = {i: w for m in [cam_tree] + [m for _, m in modes] for i, (_, w) in placement.icon_words(m, tables.ROW_ICONS).items()}
+    also_kept = menu_rows.also_kept_label(doc)
+    iq_spec = ((doc.get("camera") or {}).get("ui") or {}).get("image_quality")
     for t in tabs:
         for g in t["groups"]:
             for x, _ in nodes(g["rows"]):
                 if x["id"] in words:
                     x["icon"] = words[x["id"]]          # the page draws "label (words)"
-                if not _structure_screen_node(x, by_key) and not _structure_image_quality_node(x, by_key):
+                if not _structure_screen_node(x, by_key, also_kept=also_kept) and not _structure_image_quality_node(x, by_key, iq_spec=iq_spec):
                     _split_companion_recs(x, by_key)
                 if x["id"] in fams:
                     _attach_option_subs(x, fams[x["id"]], by_key)
@@ -1043,7 +1085,8 @@ def tree_menu(doc, recs, here: Path, tree: dict, shared_modes: dict | None = Non
         for r in rs:
             groups.setdefault(r["g"] or "(no group)", []).append(r["k"])
         tabs.append({"tab": tab, "groups": [], "others": [{"name": k, "keys": v} for k, v in groups.items()]})
-    my_tab = ((doc.get("camera") or {}).get("my_menu") or {}).get("tab") or "My Menu"
+    cam_sec = doc.get("camera") or {}
+    my_tab = (cam_sec.get("my_menu") or {}).get("tab") or (cam_sec.get("text") or {}).get("my_menu_name") or "My Menu"
     doc_order = {name: i for i, name in enumerate(doc.get("tabs") or ()) if name != my_tab}
     tabs.sort(key=lambda t: (
         2 if t["tab"] == my_tab else (0 if t["tab"] in doc_order else 1),
@@ -1703,6 +1746,8 @@ from viewer_public import (  # noqa: E402, F401
     site_url,
     viewer_camera,
     viewer_page,
+    viewer_text,
+    viewer_ui,
     write_new,
 )
 
@@ -2029,7 +2074,9 @@ def dedup_evidence(ev: dict, here: Path, doc: dict) -> dict:
 def _build_local_data(doc: dict, values: Path | None, out: Path) -> tuple[dict, list, int]:
     raw = unmapped(doc, values)
     full = dict(doc, settings=doc["settings"] + raw)       # the unmapped records get their frames too
-    ev = collect(full["settings"], out.parent)
+    cam_sec = doc.get("camera") or {}
+    ch_heading = ((cam_sec.get("ui") or {}).get("custom_holds") or {}).get("heading") or []
+    ev = collect(full["settings"], out.parent, row_title=" > ".join(ch_heading) if ch_heading else None)
     ev = dedup_evidence(ev, out.parent, full)
     recs = records(full, ev)
     cur = current_values(values, {s["key"] for s in doc["settings"] if s.get("text")}) if values else {}
@@ -2045,17 +2092,29 @@ def _build_local_data(doc: dict, values: Path | None, out: Path) -> tuple[dict, 
     links = sum(len(e["frames"]) for r in recs for e in r["ev"])
     sets = menu(full, recs, out.parent)          # one row set per camera menu where the definition lists them, else one
     blocks = menu_blocks(sets)
+    cam_sec = doc.get("camera") or {}
+    mem_sets = cam_sec.get("memory_sets") or {}
     data = {"model": doc.get("model"), "camera": definition_key(doc), "made": datetime.date.today().isoformat(),
             "pictures": links,              # 0: the title line says there are none on this computer
             # the download itself, for the file layout view (the page reads it through the block, as camkit/camset.py does)
             "file": {"name": values.name, "b64": base64.b64encode(values.read_bytes()).decode()} if values else None,
             "values": f"{values.parent.parent.name}/{values.name}" if values else "",
-            "colors": (doc.get("camera") or {}).get("tab_colors") or {},
+            "colors": cam_sec.get("tab_colors") or {},
             # the container block the layout view reads the file through and names its parts by (decision 20)
-            "format": (doc.get("camera") or {}).get("file"),
-            "memory_names": ((doc.get("camera") or {}).get("memory_sets") or {}).get("names") or {},
-            "memory_modes": ((doc.get("camera") or {}).get("memory_sets") or {}).get("modes") or {},
+            "format": cam_sec.get("file"),
+            "memory_names": mem_sets.get("names") or {},
+            "memory_modes": mem_sets.get("modes") or {},
             "menu": blocks[0]["tabs"] if blocks else sets, "records": {r["k"]: r for r in recs}}
+    if ui := viewer_ui(cam_sec):
+        data["ui"] = ui
+    if text := viewer_text(cam_sec):
+        data["text"] = text
+    if section_counts := cam_sec.get("section_counts"):
+        data["section_counts"] = section_counts
+    if short_names := mem_sets.get("short_names"):
+        data["memory_short"] = short_names
+    if "dial" in mem_sets:
+        data["memory_dial"] = mem_sets["dial"]
     if _is_unverified(doc):
         data["draft"] = True
     if blocks:

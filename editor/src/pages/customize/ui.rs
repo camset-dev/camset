@@ -460,7 +460,8 @@ impl App {
                     .spacing([10.0, 4.0])
                     .show(ui, |ui| {
                         ui.label(RichText::new("Dial / Wheel").strong());
-                        for h in ["My Dial 1", "My Dial 2", "My Dial 3"] {
+                        for si in 0..3 {
+                            let h = grid.set_labels.get(si).map(String::as_str).unwrap_or(match si { 0 => "1", 1 => "2", _ => "3" });
                             ui.label(RichText::new(h).strong());
                         }
                         ui.end_row();
@@ -522,8 +523,9 @@ impl App {
     ) {
         let HeadingSpec { depth, path, at, .. } = heading;
         let active_menu = self.menu_shown();
-        let active_is_movie = active_menu.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("Movie") || m.eq_ignore_ascii_case("S&Q") || m.eq_ignore_ascii_case("S&Q / Time-lapse"));
-        let panel_is_movie = panel.mode_label.eq_ignore_ascii_case("Movie");
+        let movie_menus = self.schema.camera.ui.as_ref().map(|u| u.movie_menus.as_slice()).unwrap_or(&[]);
+        let active_is_movie = active_menu.as_deref().is_some_and(|m| movie_menus.iter().any(|mm| mm.eq_ignore_ascii_case(m)));
+        let panel_is_movie = movie_menus.iter().any(|mm| mm.eq_ignore_ascii_case(&panel.mode_label));
         let matches_active = active_menu.as_deref().is_some_and(|_| active_is_movie == panel_is_movie);
         let summary_text = if panel_is_movie {
             if matches_active { "Movie & S&Q (Active menu mode)" } else { "Movie & S&Q" }
@@ -552,11 +554,7 @@ impl App {
                 ui.set_max_width(inner_w);
                 if let Some(sep_ri) = panel.separate_toggle {
                     let s = &active_rows[sep_ri][0];
-                    if let Some((on_v, off_v)) = crate::pages::menu_view::registered_pair(s).or_else(|| {
-                        let on = s.values.iter().find(|(_, l)| l.to_ascii_lowercase().starts_with("on")).map(|(val, _)| *val)?;
-                        let off = s.values.iter().find(|(_, l)| l.to_ascii_lowercase().starts_with("off")).map(|(val, _)| *val)?;
-                        Some((on, off))
-                    }) {
+                    if let Some((on_v, off_v)) = panel.separate_pair {
                         let cur_v = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
                         separated = cur_v == Some(on_v);
                         let mut chk = separated;
@@ -564,7 +562,8 @@ impl App {
                         let edited = active_rows[sep_ri].iter().any(|l| self.changed(l));
                         let sep_sel = ctx.current == Some(sep_ri);
                         ui.horizontal_wrapped(|ui| {
-                            let lbl = if edited { format!("{EDIT_MARK} Separate M mode and other modes") } else { "Separate M mode and other modes".to_string() };
+                            let sep_name = s.row.last().map(String::as_str).unwrap_or(s.name.as_str());
+                            let lbl = if edited { format!("{EDIT_MARK} {sep_name}") } else { sep_name.to_string() };
                             let resp = egui::Frame::new()
                                 .fill(if sep_sel { v.selection.bg_fill } else { egui::Color32::TRANSPARENT })
                                 .corner_radius(2.0)
@@ -593,8 +592,8 @@ impl App {
                         ui.add_space(4.0);
                     }
                 }
-                if panel_is_movie {
-                    ui.label(RichText::new("Movie dial slots set to \"Follow Custom\" inherit your Stills dial assignment until customized here.").small().color(tone::weak(&v)));
+                if panel_is_movie && !panel.follow_custom_values.is_empty() {
+                    ui.label(RichText::new("Inherited dial slots follow your primary mode's dial assignment until customized here.").small().color(tone::weak(&v)));
                 }
                 egui::Grid::new(("dial_wheel_grid", tab, gname, &fold_id, self.target))
                     .num_columns(num_cols)
@@ -618,10 +617,11 @@ impl App {
                             let s = &row[0];
                             let edited = row.iter().any(|l| app.changed(l));
                             let selected = Some(ri) == current;
+                            let cur_v = app.doc.as_ref().and_then(|d| d.value(app.target, s.slot()));
                             let val_str = app.row_value(s);
                             let mut disp = val_str.clone();
-                            if panel_is_movie && val_str.eq_ignore_ascii_case("Follow Custom") {
-                                disp = "Follow Custom (uses Stills)".to_string();
+                            if panel_is_movie && cur_v.is_some_and(|v| panel.follow_custom_values.contains(&v)) {
+                                disp = format!("{val_str} (uses Stills)");
                             }
                             let shown = if edited { format!("{EDIT_MARK} {disp}") } else { disp };
                             let mut vt = RichText::new(shown);
@@ -631,7 +631,7 @@ impl App {
                                 vt = vt.weak();
                             }
                             let hover = if muted {
-                                format!("{}\nCurrent: {val_str}\nUnchecked \"Separate M mode\": camera uses M Mode setting. Click to view/edit anyway.", s.name)
+                                format!("{}\nCurrent: {val_str}\nUnchecked: camera uses the primary dial mode setting. Click to view/edit anyway.", s.name)
                             } else {
                                 format!("{}\nCurrent: {val_str}\nClick to choose function", s.name)
                             };

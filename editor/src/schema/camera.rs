@@ -1,6 +1,6 @@
 use super::setting::{MenuDef, Setting};
 use crate::camset::{CamSet, FileFormat};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Camera-specific facts, from the camera's definition file (data/<model>_fw<fw>/camera_<model>_fw<fw>.json in the kit).
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -49,6 +49,498 @@ pub struct Camera {
     pub menus: Vec<MenuDef>,
     /// Optional schema definitions for encrypted FTP transfer settings records (`FTPSET.DAT`), keyed by hex record id.
     pub ftp_records: std::collections::BTreeMap<String, FtpRecordDef>,
+    /// Optional server slot count, string limits, and enum choices for `FTPSET.DAT` editing.
+    pub ftp_server: Option<FtpServerSpec>,
+    /// Optional declarative UI descriptors replacing editor-side Sony heuristics.
+    pub ui: Option<CameraUi>,
+}
+
+/// Limits and option choices for FTP server slot editing in `FTPSET.DAT`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct FtpServerSpec {
+    pub max_servers: Option<u16>,
+    pub limits: FtpServerLimits,
+    pub passive_mode: Vec<(u64, String)>,
+    pub secure_protocol: Vec<(u64, String)>,
+    pub directory_hierarchy: Vec<(u64, String)>,
+    pub overwrite: Vec<(u64, String)>,
+    pub root_cert_error: Vec<(u64, String)>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct FtpServerLimits {
+    pub display_name: Option<usize>,
+    pub host_name: Option<usize>,
+    pub destination_dir: Option<usize>,
+    pub user_name: Option<usize>,
+    pub password: Option<usize>,
+}
+
+/// Declarative UI facts stored in `camera.ui` (docs/decisions/0020).
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct CameraUi {
+    pub also_kept_label: Option<String>,
+    pub memory_menu_rows: Vec<String>,
+    pub memory_register_path: Option<String>,
+    pub card_presets_note: Option<String>,
+    pub per_body_label: Option<String>,
+    pub per_body_hover: Option<String>,
+    pub tab_icons: std::collections::BTreeMap<String, String>,
+    pub movie_menus: Vec<String>,
+    pub video_system_row: Option<String>,
+    pub af_registration: Option<AfRegistrationUiSpec>,
+    pub screen_hidden_keys: Vec<String>,
+    pub also_kept_groups: Vec<AlsoKeptGroupSpec>,
+    pub wb_ctemp: Option<WbCtempUiSpec>,
+    pub no_record_notes: Option<NoRecordNotesSpec>,
+    pub shoot_mode_dial: Option<ShootModeDialSpec>,
+    pub memory_filled: Option<MemoryFilledSpec>,
+    pub unregistered_write_warning: Option<String>,
+    pub memories_hud: Option<MemoriesHudSpec>,
+    pub drive_mode: Option<DriveModeUiSpec>,
+    pub orientation_groups: Vec<OrientationGroupSpec>,
+    pub image_quality: Option<ImageQualityUiSpec>,
+    pub codec_groups: Vec<CodecGroupSpec>,
+    pub custom_holds: Option<CustomHoldsUiSpec>,
+    pub parent_gates: Vec<ParentGateSpec>,
+    pub dedup_twins: Vec<DedupTwinSpec>,
+    pub diagnostics: Option<DiagnosticsUiSpec>,
+    pub panels: Vec<UiPanelSpec>,
+}
+
+/// Body-specific diagnostic wording for camera link prompts and failure causes (`camera.ui.diagnostics`).
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct DiagnosticsUiSpec {
+    pub login_hover: Option<String>,
+    pub switch_usb_hover: Option<String>,
+    pub net_service_weak_detail: Option<String>,
+    pub net_service_down_detail: Option<String>,
+    pub causes: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct AlsoKeptGroupSpec {
+    pub title: String,
+    pub keys: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct WbCtempUiSpec {
+    pub owner_keys: Vec<String>,
+    pub option_values: Vec<i64>,
+    pub kelvin_keys: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct NoRecordNotesSpec {
+    pub version_row: Option<String>,
+    pub version_note: Option<String>,
+    pub video_system_note: Option<String>,
+    pub ftp_rows: Vec<String>,
+    pub ftp_groups: Vec<String>,
+    pub ftp_note: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct AfRegistrationUiSpec {
+    pub master_keys: Vec<String>,
+    pub stored_data_keys: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ShootModeDialSpec {
+    pub override_key: Option<String>,
+    pub menu_override_value: Option<i64>,
+    pub menu_override_label: Option<String>,
+    pub shoot_mode_keys: Vec<String>,
+    pub mr_keys: std::collections::BTreeMap<String, String>,
+    pub badge_prefixes: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct MemoryFilledSpec {
+    pub key: Option<String>,
+    pub filled_values: Vec<i64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct MemoriesHudSpec {
+    pub mode_key: Option<String>,
+    pub aperture_key: Option<String>,
+    pub shutter_num_key: Option<String>,
+    pub shutter_den_key: Option<String>,
+    pub shutter_key: Option<String>,
+    pub iso_key: Option<String>,
+    pub comp_key: Option<String>,
+    pub wb_key: Option<String>,
+    pub focus_area_key: Option<String>,
+    pub af_mode_key: Option<String>,
+    pub drive_key: Option<String>,
+    pub metering_key: Option<String>,
+    pub creative_look_key: Option<String>,
+    pub picture_profile_key: Option<String>,
+    pub file_format_key: Option<String>,
+    pub stills_items: Vec<MemoriesHudItemSpec>,
+    pub video_items: Vec<MemoriesHudItemSpec>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct MemoriesHudItemSpec {
+    pub caption: String,
+    pub tile_captions: Vec<String>,
+    pub keys: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct DriveModeUiSpec {
+    pub key: Option<String>,
+    pub cont_speed_key: Option<String>,
+    pub cont_values: Vec<i64>,
+    pub speed_prio_values: Vec<i64>,
+    pub single_burst_values: Vec<i64>,
+    pub cont_timer_values: Vec<i64>,
+    pub single_timer_values: Vec<i64>,
+    pub wb_bracket_values: Vec<i64>,
+    pub dro_bracket_values: Vec<i64>,
+    pub burst_key: Option<String>,
+    pub cont_timer_key: Option<String>,
+    pub single_timer_key: Option<String>,
+    pub wb_bracket_key: Option<String>,
+    pub dro_bracket_key: Option<String>,
+    pub eshutter_speed_keys: std::collections::BTreeMap<String, String>,
+    pub brackets: Vec<DriveBracketSpec>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct DriveBracketSpec {
+    pub kind: Option<String>,
+    pub drive_values: Vec<i64>,
+    pub sub_key: Option<String>,
+    pub order_key: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct OrientationGroupSpec {
+    pub label: String,
+    pub short_label: Option<String>,
+    pub owner_row: Option<String>,
+    pub heading: Option<String>,
+    pub default_open: bool,
+    pub sync_vertical_when_off: bool,
+    pub switch_key: Option<String>,
+    pub vertical_on_values: Vec<i64>,
+    pub off_values: Vec<i64>,
+    pub area_switch_values: Vec<i64>,
+    pub entries: Vec<OrientationEntrySpec>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct OrientationEntrySpec {
+    pub orientation: String,
+    pub keys: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ImageQualityUiSpec {
+    pub heading: Option<String>,
+    pub rec_media_heading: Option<String>,
+    pub rec_media_still_key: Option<String>,
+    pub rec_media_movie_key: Option<String>,
+    pub rec_media_keys: Vec<String>,
+    pub auto_switch_key: Option<String>,
+    pub sort_value: Option<i64>,
+    pub slot1_value: Option<i64>,
+    pub slot2_value: Option<i64>,
+    pub simult_value: Option<i64>,
+    pub jh_switch_key: Option<String>,
+    pub jh_heif_values: Vec<i64>,
+    pub rows: Vec<ImageQualityRowSpec>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ImageQualityRowSpec {
+    pub label: String,
+    pub standard_key: Option<String>,
+    pub slot1_key: Option<String>,
+    pub slot2_key: Option<String>,
+    pub gate: Option<String>,
+    pub raw_values: Vec<i64>,
+    pub jh_values: Vec<i64>,
+    pub slot_raw_values: Vec<i64>,
+    pub slot_jh_values: Vec<i64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct CodecGroupSpec {
+    pub heading: Vec<String>,
+    pub kind: String,
+    pub tile_set: Option<String>,
+    pub file_format_key: Option<String>,
+    pub capture_fps_key: Option<String>,
+    pub capture_fps_by_value: std::collections::BTreeMap<String, f64>,
+    pub interval_key: Option<String>,
+    pub interval_sec_by_value: std::collections::BTreeMap<String, f64>,
+    pub formats: Vec<CodecFormatSpec>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct CodecFormatSpec {
+    pub label: String,
+    pub match_values: Vec<i64>,
+    pub fps_key: Option<String>,
+    pub record_setting_key: Option<String>,
+    pub capture_fps_key: Option<String>,
+    pub playback_fps_key: Option<String>,
+    pub rate_buckets_by_value: std::collections::BTreeMap<String, String>,
+    pub fps_by_value: std::collections::BTreeMap<String, f64>,
+    pub record_setting_by_rate: Vec<CodecRateRecordSpec>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct CodecRateRecordSpec {
+    pub fps_values: Vec<i64>,
+    pub key: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct CustomHoldsUiSpec {
+    pub heading: Vec<String>,
+    pub max_visible_slot: Option<usize>,
+    pub working_copy_label: Option<String>,
+    pub slots: Vec<HoldSlotSpec>,
+    pub rows: Vec<HoldRowSpec>,
+    pub extra_keys: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct HoldSlotSpec {
+    pub index: usize,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct HoldRowSpec {
+    pub canon: String,
+    pub label: String,
+    pub cells: Vec<HoldCellSpec>,
+    pub subs: Vec<HoldSubSpec>,
+    pub companion_heading: Option<String>,
+    pub companion_subtitle: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct HoldCellSpec {
+    pub slot: usize,
+    pub reg_key: String,
+    pub reg_elem: Option<u16>,
+    pub val_key: Option<String>,
+    pub on_value: Option<i64>,
+    pub off_value: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct HoldSubSpec {
+    pub label: String,
+    pub trigger_kind: String,
+    pub trigger_values: Vec<i64>,
+    pub slots: Vec<HoldSubSlotSpec>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct HoldSubSlotSpec {
+    pub slot: usize,
+    pub key: String,
+    pub elem: Option<u16>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ParentGateSpec {
+    pub child_key: Option<String>,
+    pub child_keys: Vec<String>,
+    pub parent_key: String,
+    pub enabled_values: Vec<i64>,
+    pub note: Option<String>,
+}
+
+impl ParentGateSpec {
+    /// True when this gate applies to `key` (via either singular `child_key` or grouped `child_keys`).
+    pub fn matches_child(&self, key: &str) -> bool {
+        self.child_key.as_deref() == Some(key) || self.child_keys.iter().any(|k| k == key)
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct DedupTwinSpec {
+    pub primary_key: String,
+    pub duplicate_keys: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct UiPanelSpec {
+    pub kind: String,
+    pub sub_kind: Option<String>,
+    pub heading: Vec<String>,
+    pub display_label: Option<String>,
+    pub summary_word: Option<String>,
+    pub caption: Option<String>,
+    pub leading_only: bool,
+    pub separate_key: Option<String>,
+    pub separate_on_value: Option<i64>,
+    pub separate_off_value: Option<i64>,
+    pub gate_key: Option<String>,
+    pub gate_values: Vec<i64>,
+    pub follow_custom_values: Vec<i64>,
+    pub option_label: Option<String>,
+    pub lower_values: Vec<i64>,
+    pub defaults: Vec<i64>,
+    pub ire_max: Option<i64>,
+    pub controls: Vec<UiControlSpec>,
+    pub fn_groups: Vec<UiFnGroupSpec>,
+    pub my_dial_sets: Vec<UiMyDialSetSpec>,
+    pub keys: Vec<String>,
+    pub slots: Vec<UiPanelSlotSpec>,
+    pub format_key: Option<String>,
+    pub df_values: Vec<i64>,
+    pub mode_key: Option<String>,
+    pub lower_key: Option<String>,
+    pub std_key: Option<String>,
+    pub range_key: Option<String>,
+    pub setup_key: Option<String>,
+    pub manual_key: Option<String>,
+    pub auto_values: Vec<i64>,
+    pub preview: Option<UiFilePreviewSpec>,
+    pub zones: Vec<UiZoneSpec>,
+    pub axis_x_key: Option<String>,
+    pub axis_y_key: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct UiControlSpec {
+    pub key: String,
+    pub surface: String,
+    pub short_label: String,
+    pub cross_short_label: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct UiFnGroupSpec {
+    pub label: String,
+    pub short_label: Option<String>,
+    pub upper: Vec<Option<String>>,
+    pub lower: Vec<Option<String>>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct UiMyDialSetSpec {
+    pub label: String,
+    pub slots: Vec<UiMyDialSlotSpec>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct UiMyDialSlotSpec {
+    pub slot_label: String,
+    pub key: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct UiSubToggleSpec {
+    pub label: String,
+    pub key: String,
+    pub on_value: i64,
+    pub off_value: i64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct UiPanelSlotSpec {
+    pub label: String,
+    pub key: String,
+    pub on_value: Option<i64>,
+    pub off_value: Option<i64>,
+    pub tag: Option<String>,
+    pub group: Option<String>,
+    pub role: Option<String>,
+    pub m_key: Option<String>,
+    pub other_key: Option<String>,
+    pub timeout_key: Option<String>,
+    pub timeout_on: Option<i64>,
+    pub timeout_off: Option<i64>,
+    pub sub_toggles: Vec<UiSubToggleSpec>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct UiMovieFormatSpec {
+    pub match_values: Vec<i64>,
+    pub match_token: Option<String>,
+    pub template: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct UiFilePreviewSpec {
+    pub kind: Option<String>,
+    pub still_template: Option<String>,
+    pub default_folder: Option<String>,
+    pub date_folder: Option<String>,
+    pub default_prefix: Option<String>,
+    pub sample_ext: Option<String>,
+    pub sample_stem: Option<String>,
+    pub number_key: Option<String>,
+    pub prefix_key: Option<String>,
+    pub folder_form_key: Option<String>,
+    pub reset_values: Vec<i64>,
+    pub date_folder_values: Vec<i64>,
+    pub format_key: Option<String>,
+    pub title_key: Option<String>,
+    pub cam_id_key: Option<String>,
+    pub reel_key: Option<String>,
+    pub cam_pos_key: Option<String>,
+    pub movie_formats: Vec<UiMovieFormatSpec>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct UiZoneSpec {
+    pub value: i64,
+    pub mask: u16,
+    pub short_label: Option<String>,
+    pub group: Option<String>,
 }
 
 /// Optional definition entry describing one record inside an encrypted FTP settings file.
@@ -130,6 +622,14 @@ pub struct ExposureLimit {
     pub bound: String,
 }
 
+/// Absent column/row combinations in a family table (e.g. Saturation on monochrome looks).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct AbsentCellRule {
+    pub columns: Vec<String>,
+    pub rows: Vec<String>,
+}
+
 /// Groups whose name starts with `prefix` are shown together as one table titled `title`.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -142,12 +642,25 @@ pub struct Family {
     pub column_label: String,
     /// A line under the table.
     pub note: String,
+    /// Column/row combinations that do not exist on the camera outside Expert Show hidden.
+    pub absent_cells: Vec<AbsentCellRule>,
+    /// Menu row path owning this family's Copy/Reset actions or table link.
+    pub owner_row: Vec<String>,
+    /// Whether this family exposes Copy and Reset actions.
+    pub copy_reset: bool,
 }
 
 impl Family {
     /// A column's title from its group's name.
     pub fn column_title(&self, group: &str) -> String {
         if self.column_label == "group_suffix" { group.rsplit(' ').next().unwrap_or("").to_string() } else { group.to_string() }
+    }
+
+    /// True when `(col, row)` is marked absent on the camera body.
+    pub fn is_absent_cell(&self, col: &str, row: &str) -> bool {
+        self.absent_cells.iter().any(|r| {
+            r.columns.iter().any(|c| c == col) && r.rows.iter().any(|rn| rn == row)
+        })
     }
 }
 
@@ -171,7 +684,7 @@ pub struct CameraText {
     /// How many settings files the camera's Load list shows.
     pub max_settings_files_on_card: Option<usize>,
     /// The folder on the card that holds the settings files, with "/" between folders (the editor's default:
-    /// PRIVATE/SONY/CAMSET).
+    /// CAMSET).
     pub card_folder: Option<String>,
     /// How the camera names a settings file, "nn" standing for its two-digit number (the editor's default:
     /// CAMSETnn.DAT).
@@ -301,6 +814,8 @@ pub struct Tile {
     pub denominator_key: Option<String>,
     /// What the tile shows in the live settings when they hold no value for it ("not stored (live)").
     pub live_text: String,
+    /// Optional semantic role (`shoot_mode`, `image_quality`, `codec_frame_rate`, `codec_record_setting`, `drive_mode`).
+    pub role: Option<String>,
 }
 
 impl Tile {
@@ -534,6 +1049,30 @@ impl Camera {
         v
     }
 
+    /// Ordered distinct shooting mode names from `memory_sets.modes` (or `menu_list()` when none are listed).
+    pub fn mode_names(&self) -> Vec<String> {
+        let from_mem: Vec<String> = self.modes().into_iter().map(|(m, _)| m.to_string()).collect();
+        if !from_mem.is_empty() {
+            return from_mem;
+        }
+        let mut out = Vec::new();
+        for menu in self.menu_list() {
+            let names: Vec<&str> = if !menu.modes.is_empty() {
+                menu.modes.iter().map(String::as_str).collect()
+            } else if !menu.name.is_empty() {
+                vec![menu.name.as_str()]
+            } else {
+                vec![]
+            };
+            for n in names {
+                if !n.is_empty() && !out.iter().any(|x: &String| x == n) {
+                    out.push(n.to_string());
+                }
+            }
+        }
+        out
+    }
+
     /// One shooting-mode cluster of sections (`None` for sections not listed under any mode).
     pub fn grouped_sections(&self, sections: &[usize]) -> GroupedSections<'_> {
         let has_live = sections.contains(&0);
@@ -700,18 +1239,37 @@ impl Camera {
     }
 
     /// The columns Compare starts with: the definition's `default_columns`, else the live settings and the dial's
-    /// memories; with `more`, the second shooting mode's memories too (`modes`).
+    /// memories; with `more`, every additional shooting mode's memories too (`modes`).
     pub fn start_columns(&self, more: bool) -> Vec<usize> {
         let mut v: Vec<usize> = match self.memory_sets.as_ref().map(|m| m.default_columns.clone()).filter(|c| !c.is_empty()) {
             Some(c) => c,
             None => std::iter::once(0).chain(self.dial().iter().copied()).collect(),
         };
         if more {
-            if let Some((_, sets)) = self.modes().get(1) {
+            for (_, sets) in self.modes().into_iter().skip(1) {
                 v.extend(sets.iter().filter(|s| !v.contains(s)).copied().collect::<Vec<_>>());
             }
         }
         v
+    }
+
+    /// Short recall slot code for 0-based slot index `idx` within a bank (e.g. `"MR1"`).
+    pub fn recall_slot_code(&self, idx: usize) -> String {
+        format!("MR{}", idx + 1)
+    }
+
+    /// Human range label for `count` recall slots in a bank (e.g. `"MR1–MR3"`).
+    pub fn recall_range_label(&self, count: usize) -> String {
+        match count {
+            0 => String::new(),
+            1 => "MR1".to_string(),
+            n => format!("MR1–MR{n}"),
+        }
+    }
+
+    /// Names of shooting modes beyond the primary mode (`modes[1..]`).
+    pub fn extra_modes(&self) -> Vec<String> {
+        self.modes().into_iter().skip(1).map(|(m, _)| m.to_string()).collect()
     }
 
     /// The camera's menus the Menu shows one at a time (`menus`): all of them where the definition lists two or more,

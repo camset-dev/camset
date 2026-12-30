@@ -526,12 +526,9 @@ pub(crate) enum GroupSubView {
     },
 }
 
-/// Deferred bidirectional navigation jump between `Rec. Media Settings` and `Image Quality Settings`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PendingCrossJump {
-    ImageQualitySettings,
-    RecMediaSettings,
-}
+/// Deferred navigation jump to a target heading (e.g. between `Rec. Media Settings` and `Image Quality Settings`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PendingCrossJump(pub(crate) String);
 
 /// One location visited in Edit mode for the Back / Forward navigation stack and clickable breadcrumbs.
 #[derive(Clone, Debug, PartialEq)]
@@ -557,7 +554,6 @@ enum WindowSave {
 }
 
 pub(crate) type SchemaMapKey = (u64, usize);
-pub(crate) type OptionTabMap = (SchemaMapKey, std::collections::HashMap<String, (usize, String)>);
 pub(crate) type ApartIndexCache = (SchemaMapKey, std::collections::HashMap<String, (usize, usize)>);
 pub(crate) type SlotIndexCache = (SchemaMapKey, std::rc::Rc<std::collections::HashMap<Slot, Vec<usize>>>);
 pub(crate) type ActivateCacheKey = (u64, usize, u64, u64, u8);
@@ -566,13 +562,6 @@ pub(crate) type TitleCacheKey = (u64, Mode, Option<(u64, u64)>, Option<(u64, u64
 pub(crate) type MemCardsCacheKey = (u64, usize, u64, u64, Vec<usize>, Vec<usize>, Option<String>, bool, bool, bool, Vec<(String, String)>);
 pub(crate) type DrillOwnersCache = (SchemaMapKey, std::collections::HashSet<Vec<String>>);
 pub(crate) type RecMediaIqCache = ((u64, usize, usize, bool), Option<usize>);
-pub(crate) type OptionCatsLast = (
-    SchemaMapKey,
-    Vec<String>,
-    Vec<(i64, String)>,
-    Vec<(usize, String, String)>,
-    Vec<(String, Vec<usize>)>,
-);
 pub(crate) type DocEditLinesKey = (u64, usize, u64, u64, usize, usize, (bool, bool, bool));
 pub(crate) type DocEditLinesCache = (DocEditLinesKey, std::rc::Rc<Vec<EditLine>>);
 pub(crate) type EditEntriesKey = (
@@ -658,9 +647,6 @@ struct DerivedCaches {
     /// Each setting's index among the definition's settings by its key (`App::index_of_key`), made once per definition
     /// (its generation).
     key_index: std::cell::RefCell<Option<(u64, std::collections::HashMap<String, usize>)>>,
-    /// Categorized option picker lowercase label -> `(setting_idx, tab)` map, plus last result cache.
-    option_tab_cache: std::cell::RefCell<Option<OptionTabMap>>,
-    option_cats_last: std::cell::RefCell<Option<OptionCatsLast>>,
     /// Index from family owner key -> `(switch_setting_idx, keeps_apart_idx)` for O(1) `App::switch_of`.
     apart_index: std::cell::RefCell<Option<ApartIndexCache>>,
     /// Index from `(id, index)` slot -> setting indices for O(1) slot lookups.
@@ -711,8 +697,6 @@ impl Default for DerivedCaches {
             records_cache: Default::default(),
             setting_index: Default::default(),
             key_index: Default::default(),
-            option_tab_cache: Default::default(),
-            option_cats_last: Default::default(),
             apart_index: Default::default(),
             slot_index: Default::default(),
             edit_lines_cache: Default::default(),
@@ -1634,7 +1618,10 @@ impl App {
             Ok("connect") => app.link_ui.show_connect = true,
             Ok("statuslog") => {
                 app.log_status();
-                app.status = "Saved /Volumes/CARD/PRIVATE/SONY/CAMSET/CAMSET02.DAT with 4 change(s) (warning: 11 settings files in that folder; the camera lists only 10)".into();
+                app.status = format!(
+                    "Saved /Volumes/CARD/{}/CAMSET02.DAT with 4 change(s) (warning: 11 settings files in that folder; the camera lists only 10)",
+                    app.card_folder()
+                );
                 app.log_status();
                 app.show_log = true;
             }
@@ -1683,12 +1670,14 @@ impl App {
                 .filter_map(|s| {
                     let cur = doc.value(section, s.slot())?;
                     let offered = s.offered(false);
-                    let is_iq_fmt = s.row.first().map(String::as_str) == Some("Image Quality Settings")
-                        && s.name.to_ascii_lowercase().starts_with("file format");
-                    let next = if is_iq_fmt {
+                    let iq_fmt_row = self.schema.camera.ui.as_ref()
+                        .and_then(|u| u.image_quality.as_ref())
+                        .and_then(crate::pages::image_quality::iq_file_format_row)
+                        .filter(|r| r.standard_key.as_deref() == Some(s.key.as_str()));
+                    let next = if let Some(fr) = iq_fmt_row {
                         offered
                             .iter()
-                            .find(|(v, l)| *v != cur && l.to_ascii_uppercase().contains("RAW") && (l.to_ascii_uppercase().contains("JPEG") || l.to_ascii_uppercase().contains("HEIF")))
+                            .find(|(v, _)| *v != cur && fr.raw_values.contains(v) && fr.jh_values.contains(v))
                             .or_else(|| offered.iter().find(|(v, _)| *v != cur))
                             .map(|(v, _)| *v)?
                     } else {

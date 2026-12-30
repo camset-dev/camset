@@ -185,7 +185,7 @@ impl App {
     /// can be added.
     pub(crate) fn layout_json(c: &CamSet) -> String {
         let sections: Vec<serde_json::Value> = c.sections.iter().map(|s| serde_json::json!({
-            "records": s.records.iter().map(|r| serde_json::json!([r.id, r.elem_size, r.count])).collect::<Vec<_>>()
+            "records": s.records().iter().map(|r| serde_json::json!([r.id, r.elem_size, r.count])).collect::<Vec<_>>()
         })).collect();
         let doc = serde_json::json!({
             "model": c.model(),

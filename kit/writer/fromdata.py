@@ -227,7 +227,11 @@ def own_help(doc: dict) -> int:
     this one) or names none is refused (help_files.read says why), and the definition gets no help: it only ever
     carries its own camera's."""
     help_files.taken(doc)
-    return help_files.put(doc, help_files.read(help_files.own_path(doc), doc))
+    help_files.take_menu_guides(doc)
+    hp = help_files.own_path(doc)
+    n = help_files.put(doc, help_files.read(hp, doc))
+    help_files.put_menu_guides(doc, help_files.read_menu_guides(hp, doc))
+    return n
 
 
 # the groups the first kit named by where it found them, under plain names: "Other settings", not the
@@ -3540,6 +3544,8 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     if getattr(tables, "GROUP_NAMES", None):
         hand_facts.group_names(doc, tables.GROUP_NAMES)
     camera_order(doc)                               # each setting's `order` from the camera's layout, the array sorted by it
+    from . import ui_facts
+    ui_facts.attach_ui_facts(doc)                   # declarative camera.ui and per-setting UI metadata
     say_lost_menus(lost_menus(was, doc))          # a write refuses it unless told the count (lost_refusal)
     why = linked_refusal(doc)
     if why:

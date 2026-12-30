@@ -54,7 +54,7 @@ pub(crate) const SEARCH_TIME: &str = "5 to 15 seconds";
 
 /// The hover of 🔍 Search for cameras, the window's and the page's.
 pub(crate) fn search_tip() -> String {
-    format!("Looks for every camera this computer can reach: USB ones in PC Remote mode and network ones with remote control on (about {SEARCH_TIME})")
+    format!("Looks for every camera this computer can reach: USB ones set to remote control over USB and network ones with remote control on (about {SEARCH_TIME})")
 }
 
 /// The read-back after a write, as a schedule: when its next try starts, in seconds after the upload ended, or None
@@ -1699,7 +1699,7 @@ mod helper_limit_tests {
             camset_editor::ftpset::FtpSource::Camera { link: "USB".into(), read_at: "20261213_000000".into() },
             vec![srv],
         ).unwrap();
-        app.ftp.ftp_doc.as_mut().unwrap().set_live_server_field(0, "display_name", Some("NAS 2"), None, None).unwrap();
+        app.ftp.ftp_doc.as_mut().unwrap().set_live_server_field(0, "display_name", Some("NAS 2"), None, None, None).unwrap();
         assert_eq!(app.ftp.ftp_doc.as_ref().unwrap().changed_count(), 1);
         app.link_ui.camera_job = Some(CameraJob::finished(JobKind::WriteFtp, ok_srv.res, None));
         app.poll_camera_job();

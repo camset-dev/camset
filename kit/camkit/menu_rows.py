@@ -19,6 +19,12 @@ import re
 OTHER_TAB = "Other"          # the editor's entry for the tabs a definition does not list (pages/menu.rs)
 MORE = "More settings in this group"
 ALSO_KEPT = "Saved AF box & tracking positions"  # a screen's section for the records no pane claims (also_kept)
+
+
+def also_kept_label(doc: dict | None) -> str:
+    """The definition's label for a two-pane screen's also-kept section (`camera.ui.also_kept_label`), else ALSO_KEPT."""
+    label = (((doc or {}).get("camera") or {}).get("ui") or {}).get("also_kept_label")
+    return label.strip() if isinstance(label, str) and label.strip() else ALSO_KEPT
 CAMERA_ONLY = "Camera only"          # the chip a ("no_record", ...) line carries (menu_rows::CAMERA_ONLY)
 NO_RECORD_HOVER = ("The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads "
                    "as the camera draws it; nothing on it is saved, changed or compared.")

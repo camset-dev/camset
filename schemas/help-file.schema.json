@@ -69,6 +69,46 @@
      }
     }
    }
+  },
+  "submenus": {
+   "type": "object",
+   "description": "Photographer guide entries for menu submenu headings and custom panel headings, keyed by heading label.",
+   "additionalProperties": {
+    "$ref": "#/$defs/guide_entry"
+   }
+  },
+  "no_record": {
+   "type": "object",
+   "description": "Photographer guide entries for camera-only menu rows, keyed by normalized label or group key.",
+   "additionalProperties": {
+    "$ref": "#/$defs/guide_entry"
+   }
+  }
+ },
+ "$defs": {
+  "guide_entry": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "help"
+   ],
+   "properties": {
+    "help": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Concise 1-sentence summary (Brief tab)."
+    },
+    "guide": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Extended photographer-centric tip (Detailed tab)."
+    },
+    "affects": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Short scope badge naming what the row or submenu affects."
+    }
+   }
   }
  },
  "additionalProperties": false

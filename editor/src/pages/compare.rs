@@ -1045,25 +1045,38 @@ impl App {
         if self.expert_tech_details() { format!("{base} (section {section})") } else { base }
     }
 
-    pub(crate) const EMPTY_MEMORY_SLOT_TIP: &'static str =
-        "Not set up on the camera yet (\"No settings registered.\"). The settings file stores placeholder values in this slot, but the camera ignores it until you save to it once via MENU → Shooting → Shooting Mode → Camera Set. Memory.";
+    /// Camera menu breadcrumb path for saving/registering a memory slot (`camera.ui.memory_register_path`).
+    pub(crate) fn memory_register_breadcrumb(&self) -> Option<&str> {
+        self.schema.camera.ui.as_ref().and_then(|u| u.memory_register_path.as_deref()).filter(|s| !s.is_empty())
+    }
 
-    /// Whether memory section `section` (`>= 1`) in `src` carries the camera's `Empty` marker (`Memory slot filled`).
+    /// Tooltip explaining an unregistered memory slot, pointing to the body's registration path when declared.
+    pub(crate) fn empty_memory_slot_tip(&self) -> String {
+        let via = self.memory_register_breadcrumb()
+            .map(|p| format!(" via {p}"))
+            .unwrap_or_default();
+        format!(
+            "Not set up on the camera yet (\"No settings registered.\"). The settings file stores placeholder values in this slot, but the camera ignores it until you save to it once{via}."
+        )
+    }
+
+    /// Whether memory section `section` (`>= 1`) in `src` carries the camera's `Empty` marker (`camera.ui.memory_filled`).
     pub(crate) fn section_memory_empty(&self, src: Src, section: usize) -> bool {
         if section == 0 {
             return false;
         }
-        let Some(filled_s) = self.schema.settings.iter().find(|s| {
-            s.in_sets
-                && s.area == "set"
-                && s.values.iter().any(|(_, l)| l == "Empty")
-                && s.values.iter().any(|(_, l)| l.starts_with("Registered"))
-        }) else {
-            return false;
-        };
-        self.col_value(Col::with_mode(src, section, None), filled_s)
-            .and_then(|v| filled_s.label_for(v))
-            .is_some_and(|lbl| lbl == "Empty")
+        if let Some(mf) = self.schema.camera.ui.as_ref().and_then(|u| u.memory_filled.as_ref()) {
+            if let Some(key) = mf.key.as_deref() {
+                if let Some(idx) = self.index_of_key(key) {
+                    let filled_s = &self.schema.settings[idx];
+                    if !mf.filled_values.is_empty() {
+                        return self.col_value(Col::with_mode(src, section, None), filled_s)
+                            .is_some_and(|v| !mf.filled_values.contains(&v));
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// Hover text for compare column `c` or its picker toggle, naming mode and section (with section number in Expert mode).
@@ -1074,7 +1087,7 @@ impl App {
             None => sec,
         };
         if self.section_memory_empty(c.src, c.section) {
-            format!("{base} (Not set up)\n{}", Self::EMPTY_MEMORY_SLOT_TIP)
+            format!("{base} (Not set up)\n{}", self.empty_memory_slot_tip())
         } else {
             base
         }
@@ -1204,13 +1217,11 @@ impl App {
             .and_then(|i| doc.value(section, self.schema.settings[i].slot()));
         let picks = f.picks(mode_str.as_deref(), held_by)?;
         let by_val = picks.0;
-        let fa_label: Option<String> = self.schema.settings.iter().find(|x| {
-            crate::menu_rows::is_own(x)
-                && x.row.as_slice() == ["Focus Area"]
-                && ((section > 0 && (x.area == "set" || x.in_sets)) || (section == 0 && x.area == "global"))
-        }).or_else(|| {
-            self.schema.settings.iter().find(|x| crate::menu_rows::is_own(x) && x.row.as_slice() == ["Focus Area"])
-        }).and_then(|fa| doc.value(section, fa.slot()).and_then(|v| fa.label_for(v)).map(str::to_string));
+        let fa_label: Option<String> = s.coord_pair.as_ref()
+            .and_then(|cp| cp.focus_area_key.as_deref())
+            .and_then(|k| self.index_of_key(k))
+            .map(|i| &self.schema.settings[i])
+            .and_then(|fa| doc.value(section, fa.slot()).and_then(|v| fa.label_for(v)).map(str::to_string));
 
         let eval_lim = |l: &camset_editor::schema::FrameLimit| -> Option<(i64, i64)> {
             if let Some((lo, hi)) = l.range {
@@ -1251,19 +1262,21 @@ impl App {
         (clamped.0 <= clamped.1).then_some(clamped)
     }
 
-    /// Paired unframed viewfinder AF coordinates (`0..=639` × `0..=479`) without an explicit `range` or `frame`.
+    /// Paired unframed viewfinder AF coordinates declared via `coord_pair` and `coord_pair.canvas`.
     pub(crate) fn unframed_af_coord_bounds(&self, src: Src, section: usize, s: &Setting) -> Option<(i64, i64)> {
         if !s.scalar || !s.values.is_empty() || s.range.is_some() || s.frame.is_some() || !kept_in(s, section) {
             return None;
         }
-        let (is_x, want) = crate::pages::camera_panels::partner_coord_name(&s.name)?;
-        let partner = self.schema.settings.iter().find(|o| o.area == s.area && kept_in(o, section) && o.name.eq_ignore_ascii_case(&want))?;
+        let cp = s.coord_pair.as_ref()?;
+        let (cw, ch) = cp.canvas.filter(|&(w, h)| w > 0 && h > 0)?;
+        let is_x = cp.axis == "x";
+        let partner = self.index_of_key(&cp.with).map(|i| &self.schema.settings[i]).filter(|o| kept_in(o, section))?;
         let doc = self.doc_for(src)?;
         let sv = doc.value(section, s.slot())?;
         let pv = doc.value(section, partner.slot())?;
         let (xv, yv) = if is_x { (sv, pv) } else { (pv, sv) };
-        ((0..=639).contains(&xv) && (0..=479).contains(&yv))
-            .then_some(if is_x { (0, 639) } else { (0, 479) })
+        ((0..cw).contains(&xv) && (0..ch).contains(&yv))
+            .then_some(if is_x { (0, cw - 1) } else { (0, ch - 1) })
     }
 
     /// Numeric range offered for editing `s` in `(src, section)`: `s.range`, dynamic `Setting::frame` bounds,
@@ -2125,26 +2138,48 @@ impl App {
     }
 
     /// Candidate 3rd-level sub-section heading for a setting inside a multi-panel group (`Compare` & `All settings`).
-    pub(crate) fn candidate_sub_section(group: &str, s: &Setting) -> Option<String> {
-        if let Some((pfx, _, _)) = crate::pages::customize::parse_fn_slot(&s.name, "Fn Menu Settings") {
-            let mode = if let (Some(a), Some(b)) = (pfx.rfind('('), pfx.rfind(')')) {
-                if a < b { pfx[a + 1..b].trim() } else { "" }
-            } else {
-                pfx.strip_prefix("Fn Menu Settings")
-                    .or_else(|| pfx.strip_prefix("Fn Menu"))
-                    .unwrap_or(pfx.as_str())
-                    .trim()
-            };
-            if !mode.is_empty() && !mode.eq_ignore_ascii_case("Fn Menu") && !mode.eq_ignore_ascii_case("Fn Menu Settings") {
-                return Some(format!("Fn Menu ({mode})"));
+    pub(crate) fn candidate_sub_section(
+        group: &str,
+        s: &Setting,
+        ui_spec: Option<&camset_editor::schema::CameraUi>,
+    ) -> Option<String> {
+        if let Some(u) = ui_spec {
+            for p in &u.panels {
+                if p.kind == "fn_menu" {
+                    if let Some(fg) = p.fn_groups.iter().find(|g| {
+                        g.upper.iter().chain(&g.lower).any(|k| k.as_deref() == Some(s.key.as_str()))
+                    }) {
+                        if !fg.label.is_empty() && !fg.label.eq_ignore_ascii_case(group) {
+                            return Some(fg.label.clone());
+                        }
+                    }
+                } else if p.kind == "custom_keys" && p.controls.iter().any(|c| c.key == s.key) {
+                    if s.row_words(0).is_some() && !s.row.is_empty() {
+                        let r0_raw = crate::menu_rows::drawn(&s.row[0]);
+                        if !r0_raw.is_empty() && !r0_raw.eq_ignore_ascii_case(group) {
+                            return Some(crate::menu_rows::with_words(&s.row[0], s.row_words(0)));
+                        }
+                    }
+                    if let Some(h) = p.heading.last().filter(|h| !h.is_empty() && !h.eq_ignore_ascii_case(group)) {
+                        if let Some(dl) = p.display_label.as_deref().filter(|d| !d.is_empty()) {
+                            return Some(format!("{h} ({dl})"));
+                        }
+                        if let Some((pfx, _)) = s.name.split_once(':') {
+                            let clean_pfx = pfx.split(" [").next().unwrap_or(pfx).trim();
+                            if let (Some(a), Some(b)) = (clean_pfx.rfind('('), clean_pfx.rfind(')')) {
+                                if a < b {
+                                    return Some(format!("{h} ({})", clean_pfx[a + 1..b].trim()));
+                                }
+                            }
+                        }
+                        return Some(h.clone());
+                    }
+                }
             }
         }
         if !s.row.is_empty() {
             let r0_raw = crate::menu_rows::drawn(&s.row[0]);
             let r0 = crate::menu_rows::with_words(&s.row[0], s.row_words(0));
-            if r0_raw.eq_ignore_ascii_case("Custom Key Setting") && s.name.starts_with("Custom Key (Playback):") {
-                return Some("Custom Key Setting (Playback)".to_string());
-            }
             if !r0_raw.is_empty()
                 && !r0_raw.eq_ignore_ascii_case(group)
                 && (s.row.len() >= 2 || s.row_words(0).is_some() || !r0_raw.eq_ignore_ascii_case(&s.name))
@@ -2167,11 +2202,15 @@ impl App {
 
     /// Resolve collapsible sub-section labels for one group's settings, gating to genuinely large multi-panel groups
     /// (`>= 12` rows with `>= 2` distinct sections of `>= 4` items) and enforcing contiguous unique section runs.
-    pub(crate) fn resolve_group_sub_sections(group: &str, settings: &[&Setting]) -> Vec<Option<String>> {
+    pub(crate) fn resolve_group_sub_sections(
+        group: &str,
+        settings: &[&Setting],
+        ui_spec: Option<&camset_editor::schema::CameraUi>,
+    ) -> Vec<Option<String>> {
         if settings.len() < 12 {
             return vec![None; settings.len()];
         }
-        let mut raw: Vec<Option<String>> = settings.iter().map(|s| Self::candidate_sub_section(group, s)).collect();
+        let mut raw: Vec<Option<String>> = settings.iter().map(|s| Self::candidate_sub_section(group, s, ui_spec)).collect();
         let mut counts: std::collections::HashMap<String, usize> = Default::default();
         for sub in raw.iter().flatten() {
             *counts.entry(sub.clone()).or_default() += 1;
@@ -2207,7 +2246,10 @@ impl App {
     }
 
     /// Resolve sub-section headings across a full ordered `Row` slice per `(tab, group)` before diff filtering.
-    pub(crate) fn resolve_rows_sub_sections(rows: &[Row]) -> Vec<Option<String>> {
+    pub(crate) fn resolve_rows_sub_sections(
+        rows: &[Row],
+        ui_spec: Option<&camset_editor::schema::CameraUi>,
+    ) -> Vec<Option<String>> {
         let mut out = vec![None; rows.len()];
         let mut by_tg: std::collections::HashMap<(&str, &str), Vec<usize>> = Default::default();
         for (i, (t, g, _)) in rows.iter().enumerate() {
@@ -2218,7 +2260,7 @@ impl App {
                 continue;
             }
             let leads: Vec<&Setting> = idxs.iter().map(|&i| &rows[i].2[0]).collect();
-            let resolved = Self::resolve_group_sub_sections(group, &leads);
+            let resolved = Self::resolve_group_sub_sections(group, &leads, ui_spec);
             for (i, sub) in idxs.into_iter().zip(resolved) {
                 out[i] = sub;
             }
@@ -2576,31 +2618,39 @@ impl App {
                         out.insert(self.main_of(s).unwrap_or(s).key.clone());
                     }
                 }
-                if tile.caption == "Image Quality Settings" && !self.expert_hidden_settings() && self.camera_layout() && !self.menus().is_empty() {
-                    for s in &self.schema.settings {
-                        if !Self::expert_only(s) && s.row.first().map(String::as_str) == Some("Image Quality Settings") {
-                            out.insert(self.main_of(s).unwrap_or(s).key.clone());
+                if tile.role.as_deref() == Some("image_quality") && !self.expert_hidden_settings() && self.camera_layout() && !self.menus().is_empty() {
+                    if let Some(iq) = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref()) {
+                        for r in &iq.rows {
+                            for k in [&r.standard_key, &r.slot1_key, &r.slot2_key].into_iter().flatten() {
+                                if let Some(i) = self.index_of_key(k) {
+                                    let s = &self.schema.settings[i];
+                                    if !Self::expert_only(s) {
+                                        out.insert(self.main_of(s).unwrap_or(s).key.clone());
+                                    }
+                                }
+                            }
                         }
                     }
                 } else if !self.expert_hidden_settings() && self.camera_layout() && !self.menus().is_empty() {
-                    let codec_heading = match (set.name.as_str(), tile.caption.as_str()) {
-                        ("S&Q", "Rec Frame Rate" | "S&Q Frame Rate Settings" | "S&Q Record Setting" | "Record Setting") => Some("S&Q Settings"),
-                        ("Time-lapse", "Rec Frame Rate" | "Frame Rate Settings" | "Record Setting") => Some("Time-lapse Settings"),
-                        (_, "Rec Frame Rate" | "Record Setting") => Some("Movie Settings"),
-                        (_, "S&Q Frame Rate Settings" | "S&Q Record Setting") => Some("S&Q Settings"),
-                        (_, "Frame Rate Settings") => Some("Time-lapse Settings"),
-                        _ => None,
-                    };
-                    if let Some(heading) = codec_heading.filter(|h| self.codec_heading_is_tagged(h)) {
-                        let want_rec = tile.caption.contains("Frame Rate");
-                        let want_rs = tile.caption.contains("Record Setting");
-                        for s in &self.schema.settings {
-                            if Self::expert_only(s) || s.row.first().map(String::as_str) != Some(heading) {
-                                continue;
-                            }
-                            let tail = s.row.last().map(String::as_str).unwrap_or("");
-                            if (want_rec && matches!(tail, "Rec Frame Rate" | "Frame Rate")) || (want_rs && tail == "Record Setting") {
-                                out.insert(self.main_of(s).unwrap_or(s).key.clone());
+                    let want_role = tile.role.as_deref();
+                    if matches!(want_role, Some("codec_frame_rate" | "codec_record_setting")) {
+                        if let Some(cg) = self.schema.camera.ui.as_ref().and_then(|u| {
+                            u.codec_groups.iter().find(|c| c.tile_set.as_deref() == Some(set.name.as_str()))
+                        }) {
+                            for fmt in &cg.formats {
+                                let cands: Vec<&String> = if want_role == Some("codec_frame_rate") {
+                                    fmt.fps_key.iter().chain(&fmt.capture_fps_key).chain(&fmt.playback_fps_key).collect()
+                                } else {
+                                    fmt.record_setting_key.iter().chain(fmt.record_setting_by_rate.iter().map(|r| &r.key)).collect()
+                                };
+                                for k in cands {
+                                    if let Some(i) = self.index_of_key(k) {
+                                        let s = &self.schema.settings[i];
+                                        if !Self::expert_only(s) {
+                                            out.insert(self.main_of(s).unwrap_or(s).key.clone());
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

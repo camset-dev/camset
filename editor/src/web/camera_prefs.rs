@@ -584,7 +584,7 @@ impl App {
             return json!({ "rows": [] });
         };
         let in_set = target != 0;
-        let rows: Vec<Value> = section.records.iter()
+        let rows: Vec<Value> = section.records().iter()
             .filter(|r| self.schema.find(in_set, r.id).is_none())
             .filter_map(|r| {
                 let hex = format!("0x{:04x}", r.id);
@@ -618,7 +618,7 @@ impl App {
         // a file of no sections (a damaged or hand-made one) has no rows
         let (Some(section), Some(orig)) = (doc.edited.sections.get(target), doc.original.sections.get(target)) else { return json!({ "rows": [] }) };
         let mut rows = Vec::new();
-        for (ri, r) in section.records.iter().enumerate() {
+        for (ri, r) in section.records().iter().enumerate() {
             let off = offsets.get(ri).copied().unwrap_or_default();
             let setting = self.schema.find(in_set, r.id);
             let edited = orig.get(r.id).is_some_and(|o| o.value != r.value);

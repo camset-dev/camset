@@ -9,17 +9,19 @@ pub(crate) fn zebra_band_summary(
     std_val: i64,
     range_val: i64,
     lower_val: i64,
+    ire_max: i64,
 ) -> (String, f32, f32) {
+    let scale = (ire_max + 1).max(1) as f32;
     if is_lower_limit {
-        let lo = lower_val.clamp(0, 109);
-        (format!("{lo}+ IRE ({lo}% – 109%+)"), lo as f32 / 110.0, 1.0)
+        let lo = lower_val.clamp(0, ire_max);
+        (format!("{lo}+ IRE ({lo}% – {ire_max}%+)"), lo as f32 / scale, 1.0)
     } else {
-        let lo = (std_val - range_val).clamp(0, 109);
-        let hi = (std_val + range_val).clamp(0, 109);
+        let lo = (std_val - range_val).clamp(0, ire_max);
+        let hi = (std_val + range_val).clamp(0, ire_max);
         (
             format!("{lo}% – {hi}% IRE ({std_val}% ± {range_val}%)"),
-            lo as f32 / 110.0,
-            ((hi + 1).min(110)) as f32 / 110.0,
+            lo as f32 / scale,
+            ((hi + 1).min(ire_max + 1)) as f32 / scale,
         )
     }
 }
@@ -30,8 +32,10 @@ pub(crate) fn paint_zebra_ire_card(
     std_val: i64,
     range_val: i64,
     lower_val: i64,
+    ire_max: i64,
 ) {
-    let (summary, t_lo, t_hi) = zebra_band_summary(is_lower_limit, std_val, range_val, lower_val);
+    let (summary, t_lo, t_hi) = zebra_band_summary(is_lower_limit, std_val, range_val, lower_val, ire_max);
+    let scale = (ire_max + 1).max(1) as f32;
     let v = ui.visuals().clone();
     egui::Frame::new()
         .fill(tone::boxed(&v))
@@ -67,8 +71,8 @@ pub(crate) fn paint_zebra_ire_card(
                     sx += 4.5;
                 }
                 p.rect_stroke(band, 1.0, egui::Stroke::new(1.0_f32, v.selection.stroke.color), egui::StrokeKind::Inside);
-                for tick in [0, 50, 70, 100, 109] {
-                    let tx = bar_rect.left() + bar_rect.width() * (tick as f32 / 110.0);
+                for tick in [0, 50, 70, 100, ire_max] {
+                    let tx = bar_rect.left() + bar_rect.width() * (tick as f32 / scale);
                     p.line_segment(
                         [egui::pos2(tx, bar_rect.bottom() - 4.0), egui::pos2(tx, bar_rect.bottom())],
                         egui::Stroke::new(1.0_f32, tone::weak(&v)),
@@ -83,7 +87,7 @@ pub(crate) fn paint_zebra_ire_card(
                 ui.add_space((bar_w * 0.14 - 16.0).max(4.0));
                 ui.label(RichText::new("70%").small().color(tone::weak(&v)));
                 ui.add_space((bar_w * 0.22 - 18.0).max(4.0));
-                ui.label(RichText::new("109%+").small().color(tone::weak(&v)));
+                ui.label(RichText::new(format!("{ire_max}%+")).small().color(tone::weak(&v)));
             });
         });
 }
@@ -93,6 +97,9 @@ pub(crate) struct ZebraCustomBlock {
     pub(crate) std_idx: Option<usize>,
     pub(crate) range_idx: Option<usize>,
     pub(crate) lower_idx: Option<usize>,
+    pub(crate) lower_values: Vec<i64>,
+    pub(crate) defaults: [i64; 3],
+    pub(crate) ire_max: i64,
     pub(crate) extra_rows: Vec<usize>,
     pub(crate) expert_rows: Vec<usize>,
 }
@@ -101,13 +108,17 @@ pub(crate) fn zebra_custom_block(
     lines: &[Line],
     rows: &[Vec<Setting>],
     start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
 ) -> Option<(usize, ZebraCustomBlock)> {
     let Line::Heading { label, path, .. } = lines.get(start_li)? else {
         return None;
     };
-    if !label.starts_with("Custom ") || path.first().map(String::as_str) != Some("Zebra Level") {
-        return None;
-    }
+    let panel = ui_spec?.panels.iter().find(|p| {
+        p.kind == "zebra_custom"
+            && p.heading.last().is_some_and(|h| h == label)
+            && p.heading.first().is_none_or(|h0| path.first().is_none_or(|p0| h0 == p0))
+    })?;
+    let mode_key = panel.mode_key.as_deref()?;
     let end_li = heading_span(lines, start_li)?;
     let (mut type_idx, mut std_idx, mut range_idx, mut lower_idx) = (None, None, None, None);
     let mut extra_rows = Vec::new();
@@ -120,19 +131,23 @@ pub(crate) fn zebra_custom_block(
             expert_rows.push(*index);
             continue;
         }
-        let low = s.name.to_ascii_lowercase();
-        if low.ends_with("type") && s.values.len() == 2 && type_idx.is_none() {
+        if s.key == mode_key {
             type_idx = Some(*index);
-        } else if low.ends_with("standard") && std_idx.is_none() {
+        } else if panel.std_key.as_deref() == Some(s.key.as_str()) {
             std_idx = Some(*index);
-        } else if low.ends_with("range") && range_idx.is_none() {
+        } else if panel.range_key.as_deref() == Some(s.key.as_str()) {
             range_idx = Some(*index);
-        } else if low.ends_with("lower limit") && lower_idx.is_none() {
+        } else if panel.lower_key.as_deref() == Some(s.key.as_str()) {
             lower_idx = Some(*index);
         } else {
             extra_rows.push(*index);
         }
     }
+    let defaults = if panel.defaults.len() == 3 {
+        [panel.defaults[0], panel.defaults[1], panel.defaults[2]]
+    } else {
+        [70, 5, 100]
+    };
     Some((
         end_li,
         ZebraCustomBlock {
@@ -140,6 +155,9 @@ pub(crate) fn zebra_custom_block(
             std_idx,
             range_idx,
             lower_idx,
+            lower_values: panel.lower_values.clone(),
+            defaults,
+            ire_max: panel.ire_max.unwrap_or(100),
             extra_rows,
             expert_rows,
         },
@@ -150,14 +168,19 @@ impl ZebraCustomBlock {
     pub(super) fn state(&self, app: &App, active_rows: &[Vec<Setting>]) -> (bool, i64, i64, i64) {
         let type_s = &active_rows[self.type_idx][0];
         let type_v = app.doc.as_ref().and_then(|d| d.value(app.target, type_s.slot()));
-        let is_lower = type_v.and_then(|v| type_s.label_for(v)).is_some_and(|l| l.to_ascii_lowercase().contains("lower"));
+        let is_lower = type_v.is_some_and(|v| self.lower_values.contains(&v));
         let read = |opt: Option<usize>, def: i64| -> i64 {
             opt.and_then(|ri| {
                 let s = &active_rows[ri][0];
                 app.doc.as_ref().and_then(|d| d.value(app.target, s.slot()))
             }).unwrap_or(def)
         };
-        (is_lower, read(self.std_idx, 70), read(self.range_idx, 5), read(self.lower_idx, 100))
+        (
+            is_lower,
+            read(self.std_idx, self.defaults[0]),
+            read(self.range_idx, self.defaults[1]),
+            read(self.lower_idx, self.defaults[2]),
+        )
     }
 
     pub(crate) fn visible_rows(&self, app: &App, active_rows: &[Vec<Setting>]) -> Vec<usize> {
@@ -179,39 +202,59 @@ impl ZebraCustomBlock {
 
     pub(crate) fn collapsed_summary(&self, app: &App, active_rows: &[Vec<Setting>]) -> Option<(String, bool)> {
         let (is_lower, sv, rv, lv) = self.state(app, active_rows);
-        Some((zebra_band_summary(is_lower, sv, rv, lv).0, false))
+        Some((zebra_band_summary(is_lower, sv, rv, lv, self.ire_max).0, false))
     }
 }
 
 impl App {
-    /// Detect inline/OptionPage Zebra Level Custom rows so inactive rows are skipped and the IRE card draws above them.
-    pub(crate) fn zebra_inline_meta(&self, doc: &Doc, owner_name: &str, option: &str, sub_rows: &[Vec<Setting>]) -> Option<(bool, i64, i64, i64)> {
-        if owner_name != "Zebra Level" || !option.starts_with("Custom ") {
-            return None;
-        }
-        let type_s = &sub_rows.iter().find(|r| r[0].name.to_ascii_lowercase().ends_with("type"))?[0];
-        let is_lower = doc.value(self.target, type_s.slot())
-            .and_then(|v| type_s.label_for(v))
-            .is_some_and(|l| l.to_ascii_lowercase().contains("lower"));
-        let read_s = |suffix: &str, def: i64| -> i64 {
-            sub_rows.iter()
-                .find(|r| r[0].name.to_ascii_lowercase().ends_with(suffix))
+    fn find_zebra_panel(&self, owner_name: &str, option: &str) -> Option<&camset_editor::schema::UiPanelSpec> {
+        self.schema.camera.ui.as_ref()?.panels.iter().find(|p| {
+            p.kind == "zebra_custom"
+                && p.heading.first().is_some_and(|h| h == owner_name)
+                && (p.option_label.as_deref() == Some(option) || p.heading.last().is_some_and(|h| h == option))
+        })
+    }
+
+    /// Detect inline/OptionPage zebra custom rows declaratively so inactive rows are skipped and the IRE card draws above them.
+    pub(crate) fn zebra_inline_meta(&self, doc: &Doc, owner_name: &str, option: &str, sub_rows: &[Vec<Setting>]) -> Option<(bool, i64, i64, i64, i64)> {
+        let panel = self.find_zebra_panel(owner_name, option)?;
+        let mode_key = panel.mode_key.as_deref()?;
+        let type_s = &sub_rows.iter().find(|r| r[0].key == mode_key)?[0];
+        let type_v = doc.value(self.target, type_s.slot());
+        let is_lower = type_v.is_some_and(|v| panel.lower_values.contains(&v));
+        let defaults = if panel.defaults.len() == 3 {
+            [panel.defaults[0], panel.defaults[1], panel.defaults[2]]
+        } else {
+            [70, 5, 100]
+        };
+        let read_k = |key_opt: Option<&str>, def: i64| -> i64 {
+            key_opt
+                .and_then(|k| sub_rows.iter().find(|r| r[0].key == k))
                 .and_then(|r| doc.value(self.target, r[0].slot()))
                 .unwrap_or(def)
         };
-        Some((is_lower, read_s("standard", 70), read_s("range", 5), read_s("lower limit", 100)))
+        Some((
+            is_lower,
+            read_k(panel.std_key.as_deref(), defaults[0]),
+            read_k(panel.range_key.as_deref(), defaults[1]),
+            read_k(panel.lower_key.as_deref(), defaults[2]),
+            panel.ire_max.unwrap_or(100),
+        ))
     }
 
     pub(crate) fn zebra_inline_skip(&self, doc: &Doc, owner_name: &str, option: &str, sub_rows: &[Vec<Setting>], row: &[Setting]) -> bool {
-        let Some((is_lower, _, _, _)) = self.zebra_inline_meta(doc, owner_name, option, sub_rows) else {
+        let Some(panel) = self.find_zebra_panel(owner_name, option) else {
+            return false;
+        };
+        let Some((is_lower, _, _, _, _)) = self.zebra_inline_meta(doc, owner_name, option, sub_rows) else {
             return false;
         };
         if row.iter().any(|l| self.changed(l)) {
             return false;
         }
-        let low = row[0].name.to_ascii_lowercase();
-        (is_lower && (low.ends_with("standard") || low.ends_with("range")))
-            || (!is_lower && low.ends_with("lower limit"))
+        let k = row[0].key.as_str();
+        (is_lower && (panel.std_key.as_deref() == Some(k) || panel.range_key.as_deref() == Some(k)))
+            || (!is_lower && panel.lower_key.as_deref() == Some(k))
     }
 
     pub(crate) fn menu_zebra_custom_ui(
@@ -238,7 +281,7 @@ impl App {
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 2, bottom: 4 })
             .show(ui, |ui| {
-                paint_zebra_ire_card(ui, is_lower, sv, rv, lv);
+                paint_zebra_ire_card(ui, is_lower, sv, rv, lv, block.ire_max);
                 ui.add_space(4.0);
                 egui::Grid::new(("zebra_c_grid", tab, gname, &fold_id, self.target))
                     .striped(true)
@@ -293,46 +336,89 @@ impl App {
 // 5. File/Folder Settings & File Settings (live card folder/filename preview)
 // ---------------------------------------------------------------------------
 
-pub(crate) fn stills_file_preview(prefix: &str, folder_label: &str, number_label: &str) -> String {
+#[cfg(test)]
+pub(crate) fn stills_file_preview(
+    prefix: &str,
+    folder_label: &str,
+    number_label: &str,
+    spec: Option<&camset_editor::schema::UiFilePreviewSpec>,
+) -> String {
+    stills_file_preview_vals(prefix, None, folder_label, None, number_label, spec)
+}
+
+pub(crate) fn stills_file_preview_vals(
+    prefix: &str,
+    folder_val: Option<i64>,
+    folder_label: &str,
+    number_val: Option<i64>,
+    number_label: &str,
+    spec: Option<&camset_editor::schema::UiFilePreviewSpec>,
+) -> String {
     let cleaned: String = prefix.trim().chars().filter(|&c| c != '\0').collect();
-    let pfx = if cleaned.is_empty() { "DSC" } else { cleaned.as_str() };
-    let folder = if folder_label.to_ascii_lowercase().contains("date") {
-        "100YMMDD"
-    } else {
-        "100MSDCF"
+    let def_pfx = spec.and_then(|s| s.default_prefix.as_deref()).filter(|s| !s.is_empty()).unwrap_or("IMG");
+    let pfx = if cleaned.is_empty() { def_pfx } else { cleaned.as_str() };
+    let is_date = match (folder_val, spec) {
+        (Some(v), Some(sp)) if !sp.date_folder_values.is_empty() => sp.date_folder_values.contains(&v),
+        _ => folder_label.to_ascii_lowercase().contains("date"),
     };
-    let num_tag = if number_label.eq_ignore_ascii_case("Reset") {
+    let folder = if is_date {
+        spec.and_then(|s| s.date_folder.as_deref()).filter(|s| !s.is_empty()).unwrap_or("100DATE")
+    } else {
+        spec.and_then(|s| s.default_folder.as_deref()).filter(|s| !s.is_empty()).unwrap_or("100MEDIA")
+    };
+    let ext = spec.and_then(|s| s.sample_ext.as_deref()).unwrap_or("");
+    let is_reset = match (number_val, spec) {
+        (Some(v), Some(sp)) if !sp.reset_values.is_empty() => sp.reset_values.contains(&v),
+        _ => number_label.eq_ignore_ascii_case("Reset"),
+    };
+    let num_tag = if is_reset {
         "Reset → 00001"
     } else {
         "Series"
     };
-    format!("DCIM/{folder}/{pfx}00001.ARW  ({num_tag})")
+    let tmpl = spec.and_then(|s| s.still_template.as_deref()).filter(|t| !t.is_empty()).unwrap_or("DCIM/{folder}/{prefix}00001{ext}");
+    let body = tmpl
+        .replace("{folder}", folder)
+        .replace("{prefix}", pfx)
+        .replace("{ext}", ext);
+    format!("{body}  ({num_tag})")
 }
 
 pub(crate) fn movie_file_preview(
+    fmt_val: Option<i64>,
     fmt_label: &str,
     title: &str,
     cam_id: Option<&str>,
     reel: Option<i64>,
     cam_pos: Option<&str>,
+    spec: Option<&camset_editor::schema::UiFilePreviewSpec>,
 ) -> String {
     let trimmed = title.trim();
-    let t = if trimmed.is_empty() { "C" } else { trimmed };
+    let def_pfx = spec.and_then(|s| s.default_prefix.as_deref()).filter(|s| !s.is_empty()).unwrap_or("C");
+    let t = if trimmed.is_empty() { def_pfx } else { trimmed };
+    let cid = cam_id.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("A");
+    let reel_str = format!("{:03}", reel.unwrap_or(1).clamp(1, 999));
+    let pos = cam_pos.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("C");
+    let ext = spec.and_then(|s| s.sample_ext.as_deref()).unwrap_or("");
     let low = fmt_label.to_ascii_lowercase();
-    if low.contains("cam id") {
-        let cid = cam_id.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("A");
-        let r = reel.unwrap_or(1).clamp(1, 999);
-        let pos = cam_pos.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("C");
-        format!("{cid}{r:03}{pos}0001_YYMMDD_0000.MP4")
-    } else if low.contains("date + title") {
-        format!("YYYYMMDD_{t}0001.MP4")
-    } else if low.contains("title + date") {
-        format!("{t}_YYYYMMDD_0001.MP4")
-    } else if low.contains("title") {
-        format!("{t}0001.MP4")
-    } else {
-        "C0001.MP4".to_string()
-    }
+    let tmpl = spec.and_then(|s| {
+        s.movie_formats.iter().find(|f| {
+            let has_match = !f.match_values.is_empty() || f.match_token.is_some();
+            if !has_match {
+                return false;
+            }
+            (fmt_val.is_some_and(|v| f.match_values.contains(&v)))
+                || f.match_token.as_deref().is_some_and(|tok| low.contains(&tok.to_ascii_lowercase()))
+        }).or_else(|| {
+            s.movie_formats.iter().find(|f| f.match_values.is_empty() && f.match_token.is_none())
+        }).map(|f| f.template.as_str())
+    }).unwrap_or("{default_prefix}0001{ext}");
+    tmpl.replace("{cam_id}", cid)
+        .replace("{reel:03}", &reel_str)
+        .replace("{cam_pos}", pos)
+        .replace("{title}", t)
+        .replace("{default_prefix}", def_pfx)
+        .replace("{ext}", ext)
 }
 
 #[derive(Clone, Debug)]
@@ -343,6 +429,7 @@ pub(crate) enum FilePreviewItem {
 
 pub(crate) struct FilePreviewBlock {
     pub(crate) is_movie: bool,
+    pub(crate) preview_spec: Option<camset_editor::schema::UiFilePreviewSpec>,
     pub(crate) items: Vec<FilePreviewItem>,
     pub(crate) prefix_idx: Option<usize>,
     pub(crate) folder_idx: Option<usize>,
@@ -359,14 +446,18 @@ pub(crate) fn file_preview_block(
     lines: &[Line],
     rows: &[Vec<Setting>],
     start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
 ) -> Option<(usize, FilePreviewBlock)> {
     let Line::Heading { label, depth, .. } = lines.get(start_li)? else {
         return None;
     };
-    if *depth != 0 || (label != "File/Folder Settings" && label != "File Settings") {
+    if *depth != 0 {
         return None;
     }
-    let is_movie = label == "File Settings";
+    let preview_spec = ui_spec
+        .and_then(|u| u.panels.iter().find(|p| p.kind == "file_preview" && p.heading.last().is_some_and(|h| h == label)))
+        .and_then(|p| p.preview.clone())?;
+    let is_movie = preview_spec.kind.as_deref() == Some("movie");
     let end_li = heading_span(lines, start_li)?;
     let mut items = Vec::new();
     let mut has_row = false;
@@ -384,23 +475,22 @@ pub(crate) fn file_preview_block(
                 }
                 items.push(FilePreviewItem::Row(*index));
                 has_row = true;
-                let low = s.name.to_ascii_lowercase();
-                let leaf = s.row.last().map(|r| r.to_ascii_lowercase()).unwrap_or_default();
-                if (low.contains("file name (prefix)") || leaf == "set file name") && prefix_idx.is_none() {
+                let k = s.key.as_str();
+                if preview_spec.prefix_key.as_deref() == Some(k) {
                     prefix_idx = Some(*index);
-                } else if (low.contains("folder name") || leaf == "folder name") && folder_idx.is_none() {
+                } else if preview_spec.folder_form_key.as_deref() == Some(k) {
                     folder_idx = Some(*index);
-                } else if (low.contains("file number") || leaf == "file number") && number_idx.is_none() {
+                } else if preview_spec.number_key.as_deref() == Some(k) {
                     number_idx = Some(*index);
-                } else if (low.contains("file name format") || leaf == "file name format") && fmt_idx.is_none() {
+                } else if preview_spec.format_key.as_deref() == Some(k) {
                     fmt_idx = Some(*index);
-                } else if (low.contains("title name") || leaf == "title name settings") && title_idx.is_none() {
+                } else if preview_spec.title_key.as_deref() == Some(k) {
                     title_idx = Some(*index);
-                } else if (low.contains("camera id") || leaf == "camera id") && cam_id_idx.is_none() {
+                } else if preview_spec.cam_id_key.as_deref() == Some(k) {
                     cam_id_idx = Some(*index);
-                } else if (low.contains("reel") || leaf == "reel number") && reel_idx.is_none() {
+                } else if preview_spec.reel_key.as_deref() == Some(k) {
                     reel_idx = Some(*index);
-                } else if (low.contains("camera position") || leaf == "camera position") && cam_pos_idx.is_none() {
+                } else if preview_spec.cam_pos_key.as_deref() == Some(k) {
                     cam_pos_idx = Some(*index);
                 }
             }
@@ -417,6 +507,7 @@ pub(crate) fn file_preview_block(
         end_li,
         FilePreviewBlock {
             is_movie,
+            preview_spec: Some(preview_spec),
             items,
             prefix_idx,
             folder_idx,
@@ -446,6 +537,10 @@ impl FilePreviewBlock {
             }).unwrap_or_default()
         };
         if self.is_movie {
+            let fmt_val = self.fmt_idx.and_then(|ri| {
+                let s = &active_rows[ri][0];
+                app.doc.as_ref().and_then(|d| d.value(app.target, s.slot()))
+            });
             let fmt = lbl_of(self.fmt_idx, "Standard");
             let title = txt_of(self.title_idx);
             let cid = lbl_of(self.cam_id_idx, "A");
@@ -454,12 +549,20 @@ impl FilePreviewBlock {
                 app.doc.as_ref().and_then(|d| d.value(app.target, s.slot()))
             });
             let cpos = lbl_of(self.cam_pos_idx, "C");
-            movie_file_preview(&fmt, &title, Some(&cid), reel, Some(&cpos))
+            movie_file_preview(fmt_val, &fmt, &title, Some(&cid), reel, Some(&cpos), self.preview_spec.as_ref())
         } else {
+            let val_of = |opt: Option<usize>| -> Option<i64> {
+                opt.and_then(|ri| {
+                    let s = &active_rows[ri][0];
+                    app.doc.as_ref().and_then(|d| d.value(app.target, s.slot()))
+                })
+            };
             let pfx = txt_of(self.prefix_idx);
+            let folder_val = val_of(self.folder_idx);
+            let num_val = val_of(self.number_idx);
             let folder = lbl_of(self.folder_idx, "Standard Form");
             let num = lbl_of(self.number_idx, "Series");
-            stills_file_preview(&pfx, &folder, &num)
+            stills_file_preview_vals(&pfx, folder_val, &folder, num_val, &num, self.preview_spec.as_ref())
         }
     }
 
@@ -745,19 +848,21 @@ impl App {
 // 6. Touch Pad > Operation Area (9-zone 4:3 LCD overlay picker)
 // ---------------------------------------------------------------------------
 
-pub(crate) fn touch_pad_area_rect(label: &str) -> Option<(f32, f32, f32, f32)> {
-    match label.trim().to_ascii_lowercase().as_str() {
-        "whole screen" => Some((0.0, 1.0, 0.0, 1.0)),
-        "right 1/2" => Some((0.5, 1.0, 0.0, 1.0)),
-        "right 1/4" => Some((0.75, 1.0, 0.0, 1.0)),
-        "upper right" => Some((0.5, 1.0, 0.0, 0.5)),
-        "lower right" => Some((0.5, 1.0, 0.5, 1.0)),
-        "left 1/2" => Some((0.0, 0.5, 0.0, 1.0)),
-        "left 1/4" => Some((0.0, 0.25, 0.0, 1.0)),
-        "upper left" => Some((0.0, 0.5, 0.0, 0.5)),
-        "lower left" => Some((0.0, 0.5, 0.5, 1.0)),
-        _ => None,
+fn decode_zone_mask_4x2(mask: u16) -> Option<(f32, f32, f32, f32)> {
+    let (mut min_c, mut max_c, mut min_r, mut max_r) = (4u16, 0u16, 2u16, 0u16);
+    let mut any = false;
+    for r in 0..2u16 {
+        for c in 0..4u16 {
+            if (mask & (1u16 << (r * 4 + c))) != 0 {
+                any = true;
+                min_c = min_c.min(c);
+                max_c = max_c.max(c);
+                min_r = min_r.min(r);
+                max_r = max_r.max(r);
+            }
+        }
     }
+    any.then(|| (min_c as f32 / 4.0, (max_c + 1) as f32 / 4.0, min_r as f32 / 2.0, (max_r + 1) as f32 / 2.0))
 }
 
 pub(crate) fn touch_pad_area_ui(
@@ -766,15 +871,20 @@ pub(crate) fn touch_pad_area_ui(
     opts: &[(i64, String)],
     cur: Option<i64>,
     can_edit: bool,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
 ) -> Option<i64> {
-    if opts.len() != 9 || !opts.iter().all(|(_, l)| touch_pad_area_rect(l).is_some()) {
+    let zones = ui_spec
+        .and_then(|u| u.panels.iter().find(|p| p.kind == "touch_pad_zones" && p.keys.contains(&s.key)))
+        .map(|p| p.zones.as_slice())
+        .filter(|z| !z.is_empty())?;
+    let rect_for = |val: i64| -> Option<(f32, f32, f32, f32)> {
+        zones.iter().find(|z| z.value == val).and_then(|z| decode_zone_mask_4x2(z.mask))
+    };
+    if opts.is_empty() || !opts.iter().all(|(v, _)| rect_for(*v).is_some()) {
         return None;
     }
     let mut picked: Option<i64> = None;
-    let cur_rect = cur
-        .and_then(|c| opts.iter().find(|(v, _)| *v == c).map(|(_, l)| l.as_str()))
-        .or_else(|| cur.and_then(|c| s.label_for(c)))
-        .and_then(touch_pad_area_rect);
+    let cur_rect = cur.and_then(rect_for);
     let v = ui.visuals().clone();
     let frame_w = ui.available_width().clamp(160.0, 268.0);
 
@@ -817,34 +927,37 @@ pub(crate) fn touch_pad_area_ui(
                 }
             }
             ui.add_space(4.0);
-            let mut btn = |ui: &mut egui::Ui, want: &str, short: &str| {
-                if let Some(&(val, ref full_lbl)) = opts.iter().find(|(_, l)| l.eq_ignore_ascii_case(want)) {
-                    let on = Some(val) == cur;
-                    if ui.add_enabled(can_edit, egui::Button::new(RichText::new(short).small()).selected(on)).on_hover_text(full_lbl).clicked() && !on {
-                        picked = Some(val);
-                    }
+            let mut groups: Vec<(Option<&str>, Vec<&camset_editor::schema::UiZoneSpec>)> = Vec::new();
+            for z in zones {
+                let g = z.group.as_deref();
+                if let Some((_, list)) = groups.iter_mut().find(|(eg, _)| *eg == g) {
+                    list.push(z);
+                } else {
+                    groups.push((g, vec![z]));
                 }
-            };
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                btn(ui, "Whole Screen", "Whole Screen");
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 3.0;
-                ui.label(RichText::new("Left:").small().color(tone::weak(&v)));
-                btn(ui, "Left 1/2", "1/2");
-                btn(ui, "Left 1/4", "1/4");
-                btn(ui, "Upper Left", "Upper");
-                btn(ui, "Lower Left", "Lower");
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 3.0;
-                ui.label(RichText::new("Right:").small().color(tone::weak(&v)));
-                btn(ui, "Right 1/2", "1/2");
-                btn(ui, "Right 1/4", "1/4");
-                btn(ui, "Upper Right", "Upper");
-                btn(ui, "Lower Right", "Lower");
-            });
+            }
+            for (grp, list) in groups {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    if let Some(gl) = grp.filter(|g| *g != "whole" && !g.is_empty()) {
+                        let mut ch = gl.chars();
+                        let cap = match ch.next() {
+                            Some(first) => format!("{}{}:", first.to_ascii_uppercase(), ch.as_str()),
+                            None => String::new(),
+                        };
+                        ui.label(RichText::new(cap).small().color(tone::weak(&v)));
+                    }
+                    for z in list {
+                        if let Some(&(val, ref full_lbl)) = opts.iter().find(|(ov, _)| *ov == z.value) {
+                            let short = z.short_label.as_deref().filter(|t| !t.is_empty()).unwrap_or(full_lbl.as_str());
+                            let on = Some(val) == cur;
+                            if ui.add_enabled(can_edit, egui::Button::new(RichText::new(short).small()).selected(on)).on_hover_text(full_lbl).clicked() && !on {
+                                picked = Some(val);
+                            }
+                        }
+                    }
+                });
+            }
         });
     picked
 }
@@ -853,15 +966,15 @@ pub(crate) fn touch_pad_area_ui(
 // 7. 2-Axis Exposure Bracketing (EV Step × Shots) Matrix
 // ---------------------------------------------------------------------------
 
+#[cfg(test)]
 pub(crate) fn parse_bracket_label(label: &str) -> Option<(String, String)> {
     let trimmed = label.trim();
     let body = trimmed.rsplit_once(": ").map_or(trimmed, |(_, r)| r).trim();
-    let mut cleaned = body;
-    for sfx in ["(HW)", "(old)"] {
-        if let Some(prefix) = cleaned.strip_suffix(sfx) {
-            cleaned = prefix.trim();
-        }
-    }
+    let cleaned = if body.ends_with(')') {
+        body.rfind(" (").map_or(body, |idx| body[..idx].trim())
+    } else {
+        body
+    };
     let up = cleaned.to_ascii_uppercase();
     let ev_idx = up.find("EV")?;
     let ev_raw = cleaned[..ev_idx].trim();
@@ -895,56 +1008,23 @@ pub(crate) fn parse_bracket_label(label: &str) -> Option<(String, String)> {
 pub(crate) fn bracket_2d_matrix_ui(
     ui: &mut egui::Ui,
     id_salt: &str,
+    grid: Option<&camset_editor::schema::BracketGridSpec>,
     opts: &[(i64, String)],
     cur: Option<i64>,
     can_edit: bool,
 ) -> Option<i64> {
-    if opts.len() < 12 {
+    let grid = grid?;
+    if grid.rows.len() < 2 || grid.cols.len() < 2 || grid.cells.is_empty() {
         return None;
     }
-    let mut ev_steps: Vec<String> = Vec::new();
-    let mut cols_seen: Vec<String> = Vec::new();
-    let mut cells: std::collections::HashMap<(String, String), (i64, String)> = Default::default();
-    let mut parsed_count = 0usize;
-
-    for (val, lbl) in opts {
-        let Some((ev, col)) = parse_bracket_label(lbl) else {
-            continue;
-        };
-        parsed_count += 1;
-        if !ev_steps.contains(&ev) {
-            ev_steps.push(ev.clone());
-        }
-        if !cols_seen.contains(&col) {
-            cols_seen.push(col.clone());
-        }
-        let is_legacy = lbl.ends_with("(HW)") || lbl.ends_with("(old)");
-        let entry = cells.entry((ev, col));
-        match entry {
-            std::collections::hash_map::Entry::Vacant(e) => {
-                e.insert((*val, lbl.clone()));
-            }
-            std::collections::hash_map::Entry::Occupied(mut e) => {
-                if Some(*val) == cur || (!is_legacy && (e.get().1.ends_with("(HW)") || e.get().1.ends_with("(old)"))) {
-                    e.insert((*val, lbl.clone()));
-                }
-            }
-        }
+    let label_by_val: std::collections::HashMap<i64, &str> = opts.iter().map(|(v, l)| (*v, l.as_str())).collect();
+    let mut cells: std::collections::HashMap<(&str, &str), (i64, String)> = Default::default();
+    for cell in &grid.cells {
+        let lbl = label_by_val.get(&cell.value).copied().unwrap_or("").to_string();
+        cells.insert((cell.row.as_str(), cell.col.as_str()), (cell.value, lbl));
     }
-    if parsed_count < 12 || ev_steps.len() < 2 || cols_seen.len() < 2 {
-        return None;
-    }
-    ev_steps.sort_by(|a, b| {
-        let fa: f32 = a.trim_end_matches(" EV").parse().unwrap_or(99.0);
-        let fb: f32 = b.trim_end_matches(" EV").parse().unwrap_or(99.0);
-        fa.partial_cmp(&fb).unwrap_or(std::cmp::Ordering::Equal)
-    });
-    let col_order = ["3", "5", "7", "9", "2+", "2−"];
-    let ordered_cols: Vec<String> = col_order.iter()
-        .filter(|&&c| cols_seen.iter().any(|x| x == c))
-        .map(|&s| s.to_string())
-        .chain(cols_seen.iter().filter(|c| !col_order.contains(&c.as_str())).cloned())
-        .collect();
+    let ev_steps = &grid.rows;
+    let ordered_cols = &grid.cols;
 
     let mut chosen: Option<i64> = None;
     let v = ui.visuals().clone();
@@ -965,14 +1045,14 @@ pub(crate) fn bracket_2d_matrix_ui(
                 .spacing([4.0, 3.0])
                 .show(ui, |ui| {
                     ui.label(RichText::new("Step").small().strong().color(tone::weak(&v)));
-                    for col in &ordered_cols {
+                    for col in ordered_cols {
                         ui.label(RichText::new(col).small().strong());
                     }
                     ui.end_row();
-                    for ev in &ev_steps {
+                    for ev in ev_steps {
                         ui.label(RichText::new(ev).small().strong());
-                        for col in &ordered_cols {
-                            if let Some((val, full_lbl)) = cells.get(&(ev.clone(), col.clone())) {
+                        for col in ordered_cols {
+                            if let Some((val, full_lbl)) = cells.get(&(ev.as_str(), col.as_str())) {
                                 let on = Some(*val) == cur;
                                 let r = ui.add_enabled(
                                     can_edit,
@@ -993,7 +1073,7 @@ pub(crate) fn bracket_2d_matrix_ui(
 }
 
 // ---------------------------------------------------------------------------
-// 8. 640×480 2D AF Frame & Custom Box Canvas
+// 8. 2D AF Frame & Custom Box Canvas
 // ---------------------------------------------------------------------------
 
 pub(crate) struct AfFramePair {
@@ -1008,56 +1088,12 @@ pub(crate) struct AfFramePair {
     pub(crate) x_hi: i64,
     pub(crate) y_lo: i64,
     pub(crate) y_hi: i64,
+    pub(crate) canvas_w: i64,
+    pub(crate) canvas_h: i64,
     pub(crate) x_editable: bool,
     pub(crate) y_editable: bool,
     pub(crate) box_w: Option<i64>,
     pub(crate) box_h: Option<i64>,
-}
-
-pub(crate) fn partner_coord_name(name: &str) -> Option<(bool, String)> {
-    let patterns = [
-        ("position: X", "position: Y", true),
-        ("position: Y", "position: X", false),
-        ("Position: X", "Position: Y", true),
-        ("Position: Y", "Position: X", false),
-        ("position X", "position Y", true),
-        ("position Y", "position X", false),
-        ("Position X", "Position Y", true),
-        ("Position Y", "Position X", false),
-        ("focus box X", "focus box Y", true),
-        ("focus box Y", "focus box X", false),
-        ("focus point X", "focus point Y", true),
-        ("focus point Y", "focus point X", false),
-        (": X (", ": Y (", true),
-        (": Y (", ": X (", false),
-    ];
-    for (pat, rep, is_x) in patterns {
-        if let Some(pos) = name.find(pat) {
-            let mut out = String::with_capacity(name.len());
-            out.push_str(&name[..pos]);
-            out.push_str(rep);
-            out.push_str(&name[pos + pat.len()..]);
-            return Some((is_x, out));
-        }
-    }
-    None
-}
-
-pub(super) fn companion_osd_box_size(schema: &Schema, doc: &Doc, section: usize, x_s: &Setting) -> (Option<i64>, Option<i64>) {
-    let Some(pos) = x_s.name.find("Position X").or_else(|| x_s.name.find("position X")) else {
-        return (None, None);
-    };
-    let prefix = x_s.name[..pos].trim();
-    if !prefix.to_ascii_lowercase().contains("custom") {
-        return (None, None);
-    }
-    let w_name = format!("{prefix} OSD Width");
-    let h_name = format!("{prefix} OSD Height");
-    let find_dim = |want: &str, max_px: i64| -> Option<i64> {
-        let s = schema.settings.iter().find(|o| o.area == x_s.area && kept_in(o, section) && o.name.eq_ignore_ascii_case(want))?;
-        doc.value(section, s.slot()).filter(|&v| (1..=max_px).contains(&v))
-    };
-    (find_dim(&w_name, 640), find_dim(&h_name, 480))
 }
 
 impl App {
@@ -1065,31 +1101,40 @@ impl App {
         if !kept_in(s, section) {
             return None;
         }
-        let (focus_is_x, partner) = if let Some(ref fr) = s.frame {
+        let (focus_is_x, partner, cp_w_key, cp_h_key) = if let Some(ref fr) = s.frame {
             let p_idx = self.index_of_key(&fr.with)?;
-            (fr.axis == "x", &self.schema.settings[p_idx])
+            let cp = s.coord_pair.as_ref();
+            (fr.axis == "x", &self.schema.settings[p_idx], cp.and_then(|c| c.width_key.as_deref()), cp.and_then(|c| c.height_key.as_deref()))
         } else {
-            let (is_x, want_name) = partner_coord_name(&s.name)?;
-            let p = self.schema.settings.iter().find(|o| o.area == s.area && kept_in(o, section) && o.name.eq_ignore_ascii_case(&want_name))?;
-            (is_x, p)
+            let cp = s.coord_pair.as_ref()?;
+            let p_idx = self.index_of_key(&cp.with)?;
+            (cp.axis == "x", &self.schema.settings[p_idx], cp.width_key.as_deref(), cp.height_key.as_deref())
         };
 
         let (x_s, y_s) = if focus_is_x { (s, partner) } else { (partner, s) };
+        let (canvas_w, canvas_h) = x_s.coord_pair.as_ref().and_then(|c| c.canvas)
+            .or_else(|| y_s.coord_pair.as_ref().and_then(|c| c.canvas))
+            .or_else(|| x_s.range.zip(y_s.range).map(|((_, xh), (_, yh))| (xh + 1, yh + 1)))?;
+        if canvas_w < 2 || canvas_h < 2 {
+            return None;
+        }
+        let max_x = canvas_w - 1;
+        let max_y = canvas_h - 1;
         let x_val = doc.value(section, x_s.slot())?;
         let y_val = doc.value(section, y_s.slot())?;
-        if x_s.frame.is_none() && (!(0..=639).contains(&x_val) || !(0..=479).contains(&y_val)) {
+        if x_s.frame.is_none() && x_s.coord_pair.is_none() && (!(0..=max_x).contains(&x_val) || !(0..=max_y).contains(&y_val)) {
             return None;
         }
 
         let (x_lo, x_hi) = match self.edit_range_in(section, x_s) {
-            Some((lo, hi)) if x_s.range.is_none() && x_s.frame.is_none() => (lo.max(0), hi.min(639)),
+            Some((lo, hi)) if x_s.range.is_none() && x_s.frame.is_none() => (lo.max(0), hi.min(max_x)),
             Some(b) => b,
-            None => (0, 639),
+            None => (0, max_x),
         };
         let (y_lo, y_hi) = match self.edit_range_in(section, y_s) {
-            Some((lo, hi)) if y_s.range.is_none() && y_s.frame.is_none() => (lo.max(0), hi.min(479)),
+            Some((lo, hi)) if y_s.range.is_none() && y_s.frame.is_none() => (lo.max(0), hi.min(max_y)),
             Some(b) => b,
-            None => (0, 479),
+            None => (0, max_y),
         };
         let x_editable = self.edit_range_in(section, x_s).is_some()
             && self.shape_ok_in(x_s, section)
@@ -1105,8 +1150,19 @@ impl App {
             doc.value(section, self.schema.settings[si].slot())
         };
         let (mut box_w, mut box_h) = (size_from_frame(x_s), size_from_frame(y_s));
-        if box_w.is_none() && box_h.is_none() {
-            (box_w, box_h) = companion_osd_box_size(&self.schema, doc, section, x_s);
+        if box_w.is_none() {
+            box_w = cp_w_key
+                .or_else(|| x_s.coord_pair.as_ref().and_then(|c| c.width_key.as_deref()))
+                .and_then(|k| self.index_of_key(k))
+                .and_then(|si| doc.value(section, self.schema.settings[si].slot()))
+                .filter(|&v| (1..=canvas_w).contains(&v));
+        }
+        if box_h.is_none() {
+            box_h = cp_h_key
+                .or_else(|| x_s.coord_pair.as_ref().and_then(|c| c.height_key.as_deref()))
+                .and_then(|k| self.index_of_key(k))
+                .and_then(|si| doc.value(section, self.schema.settings[si].slot()))
+                .filter(|&v| (1..=canvas_h).contains(&v));
         }
 
         Some(AfFramePair {
@@ -1121,6 +1177,8 @@ impl App {
             x_hi,
             y_lo,
             y_hi,
+            canvas_w,
+            canvas_h,
             x_editable,
             y_editable,
             box_w,
@@ -1139,6 +1197,10 @@ pub(crate) fn af_frame_canvas_ui(
     let v = ui.visuals().clone();
     let frame_w = ui.available_width().clamp(160.0, 268.0);
     let can_drag = editable && pair.x_editable && pair.y_editable;
+    let cw = pair.canvas_w as f32;
+    let ch = pair.canvas_h as f32;
+    let max_x = (pair.canvas_w - 1).max(1);
+    let max_y = (pair.canvas_h - 1).max(1);
 
     ui.add_space(6.0);
     egui::Frame::new()
@@ -1150,12 +1212,12 @@ pub(crate) fn af_frame_canvas_ui(
             ui.set_max_width(frame_w);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(RichText::new("640×480 Viewfinder Frame").small().strong());
+                ui.label(RichText::new(format!("{}×{} Viewfinder Frame", pair.canvas_w, pair.canvas_h)).small().strong());
                 ui.label(RichText::new(format!("(X: {}, Y: {})", pair.x, pair.y)).monospace().small().color(v.selection.stroke.color));
             });
             ui.add_space(4.0);
             let canvas_w = (frame_w - 16.0).clamp(132.0, 224.0);
-            let canvas_h = (canvas_w * 0.75).round();
+            let canvas_h = (canvas_w * (ch / cw)).round();
             let sense = if can_drag { egui::Sense::click_and_drag() } else { egui::Sense::hover() };
             let (rect, resp) = ui.allocate_exact_size(egui::vec2(canvas_w, canvas_h), sense);
             if ui.is_rect_visible(rect) {
@@ -1170,11 +1232,11 @@ pub(crate) fn af_frame_canvas_ui(
                 }
                 let to_px = |gx: f32, gy: f32| -> egui::Pos2 {
                     egui::pos2(
-                        rect.left() + (gx / 639.0).clamp(0.0, 1.0) * rect.width(),
-                        rect.top() + (gy / 479.0).clamp(0.0, 1.0) * rect.height(),
+                        rect.left() + (gx / max_x as f32).clamp(0.0, 1.0) * rect.width(),
+                        rect.top() + (gy / max_y as f32).clamp(0.0, 1.0) * rect.height(),
                     )
                 };
-                if pair.x_lo > 0 || pair.x_hi < 639 || pair.y_lo > 0 || pair.y_hi < 479 {
+                if pair.x_lo > 0 || pair.x_hi < max_x || pair.y_lo > 0 || pair.y_hi < max_y {
                     let lim_rect = egui::Rect::from_min_max(
                         to_px(pair.x_lo as f32, pair.y_lo as f32),
                         to_px(pair.x_hi as f32, pair.y_hi as f32),
@@ -1183,8 +1245,8 @@ pub(crate) fn af_frame_canvas_ui(
                 }
                 let center_px = to_px(pair.x as f32, pair.y as f32);
                 if let (Some(bw), Some(bh)) = (pair.box_w, pair.box_h) {
-                    let pw = ((bw as f32) / 640.0) * rect.width();
-                    let ph = ((bh as f32) / 480.0) * rect.height();
+                    let pw = ((bw as f32) / cw) * rect.width();
+                    let ph = ((bh as f32) / ch) * rect.height();
                     let box_r = egui::Rect::from_center_size(center_px, egui::vec2(pw.max(8.0), ph.max(8.0)));
                     p.rect(
                         box_r,
@@ -1202,8 +1264,8 @@ pub(crate) fn af_frame_canvas_ui(
 
             if can_drag && (resp.clicked() || resp.dragged()) {
                 if let Some(pos) = resp.interact_pointer_pos() {
-                    let nx = (((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * 639.0).round() as i64;
-                    let ny = (((pos.y - rect.top()) / rect.height()).clamp(0.0, 1.0) * 479.0).round() as i64;
+                    let nx = (((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * max_x as f32).round() as i64;
+                    let ny = (((pos.y - rect.top()) / rect.height()).clamp(0.0, 1.0) * max_y as f32).round() as i64;
                     let cx = nx.clamp(pair.x_lo, pair.x_hi);
                     let cy = ny.clamp(pair.y_lo, pair.y_hi);
                     if cx != pair.x {
@@ -1218,9 +1280,9 @@ pub(crate) fn af_frame_canvas_ui(
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                let tx = 320_i64.clamp(pair.x_lo, pair.x_hi);
-                let ty = 240_i64.clamp(pair.y_lo, pair.y_hi);
-                if ui.add_enabled(can_drag && (pair.x != tx || pair.y != ty), egui::Button::new("Center (320, 240)").small()).clicked() {
+                let tx = (pair.canvas_w / 2).clamp(pair.x_lo, pair.x_hi);
+                let ty = (pair.canvas_h / 2).clamp(pair.y_lo, pair.y_hi);
+                if ui.add_enabled(can_drag && (pair.x != tx || pair.y != ty), egui::Button::new(format!("Center ({tx}, {ty})")).small()).clicked() {
                     if pair.x != tx {
                         actions.push(Action::Set(target, pair.x_slot, tx));
                     }

@@ -7,7 +7,7 @@
 //! - Any row with an unsaved edit in any column of `cols` is always kept visible.
 
 use crate::pages::image_quality::{
-    bind_missing_movie_rec_codec, classify_codec_row, CodecEntry, CodecKind, CodecRowKind,
+    codec_active_keys_for_format, iq_file_format_row, iq_is_dual_slot, iq_is_heif, iq_row_gates, iq_setting_info,
 };
 use crate::*;
 use std::collections::hash_map::DefaultHasher;
@@ -22,10 +22,10 @@ impl App {
         let (Some(orig), Some(cur)) = (doc.original.sections.get(section), doc.edited.sections.get(section)) else {
             return false;
         };
-        if orig.records.len() != cur.records.len() {
+        if orig.records().len() != cur.records().len() {
             return true;
         }
-        orig.records.iter().any(|orec| cur.get(orec.id).is_none_or(|crec| crec.value != orec.value))
+        orig.records().iter().any(|orec| cur.get(orec.id).is_none_or(|crec| crec.value != orec.value))
     }
 
     /// True when `c` is a memory slot marked `Empty` (`Not set up on camera`) with no unsaved edits.
@@ -55,8 +55,7 @@ impl App {
             && self.primary_doc().is_some()
     }
 
-    /// Resolve the active codec heading (`"Movie Settings"`, `"S&Q Settings"`, `"Time-lapse Settings"`)
-    /// and allowed setting keys across `cols` when that heading has codec-tagged rows.
+    /// Resolve the active codec heading and allowed setting keys across `cols` from `camera.ui.codec_groups`.
     /// Returns `(has_tagged, active_keys)`.
     pub(crate) fn active_codec_keys_for_heading(
         &self,
@@ -64,52 +63,34 @@ impl App {
         cols: &[Col],
     ) -> (bool, std::collections::HashSet<String>) {
         let mut allowed = std::collections::HashSet::new();
-        let Some(ff_s) = self.schema.settings.iter().find(|s| {
-            s.placed()
-                && !Self::expert_only(s)
-                && s.row.as_slice() == ["File Format"]
-                && s.values.iter().any(|(_, l)| l.contains("XAVC"))
-        }) else {
+        let Some(cg) = self.schema.camera.ui.as_ref()
+            .and_then(|u| u.codec_groups.iter().find(|c| c.heading.last().is_some_and(|h| h == heading)))
+        else {
             return (false, allowed);
         };
-        let mut codecs: Vec<String> = ff_s
-            .values
-            .iter()
-            .map(|(_, l)| l.trim().to_string())
-            .filter(|l| !l.is_empty())
-            .collect();
-        codecs.sort_by_key(|c| std::cmp::Reverse(c.len()));
-        codecs.dedup();
-        if codecs.is_empty() {
+        let has_tagged = cg.formats.iter().any(|f| {
+            f.fps_key.is_some()
+                || f.playback_fps_key.is_some()
+                || f.record_setting_key.is_some()
+                || !f.record_setting_by_rate.is_empty()
+        });
+        if !has_tagged {
             return (false, allowed);
         }
-        let kind = match heading {
-            "S&Q Settings" => CodecKind::Sq,
-            "Time-lapse Settings" => CodecKind::Timelapse,
-            _ => CodecKind::Movie,
+        let Some(ff_s) = cg.file_format_key.as_deref()
+            .and_then(|k| self.index_of_key(k))
+            .map(|i| &self.schema.settings[i])
+        else {
+            return (false, allowed);
         };
-        let mut entries: Vec<CodecEntry> = Vec::new();
-        for (idx, s) in self.schema.settings.iter().enumerate() {
-            if Self::expert_only(s) || s.row.first().map(String::as_str) != Some(heading) {
-                continue;
+        let mut all_codec_keys = std::collections::HashSet::new();
+        for f in &cg.formats {
+            for k in [&f.fps_key, &f.playback_fps_key, &f.capture_fps_key, &f.record_setting_key].into_iter().flatten() {
+                all_codec_keys.insert(k.as_str());
             }
-            let (rkind, codec, rate_tokens, derived) = classify_codec_row(s.name.trim(), s, &codecs);
-            entries.push(CodecEntry {
-                row_idx: idx,
-                kind: rkind,
-                codec,
-                rate_tokens,
-                derived,
-            });
-        }
-        if entries.is_empty() {
-            return (false, allowed);
-        }
-        bind_missing_movie_rec_codec(&mut entries, &codecs, kind);
-        let has_tagged_rec = entries.iter().any(|e| e.kind == CodecRowKind::RecFrameRate && e.codec.is_some());
-        let has_tagged_rs = entries.iter().any(|e| e.kind == CodecRowKind::RecordSetting && e.codec.is_some());
-        if !has_tagged_rec && !has_tagged_rs {
-            return (false, allowed);
+            for rr in &f.record_setting_by_rate {
+                all_codec_keys.insert(rr.key.as_str());
+            }
         }
         let active_cols = {
             let base_cols = self.active_filter_cols(cols);
@@ -126,110 +107,35 @@ impl App {
                 .collect();
             if matching.is_empty() { base_cols } else { matching }
         };
-        for e in &entries {
-            if matches!(e.kind, CodecRowKind::IntervalTime | CodecRowKind::Other) {
-                allowed.insert(self.schema.settings[e.row_idx].key.clone());
+        // Non-codec rows under the same heading (e.g. Interval Time, Video Light) stay allowed.
+        for s in &self.schema.settings {
+            if !Self::expert_only(s)
+                && s.row.first().map(String::as_str) == Some(heading)
+                && !all_codec_keys.contains(s.key.as_str())
+            {
+                allowed.insert(s.key.clone());
             }
         }
         for &c in &active_cols {
             let ff_sec = if ff_s.in_sets { c.section } else { 0 };
-            let active_codec = self
-                .col_value(Col::with_mode(c.src, ff_sec, None), ff_s)
-                .and_then(|v| ff_s.label_for(v))
-                .map(str::trim)
-                .filter(|l| !l.is_empty() && *l != "—");
-            let Some(codec_lbl) = active_codec else {
-                // Unknown codec in this column: keep all non-derived rows so nothing hides by mistake.
-                for e in &entries {
-                    if !e.derived {
-                        allowed.insert(self.schema.settings[e.row_idx].key.clone());
-                    }
+            let ff_val = self.col_value(Col::with_mode(c.src, ff_sec, None), ff_s);
+            if ff_val.is_none() {
+                for k in &all_codec_keys {
+                    allowed.insert((*k).to_string());
                 }
                 continue;
-            };
-            let rec_rate_entry = if !has_tagged_rec {
-                entries.iter().find(|e| e.kind == CodecRowKind::RecFrameRate && !e.derived)
-            } else {
-                entries
-                    .iter()
-                    .find(|e| e.kind == CodecRowKind::RecFrameRate && !e.derived && e.codec.as_deref() == Some(codec_lbl))
-            };
-            if let Some(e) = rec_rate_entry {
-                allowed.insert(self.schema.settings[e.row_idx].key.clone());
             }
-            let cap_entry = entries
-                .iter()
-                .find(|e| e.kind == CodecRowKind::CaptureFrameRate && e.codec.as_deref() == Some(codec_lbl))
-                .or_else(|| entries.iter().find(|e| e.kind == CodecRowKind::CaptureFrameRate && e.codec.is_none()));
-            if let Some(e) = cap_entry {
-                allowed.insert(self.schema.settings[e.row_idx].key.clone());
-            }
-            let rec_rate_label = rec_rate_entry.map(|e| {
-                let rs = &self.schema.settings[e.row_idx];
+            let (rec_k, cap_k, rs_k) = codec_active_keys_for_format(cg, ff_val, |k| {
+                let idx = self.index_of_key(k)?;
+                let rs = &self.schema.settings[idx];
                 let rsec = if rs.in_sets { c.section } else { 0 };
-                Self::describe(rs, self.col_value(Col::with_mode(c.src, rsec, None), rs))
+                self.col_value(Col::with_mode(c.src, rsec, None), rs)
             });
-            let (pri_tok, fallback_tok) = rec_rate_label
-                .as_deref()
-                .map_or((None, None), crate::pages::image_quality::rate_candidates_pub);
-            let match_codec_rs: Vec<&CodecEntry> = if !has_tagged_rs {
-                entries.iter().filter(|e| e.kind == CodecRowKind::RecordSetting).collect()
-            } else {
-                entries
-                    .iter()
-                    .filter(|e| e.kind == CodecRowKind::RecordSetting && e.codec.as_deref() == Some(codec_lbl))
-                    .collect()
-            };
-            let active_rs = if !has_tagged_rs {
-                match_codec_rs.first().copied()
-            } else if !match_codec_rs.is_empty() {
-                pri_tok
-                    .and_then(|tok| match_codec_rs.iter().find(|e| e.rate_tokens.iter().any(|t| t == tok)).copied())
-                    .or_else(|| {
-                        fallback_tok.and_then(|tok| {
-                            match_codec_rs.iter().find(|e| e.rate_tokens.iter().any(|t| t == tok)).copied()
-                        })
-                    })
-                    .or_else(|| entries.iter().find(|e| e.kind == CodecRowKind::RecordSetting && e.codec.is_none()))
-            } else {
-                None
-            };
-            if let Some(e) = active_rs {
-                allowed.insert(self.schema.settings[e.row_idx].key.clone());
+            for k in [rec_k, cap_k, rs_k].into_iter().flatten() {
+                allowed.insert(k);
             }
         }
         (true, allowed)
-    }
-
-    /// True when the named codec heading has codec-tagged rows in the current schema.
-    pub(crate) fn codec_heading_is_tagged(&self, heading: &str) -> bool {
-        let Some(ff_s) = self.schema.settings.iter().find(|s| {
-            s.placed()
-                && !Self::expert_only(s)
-                && s.row.as_slice() == ["File Format"]
-                && s.values.iter().any(|(_, l)| l.contains("XAVC"))
-        }) else {
-            return false;
-        };
-        let mut codecs: Vec<String> = ff_s
-            .values
-            .iter()
-            .map(|(_, l)| l.trim().to_string())
-            .filter(|l| !l.is_empty())
-            .collect();
-        codecs.sort_by_key(|c| std::cmp::Reverse(c.len()));
-        codecs.dedup();
-        if codecs.is_empty() {
-            return false;
-        }
-        self.schema.settings.iter().any(|s| {
-            !Self::expert_only(s)
-                && s.row.first().map(String::as_str) == Some(heading)
-                && {
-                    let (rkind, codec, _, _) = classify_codec_row(s.name.trim(), s, &codecs);
-                    codec.is_some() && matches!(rkind, CodecRowKind::RecFrameRate | CodecRowKind::RecordSetting)
-                }
-        })
     }
 
     /// Matching parent selector settings for an `under_option` setting `def`.
@@ -268,46 +174,6 @@ impl App {
         !p_short.is_empty() && p_short == u_short
     }
 
-    /// Evaluate whether `Picture Profile` is active (`!= "Off"`) in column `c`.
-    fn picture_profile_active_in(&self, cols: &[Col], c: Col) -> Option<String> {
-        let pps: Vec<&Setting> = self
-            .schema
-            .settings
-            .iter()
-            .filter(|p| {
-                !Self::expert_only(p)
-                    && p.row.as_slice() == ["Picture Profile"]
-                    && p.under_option.is_none()
-                    && !p.values.is_empty()
-            })
-            .collect();
-        if pps.is_empty() {
-            return None;
-        }
-        let c_menu = self.col_effective_menu(c);
-        let any_mode = self.any_mode_col(cols);
-        for p in pps {
-            let rec = if any_mode {
-                self.col_record(cols, c, p)
-            } else if let Some(m) = c_menu {
-                self.mode_record_in(c.src, c.section, p, m)
-            } else {
-                p
-            };
-            let sec = if rec.in_sets { c.section } else { 0 };
-            if let Some(lbl) = self
-                .col_value(Col::with_mode(c.src, sec, None), rec)
-                .and_then(|v| rec.label_for(v))
-            {
-                let low = lbl.trim().to_ascii_lowercase();
-                if !low.is_empty() && low != "off" && low != "—" {
-                    return Some(lbl.trim().to_string());
-                }
-            }
-        }
-        None
-    }
-
     /// Check whether a single `area == "global"` setting `def` is active inside column `c`, returning
     /// `Some(plain_reason)` when column `c`'s parent selector makes it dormant.
     fn parent_inactive_reason_in(&self, cols: &[Col], c: Col, def: &Setting) -> Option<String> {
@@ -331,10 +197,29 @@ impl App {
                 .map(|l| l.trim().to_string())
         };
 
-        // 1. Creative Look sub-parameters are inactive whenever Picture Profile is not Off.
-        if r0 == "Creative Look" && def.under_option.is_some() {
-            if let Some(pp) = self.picture_profile_active_in(cols, c) {
-                return Some(format!("Inactive here because Picture Profile is {pp}"));
+        // 1. Declarative parent-to-child enablement gates from `camera.ui.parent_gates`
+        if let Some(gates) = self.schema.camera.ui.as_ref().map(|u| u.parent_gates.as_slice()) {
+            for gate in gates {
+                if !gate.matches_child(&def.key) {
+                    continue;
+                }
+                if let Some(pi) = self.index_of_key(&gate.parent_key) {
+                    let p_ref = &self.schema.settings[pi];
+                    let parent = if any_mode {
+                        self.col_record(cols, c, p_ref)
+                    } else if let Some(m) = c_menu {
+                        self.mode_record_in(c.src, c.section, p_ref, m)
+                    } else {
+                        p_ref
+                    };
+                    let p_sec = if parent.in_sets { c.section } else { 0 };
+                    if let Some(pv) = self.col_value(Col::with_mode(c.src, p_sec, None), parent) {
+                        if !gate.enabled_values.contains(&pv) {
+                            let lbl = Self::describe(parent, Some(pv));
+                            return Some(format!("Inactive here because {} is {lbl}", parent.name));
+                        }
+                    }
+                }
             }
         }
 
@@ -361,125 +246,15 @@ impl App {
             }
         }
 
-        // 3. Interval Shoot Func. children (other than the master toggle).
-        if r0 == "Interval Shoot Func." && def.row.len() >= 2 && def.row[1] != "Interval Shooting" {
-            if let Some(toggle) = self.schema.settings.iter().find(|p| {
-                !Self::expert_only(p)
-                    && p.row.as_slice() == ["Interval Shoot Func.", "Interval Shooting"]
-                    && !p.values.is_empty()
-            }) {
-                if let Some(lbl) = read_lbl(toggle) {
-                    if lbl.eq_ignore_ascii_case("off") {
-                        return Some("Inactive here because Interval Shooting is Off".into());
-                    }
-                }
-            }
-        }
-
-        // 4. BULB Timer Settings children (other than the master toggle).
-        if r0 == "BULB Timer Settings" && def.row.len() >= 2 && def.row[1] != "BULB Timer" {
-            if let Some(toggle) = self.schema.settings.iter().find(|p| {
-                !Self::expert_only(p)
-                    && p.row.as_slice() == ["BULB Timer Settings", "BULB Timer"]
-                    && !p.values.is_empty()
-            }) {
-                if let Some(lbl) = read_lbl(toggle) {
-                    if lbl.eq_ignore_ascii_case("off") {
-                        return Some("Inactive here because BULB Timer is Off".into());
-                    }
-                }
-            }
-        }
-
-        // 5. Reg. Flash Shooting Set children gated on Shutter Speed Range / ISO toggles.
-        if r0 == "Reg. Flash Shooting Set" && def.row.len() >= 2 {
-            let sub = def.row[1].as_str();
-            let toggle_match = if sub == "Shutter Speed Range" {
-                Some("Shutter Speed Range")
-            } else if sub == "ISO" {
-                Some("ISO")
-            } else {
-                None
-            };
-            if let Some(tm) = toggle_match {
-                if let Some(toggle) = self.schema.settings.iter().find(|p| {
-                    !Self::expert_only(p)
-                        && p.row.as_slice() == ["Reg. Flash Shooting Set"]
-                        && p.name.to_ascii_lowercase().contains(&tm.to_ascii_lowercase())
-                        && !p.values.is_empty()
-                }) {
-                    if let Some(lbl) = read_lbl(toggle) {
-                        let low = lbl.to_ascii_lowercase();
-                        if low == "off" || low == "not ticked" || low == "unchecked" || low == "no" {
-                            return Some(format!("Inactive here because {tm} is {lbl}"));
-                        }
-                    }
-                }
-            }
-        }
-
-        // 6. Reg. Custom Shoot Set override value rows gated on their matching `: registered` toggle.
-        if r0 == "Reg. Custom Shoot Set" && !Self::is_registered_toggle(def) {
-            if let Some(toggle) = self.matching_hold_registered_toggle(def) {
-                if let Some(lbl) = read_lbl(toggle) {
-                    let low = lbl.to_ascii_lowercase();
-                    if low == "off" || low == "not ticked" || low == "unchecked" || low == "no" || low == "not registered" {
-                        return Some("Inactive here because this Recall Custom hold override is not ticked".into());
-                    }
-                }
-            }
-        }
-
-        // 7. Switch V/H AF Area vertical orientation rows.
-        if Self::is_vertical_orientation_row(def) {
-            if let Some(sw) = self.schema.settings.iter().find(|p| {
-                !Self::expert_only(p) && p.row.as_slice() == ["Switch V/H AF Area"] && !p.values.is_empty()
-            }) {
-                if let Some(lbl) = read_lbl(sw) {
-                    if lbl.eq_ignore_ascii_case("off") {
-                        return Some("Inactive here because Switch V/H AF Area is Off".into());
-                    }
-                }
-            }
-        }
-
         None
     }
 
-    fn is_registered_toggle(s: &Setting) -> bool {
-        let low = s.name.to_ascii_lowercase();
-        low.contains(": registered") || (low.starts_with("recall custom hold") && low.ends_with("registered"))
-    }
-
-    fn matching_hold_registered_toggle<'a>(&'a self, def: &'a Setting) -> Option<&'a Setting> {
-        let base_low = def.name.trim().to_ascii_lowercase();
-        let hold_row = def.row.as_slice();
-        self.schema.settings.iter().find(|p| {
-            !Self::expert_only(p)
-                && p.row.as_slice() == hold_row
-                && Self::is_registered_toggle(p)
-                && {
-                    let pn = p.name.trim().to_ascii_lowercase();
-                    let stripped = pn
-                        .strip_suffix(": registered")
-                        .or_else(|| pn.strip_suffix(" registered"))
-                        .unwrap_or(&pn)
-                        .trim();
-                    let stripped = stripped
-                        .strip_prefix("recall custom hold:")
-                        .unwrap_or(stripped)
-                        .trim();
-                    !stripped.is_empty() && (stripped == base_low || base_low.starts_with(stripped))
-                }
+    fn is_vertical_orientation_row(&self, def: &Setting) -> bool {
+        self.schema.camera.ui.as_ref().is_some_and(|u| {
+            u.orientation_groups.iter().any(|og| {
+                og.entries.iter().any(|e| e.orientation != "horizontal" && e.keys.contains(&def.key))
+            })
         })
-    }
-
-    fn is_vertical_orientation_row(def: &Setting) -> bool {
-        let low = def.name.to_ascii_lowercase();
-        low.contains("grip up")
-            || low.contains("grip down")
-            || low.contains("90 degrees")
-            || low.contains("270 degrees")
     }
 
     /// Plain-language reason column `c` holds an inactive / dimmed value for `cell_s`, or `None` when active.
@@ -498,7 +273,7 @@ impl App {
             }
         }
         if self.col_is_unedited_empty(c) {
-            return Some(Self::EMPTY_MEMORY_SLOT_TIP.to_string());
+            return Some(self.empty_memory_slot_tip());
         }
         let def = self.def_of(cell_s);
         if let Some(why) = self.parent_inactive_reason_in(cols, c, def) {
@@ -522,70 +297,58 @@ impl App {
 
     /// IQ-specific per-column inactive reason for mixed columns or `Show hidden`.
     fn iq_inactive_reason_in(&self, c: Col, def: &Setting) -> Option<String> {
-        if def.row.first().map(String::as_str) != Some("Image Quality Settings") {
-            return None;
-        }
-        let (prefix, col, _) = crate::pages::image_quality::parse_iq_setting_name(&def.name, def)?;
-        if self.schema_has_dual_slot_iq() {
+        let iq = self.schema.camera.ui.as_ref()?.image_quality.as_ref()?;
+        let (spec_row, col, _) = iq_setting_info(iq, def)?;
+        if iq_is_dual_slot(iq) {
             if let Some(rm) = self.find_stills_recording_media() {
                 let rm_sec = if rm.in_sets { c.section } else { 0 };
-                let rm_lbl = self
-                    .col_value(Col::with_mode(c.src, rm_sec, None), rm)
-                    .and_then(|v| rm.label_for(v))
-                    .unwrap_or("");
-                let is_sort = rm_lbl == "Sort Recording";
+                let sort_val = iq.sort_value;
+                let rm_val = self.col_value(Col::with_mode(c.src, rm_sec, None), rm);
+                let rm_lbl = rm_val.and_then(|v| rm.label_for(v)).unwrap_or("");
+                let sort_lbl = sort_val.and_then(|sv| rm.label_for(sv)).unwrap_or("sort mode");
+                let is_sort = sort_val.is_some() && rm_val == sort_val;
                 match col {
                     crate::pages::image_quality::IqCol::Standard if is_sort => {
-                        return Some("Inactive here because Recording Media is Sort Recording".into());
+                        return Some(format!("Inactive here because {} is {sort_lbl}", rm.name));
                     }
                     crate::pages::image_quality::IqCol::Slot1
                     | crate::pages::image_quality::IqCol::Slot2
                         if !is_sort && !rm_lbl.is_empty() =>
                     {
-                        return Some(format!("Inactive here because Recording Media is {rm_lbl}"));
+                        return Some(format!("Inactive here because {} is {rm_lbl}", rm.name));
                     }
                     _ => {}
                 }
             }
         }
-        let fmt_s = self.schema.settings.iter().find(|cand| {
-            !Self::expert_only(cand)
-                && cand.row.first().map(String::as_str) == Some("Image Quality Settings")
-                && crate::pages::image_quality::parse_iq_name(&cand.name, cand)
-                    .is_some_and(|(cp, cc)| cc == col && cp.eq_ignore_ascii_case("File Format"))
+        let fmt_row = iq_file_format_row(iq);
+        let fmt_key = fmt_row.and_then(|fr| match col {
+            crate::pages::image_quality::IqCol::Standard => fr.standard_key.as_deref(),
+            crate::pages::image_quality::IqCol::Slot1 => fr.slot1_key.as_deref(),
+            crate::pages::image_quality::IqCol::Slot2 => fr.slot2_key.as_deref(),
         });
-        let p_low = prefix.to_ascii_lowercase();
-        if let Some(fs) = fmt_s {
+        let gate = spec_row.gate.as_deref().unwrap_or("always");
+        if let Some(fs) = fmt_key.and_then(|k| self.index_of_key(k)).map(|i| &self.schema.settings[i]) {
             let fsec = if fs.in_sets { c.section } else { 0 };
-            let flbl = self
-                .col_value(Col::with_mode(c.src, fsec, None), fs)
-                .and_then(|v| fs.label_for(v))
-                .unwrap_or("—");
-            let (raw_ok, jh_ok) = crate::pages::image_quality::format_gating_for_label(flbl);
-            if p_low.contains("raw") && !raw_ok {
-                return Some(format!("Inactive here because File Format is {flbl}"));
+            let fv = self.col_value(Col::with_mode(c.src, fsec, None), fs);
+            let flbl = fv.and_then(|v| fs.label_for(v)).unwrap_or("—");
+            let (raw_ok, jh_ok) = iq_row_gates(fmt_row, col, fv);
+            if gate == "raw" && !raw_ok {
+                return Some(format!("Inactive here because {} is {flbl}", fs.name));
             }
-            if (p_low.contains("quality") || p_low.contains("image size")) && !jh_ok {
-                return Some(format!("Inactive here because File Format is {flbl}"));
+            if matches!(gate, "jh" | "jpeg" | "heif") && !jh_ok {
+                return Some(format!("Inactive here because {} is {flbl}", fs.name));
             }
         }
-        if p_low.starts_with("jpeg ") || p_low.starts_with("heif ") {
-            if let Some(sw) = self.schema.settings.iter().find(|cand| {
-                !Self::expert_only(cand)
-                    && cand.row.as_slice() == ["JPEG/HEIF Switch"]
-                    && cand.values.iter().any(|(_, l)| l.to_ascii_uppercase().starts_with("HEIF"))
-            }) {
+        if matches!(gate, "jpeg" | "heif") {
+            if let Some(sw) = iq.jh_switch_key.as_deref().and_then(|k| self.index_of_key(k)).map(|i| &self.schema.settings[i]) {
                 let ssec = if sw.in_sets { c.section } else { 0 };
-                let sw_lbl = self
-                    .col_value(Col::with_mode(c.src, ssec, None), sw)
-                    .and_then(|v| sw.label_for(v))
-                    .unwrap_or("");
-                let is_heif = sw_lbl.to_ascii_uppercase().starts_with("HEIF");
-                if p_low.starts_with("jpeg ") && is_heif {
-                    return Some("Inactive here because JPEG/HEIF Switch is HEIF".into());
-                }
-                if p_low.starts_with("heif ") && !sw_lbl.is_empty() && !is_heif {
-                    return Some("Inactive here because JPEG/HEIF Switch is JPEG".into());
+                let sw_v = self.col_value(Col::with_mode(c.src, ssec, None), sw);
+                let sw_lbl = sw_v.and_then(|v| sw.label_for(v)).unwrap_or("");
+                if let Some(is_heif) = iq_is_heif(iq, sw_v) {
+                    if (gate == "jpeg" && is_heif) || (gate == "heif" && !is_heif) {
+                        return Some(format!("Inactive here because {} is {sw_lbl}", sw.name));
+                    }
                 }
             }
         }
@@ -606,7 +369,10 @@ impl App {
             (c.src as u8, c.section, c.mode).hash(&mut h);
             self.col_is_unedited_empty(c).hash(&mut h);
         }
-        for heading in ["Movie Settings", "S&Q Settings", "Time-lapse Settings"] {
+        let codec_headings: Vec<&str> = self.schema.camera.ui.as_ref()
+            .map(|u| u.codec_groups.iter().filter_map(|cg| cg.heading.last().map(String::as_str)).collect())
+            .unwrap_or_default();
+        for heading in &codec_headings {
             let (tagged, keys) = self.active_codec_keys_for_heading(heading, &active_cols);
             tagged.hash(&mut h);
             if tagged {
@@ -615,38 +381,22 @@ impl App {
                 sorted.hash(&mut h);
             }
         }
-        // Hash every parent selector value referenced by `under_option`, `Picture Profile`, or toggle gates.
+        // Hash every parent selector referenced by `under_option` or `camera.ui.parent_gates`.
+        let under_opt_rows: std::collections::HashSet<&str> = self.schema.settings.iter()
+            .filter(|s| !Self::expert_only(s) && s.under_option.is_some())
+            .filter_map(|s| s.row.first().map(String::as_str))
+            .collect();
+        let ui_parent_keys: std::collections::HashSet<&str> = self.schema.camera.ui.as_ref()
+            .map(|u| u.parent_gates.iter().map(|g| g.parent_key.as_str()).collect())
+            .unwrap_or_default();
         for p in &self.schema.settings {
             if Self::expert_only(p) || p.values.is_empty() {
                 continue;
             }
-            let r0 = p.row.first().map(String::as_str).unwrap_or("");
-            let is_gate = (p.row.len() == 1
+            let is_under_opt_parent = p.row.len() == 1
                 && p.under_option.is_none()
-                && matches!(
-                    r0,
-                    "Picture Profile"
-                        | "Creative Look"
-                        | "White Balance"
-                        | "Drive Mode"
-                        | "Bracket Settings"
-                        | "Zebra Level"
-                        | "Metering Mode"
-                        | "ISO AUTO Min. SS"
-                        | "Soft Skin Effect"
-                        | "D-Range Optimizer"
-                        | "Framing Stabilizer"
-                        | "Pixel Shift Multi Shoot."
-                        | "Self-timer Type"
-                        | "Touch Panel Settings"
-                        | "Shooting Screen"
-                        | "Reg. Flash Shooting Set"
-                        | "Switch V/H AF Area"
-                ))
-                || (p.row.as_slice() == ["Interval Shoot Func.", "Interval Shooting"]
-                    || p.row.as_slice() == ["BULB Timer Settings", "BULB Timer"])
-                || (r0 == "Reg. Custom Shoot Set" && Self::is_registered_toggle(p));
-            if is_gate {
+                && under_opt_rows.contains(p.row[0].as_str());
+            if is_under_opt_parent || ui_parent_keys.contains(p.key.as_str()) {
                 p.key.hash(&mut h);
                 for &c in &active_cols {
                     let sec = if p.in_sets { c.section } else { 0 };
@@ -654,17 +404,18 @@ impl App {
                 }
             }
         }
-        // Hash global WB fine-tune twin values across active_cols so divergent twins never stay collapsed.
-        for s in &self.schema.settings {
-            if s.area == "global"
-                && !Self::expert_only(s)
-                && s.group == "White Balance"
-                && s.name.starts_with("WB fine-tune")
-            {
-                s.key.hash(&mut h);
-                for &c in &active_cols {
-                    let sec = if s.in_sets { c.section } else { 0 };
-                    self.col_value(Col::with_mode(c.src, sec, None), s).hash(&mut h);
+        // Hash declared dedup twins so divergent twins never stay collapsed.
+        if let Some(twins) = self.schema.camera.ui.as_ref().map(|u| u.dedup_twins.as_slice()) {
+            for twin in twins {
+                for k in std::iter::once(&twin.primary_key).chain(&twin.duplicate_keys) {
+                    if let Some(si) = self.index_of_key(k) {
+                        let s = &self.schema.settings[si];
+                        s.key.hash(&mut h);
+                        for &c in &active_cols {
+                            let sec = if s.in_sets { c.section } else { 0 };
+                            self.col_value(Col::with_mode(c.src, sec, None), s).hash(&mut h);
+                        }
+                    }
                 }
             }
         }
@@ -674,18 +425,13 @@ impl App {
                 continue;
             }
             let r0 = s.row.first().map(String::as_str).unwrap_or("");
+            let is_ui_gated = self.schema.camera.ui.as_ref().is_some_and(|u| {
+                u.parent_gates.iter().any(|g| g.matches_child(&s.key))
+            });
             if s.under_option.is_some()
-                || matches!(
-                    r0,
-                    "Movie Settings"
-                        | "S&Q Settings"
-                        | "Time-lapse Settings"
-                        | "Interval Shoot Func."
-                        | "BULB Timer Settings"
-                        | "Reg. Flash Shooting Set"
-                        | "Reg. Custom Shoot Set"
-                )
-                || Self::is_vertical_orientation_row(s)
+                || is_ui_gated
+                || codec_headings.contains(&r0)
+                || self.is_vertical_orientation_row(s)
             {
                 let edited = active_cols.iter().any(|c| {
                     c.editable()
@@ -709,9 +455,17 @@ impl App {
         if active_cols.is_empty() {
             return None;
         }
-        let movie_c = self.active_codec_keys_for_heading("Movie Settings", &active_cols);
-        let sq_c = self.active_codec_keys_for_heading("S&Q Settings", &active_cols);
-        let tl_c = self.active_codec_keys_for_heading("Time-lapse Settings", &active_cols);
+        let codec_gates: Vec<(String, (bool, std::collections::HashSet<String>))> = self.schema.camera.ui.as_ref()
+            .map(|u| {
+                u.codec_groups.iter()
+                    .filter_map(|cg| cg.heading.last().cloned())
+                    .map(|h| {
+                        let g = self.active_codec_keys_for_heading(&h, &active_cols);
+                        (h, g)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
 
         let row_edited = |linked: &[Setting]| -> bool {
             active_cols.iter().any(|c| {
@@ -724,19 +478,20 @@ impl App {
             })
         };
 
-        // Precompute duplicate-named global WB fine-tune twins; only collapse duplicates holding identical values.
-        let mut wb_primary: std::collections::HashMap<(String, String, String), &Setting> = Default::default();
-        for s in &self.schema.settings {
-            if s.area == "global"
-                && !Self::expert_only(s)
-                && s.group == "White Balance"
-                && s.name.starts_with("WB fine-tune")
-            {
-                wb_primary
-                    .entry((s.tab.clone(), s.group.clone(), s.name.clone()))
-                    .or_insert(s);
-            }
-        }
+        let twin_primary: std::collections::HashMap<&str, &Setting> = self.schema.camera.ui.as_ref()
+            .map(|u| {
+                let mut m = std::collections::HashMap::new();
+                for twin in &u.dedup_twins {
+                    if let Some(pi) = self.index_of_key(&twin.primary_key) {
+                        let primary = &self.schema.settings[pi];
+                        for dk in &twin.duplicate_keys {
+                            m.insert(dk.as_str(), primary);
+                        }
+                    }
+                }
+                m
+            })
+            .unwrap_or_default();
 
         let keep_row = |r: &Row| -> bool {
             let def = self.def_of(&r.2[0]);
@@ -744,39 +499,20 @@ impl App {
                 return true;
             }
             let r0 = def.row.first().map(String::as_str).unwrap_or("");
-            match r0 {
-                "Movie Settings" if movie_c.0 => {
-                    if !movie_c.1.contains(&def.key) {
-                        return false;
-                    }
-                }
-                "S&Q Settings" if sq_c.0 => {
-                    if !sq_c.1.contains(&def.key) {
-                        return false;
-                    }
-                }
-                "Time-lapse Settings" if tl_c.0 && !tl_c.1.contains(&def.key) => {
+            if let Some((_, (tagged, allowed))) = codec_gates.iter().find(|(h, _)| h == r0) {
+                if *tagged && !allowed.contains(&def.key) {
                     return false;
                 }
-                _ => {}
             }
-            if def.area == "global"
-                && def.group == "White Balance"
-                && def.name.starts_with("WB fine-tune")
-            {
-                let id = (def.tab.clone(), def.group.clone(), def.name.clone());
-                if let Some(primary) = wb_primary.get(&id) {
-                    if def.key != primary.key {
-                        let same_in_all = active_cols.iter().all(|&c| {
-                            let d_sec = if def.in_sets { c.section } else { 0 };
-                            let p_sec = if primary.in_sets { c.section } else { 0 };
-                            self.col_value(Col::with_mode(c.src, d_sec, None), def)
-                                == self.col_value(Col::with_mode(c.src, p_sec, None), primary)
-                        });
-                        if same_in_all {
-                            return false;
-                        }
-                    }
+            if let Some(primary) = twin_primary.get(def.key.as_str()) {
+                let same_in_all = active_cols.iter().all(|&c| {
+                    let d_sec = if def.in_sets { c.section } else { 0 };
+                    let p_sec = if primary.in_sets { c.section } else { 0 };
+                    self.col_value(Col::with_mode(c.src, d_sec, None), def)
+                        == self.col_value(Col::with_mode(c.src, p_sec, None), primary)
+                });
+                if same_in_all {
+                    return false;
                 }
             }
             // Keep `def` if active in at least one active column.
@@ -943,29 +679,19 @@ impl App {
         actions
     }
 
-    /// True when `s` is a per-body ID or factory meter-calibration setting that cross-file `Copy ALL settings`
-    /// preserves by default (`Set File Name`, `Title Name`, `Exposure Std. Adjust`).
+    /// True when `s` is a per-body identity or meter-calibration setting preserved by default during Copy ALL.
     pub(crate) fn is_per_body_setting(s: &Setting) -> bool {
-        if Self::expert_only(s) {
-            return false;
-        }
-        let r0 = s.row.first().map(String::as_str).unwrap_or("");
-        if r0 == "Exposure Std. Adjust" {
-            return true;
-        }
-        if s.row.as_slice() == ["File/Folder Settings", "Set File Name"]
-            || s.row.as_slice() == ["File Settings", "Title Name Settings"]
-        {
-            return true;
-        }
-        s.name.eq_ignore_ascii_case("File Name (prefix)") || s.name.eq_ignore_ascii_case("Title Name")
+        !Self::expert_only(s) && s.per_body
     }
 
     /// Inline status reminder when copying/registering into a memory slot still marked `Empty` (`Not set up on camera`).
     pub(crate) fn empty_dest_reminder(&self, to: Col) -> Option<String> {
         if to.section > 0 && self.section_memory_empty(to.src, to.section) {
+            let via = self.memory_register_breadcrumb()
+                .map(|p| format!(" via {p}"))
+                .unwrap_or_default();
             Some(format!(
-                "Note: {} is not set up on the camera yet — save to it once on the camera via MENU → Shooting → Shooting Mode → Camera Set. Memory.",
+                "Note: {} is not set up on the camera yet — save to it once on the camera{via}.",
                 self.col_name(to)
             ))
         } else {

@@ -1614,7 +1614,7 @@ pub(crate) mod memory_settings_tests {
         // Rec 4: Operation Customize resolves collapsible 3rd-level sub-sections.
         let menu = app.compare_menu();
         let setup_rows = app.compare_rows(menu.as_deref(), &BarKey::Tab("Setup".into()), "");
-        let op_subs = App::resolve_rows_sub_sections(&setup_rows);
+        let op_subs = App::resolve_rows_sub_sections(&setup_rows, app.schema.camera.ui.as_ref());
         let ck_idx = setup_rows.iter().position(|(_, g, l)| g == "Operation Customize" && l.iter().any(|s| s.key == ck_s.key))
             .expect("ck_s row in Compare Setup");
         let ck_sub = op_subs[ck_idx].clone().expect("expected 3rd-level sub-section on Operation Customize row");
@@ -1697,7 +1697,7 @@ pub(crate) mod memory_settings_tests {
         // 1. Horizontal sweep across all shipped definitions: zero `(one slot)` display labels anywhere.
         for def in &app.defs.list {
             for s in &def.settings {
-                let hum = App::humanize_flat_name(&s.name);
+                let hum = s.display_title();
                 assert!(!hum.contains("(one slot"), "{}: un-humanized (one slot) in {hum}", def.model);
             }
         }

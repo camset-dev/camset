@@ -74,16 +74,13 @@ fn format_aperture_val(s: &Setting, val: Option<i64>) -> String {
     if let Some(lbl) = s.label_for(v) {
         return lbl.to_string();
     }
+    if let Some(txt) = App::photographer_number(s, v) {
+        return txt;
+    }
     if v <= 0 {
         return "—".into();
     }
-    if v % 100 == 0 {
-        format!("F{}", v / 100)
-    } else if v % 10 == 0 {
-        format!("F{:.1}", v as f64 / 100.0)
-    } else {
-        format!("F{:.2}", v as f64 / 100.0)
-    }
+    v.to_string()
 }
 
 enum MemTableCol {
@@ -108,11 +105,15 @@ impl App {
         !self.dial_sets().is_empty()
     }
 
-    /// Whether `label` is a camera menu row (`Camera Set. Memory` or `Recall Camera Setting`) that opens Memories directly.
+    /// Whether `label` is a camera menu row (`memory_menu_rows` or `text.memory_register_menu`) that opens Memories directly.
     pub(crate) fn is_memory_register_label(&self, label: &str) -> bool {
-        self.has_memories()
-            && (self.schema.camera.text.memory_register_menu.as_deref().filter(|t| !t.is_empty()) == Some(label)
-                || matches!(label, "Camera Set. Memory" | "Recall Camera Setting"))
+        if !self.has_memories() {
+            return false;
+        }
+        if self.schema.camera.text.memory_register_menu.as_deref().filter(|t| !t.is_empty()) == Some(label) {
+            return true;
+        }
+        self.schema.camera.ui.as_ref().is_some_and(|u| u.memory_menu_rows.iter().any(|r| r == label))
     }
 
     /// Heading of the memories page, e.g. "Memories 1, 2, 3": the definition's words (`text.memories_title`), "{list}"
@@ -126,14 +127,13 @@ impl App {
 
     /// What the memories page says the memories are (`text.memories_intro`).
     pub(crate) fn memories_intro(&self) -> String {
-        let raw = self.schema.camera.text.memories_intro.clone().filter(|t| !t.is_empty());
-        match raw {
-            Some(t) if self.schema.camera.dial().is_empty() && t.contains("mode-dial") => {
-                t.replace("mode-dial memories", "saved memory slots")
-            }
-            Some(t) => t,
-            None => "The camera's memories. Each holds a copy of the shooting settings registered into it.".into(),
-        }
+        self.schema
+            .camera
+            .text
+            .memories_intro
+            .clone()
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| "The camera's memories. Each holds a copy of the shooting settings registered into it.".into())
     }
 
     /// What the Memories page says under its heading, in the window and on the web page: the definition's words, and
@@ -321,35 +321,65 @@ impl App {
                 captions.iter().find_map(|c| ts.tiles.iter().find(|t| t.caption.eq_ignore_ascii_case(c)))
             };
 
-            // 1. Shoot Mode badge (`P`/`A`/`S`/`M`/`AUTO`/...)
+            // 1. Shoot Mode badge (`short_labels` from definition when present)
             let shoot_mode = {
-                let mode_pair = |sec: usize| -> (String, bool) {
-                    if let Some(t) = tile_by(&["Shoot Mode"]) {
-                        let res = keys_val(sec, &t.keys_for(sec));
-                        if res.0 != "—" {
-                            return res;
+                let mode_pair = |sec: usize| -> (String, String, bool) {
+                    if let Some(t) = ts.and_then(|s| s.tiles.iter().find(|t| t.role.as_deref() == Some("shoot_mode"))) {
+                        for k in t.keys_for(sec) {
+                            if let Some(s) = self.index_of_key(k).map(|i| &self.schema.settings[i]) {
+                                let (txt, edited) = setting_val(sec, s);
+                                if txt != "—" {
+                                    let sc = self.col_value(Col::a(sec), s)
+                                        .and_then(|v| s.short_label_for(v))
+                                        .map(str::to_string)
+                                        .unwrap_or_else(|| short_mode_code(&txt));
+                                    return (sc, txt, edited);
+                                }
+                            }
+                        }
+                    }
+                    if let Some(hud) = cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref()) {
+                        if let Some(k) = hud.mode_key.as_deref() {
+                            if let Some(s) = self.index_of_key(k).map(|i| &self.schema.settings[i]) {
+                                let (txt, edited) = setting_val(sec, s);
+                                if txt != "—" {
+                                    let sc = self.col_value(Col::a(sec), s)
+                                        .and_then(|v| s.short_label_for(v))
+                                        .map(str::to_string)
+                                        .unwrap_or_else(|| short_mode_code(&txt));
+                                    return (sc, txt, edited);
+                                }
+                            }
                         }
                     }
                     if let Some(exp) = &cam.exposure {
                         let k = if sec == 0 { exp.mode_key.as_str() } else { exp.memory_mode_key.as_str() };
                         if !k.is_empty() {
                             if let Some(s) = self.index_of_key(k).map(|i| &self.schema.settings[i]) {
-                                return setting_val(sec, s);
+                                let (txt, edited) = setting_val(sec, s);
+                                let sc = self.col_value(Col::a(sec), s)
+                                    .and_then(|v| s.short_label_for(v))
+                                    .map(str::to_string)
+                                    .unwrap_or_else(|| short_mode_code(&txt));
+                                return (sc, txt, edited);
                             }
                         }
                     }
                     if let Some(s) = find_named(sec, hint, &["Shoot Mode"]) {
-                        return setting_val(sec, &s);
+                        let (txt, edited) = setting_val(sec, &s);
+                        let sc = self.col_value(Col::a(sec), &s)
+                            .and_then(|v| s.short_label_for(v))
+                            .map(str::to_string)
+                            .unwrap_or_else(|| short_mode_code(&txt));
+                        return (sc, txt, edited);
                     }
-                    ("—".into(), false)
+                    ("—".into(), "—".into(), false)
                 };
-                let (txt, edited) = mode_pair(m);
-                let code = short_mode_code(&txt);
+                let (code, txt, edited) = mode_pair(m);
                 let differs = if m == base || code == "—" {
                     false
                 } else {
-                    let (btxt, _) = mode_pair(base);
-                    let bcode = short_mode_code(&btxt);
+                    let (bcode, _, _) = mode_pair(base);
                     bcode != "—" && code != bcode
                 };
                 (code != "—").then_some(MemorySummaryItem { caption: code, text: txt, differs, edited })
@@ -374,18 +404,26 @@ impl App {
                             }
                         }
                     }
-                    let ns_exp = cam.exposure.as_ref()
+                    if let Some(sh_key) = cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref()).and_then(|h| h.shutter_key.as_deref()) {
+                        if let Some(sh_s) = self.index_of_key(sh_key).map(|i| &self.schema.settings[i]) {
+                            let (txt, edited) = setting_val(sec, sh_s);
+                            if txt != "—" {
+                                return (txt, edited);
+                            }
+                        }
+                    }
+                    let ns = cam.exposure.as_ref()
                         .map(|e| e.shutter.memory_numerator_key.as_str())
                         .filter(|k| !k.is_empty())
+                        .or_else(|| cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref()).and_then(|h| h.shutter_num_key.as_deref()))
                         .and_then(|k| self.index_of_key(k))
                         .map(|i| &self.schema.settings[i]);
-                    let ds_exp = cam.exposure.as_ref()
+                    let ds = cam.exposure.as_ref()
                         .map(|e| e.shutter.memory_denominator_key.as_str())
                         .filter(|k| !k.is_empty())
+                        .or_else(|| cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref()).and_then(|h| h.shutter_den_key.as_deref()))
                         .and_then(|k| self.index_of_key(k))
                         .map(|i| &self.schema.settings[i]);
-                    let ns = ns_exp.or_else(|| self.schema.settings.iter().find(|s| s.area == "set" && s.name == "Shutter speed: numerator"));
-                    let ds = ds_exp.or_else(|| self.schema.settings.iter().find(|s| s.area == "set" && s.name.starts_with("Shutter speed: denominator")));
                     if let (Some(ns), Some(ds)) = (ns, ds) {
                         let nv = self.col_value(Col::a(sec), ns);
                         let dv = self.col_value(Col::a(sec), ds);
@@ -431,7 +469,16 @@ impl App {
                     });
                     let s_opt = exp_ap
                         .filter(|s| sec == 0 || s.in_sets)
-                        .or_else(|| (sec > 0).then(|| self.schema.settings.iter().find(|s| s.in_sets && s.name == "Aperture (F-number)")).flatten());
+                        .or_else(|| {
+                            (sec > 0).then(|| {
+                                cam.ui.as_ref()
+                                    .and_then(|u| u.memories_hud.as_ref())
+                                    .and_then(|h| h.aperture_key.as_deref())
+                                    .and_then(|k| self.index_of_key(k))
+                                    .map(|i| &self.schema.settings[i])
+                                    .filter(|s| s.in_sets)
+                            }).flatten()
+                        });
                     if let Some(s) = s_opt {
                         let v = self.col_value(Col::a(sec), s);
                         return (format_aperture_val(s, v), doc.original_value(sec, s.slot()) != v);
@@ -457,6 +504,17 @@ impl App {
                         }
                     }
                     if caption == "ISO" {
+                        if let Some(k) = cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref()).and_then(|h| h.iso_key.as_deref()) {
+                            if let Some(si) = self.index_of_key(k) {
+                                let s = &self.schema.settings[si];
+                                if sec == 0 || s.in_sets {
+                                    let res = setting_val(sec, s);
+                                    if res.0 != "—" {
+                                        return res;
+                                    }
+                                }
+                            }
+                        }
                         if let Some(exp) = &cam.exposure {
                             let k = if sec > 0 && !exp.iso.memory_key.is_empty() { exp.iso.memory_key.as_str() } else { exp.iso.key.as_str() };
                             if !k.is_empty() {
@@ -472,6 +530,17 @@ impl App {
                             }
                         }
                     } else if caption == "EV" {
+                        if let Some(k) = cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref()).and_then(|h| h.comp_key.as_deref()) {
+                            if let Some(si) = self.index_of_key(k) {
+                                let s = &self.schema.settings[si];
+                                if sec == 0 || s.in_sets {
+                                    let res = setting_val(sec, s);
+                                    if res.0 != "—" {
+                                        return res;
+                                    }
+                                }
+                            }
+                        }
                         if let Some(k) = cam.exposure.as_ref().map(|e| e.comp_key.as_str()).filter(|k| !k.is_empty()) {
                             if let Some(si) = self.index_of_key(k) {
                                 let s = &self.schema.settings[si];
@@ -508,39 +577,43 @@ impl App {
                 .unwrap_or_else(|| MemorySummaryItem { caption: "EV".into(), text: "—".into(), differs: false, edited: false });
             let exposure = vec![shutter_item, aperture_item, iso_item, ev_item];
 
-            // 3. Camera HUD 2-Column Parameter Grid (Stills vs Video/S&Q/Time-lapse order)
-            let is_video_bank = hint.is_some_and(|h| !h.eq_ignore_ascii_case("Stills"));
-            let hud_specs: &[(&str, &[&str], &[&str])] = if is_video_bank {
-                &[
-                    ("Rec Rate", &[], &["Rec Frame Rate"]),
-                    ("S&Q FPS", &[], &["S&Q Frame Rate", "Frame Rate"]),
-                    ("Interval", &[], &["Movie Interval Rec Interval Time", "Interval Time"]),
-                    ("Format", &["File Format", "Slot 1"], &["File Format", "Movie File Format"]),
-                    ("Rec Set", &[], &["Record Setting"]),
-                    ("Focus Mode", &["Focus Mode"], &["Focus Mode"]),
-                    ("Focus Area", &["Focus Area"], &["Focus Area"]),
-                    ("WB", &["White Balance"], &["White Balance"]),
-                    ("Profile", &[], &["Picture Profile", "Select LUT", "Log Shooting"]),
-                    ("Look", &[], &["Creative Look"]),
-                    ("SteadyShot", &[], &["SteadyShot"]),
-                    ("Metering", &[], &["Metering Mode"]),
-                ]
-            } else {
-                &[
-                    ("Drive Mode", &["Drive Mode"], &["Drive Mode"]),
-                    ("Focus Mode", &["Focus Mode"], &["Focus Mode"]),
-                    ("Focus Area", &["Focus Area"], &["Focus Area"]),
-                    ("WB", &["White Balance"], &["White Balance"]),
-                    ("Metering", &[], &["Metering Mode"]),
-                    ("Look", &[], &["Creative Look"]),
-                    ("DRO", &[], &["D-Range Optimizer"]),
-                    ("Profile", &[], &["Picture Profile"]),
-                    ("Format", &["Image Quality Settings", "Slot 1", "File Format"], &["File Format (one slot)", "File Format (Stills)", "File Format"]),
-                    ("Aspect", &["Aspect Ratio"], &["Aspect Ratio"]),
-                ]
-            };
-            let mut hud: Vec<MemorySummaryItem> = hud_specs.iter()
-                .filter_map(|&(cap, tiles_c, rows_c)| resolve_hud_cell(cap, tiles_c, rows_c))
+            // 3. Camera HUD 2-Column Parameter Grid (driven by `camera.ui.memories_hud`)
+            let is_video_bank = hint.is_some_and(|h| {
+                cam.ui
+                    .as_ref()
+                    .is_some_and(|u| u.movie_menus.iter().any(|m| m.eq_ignore_ascii_case(h)))
+                    || !h.eq_ignore_ascii_case("Stills") && !h.eq_ignore_ascii_case("Still")
+            });
+            let hud_items = cam.ui.as_ref()
+                .and_then(|u| u.memories_hud.as_ref())
+                .map(|h| if is_video_bank { h.video_items.as_slice() } else { h.stills_items.as_slice() })
+                .unwrap_or(&[]);
+            let mut hud: Vec<MemorySummaryItem> = hud_items.iter()
+                .filter_map(|spec| {
+                    let pair_for = |sec: usize| -> (String, bool) {
+                        if let Some(t) = ts.and_then(|s| {
+                            spec.tile_captions.iter().find_map(|c| s.tiles.iter().find(|t| t.caption.eq_ignore_ascii_case(c)))
+                        }) {
+                            let res = keys_val(sec, &t.keys_for(sec));
+                            if res.0 != "—" {
+                                return res;
+                            }
+                        }
+                        let krefs: Vec<&str> = spec.keys.iter().map(String::as_str).collect();
+                        keys_val(sec, &krefs)
+                    };
+                    let (txt, edited) = pair_for(m);
+                    if txt.trim().is_empty() || txt.trim() == "—" {
+                        return None;
+                    }
+                    let differs = if m == base {
+                        false
+                    } else {
+                        let (btxt, _) = pair_for(base);
+                        btxt.trim() != "—" && !btxt.trim().is_empty() && btxt != txt
+                    };
+                    Some(MemorySummaryItem { caption: spec.caption.clone(), text: txt, differs, edited })
+                })
                 .collect();
             hud.truncate(8);
 
@@ -918,7 +991,7 @@ impl App {
                                                             ui.label(RichText::new("Not set up on camera").small().color(tone::weak(&v)));
                                                         })
                                                         .response
-                                                        .on_hover_text(Self::EMPTY_MEMORY_SLOT_TIP);
+                                                        .on_hover_text(self.empty_memory_slot_tip());
                                                 }
                                                 let diff_lbl = if card.empty && card.edited_count == 0 {
                                                     String::new()
@@ -1042,16 +1115,20 @@ impl App {
                                             clicked_slot_focus = Some(upper_hit.id);
                                         }
                                         if card.empty && card.edited_count == 0 {
-                                            ui.label(RichText::new("Save to this slot once on the camera (MENU → Shooting → Shooting Mode → Camera Set. Memory) to turn it on.").small().color(tone::weak(&v)));
+                                            let via = self.memory_register_breadcrumb()
+                                                .map(|p| format!(" ({p})"))
+                                                .unwrap_or_default();
+                                            ui.label(RichText::new(format!("Save to this slot once on the camera{via} to turn it on.")).small().color(tone::weak(&v)));
                                         }
                                         ui.separator();
                                         ui.horizontal_wrapped(|ui| {
                                             let (_, recall_tip, recall_said) = self.recall_words(card.section, &every, "");
                                             let (_, reg_tip, reg_said) = self.register_words(card.section, &every, "");
                                             let can_recall = editable && !(card.empty && card.edited_count == 0);
+                                            let empty_tip = self.empty_memory_slot_tip();
                                             let recall_btn = ui.add_enabled(can_recall, egui::Button::new("Load into Live").small())
-                                                .on_hover_text(if card.empty && card.edited_count == 0 { Self::EMPTY_MEMORY_SLOT_TIP } else { &recall_tip })
-                                                .on_disabled_hover_text(Self::EMPTY_MEMORY_SLOT_TIP);
+                                                .on_hover_text(if card.empty && card.edited_count == 0 { empty_tip.as_str() } else { recall_tip.as_str() })
+                                                .on_disabled_hover_text(&empty_tip);
                                             let recall_kbd = can_recall && self.register_mem_bar_slot(ui, 2, &recall_btn, None);
                                             if recall_btn.clicked() || recall_kbd {
                                                 whole_copy = Some((card.section, 0, recall_said));

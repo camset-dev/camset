@@ -7,7 +7,7 @@ function drawMain(j) {
   // for a menu without tiles of its own, as the window keeps its `main_set`
   if (j.sets.length) view.set = j.set;
   // its pages' buttons say which is shown (`aria-pressed`); none in a camera's menu that names its tiles (`sets` empty)
-  const head = el("div", { class: "head" }, el("h1", {}, "Main"),
+  const head = el("div", { class: "head" }, el("h1", {}, (state && state.main_title) || "Main"),
     ...j.sets.map((n, i) => {
       const id = Array.isArray(j.set_ids) && j.set_ids.length === j.sets.length ? j.set_ids[i] : i;
       return el("button", { class: "sel" + (id === j.set ? " on" : ""), "aria-pressed": String(id === j.set), onclick: () => { view.set = id; maybeDraw(); } }, n);
@@ -115,7 +115,7 @@ function openMainTilePicker(tile, t) {
           closeMainTilePicker(null);
           openSetting(dp.setup_link);
         },
-      }, "Open Shooting Mode Dial in Setup ›"));
+      }, `Open ${dp.setup_link.name || "Mode Dial"} in ${dp.setup_link.tab || "Setup"} ›`));
     }
     btns.push(el("button", {
       type: "button",
@@ -873,22 +873,28 @@ function drawGroups(groups, where, allOpen) {
  *  mode"), the settings its definition does not place under "More settings in this group"), else the flat list. With
  *  Only edited, a heading stays only with a row still under it. */
 
-function noRecordDetailNodes(label) {
-  const low = String(label || "").toLowerCase();
+function noRecordDetailNodes(label, guide = null) {
+  const low = String(label || "").trim().toLowerCase();
+  const videoSysRow = String((state && state.video_system_row) || "").trim().toLowerCase();
+  const notes = (state && state.no_record_notes) || {};
+  const verRow = String(notes.version_row || "").trim().toLowerCase();
+  const ftpRows = Array.isArray(notes.ftp_rows) ? notes.ftp_rows.map((x) => String(x).trim().toLowerCase()) : [];
+  const ftpGroups = Array.isArray(notes.ftp_groups) ? notes.ftp_groups.map((x) => String(x).trim().toLowerCase()) : [];
+  const isFtp = ftpRows.includes(low) || ftpGroups.some((g) => g && low.includes(g));
   const out = [];
-  if (low === "version" && state && state.file) {
+  if (verRow && low === verRow && state && state.file) {
     const f = state.file;
     const model = f.model_words || f.model || "Camera";
     const fw = f.firmware || (f.definition && f.definition.firmware) || "";
     out.push(el("div", {}, fw ? `${model} — firmware version ${fw}` : model));
-    out.push(el("div", { class: "weak" }, "Read from this file's header / active definition; the camera's own Version menu also lists lens and accessory firmware versions."));
-  } else if (low === "ntsc/pal selector") {
+    if (notes.version_note) out.push(el("div", { class: "weak" }, notes.version_note));
+  } else if (videoSysRow && low === videoSysRow) {
     if (state && state.file && state.file.video_system) {
       out.push(el("div", { class: "strong" }, `This file's video system: ${state.file.video_system}`));
     }
-    out.push(el("div", { class: "weak" }, "Switching between NTSC and PAL restarts the camera and prompts on the body because memory card formatting may differ."));
-  } else if (low.includes("ftp") || low === "server setting" || low === "select on cam & send") {
-    out.push(el("div", { class: "weak" }, "Sony cameras store FTP server profiles in an encrypted FTP settings file (FTPSET.DAT) or internal camera memory, separate from camera settings files."));
+    if (notes.video_system_note) out.push(el("div", { class: "weak" }, notes.video_system_note));
+  } else if (isFtp) {
+    if (notes.ftp_note) out.push(el("div", { class: "weak" }, notes.ftp_note));
     out.push(el("div", {}, el("button", {
       class: "small",
       type: "button",
@@ -899,26 +905,8 @@ function noRecordDetailNodes(label) {
         drawContent(contentKey());
       },
     }, "Open FTP Settings ›")));
-  } else if (low === "display serial number") {
-    out.push(el("div", { class: "weak" }, "Shows the body's hardware serial number on the camera screen. Not stored inside camera settings files (kept private)."));
-  } else if (low === "area/date/time" || low === "date/time setup" || low === "language") {
-    out.push(el("div", { class: "weak" }, "Region, clock, and menu language are set on the camera body itself and are not stored for bulk editing inside camera settings files."));
-  } else if (low.includes("wi-fi") || low.includes("access authen") || low.includes("wired lan") || low === "network streaming") {
-    out.push(el("div", { class: "weak" }, "Network credentials, pairing keys, certificates, and live streaming presets live in internal camera memory or network setup outside camera settings files."));
-  } else if (low === "sensor cleaning" || low === "cleaning mode") {
-    out.push(el("div", { class: "weak" }, "Hardware sensor cleaning action triggered directly on the camera body."));
-  } else if (low === "focus magnifier") {
-    out.push(el("div", { class: "weak" }, "Activates live viewfinder/monitor magnification while shooting (initial ratio and AF behavior are in the sub-settings below)."));
-  } else if (low === "var. shutter set." || low === "variable shutter set.") {
-    out.push(el("div", { class: "weak" }, "Live exposure high-resolution shutter speed adjusted directly on the camera when Var. Shutter is On. Like live dial shutter speed, Var. Shutter Set. is not saved in camera settings files (only the Var. Shutter On/Off switch above and any Camera Set. Memory shutter snapshots are saved)."));
-  } else if (low === "zoom") {
-    out.push(el("div", { class: "weak" }, "Live zoom lens drive control. Set Zoom Range (Optical / Clear Image Zoom / Digital) in the sub-row below."));
-  } else if (low === "forced file number reset") {
-    out.push(el("div", { class: "weak" }, "One-shot camera action that creates a new folder on the active memory card and resets still-image file numbering to 0001 for the next shot—even while File Number is set to Series. Executed directly on the camera body (not stored in camera settings files)."));
-  } else if (low === "series counter reset") {
-    out.push(el("div", { class: "weak" }, "One-shot camera action that resets the movie clip counter back to 0001 on the active memory card (not stored in camera settings files)."));
-  } else if (low === "create new folder" || low === "select rec folder") {
-    out.push(el("div", { class: "weak" }, "Card-specific folder action executed directly on the active memory card in the camera body (not stored in camera settings files)."));
+  } else if (guide && (guide.detailed || guide.brief)) {
+    out.push(el("div", { class: "weak" }, guide.detailed || guide.brief));
   } else {
     out.push(el("div", { class: "weak" }, "The camera's menu has this row, but camera settings files do not store a setting for it."));
   }
@@ -939,7 +927,7 @@ function noRecordRow(l) {
   }
   const title = "The camera's menu has this row, but a settings file does not hold it. Click for details about this camera-only menu item.";
   const name = el("div", { class: "name dt", title }, el("span", { class: "norec-name" }, l.no_record), el("span", { class: "norec-chip" }, "Camera only"));
-  const detailBox = el("div", { class: "detail" }, ...noRecordDetailNodes(l.no_record));
+  const detailBox = el("div", { class: "detail" }, ...noRecordDetailNodes(l.no_record, l.guide || null));
   const row = el("div", { class: "row rowmore rownorec clickable", "data-depth": l.depth || 0, style: { "--depth": String(l.depth || 0) }, title },
     name, detailBox);
   const show = (on) => {
@@ -982,13 +970,13 @@ function screenBlock(l, g, where, byKey, cleanMode = true, showHidden = false) {
       if (o.down_key) orientKeys.add(o.down_key);
     }
   }
+  const screenHidden = new Set(Array.isArray(state && state.screen_hidden_keys) ? state.screen_hidden_keys : []);
   const keepScreenRow = (k) => {
     const r = byKey.get(k);
     if (!r) return false;
     if (!hasOrients) return true;
     if (orientKeys.has(k)) return false;
-    if (!showHidden && r.internal && !r.changed) return false;
-    if (!showHidden && /(?:contrast|contrast af)/i.test(r.name || "") && !r.changed) return false;
+    if (!showHidden && (r.internal || screenHidden.has(k)) && !r.changed) return false;
     return true;
   };
   const panes = (l.panes || []).map((p) => ({ label: p.label, rows: (p.rows || []).filter(keepScreenRow) }))
@@ -1152,26 +1140,21 @@ function screenBlock(l, g, where, byKey, cleanMode = true, showHidden = false) {
     show();
     out.push(head);
     if (xp.screenAlso.has(alsoId)) {
-      if (hasOrients && view.target > 0) {
-        const bucketOf = (r) => {
-          const low = String(r.name || "").toLowerCase();
-          if (low.includes("af area reg")) return 3;
-          if (low.includes("custom 1") || low.includes("custom 2") || low.includes("custom 3") || low.includes("frame size")) return 0;
-          if (low.includes("vertical")) return 2;
-          return 1;
-        };
-        const titles = [
-          "Custom 1–3 AF box sizes",
-          "AF frame positions — Horizontal",
-          "AF frame positions — Vertical",
-          "Registered AF area positions",
-        ];
-        titles.forEach((title, bi) => {
-          const grpKeys = also.filter((k) => bucketOf(byKey.get(k)) === bi);
-          if (!grpKeys.length) return;
-          out.push(el("div", { class: "af-mem-subhead", "data-depth": d + 1, style: { "--depth": String(d + 1) } }, title));
+      const alsoGroups = (g && g.ui && Array.isArray(g.ui.also_kept_groups))
+        ? g.ui.also_kept_groups
+        : (state && Array.isArray(state.also_kept_groups) ? state.also_kept_groups : []);
+      if (hasOrients && view.target > 0 && alsoGroups.length) {
+        const grouped = new Set();
+        for (const grp of alsoGroups) {
+          const gkeys = new Set(Array.isArray(grp.keys) ? grp.keys : []);
+          const grpKeys = also.filter((k) => gkeys.has(k));
+          if (!grpKeys.length) continue;
+          for (const k of grpKeys) grouped.add(k);
+          out.push(el("div", { class: "af-mem-subhead", "data-depth": d + 1, style: { "--depth": String(d + 1) } }, grp.title));
           out.push(...grpKeys.map((k) => drawRow({ ...byKey.get(k), depth: d + 1 })));
-        });
+        }
+        const rest = also.filter((k) => !grouped.has(k));
+        if (rest.length) out.push(...rest.map((k) => drawRow({ ...byKey.get(k), depth: d })));
       } else {
         out.push(...also.map((k) => drawRow({ ...byKey.get(k), depth: d })));
       }

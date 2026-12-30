@@ -165,7 +165,7 @@ impl Doc {
         }
         let mut out = Vec::new();
         for (si, (a, b)) in self.original.sections.iter().zip(&self.edited.sections).enumerate() {
-            for (r, q) in a.records.iter().zip(&b.records) {
+            for (r, q) in a.records().iter().zip(b.records()) {
                 if r.value != q.value {
                     out.push((si, r.id));
                 }
@@ -947,10 +947,9 @@ impl App {
         }
     }
 
-    /// The folder on the card that holds the settings files ("PRIVATE/SONY/CAMSET" unless the camera definition
-    /// names another).
+    /// The folder on the card that holds the settings files ("CAMSET" unless the camera definition names another).
     pub(crate) fn card_folder(&self) -> String {
-        self.schema.camera.text.card_folder.clone().filter(|f| !f.is_empty()).unwrap_or_else(|| "PRIVATE/SONY/CAMSET".into())
+        self.schema.camera.text.card_folder.clone().filter(|f| !f.is_empty()).unwrap_or_else(|| "CAMSET".into())
     }
 
     /// The camera's name for its settings file number `n` ("CAMSETnn.DAT" unless the camera definition names

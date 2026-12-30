@@ -320,7 +320,7 @@ impl App {
     /// a copy beside its setting in one group, "(copy)"; else its name.
     pub(crate) fn setting_words(&self, s: &Setting) -> String {
         let short = |o: &Setting| {
-            let nm = if self.expert_tech_details() { o.name.clone() } else { Self::humanize_flat_name(&o.name) };
+            let nm = if self.expert_tech_details() { o.name.clone() } else { o.display_title() };
             match self.family_of(std::slice::from_ref(o)) {
                 Some(f) => format!("{} {nm}", f.column_title(&o.group)),
                 None => nm,
@@ -389,7 +389,7 @@ impl App {
         let mut out = Vec::new();
         let mut folded: std::collections::HashSet<(usize, Slot)> = Default::default();
         for (si, (x, y)) in before.sections.iter().zip(&after.sections).enumerate() {
-            for r in &x.records {
+            for r in x.records() {
                 let o = y.get(r.id);
                 if o.is_some_and(|o| o.value == r.value && o.elem_size == r.elem_size && o.count == r.count) {
                     continue;
@@ -498,8 +498,13 @@ impl App {
             return None;
         }
         let name = self.schema.camera.text.my_menu_name();
+        let packed = self.schema.camera.my_menu.as_ref().is_none_or(|m| m.packed);
         Some(if history {
-            format!("Put all of {name} back as it was before this edit: its later changes go back too, so no item stands twice and no place is left empty before a filled one")
+            if packed {
+                format!("Put all of {name} back as it was before this edit: its later changes go back too, so no item stands twice and no place is left empty before a filled one")
+            } else {
+                format!("Put all of {name} back as it was before this edit: its later changes go back too")
+            }
         } else {
             self.mymenu_revert_all().0
         })

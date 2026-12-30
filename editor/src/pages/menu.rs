@@ -128,7 +128,7 @@ pub(crate) const ALL_SETTINGS: &str = "All settings";
 /// A tab's colour from the camera definition (camera.tab_colors); grey when not listed.
 pub(crate) fn tab_color(cam: &Camera, tab: &str) -> Color32 {
     cam.tab_colors.get(tab).map_or_else(
-        || if tab == "My Menu" { Color32::from_rgb(130, 127, 129) } else { Color32::GRAY },
+        || if tab == cam.text.my_menu_name() { Color32::from_rgb(130, 127, 129) } else { Color32::GRAY },
         |[r, g, b]| Color32::from_rgb(*r, *g, *b),
     )
 }
@@ -340,7 +340,7 @@ impl App {
     /// camera draws as "Custom Key/Dial Set." with a stills icon.
     pub(crate) fn matches_query(s: &Setting, q: &str) -> bool {
         s.name.to_lowercase().contains(q)
-            || Self::humanize_flat_name(&s.name).to_ascii_lowercase().contains(q)
+            || s.display_title().to_ascii_lowercase().contains(q)
             || s.group.to_lowercase().contains(q)
             || s.values.iter().any(|(_, l)| l.to_lowercase().contains(q))
             || (s.placed() && { let row = menu_rows::drawn_row(s).to_lowercase(); q.split_whitespace().all(|w| row.contains(w)) && !q.trim().is_empty() })
@@ -557,7 +557,7 @@ impl App {
                     let s0 = &rows[i][0];
                     !(hide_clean
                         && (s0.not_on_camera()
-                            || Self::is_af_registration_stored_data_row(s0)
+                            || self.is_af_registration_stored_data_row(s0)
                             || self.is_internal_mode_row(s0, target))
                         && !row_changed(&rows[i]))
                 })
@@ -1351,11 +1351,7 @@ impl App {
                     } else {
                         std::rc::Rc::new(self.view_lines(tab, gname, rows))
                     };
-                    let def_names: Vec<String> = if !expanded && clean_mode {
-                        rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect()
-                    } else {
-                        Vec::new()
-                    };
+                    let ui_spec = self.schema.camera.ui.as_ref();
                     for (li, l) in lines.iter().enumerate() {
                         if expanded {
                             if let Line::Screen { index, .. } = l {
@@ -1369,9 +1365,10 @@ impl App {
                                 Line::Row { index, depth } => {
                                     let mut ids: Vec<Vec<String>> = menu_rows::own_row_fold_id(&lines, rows, li).into_iter().collect();
                                     if clean_mode && *depth == 0
-                                        && crate::pages::image_quality::single_slot_image_quality_block(&lines, rows, &def_names, li).is_some()
+                                        && crate::pages::image_quality::single_slot_image_quality_block(&lines, rows, li, ui_spec).is_some()
                                     {
-                                        ids.push(menu_rows::fold_id(&["Image Quality Settings".into()], &rows[*index][0].row_at));
+                                        let iq_lbl = ui_spec.and_then(|u| u.image_quality.as_ref()).and_then(|q| q.heading.as_deref()).unwrap_or("Image Quality");
+                                        ids.push(menu_rows::fold_id(&[iq_lbl.into()], &rows[*index][0].row_at));
                                     }
                                     ids
                                 }
@@ -1411,7 +1408,7 @@ impl App {
                 self.all_closed.insert((g.tab.clone(), String::new()));
                 self.all_closed.insert((g.tab.clone(), g.group.clone()));
                 let lead_refs: Vec<&Setting> = g.rows.iter().map(|r| &r[0]).collect();
-                for sub in Self::resolve_group_sub_sections(&g.group, &lead_refs).into_iter().flatten() {
+                for sub in Self::resolve_group_sub_sections(&g.group, &lead_refs, self.schema.camera.ui.as_ref()).into_iter().flatten() {
                     self.all_closed.insert((g.tab.clone(), format!("{}\0{sub}", g.group)));
                 }
                 if self.camera_layout() {
@@ -1446,13 +1443,15 @@ impl App {
                 let rows = self.compare_rows(None, &self.compare_key(), "");
                 let mut group_slice: Vec<crate::pages::compare::Row> = Vec::new();
                 let mut last_tg: Option<(String, String)> = None;
+                let ui_ref = self.schema.camera.ui.as_ref();
                 fn flush_subs(
                     closed: &mut std::collections::HashSet<(String, String)>,
                     slice: &mut Vec<crate::pages::compare::Row>,
                     tg: Option<(String, String)>,
+                    ui_spec: Option<&camset_editor::schema::CameraUi>,
                 ) {
                     if let Some((t, g)) = tg.filter(|(_, g)| !g.is_empty()) {
-                        for sub in App::resolve_rows_sub_sections(slice).into_iter().flatten() {
+                        for sub in App::resolve_rows_sub_sections(slice, ui_spec).into_iter().flatten() {
                             closed.insert((t.clone(), format!("{g}\0{sub}")));
                         }
                     }
@@ -1466,11 +1465,11 @@ impl App {
                     }
                     let cur_tg = (t.clone(), g.clone());
                     if last_tg.as_ref() != Some(&cur_tg) {
-                        flush_subs(&mut self.cmp_mem.matrix_closed, &mut group_slice, last_tg.replace(cur_tg));
+                        flush_subs(&mut self.cmp_mem.matrix_closed, &mut group_slice, last_tg.replace(cur_tg), ui_ref);
                     }
                     group_slice.push(row.clone());
                 }
-                flush_subs(&mut self.cmp_mem.matrix_closed, &mut group_slice, last_tg);
+                flush_subs(&mut self.cmp_mem.matrix_closed, &mut group_slice, last_tg, ui_ref);
             }
         } else {
             self.all_closed.clear();
@@ -2056,10 +2055,15 @@ impl App {
                 View::Tab(_) | View::All => self.group.as_deref(),
                 _ => None,
             } {
-                let cur_embeds_iq = self.schema.settings.iter().any(|x| {
-                    (matches!(&self.view, View::All) || matches!(&self.view, View::Tab(cur_tab) if menu_rows::camera_tab(x) == cur_tab))
-                        && menu_rows::camera_group(x) == cur_grp
-                        && x.row.first().map(String::as_str) == Some("Image Quality Settings")
+                let iq_head = self.schema.camera.ui.as_ref()
+                    .and_then(|u| u.image_quality.as_ref())
+                    .and_then(|q| q.heading.as_deref());
+                let cur_embeds_iq = iq_head.is_some_and(|want| {
+                    self.schema.settings.iter().any(|x| {
+                        (matches!(&self.view, View::All) || matches!(&self.view, View::Tab(cur_tab) if menu_rows::camera_tab(x) == cur_tab))
+                            && menu_rows::camera_group(x) == cur_grp
+                            && x.row.first().map(String::as_str) == Some(want)
+                    })
                 });
                 if cur_embeds_iq {
                     let cur_grp_owned = cur_grp.to_string();
@@ -2430,6 +2434,7 @@ impl App {
                 if let Some(t) = t {
                     if alike.get(&(head(s), t.clone())) == Some(&1) {
                         s.name = t;
+                        s.display_name = None;
                     }
                 }
             }
@@ -2629,36 +2634,33 @@ impl App {
                     // Show hidden settings, gather all placed non-expert Image Quality Settings rows so Compare filters to
                     // whichever card/format set is active across the compared columns.
                     let mut keys: Vec<&String> = tile.keys.iter().chain(&tile.memory_keys).chain(&tile.numerator_key).chain(&tile.denominator_key).collect();
-                    if tile.caption == "Image Quality Settings" && !self.expert_hidden_settings() && self.camera_layout() && !self.menus().is_empty() {
-                        for s in &self.schema.settings {
-                            if !Self::expert_only(s)
-                                && s.row.first().map(String::as_str) == Some("Image Quality Settings")
-                                && !keys.contains(&&s.key)
-                            {
-                                keys.push(&s.key);
+                    if tile.role.as_deref() == Some("image_quality") && !self.expert_hidden_settings() && self.camera_layout() && !self.menus().is_empty() {
+                        if let Some(iq) = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref()) {
+                            for r in &iq.rows {
+                                for k in [&r.standard_key, &r.slot1_key, &r.slot2_key].into_iter().flatten() {
+                                    if !keys.contains(&k) {
+                                        keys.push(k);
+                                    }
+                                }
                             }
                         }
                     } else if !self.expert_hidden_settings() && self.camera_layout() && !self.menus().is_empty() {
-                        let codec_heading = match (set.name.as_str(), tile.caption.as_str()) {
-                            ("S&Q", "Rec Frame Rate" | "S&Q Frame Rate Settings" | "S&Q Record Setting" | "Record Setting") => Some("S&Q Settings"),
-                            ("Time-lapse", "Rec Frame Rate" | "Frame Rate Settings" | "Record Setting") => Some("Time-lapse Settings"),
-                            (_, "Rec Frame Rate" | "Record Setting") => Some("Movie Settings"),
-                            (_, "S&Q Frame Rate Settings" | "S&Q Record Setting") => Some("S&Q Settings"),
-                            (_, "Frame Rate Settings") => Some("Time-lapse Settings"),
-                            _ => None,
-                        };
-                        if let Some(heading) = codec_heading.filter(|h| self.codec_heading_is_tagged(h)) {
-                            let want_rec = tile.caption.contains("Frame Rate");
-                            let want_rs = tile.caption.contains("Record Setting");
-                            for s in &self.schema.settings {
-                                if Self::expert_only(s) || s.row.first().map(String::as_str) != Some(heading) {
-                                    continue;
-                                }
-                                let tail = s.row.last().map(String::as_str).unwrap_or("");
-                                let ok = (want_rec && matches!(tail, "Rec Frame Rate" | "Frame Rate"))
-                                    || (want_rs && tail == "Record Setting");
-                                if ok && !keys.contains(&&s.key) {
-                                    keys.push(&s.key);
+                        let want_role = tile.role.as_deref();
+                        if matches!(want_role, Some("codec_frame_rate" | "codec_record_setting")) {
+                            if let Some(cg) = self.schema.camera.ui.as_ref().and_then(|u| {
+                                u.codec_groups.iter().find(|c| c.tile_set.as_deref() == Some(set.name.as_str()))
+                            }) {
+                                for fmt in &cg.formats {
+                                    let cands: Vec<&String> = if want_role == Some("codec_frame_rate") {
+                                        fmt.fps_key.iter().chain(&fmt.capture_fps_key).chain(&fmt.playback_fps_key).collect()
+                                    } else {
+                                        fmt.record_setting_key.iter().chain(fmt.record_setting_by_rate.iter().map(|r| &r.key)).collect()
+                                    };
+                                    for k in cands {
+                                        if !keys.contains(&k) {
+                                            keys.push(k);
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -3,8 +3,7 @@
 use crate::*;
 use camset_editor::ftpset::{
     decrypt_case, ephemeral_password, is_case_file, wipe_string, FtpDoc, FtpFieldKind, FtpFieldView, FtpSource,
-    LiveFtpServer, DIR_HIERARCHY_CHOICES, OVERWRITE_CHOICES, PASSIVE_CHOICES, ROOT_CERT_CHOICES,
-    SECURE_PROTOCOL_CHOICES,
+    LiveFtpServer,
 };
 use camset_editor::schema::FtpRecordDef;
 use std::collections::BTreeMap;
@@ -216,7 +215,7 @@ impl App {
             return;
         };
         let staged_servers = if ftp.has_live_servers() {
-            if let Err(why) = ftp.validate_changed_servers() {
+            if let Err(why) = ftp.validate_changed_servers(self.schema.camera.ftp_server.as_ref()) {
                 self.status = why;
                 return;
             }
@@ -290,7 +289,7 @@ impl App {
             return;
         };
 
-        let server_count = ftp.server_count();
+        let server_count = ftp.server_count_for(self.schema.camera.ftp_server.as_ref());
         let active_slot = if server_count > 0 && self.ftp.ftp_server >= server_count { 0 } else { self.ftp.ftp_server };
         let has_live_servers = ftp.has_live_servers();
         let edits = ftp.changed_count();
@@ -430,7 +429,7 @@ impl App {
                 key: &'static str,
                 label: &'a str,
                 val: &'a str,
-                max_bytes: usize,
+                max_bytes: Option<usize>,
                 sensitive: bool,
                 enabled: bool,
                 note: Option<(&'a str, bool)>,
@@ -449,7 +448,7 @@ impl App {
                 key: &'static str,
                 label: &'a str,
                 val: u8,
-                choices: &'static [(u64, &'static str)],
+                choices: &'a [(u64, String)],
             },
         }
 
@@ -490,19 +489,22 @@ impl App {
         } else {
             None
         };
+        let ftp_spec = self.schema.camera.ftp_server.as_ref();
+        let lim = ftp_spec.map(|s| &s.limits);
+        let empty_choices: &[(u64, String)] = &[];
         let rows = [
-            LiveRow::Text { key: "display_name", label: "Display Name", val: &cur.display_name, max_bytes: 8, sensitive: false, enabled: true, note: None },
-            LiveRow::Text { key: "host_name", label: "Host Name", val: &cur.host_name, max_bytes: 255, sensitive: false, enabled: true, note: None },
+            LiveRow::Text { key: "display_name", label: "Display Name", val: &cur.display_name, max_bytes: lim.and_then(|l| l.display_name), sensitive: false, enabled: true, note: None },
+            LiveRow::Text { key: "host_name", label: "Host Name", val: &cur.host_name, max_bytes: lim.and_then(|l| l.host_name), sensitive: false, enabled: true, note: None },
             LiveRow::Port { key: "port", label: "Port No", val: cur.port },
-            LiveRow::Text { key: "user_name", label: "User Name", val: &cur.user_name, max_bytes: 64, sensitive: true, enabled: true, note: None },
+            LiveRow::Text { key: "user_name", label: "User Name", val: &cur.user_name, max_bytes: lim.and_then(|l| l.user_name), sensitive: true, enabled: true, note: None },
             LiveRow::Bool { key: "password_exists", label: "Use Password", val: cur.password_exists },
-            LiveRow::Text { key: "password", label: "Password", val: &cur.password, max_bytes: 64, sensitive: true, enabled: cur.password_exists, note: pw_note },
-            LiveRow::Choice { key: "passive_mode", label: "Passive Mode", val: cur.passive_mode, choices: PASSIVE_CHOICES },
-            LiveRow::Text { key: "destination_dir", label: "Destination Directory", val: &cur.destination_dir, max_bytes: 128, sensitive: false, enabled: true, note: None },
-            LiveRow::Choice { key: "secure_protocol", label: "Secure Protocol", val: cur.secure_protocol, choices: SECURE_PROTOCOL_CHOICES },
-            LiveRow::Choice { key: "directory_hierarchy", label: "Directory Hierarchy", val: cur.directory_hierarchy, choices: DIR_HIERARCHY_CHOICES },
-            LiveRow::Choice { key: "overwrite", label: "Same File Name", val: cur.overwrite, choices: OVERWRITE_CHOICES },
-            LiveRow::Choice { key: "root_cert_error", label: "Root Certificate Error", val: cur.root_cert_error, choices: ROOT_CERT_CHOICES },
+            LiveRow::Text { key: "password", label: "Password", val: &cur.password, max_bytes: lim.and_then(|l| l.password), sensitive: true, enabled: cur.password_exists, note: pw_note },
+            LiveRow::Choice { key: "passive_mode", label: "Passive Mode", val: cur.passive_mode, choices: ftp_spec.map_or(empty_choices, |s| s.passive_mode.as_slice()) },
+            LiveRow::Text { key: "destination_dir", label: "Destination Directory", val: &cur.destination_dir, max_bytes: lim.and_then(|l| l.destination_dir), sensitive: false, enabled: true, note: None },
+            LiveRow::Choice { key: "secure_protocol", label: "Secure Protocol", val: cur.secure_protocol, choices: ftp_spec.map_or(empty_choices, |s| s.secure_protocol.as_slice()) },
+            LiveRow::Choice { key: "directory_hierarchy", label: "Directory Hierarchy", val: cur.directory_hierarchy, choices: ftp_spec.map_or(empty_choices, |s| s.directory_hierarchy.as_slice()) },
+            LiveRow::Choice { key: "overwrite", label: "Same File Name", val: cur.overwrite, choices: ftp_spec.map_or(empty_choices, |s| s.overwrite.as_slice()) },
+            LiveRow::Choice { key: "root_cert_error", label: "Root Certificate Error", val: cur.root_cert_error, choices: ftp_spec.map_or(empty_choices, |s| s.root_cert_error.as_slice()) },
         ];
 
         egui::Grid::new(("ftp_live_server_grid", slot))
@@ -553,8 +555,12 @@ impl App {
                                         }
                                     }
                                 }
+                                let len_label = match max_bytes {
+                                    Some(max) => format!("{}/{max} chars", val.len()),
+                                    None => format!("{} chars", val.len()),
+                                };
                                 ui.label(
-                                    RichText::new(format!("{}/{max_bytes} chars", val.len()))
+                                    RichText::new(len_label)
                                         .small()
                                         .color(tone::weak(ui.visuals())),
                                 );
@@ -582,15 +588,15 @@ impl App {
                             let cur_label = choices
                                 .iter()
                                 .find(|(n, _)| *n == cur_v)
-                                .map_or_else(|| cur_v.to_string(), |(_, l)| (*l).to_string());
+                                .map_or_else(|| cur_v.to_string(), |(_, l)| l.clone());
                             egui::ComboBox::from_id_salt(("ftp_live_opt", slot, key))
                                 .selected_text(cur_label)
                                 .show_ui(ui, |ui| {
                                     full_width_combo_menu(ui, |ui| {
-                                        for &(n, l) in choices {
-                                            let opt_lbl = if self.show_raw { format!("{l}  [{n}]") } else { (*l).to_string() };
-                                            if ui.selectable_label(n == cur_v, opt_lbl).clicked() {
-                                                set_uint_cmd = Some((key, n));
+                                        for (n, l) in choices {
+                                            let opt_lbl = if self.show_raw { format!("{l}  [{n}]") } else { l.clone() };
+                                            if ui.selectable_label(*n == cur_v, opt_lbl).clicked() {
+                                                set_uint_cmd = Some((key, *n));
                                             }
                                         }
                                     });
@@ -609,6 +615,7 @@ impl App {
                 }
             });
 
+        let spec_owned = self.schema.camera.ftp_server.clone();
         if let Some(ftp) = &mut self.ftp.ftp_doc {
             if revert_server_cmd {
                 if ftp.revert_live_server(slot) {
@@ -617,18 +624,18 @@ impl App {
                 return;
             }
             if let Some((field, mut text)) = set_text_cmd {
-                if let Err(why) = ftp.set_live_server_field(slot, field, Some(&text), None, None) {
+                if let Err(why) = ftp.set_live_server_field(slot, field, Some(&text), None, None, spec_owned.as_ref()) {
                     self.status = why;
                 }
                 wipe_string(&mut text);
             }
             if let Some((field, val)) = set_uint_cmd {
-                if let Err(why) = ftp.set_live_server_field(slot, field, None, Some(val), None) {
+                if let Err(why) = ftp.set_live_server_field(slot, field, None, Some(val), None, spec_owned.as_ref()) {
                     self.status = why;
                 }
             }
             if let Some((field, flag)) = set_flag_cmd {
-                if let Err(why) = ftp.set_live_server_field(slot, field, None, None, Some(flag)) {
+                if let Err(why) = ftp.set_live_server_field(slot, field, None, None, Some(flag), spec_owned.as_ref()) {
                     self.status = why;
                 }
             }
@@ -951,7 +958,7 @@ impl App {
                 if ftp.has_live_servers() {
                     let live = ftp.changed_live_server_count();
                     let general = ftp.general_changed_count();
-                    let err = ftp.validate_changed_servers().err();
+                    let err = ftp.validate_changed_servers(self.schema.camera.ftp_server.as_ref()).err();
                     let can_write = err.is_none() && (live > 0 || general > 0);
                     let prompt = match (live, general) {
                         (0, 0) => "No FTP changes have been made to write to the camera.".to_string(),
@@ -1024,7 +1031,7 @@ mod tests {
         let (mut app, dir, user) = sample_app("ftp_save_ui", None);
         let mut ftp_set = app.doc.take().unwrap().edited;
         ftp_set.sections.truncate(1);
-        ftp_set.sections[0].records = vec![Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0].into() }];
+        ftp_set.sections[0] = crate::camset::Section::new(vec![Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0].into() }]);
         app.ftp.ftp_doc = Some(FtpDoc::from_camset(PathBuf::from("FTPSET.DAT"), FtpSource::Disk, ftp_set));
         app.view = View::Ftp;
 
@@ -1082,10 +1089,10 @@ mod tests {
         let (mut app, dir, user) = sample_app("ftp_live_write", None);
         let mut ftp_set = app.doc.take().unwrap().edited;
         ftp_set.sections.truncate(1);
-        ftp_set.sections[0].records = vec![
+        ftp_set.sections[0] = crate::camset::Section::new(vec![
             Record { id: 0x0b98, elem_size: 17, count: 2, value: vec![0; 34].into() },
             Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0].into() },
-        ];
+        ]);
         let servers = vec![LiveFtpServer {
             server_id: 1,
             service_type: 1,
@@ -1113,13 +1120,13 @@ mod tests {
         assert!(app.status.contains("No FTP edits"), "{}", app.status);
 
         // Editing host without re-entering password fails client-side validation when password_exists is on.
-        app.ftp.ftp_doc.as_mut().unwrap().set_live_server_field(0, "host_name", Some("192.0.2.51"), None, None).unwrap();
+        app.ftp.ftp_doc.as_mut().unwrap().set_live_server_field(0, "host_name", Some("192.0.2.51"), None, None, app.schema.camera.ftp_server.as_ref()).unwrap();
         app.start_write_ftp();
         assert!(app.link_ui.camera_job.is_none());
         assert!(app.status.contains("Use Password"), "{}", app.status);
 
         // Entering password makes validation pass and routes server-only edit to setftpserver.
-        app.ftp.ftp_doc.as_mut().unwrap().set_live_server_field(0, "password", Some("pw123"), None, None).unwrap();
+        app.ftp.ftp_doc.as_mut().unwrap().set_live_server_field(0, "password", Some("pw123"), None, None, app.schema.camera.ftp_server.as_ref()).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;

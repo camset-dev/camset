@@ -228,13 +228,13 @@ pub(crate) fn grade_net_health(ip: &str, sent: u32, received: u32, avg_ms: Optio
             (
                 NetGrade::Weak,
                 format!("▲ Weak Wi-Fi ({stats}, {weak_why}) — camera remote service not answering"),
-                "Signal or latency is degraded and the camera's remote control port did not answer. Move closer to the router/camera, turn Remote Shooting On, and leave it on the shooting screen.".to_string(),
+                "Signal or latency is degraded and the camera's remote control port did not answer. Move closer to the router/camera, turn network remote control on, and leave it on the shooting screen.".to_string(),
             )
         } else {
             (
                 NetGrade::ServiceDown,
                 format!("▲ IP reachable ({stats}), but camera remote service is not answering"),
-                "The camera is on Wi-Fi/LAN, but its remote control port refused or timed out. Turn Remote Shooting On, leave the camera on the shooting screen, and verify Local Network permission.".to_string(),
+                "The camera is on Wi-Fi/LAN, but its remote control port refused or timed out. Turn network remote control on, leave the camera on the shooting screen, and verify Local Network permission.".to_string(),
             )
         }
     } else if weak_ping {
@@ -352,8 +352,19 @@ impl App {
     pub(crate) fn poll_net_check(&mut self) {
         let Some(job) = &self.link_ui.net_check else { return };
         let done = job.result.lock().ok().and_then(|mut g| g.take());
-        let Some(health) = done else { return };
+        let Some(mut health) = done else { return };
         self.link_ui.net_check = None;
+        if let Some(diag) = self.schema.camera.ui.as_ref().and_then(|u| u.diagnostics.as_ref()) {
+            if health.grade == NetGrade::ServiceDown {
+                if let Some(d) = diag.net_service_down_detail.as_deref() {
+                    health.detail = d.to_string();
+                }
+            } else if health.grade == NetGrade::Weak && health.summary.contains("not answering") {
+                if let Some(d) = diag.net_service_weak_detail.as_deref() {
+                    health.detail = d.to_string();
+                }
+            }
+        }
         // Keep only if it still matches the configured camera IP.
         if health.ip == self.prefs.camera_ip.trim() {
             self.link_ui.net_health = Some(health);

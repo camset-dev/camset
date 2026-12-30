@@ -3797,6 +3797,16 @@ const mkReg = (key, name, val = 1) => row(key, name, {
 const holdGrp = {
   name: "Custom Holds", color: "#58a6ff", tab: "Shooting", clean_mode: true,
   memories_banner: { text: "Memory slots store copies.", button: "Open Slots", hover: "Open memory slots" },
+  ui: {
+    custom_holds: {
+      heading: ["Custom Recall Holds"],
+      slots: [{ index: 1, label: "Custom Hold 1" }, { index: 2, label: "Custom Hold 2" }],
+      rows: [
+        { canon: "ISO", label: "ISO", cells: [{ slot: 1, reg_key: "k:h1_iso_reg", val_key: "k:h1_iso_val", on_value: 1, off_value: 0 }, { slot: 2, reg_key: "k:h2_iso_reg", val_key: "k:h2_iso_val", on_value: 1, off_value: 0 }] },
+        { canon: "Shutter Speed", label: "Shutter Speed", cells: [{ slot: 1, reg_key: "k:h1_ss_reg", val_key: "k:h1_ss_val", on_value: 1, off_value: 0 }, { slot: 2, reg_key: "k:h2_ss_reg", val_key: "k:h2_ss_val", on_value: 1, off_value: 0 }] },
+      ],
+    },
+  },
   rows: [
     mkReg("k:h1_iso_reg", "ISO: registered", 1),
     row("k:h1_iso_val", "ISO", { kind: "choice", editable: true, value: 100, options: [[100, "100"], [200, "200"]] }),
@@ -3822,10 +3832,19 @@ const bannerSpan = drawnGood.querySelector(".shooting-links span");
 const bannerBtn = drawnGood.querySelector(".shooting-links button");
 const matrixHeads = drawnGood.querySelectorAll(".hold-matrix thead th").map((th) => th.textContent);
 
-// Invalid regPair disables the hold matrix rather than guessing [0, 1]
+// Missing declarative on_value/off_value disables the hold matrix rather than guessing [0, 1]
 const badHoldGrp = {
   ...holdGrp,
   name: "Bad Holds",
+  ui: {
+    custom_holds: {
+      ...holdGrp.ui.custom_holds,
+      rows: [
+        { ...holdGrp.ui.custom_holds.rows[0], cells: [{ slot: 1, reg_key: "k:h1_iso_reg", val_key: "k:h1_iso_val" }, holdGrp.ui.custom_holds.rows[0].cells[1]] },
+        ...holdGrp.ui.custom_holds.rows.slice(1),
+      ],
+    },
+  },
   rows: [
     row("k:h1_iso_reg", "ISO: registered", { kind: "choice", editable: true, value: 1, options: [[1, "Yes"]] }),
     ...holdGrp.rows.slice(1),
@@ -3938,7 +3957,44 @@ const keyLayout = [
   { key: "k:sep_m", depth: 2 },
 ];
 
-const opGrp = { name: "Operation Customize", color: "#888", clean_mode: true, rows: [...fnRows, ...keyRows], layout: [...fnLayout, ...keyLayout] };
+const opGrp = {
+  name: "Operation Customize", color: "#888", clean_mode: true,
+  ui: {
+    panels: [
+      {
+        kind: "fn_menu",
+        heading: ["Fn Menu Settings"],
+        fn_groups: [
+          {
+            label: "Fn Menu (Still)",
+            short_label: "Still",
+            upper: [1, 2, 3, 4, 5, 6].map((i) => `k:fn_u_${i}`),
+            lower: [1, 2, 3, 4, 5, 6].map((i) => `k:fn_l_${i}`),
+          },
+          {
+            label: "Fn Menu (Movie)",
+            short_label: "Movie",
+            upper: [13, 14, 15, 16, 17, 18].map((i) => `k:fn_u_${i}`),
+            lower: [13, 14, 15, 16, 17, 18].map((i) => `k:fn_l_${i}`),
+          },
+        ],
+      },
+      {
+        kind: "custom_keys",
+        heading: ["Custom Key/Dial Set."],
+        controls: [
+          { key: "k:ck_c1", surface: "top", short_label: "C1" },
+          { key: "k:ck_c3", surface: "rear", short_label: "C3" },
+          { key: "k:ck_afon", surface: "rear", short_label: "AF-ON" },
+          { key: "k:ck_center", surface: "dpad", short_label: "Center" },
+          { key: "k:ck_left", surface: "dpad", short_label: "Left" },
+          { key: "k:ck_lens", surface: "lens", short_label: "Focus Hold" },
+        ],
+      },
+    ],
+  },
+  rows: [...fnRows, ...keyRows], layout: [...fnLayout, ...keyLayout],
+};
 const drawn = drawTab([opGrp], { places: true, flat: false });
 $("content").replaceChildren(...drawn);
 const grpEl = $("content").querySelector("details.grp");
@@ -4690,7 +4746,20 @@ def test_sq_timelapse_label_save_all_shortcut_and_cross_mode_matrix(tmp_path):
     rows.push(row(k, `Custom Key (Movie): ${label}`, { kind: "choice", editable: true, value: vMovie, options: bigOpts, categories: bigCats, label: bigOpts[vMovie][1] }));
     layout.push({ key: k, depth: 1 });
   }
-  const opGrp = { name: "Operation Customize", color: "#888", clean_mode: true, rows, layout };
+  const ckMeta = [
+    ["c1", "top", "C1"], ["c3", "rear", "C3"], ["afon", "rear", "AF-ON"],
+    ["center", "dpad", "Center"], ["left", "dpad", "Left"], ["lens", "lens", "Focus Hold"], ["front", "dials", "Front Dial"],
+  ];
+  const opGrp = {
+    name: "Operation Customize", color: "#888", clean_mode: true,
+    ui: {
+      panels: [
+        { kind: "custom_keys", heading: ["Custom Key/Dial Set. (Still)"], display_label: "Still", controls: ckMeta.map(([sl, sf, lbl]) => ({ key: `k:still_${sl}`, surface: sf, short_label: lbl })) },
+        { kind: "custom_keys", heading: ["Custom Key/Dial Set. (Movie)"], display_label: "Movie", controls: ckMeta.filter(([sl]) => sl !== "lens").map(([sl, sf, lbl]) => ({ key: `k:mv_${sl}`, surface: sf, short_label: lbl })) },
+      ],
+    },
+    rows, layout,
+  };
   $("content").replaceChildren(...drawTab([opGrp], { places: true, flat: false }));
   const grpEl = $("content").querySelector("details.grp");
   grpEl.open = true;
@@ -4784,8 +4853,36 @@ def test_strips_and_fn_grid_keyboard_navigation(tmp_path):
   view.mode = "edit"; view.page = "tab"; view.tab = "Setup"; view.target = 0; view.only = false;
   xp.rowFolds.clear(); xp.fnTab.clear(); xp.ckSurface.clear(); xp.ckCrossMode.clear(); xp.ckCrossDiffOnly.clear();
 
-  const fnGrp = { name: "Fn Menu", color: "#888", clean_mode: true, rows: fnRows, layout: fnLayout };
-  const opGrp = { name: "Operation Customize", color: "#888", clean_mode: true, rows: ckRows, layout: ckLayout };
+  const fnGrp = {
+    name: "Fn Menu", color: "#888", clean_mode: true,
+    ui: {
+      panels: [{
+        kind: "fn_menu",
+        heading: ["Fn Menu Settings"],
+        fn_groups: ["Fn Menu (Still)", "Fn Menu (Movie)"].map((pfx) => ({
+          label: pfx,
+          short_label: pfx.includes("Movie") ? "Movie" : "Still",
+          upper: [1, 2, 3, 4, 5, 6].map((i) => `k:${pfx}_u${i}`),
+          lower: [1, 2, 3, 4, 5, 6].map((i) => `k:${pfx}_l${i}`),
+        })),
+      }],
+    },
+    rows: fnRows, layout: fnLayout,
+  };
+  const ckMeta = [
+    ["c1", "top", "C1"], ["c3", "rear", "C3"], ["afon", "rear", "AF-ON"],
+    ["center", "dpad", "Center"], ["left", "dpad", "Left"], ["lens", "lens", "Focus Hold"], ["front", "dials", "Front Dial"],
+  ];
+  const opGrp = {
+    name: "Operation Customize", color: "#888", clean_mode: true,
+    ui: {
+      panels: [
+        { kind: "custom_keys", heading: ["Custom Key/Dial Set. (Still)"], display_label: "Still", controls: ckMeta.map(([sl, sf, lbl]) => ({ key: `k:s_${sl}`, surface: sf, short_label: lbl })) },
+        { kind: "custom_keys", heading: ["Custom Key/Dial Set. (Movie)"], display_label: "Movie", controls: ckMeta.filter(([sl]) => sl !== "lens").map(([sl, sf, lbl]) => ({ key: `k:m_${sl}`, surface: sf, short_label: lbl })) },
+      ],
+    },
+    rows: ckRows, layout: ckLayout,
+  };
   $("content").replaceChildren(...drawTab([fnGrp, opGrp], { places: true, flat: false }));
   const details = $("content").querySelectorAll("details.grp");
   details.forEach((d) => { d.open = true; d.dispatchEvent({ type: "toggle" }); });
@@ -5406,6 +5503,13 @@ def test_ux_parity_no_record_detail_ftp_slots_wb_grid_and_nav(tmp_path):
     single-caret Saved AF box & tracking positions, ArrowRight focus to index 0, multi-slot rows, and 2D WB pad."""
     got = run(tmp_path, LAYOUT + """
 state.file = { name: "CAMSET.DAT", model: "ILCE-1M2", model_words: "Alpha 1 II", firmware: "4.00", video_system: "NTSC", edits: 0 };
+state.no_record_notes = {
+  version_row: "Version",
+  version_note: "Read from this file's header.",
+  ftp_rows: ["Server Setting", "Select on Cam & Send"],
+  ftp_groups: ["ftp"],
+  ftp_note: "FTP server profiles.",
+};
 state.ftp = null;
 state.tabs = ["Setup", "Exposure/Color"];
 state.tab_info = [{ name: "Setup", count: 1, edited: 0, color: "#909090" }, { name: "Exposure/Color", count: 2, edited: 0, color: "#c09040" }];
@@ -5465,8 +5569,8 @@ const wbRow = row("global:0x0367", "White Balance", {
     now: "Daylight",
     options: ["Daylight"],
     rows: [
-      row("global:0x0c4f", "WB fine-tune A-B (Daylight)", { kind: "range", lo: -7000, hi: 7000, step: 500, value: 1000, editable: true, option: "Daylight" }),
-      row("global:0x0edf", "WB fine-tune G-M (Daylight)", { kind: "range", lo: -7000, hi: 7000, step: 250, value: -500, editable: true, option: "Daylight" }),
+      row("global:0x0c4f", "WB fine-tune A-B (Daylight)", { kind: "range", lo: -7000, hi: 7000, step: 500, value: 1000, editable: true, option: "Daylight", grid_2d: { axis: "x", with: "global:0x0edf" } }),
+      row("global:0x0edf", "WB fine-tune G-M (Daylight)", { kind: "range", lo: -7000, hi: 7000, step: 250, value: -500, editable: true, option: "Daylight", grid_2d: { axis: "y", with: "global:0x0c4f" } }),
     ],
   },
 });
@@ -5510,6 +5614,32 @@ const mkReg = (key, name, val = 0) => row(key, name, {
 });
 const grp = {
   name: "Shooting Mode", tab: "Shooting", color: "#ca0c35", clean_mode: true,
+  ui: {
+    custom_holds: {
+      heading: ["Reg. Custom Shoot Set"],
+      slots: [{ index: 1, label: "Recall Custom hold 1" }, { index: 2, label: "Recall Custom hold 2" }],
+      rows: [
+        {
+          canon: "ISO", label: "ISO",
+          cells: [{ slot: 1, reg_key: "k:h1_iso_reg", val_key: "k:h1_iso", on_value: 0, off_value: 1 }, { slot: 2, reg_key: "k:h2_iso_reg", val_key: "k:h2_iso", on_value: 0, off_value: 1 }],
+          subs: [{ label: "ISO AUTO Min", trigger_kind: "parent_values", trigger_values: [0], slots: [{ slot: 1, key: "global:0x0c05", elem: 0 }, { slot: 2, key: "global:0x0c05", elem: 1 }] }],
+        },
+        {
+          canon: "Metering Mode", label: "Metering Mode",
+          cells: [{ slot: 1, reg_key: "k:h1_met_reg", val_key: "k:h1_met", on_value: 0, off_value: 1 }, { slot: 2, reg_key: "k:h2_met_reg", val_key: "k:h2_met", on_value: 0, off_value: 1 }],
+          subs: [{ label: "Spot size", trigger_kind: "parent_values", trigger_values: [2], slots: [{ slot: 1, key: "global:0x0c15", elem: 0 }, { slot: 2, key: "global:0x0c15", elem: 1 }] }],
+        },
+        {
+          canon: "Drive Mode", label: "Drive Mode",
+          cells: [{ slot: 1, reg_key: "k:h1_drv_reg", val_key: "k:h1_drv", on_value: 0, off_value: 1 }, { slot: 2, reg_key: "k:h2_drv_reg", val_key: "k:h2_drv", on_value: 0, off_value: 1 }],
+          subs: [
+            { label: "Cont. Bracket", trigger_kind: "parent_values", trigger_values: [5], slots: [{ slot: 1, key: "global:0x0e80", elem: 0 }, { slot: 2, key: "global:0x0e80", elem: 1 }] },
+            { label: "Bracket Order", trigger_kind: "parent_values", trigger_values: [5], slots: [{ slot: 1, key: "global:0x0e90", elem: 0 }, { slot: 2, key: "global:0x0e90", elem: 1 }] },
+          ],
+        },
+      ],
+    },
+  },
   rows: [
     mkReg("k:h1_iso_reg", "ISO: registered", 0),
     row("k:h1_iso", "ISO", { kind: "choice", editable: true, value: 0, label: "AUTO", options: [[0, "AUTO"], [5, "ISO 100"]] }),
@@ -5609,7 +5739,7 @@ sent.length = 0;
 const bigOpts = Array.from({ length: 12 }, (_, i) => [i, `Dial Fn ${i}`, true, null]);
 
 // 1. Var. Shutter Set. camera-only drawer
-const noRec = noRecordRow({ no_record: "Var. Shutter Set.", depth: 1 });
+const noRec = noRecordRow({ no_record: "Var. Shutter Set.", depth: 1, guide: { brief: "Not saved in camera settings files." } });
 noRec.querySelector(".name").click();
 const varShutterText = noRec.querySelector(".detail").textContent;
 
@@ -5622,8 +5752,8 @@ const wbMain = row("k:wb", "White Balance", {
     edited: 0,
     options: ["Auto"],
     rows: [
-      row("k:wb_ab", "White Balance: Auto A-B", { option: "Auto", kind: "range", editable: true, lo: -7000, hi: 7000, step: 500, value: 1000, label: "A1" }),
-      row("k:wb_gm", "White Balance: Auto G-M", { option: "Auto", kind: "range", editable: true, lo: -7000, hi: 7000, step: 250, value: -500, label: "M2" }),
+      row("k:wb_ab", "White Balance: Auto A-B", { option: "Auto", kind: "range", editable: true, lo: -7000, hi: 7000, step: 500, value: 1000, label: "A1", grid_2d: { axis: "x", with: "k:wb_gm" } }),
+      row("k:wb_gm", "White Balance: Auto G-M", { option: "Auto", kind: "range", editable: true, lo: -7000, hi: 7000, step: 250, value: -500, label: "M2", grid_2d: { axis: "y", with: "k:wb_ab" } }),
     ],
   },
 });
@@ -5642,6 +5772,15 @@ const orientMeta = [
 ];
 const focusGrp = {
   name: "Focus Area", color: "#a56", clean_mode: true,
+  ui: { panels: [
+    { kind: "focus_area_limit", heading: ["Focus Area Limit"], slots: [
+      { key: "k:fal_1", label: "Wide", group: "standard", on_value: 1, off_value: 0 },
+      { key: "k:fal_2", label: "Zone", group: "standard", on_value: 1, off_value: 0 },
+      { key: "k:fal_3", label: "Spot", group: "standard", on_value: 1, off_value: 0 },
+      { key: "k:fal_4", label: "Tracking: Wide", group: "tracking", on_value: 1, off_value: 0 },
+    ] },
+    { kind: "preset_focus_zoom", heading: ["Preset Focus/Zoom"], keys: ["k:pfz"] },
+  ] },
   rows: [
     row("k:drv", "Drive Mode", { kind: "choice", editable: true, value: 1, label: "Single", options: [[1, "Single"], [2, "Cont."]] }),
     row("k:drv_sub", "Self-timer Type", { kind: "choice", editable: true, value: 1, label: "Off", options: [[1, "Off"], [2, "On"]] }),
@@ -5694,8 +5833,45 @@ const falSummary = $("content").querySelectorAll(".head-summary").map((e) => e.t
 
 // 4. Dial Customize: Dial/Wheel + My Dial grid + Cross-Mode comparison normalizing ", movie)"
 const mkDial = (k, n, v = 0) => row(k, n, { kind: "choice", editable: true, value: v, options: bigOpts, label: bigOpts[v][1] });
+state.movie_menus = ["Movie", "S&Q"];
 const dialGrp = {
   name: "Dial Customize", color: "#58a", clean_mode: true,
+  ui: { panels: [
+    {
+      kind: "dial_wheel", heading: ["Custom Key/Dial Set. (Still)"], display_label: "Still", separate_key: "k:sep_s",
+      slots: [
+        { label: "Front Dial", m_key: "k:s_fd_m", other_key: "k:s_fd_o" },
+        { label: "Rear Dial L", m_key: "k:s_rl_m", other_key: "k:s_rl_o" },
+      ],
+      controls: [
+        { key: "k:s_fd_m", surface: "dials", short_label: "Front Dial (M mode)" },
+        { key: "k:s_fd_o", surface: "dials", short_label: "Front Dial (other modes)" },
+        { key: "k:s_rl_m", surface: "dials", short_label: "Rear Dial L (M mode)" },
+        { key: "k:s_rl_o", surface: "dials", short_label: "Rear Dial L (other modes)" },
+      ],
+    },
+    {
+      kind: "dial_wheel", heading: ["Custom Key/Dial Set. (Movie)"], display_label: "Movie", separate_key: "k:sep_m",
+      slots: [
+        { label: "Front Dial", m_key: "k:m_fd_m", other_key: "k:m_fd_o" },
+        { label: "Rear Dial L", m_key: "k:m_rl_m", other_key: "k:m_rl_o" },
+      ],
+      controls: [
+        { key: "k:m_fd_m", surface: "dials", short_label: "Front Dial (M mode)" },
+        { key: "k:m_fd_o", surface: "dials", short_label: "Front Dial (other modes)" },
+        { key: "k:m_rl_m", surface: "dials", short_label: "Rear Dial L (M mode)" },
+        { key: "k:m_rl_o", surface: "dials", short_label: "Rear Dial L (other modes)" },
+      ],
+    },
+    {
+      kind: "my_dial", heading: ["My Dial Settings"],
+      my_dial_sets: [
+        { label: "My Dial 1", slots: [{ slot_label: "Front Dial", key: "k:md1_f" }, { slot_label: "Rear Dial L", key: "k:md1_r" }] },
+        { label: "My Dial 2", slots: [{ slot_label: "Front Dial", key: "k:md2_f" }, { slot_label: "Rear Dial L", key: "k:md2_r" }] },
+        { label: "My Dial 3", slots: [{ slot_label: "Front Dial", key: "k:md3_f" }, { slot_label: "Rear Dial L", key: "k:md3_r" }] },
+      ],
+    },
+  ] },
   rows: [
     row("k:sep_s", "Separate M mode and other modes", { kind: "choice", editable: true, value: 1, label: "On", options: [[0, "Off", true, null], [1, "On", true, null]] }),
     mkDial("k:s_fd_m", "Dial/Wheel (Still): Front Dial (M mode)", 1),
@@ -5740,7 +5916,7 @@ console.log(JSON.stringify({
   dialTblRows, myDialRows, crossCompareText,
 }));
 """)
-    assert "not saved in camera settings files" in got["varShutterText"]
+    assert "not saved in camera settings files" in got["varShutterText"].lower()
     assert got["wbTitle"] == "For Auto: White Balance Fine-Tune Grid"
     assert got["wbCoords"] == "(A1, M0.5)"
     assert got["foldedBeforeRight"] is True
@@ -5784,6 +5960,10 @@ def test_white_balance_custom_1_3_fine_tune_grid_js(tmp_path) -> None:
         row("global:0x1006", "WB fine-tune G-M (Custom 1)", {
           option: "Custom 1", kind: "choice", editable: true,
           lo: -7000, hi: 7000, step: 250, value: 500, label: "G0.5",
+          grid_2d: {
+            axis: "y",
+            live_only_note: "For Custom WB 1–3, Live settings in a settings file store only the G–M shift (the A–B shift stays with the custom WB reading on the camera body; Memory slots store both axes). Base Kelvin (K) is captured optically via [Custom Setup] — choose C.Temp./Filter to dial a K value.",
+          },
           options: [[-7000, "M7"], [500, "G0.5"], [7000, "G7"]],
         }),
       ],
@@ -5812,11 +5992,13 @@ def test_white_balance_custom_1_3_fine_tune_grid_js(tmp_path) -> None:
         row("set:0x0c65", "WB fine-tune A-B (Custom 1)", {
           option: "Custom 1", kind: "range", editable: true,
           lo: -7000, hi: 7000, step: 500, value: 1000, label: "A1",
+          grid_2d: { axis: "x", with: "set:0x0c83" },
         }),
         row("set:0x0c83", "WB fine-tune G-M (Custom 1)", {
           option: "Custom 1", kind: "choice", editable: true,
           lo: -7000, hi: 7000, step: 250, value: -500, label: "M0.5",
           mirror_gm_key: "global:0x1006",
+          grid_2d: { axis: "y", with: "set:0x0c65" },
           options: [[-7000, "M7"], [-500, "M0.5"], [7000, "G7"]],
         }),
       ],
@@ -5869,6 +6051,12 @@ const falCases = [
 const falCounts = falCases.map(([onLbl, offLbl], idx) => {
   const grp = {
     name: `FAL ${idx}`, color: "#a56", clean_mode: true,
+    ui: { panels: [{ kind: "focus_area_limit", heading: ["Focus Area Limit"], slots: [
+      { key: "k:f1", label: "Wide", group: "standard", on_value: 0, off_value: 1 },
+      { key: "k:f2", label: "Zone", group: "standard", on_value: 0, off_value: 1 },
+      { key: "k:f3", label: "Spot", group: "standard", on_value: 0, off_value: 1 },
+      { key: "k:f4", label: "Tracking: Wide", group: "tracking", on_value: 0, off_value: 1 },
+    ] }] },
     rows: [
       row("k:f1", "Focus Area Limit: Wide", { kind: "choice", editable: true, value: 0, label: onLbl, options: [[0, onLbl, true, null], [1, offLbl, true, null]] }),
       row("k:f2", "Focus Area Limit: Zone", { kind: "choice", editable: true, value: 0, label: onLbl, options: [[0, onLbl, true, null], [1, offLbl, true, null]] }),
@@ -5888,6 +6076,32 @@ const falCounts = falCases.map(([onLbl, offLbl], idx) => {
 const chk = (k, n, onV, onL, offV, offL, v) => row(k, n, { kind: "choice", editable: true, value: v, label: v === onV ? onL : offL, options: [[onV, onL, true, null], [offV, offL, true, null]] });
 const waveGrp = {
   name: "Wave A", color: "#58a", clean_mode: true,
+  ui: { panels: [
+    { kind: "checklist", heading: ["Drive Mode Limit"], summary_word: "allowed", slots: [
+      { key: "k:dml1", label: "Single Shooting", on_value: 0, off_value: 1 },
+      { key: "k:dml2", label: "Cont. Hi", on_value: 0, off_value: 1 },
+      { key: "k:dml3", label: "Self-timer", on_value: 0, off_value: 1 },
+      { key: "k:dml4", label: "Cont. Bracket", on_value: 0, off_value: 1 },
+    ] },
+    { kind: "checklist", heading: ["Different Set for Still/Mv"], summary_word: "separate", caption: "Checked settings keep separate values between Still and Movie/S&Q", slots: [
+      { key: "k:diff1", label: "Aperture", on_value: 1, off_value: 0 },
+      { key: "k:diff2", label: "Shutter Speed", on_value: 1, off_value: 0 },
+      { key: "k:diff3", label: "ISO", on_value: 1, off_value: 0 },
+      { key: "k:diff4", label: "White Balance", on_value: 1, off_value: 0 },
+    ] },
+    { kind: "disp_cycle", heading: ["DISP (Screen Disp) Set", "Monitor"], slots: [
+      { key: "k:dm1", label: "Display All Info.", tag: "Monitor", on_value: 0, off_value: 1 },
+      { key: "k:dm2", label: "No Disp. Info.", tag: "Monitor", on_value: 0, off_value: 1, timeout_key: "k:dm2_to" },
+      { key: "k:dm3", label: "Histogram", tag: "Monitor", on_value: 0, off_value: 1 },
+    ] },
+    { kind: "star_rating", heading: ["Rating Set(Custom Key)"], slots: [
+      { key: "k:rat1", tag: "★", on_value: 1, off_value: 0 },
+      { key: "k:rat2", tag: "★★", on_value: 1, off_value: 0 },
+      { key: "k:rat3", tag: "★★★", on_value: 1, off_value: 0 },
+      { key: "k:rat4", tag: "★★★★", on_value: 1, off_value: 0 },
+      { key: "k:rat5", tag: "★★★★★", on_value: 1, off_value: 0 },
+    ] },
+  ] },
   rows: [
     chk("k:dml1", "Drive Mode Limit: Single Shooting", 0, "Allowed (ticked)", 1, "Excluded", 0),
     chk("k:dml2", "Drive Mode Limit: Cont. Hi", 0, "Allowed (ticked)", 1, "Excluded", 0),
@@ -5929,6 +6143,16 @@ const starPills = $("content").querySelectorAll(".star-wrap button.star-pill").l
 // 3. Playback Filter Condition card (hides never-set & 4x100 raw array slots)
 const pfcGrp = {
   name: "Playback Target", color: "#58a", clean_mode: true,
+  ui: { panels: [{ kind: "playback_filter", heading: ["Playback Filter Condition"], slots: [
+    { key: "k:pf_db", group: "Date", role: "enable", on_value: 1, off_value: 0 },
+    { key: "k:pf_dn", role: "internal" },
+    { key: "k:pf_da", group: "Date", role: "card_array" },
+    { key: "k:pf_rb", group: "Rating", role: "enable", on_value: 1, off_value: 0 },
+    { key: "k:pf_r1", group: "Rating", role: "star", tag: "★", on_value: 1, off_value: 0 },
+    { key: "k:pf_r2", group: "Rating", role: "star", tag: "★★", on_value: 1, off_value: 0 },
+    { key: "k:pf_pb", group: "Protect", role: "enable", on_value: 1, off_value: 0 },
+    { key: "k:pf_pv", group: "Protect", role: "value" },
+  ] }] },
   rows: [
     chk("k:pf_db", "Playback Filter Condition: Date (box)", 1, "Ticked", 0, "Not ticked", 0),
     row("k:pf_dn", "Playback Filter Condition: Date never set", { kind: "choice", editable: true, value: 1, label: "Never set", options: [[0, "Set once", true, null], [1, "Never set", true, null]] }),
@@ -5967,8 +6191,8 @@ const wbCt = row("k:wb_ct", "White Balance", {
     options: ["C.Temp./Filter"],
     rows: [
       row("global:0x0b91", "WB Color Temp. (C.Temp./Filter)", { option: "C.Temp./Filter", kind: "choice", editable: true, value: 30, label: "5500 K", options: kelvinOpts }),
-      row("global:0x0c63", "WB fine-tune A-B (C.Temp./Filter)", { option: "C.Temp./Filter", kind: "range", editable: true, lo: -7000, hi: 7000, step: 500, value: 1000, label: "A1" }),
-      row("global:0x0c81", "WB fine-tune G-M (C.Temp./Filter)", { option: "C.Temp./Filter", kind: "range", editable: true, lo: -7000, hi: 7000, step: 250, value: 500, label: "G0.5" }),
+      row("global:0x0c63", "WB fine-tune A-B (C.Temp./Filter)", { option: "C.Temp./Filter", kind: "range", editable: true, lo: -7000, hi: 7000, step: 500, value: 1000, label: "A1", grid_2d: { axis: "x", with: "global:0x0c81", kelvin_key: "global:0x0b91" } }),
+      row("global:0x0c81", "WB fine-tune G-M (C.Temp./Filter)", { option: "C.Temp./Filter", kind: "range", editable: true, lo: -7000, hi: 7000, step: 250, value: 500, label: "G0.5", grid_2d: { axis: "y", with: "global:0x0c63" } }),
     ],
   },
 });
@@ -6080,6 +6304,10 @@ const rmRow = (val, lbl) => row("k:rm", "Recording Media", {
 });
 const makeIqGrp = (rmVal, rmLbl) => ({
   name: "Image Quality/Rec", color: "#58a", clean_mode: true,
+  ui: { image_quality: { heading: "Image Quality Settings", rec_media_still_key: "k:rm", sort_value: 2, slot1_value: 0, rows: [
+    { label: "File Format", standard_key: "k:ff0", slot1_key: "k:ff1", slot2_key: "k:ff2", gate: "always", raw_values: [0], jh_values: [0] },
+    { label: "RAW File Type", standard_key: "k:rt0", slot1_key: "k:rt1", slot2_key: "k:rt2", gate: "raw" },
+  ] } },
   recording_media: rmRow(rmVal, rmLbl),
   rows: [
     row("k:ff0", "File Format (one slot)", { kind: "choice", editable: true, value: 0, label: "RAW & JPEG", options: [[0, "RAW & JPEG", true, null]] }),
@@ -6103,6 +6331,13 @@ const iqSortHeaders = $("content").querySelectorAll("table.iq-tbl thead th").map
 // 4. Active-codec S&Q Settings + speed pill
 const sqGrp = {
   name: "Image Quality/Rec", color: "#58a", clean_mode: true,
+  ui: { codec_groups: [{
+    kind: "sq", heading: ["S&Q Settings"], file_format_key: "k:ff", capture_fps_key: "k:cap",
+    formats: [
+      { label: "XAVC HS 4K", match_values: [0], fps_key: "k:rec_hs", record_setting_key: "k:rs_hs" },
+      { label: "XAVC S 4K", match_values: [1], fps_key: "k:rec_s4", record_setting_key: "k:rs_s4" },
+    ],
+  }] },
   rows: [
     row("k:ff", "File Format", { kind: "choice", editable: true, value: 1, label: "XAVC S 4K", options: [[0, "XAVC HS 4K", true, null], [1, "XAVC S 4K", true, null]] }),
     row("k:rec_hs", "Rec Frame Rate (XAVC HS 4K)", { kind: "choice", editable: true, value: 0, label: "23.98p", options: [[0, "23.98p", true, null]] }),
@@ -6156,6 +6391,10 @@ sent.length = 0;
 // 1. Time Code Preset (DF ';') & User Bit Preset (hex bytes)
 const tcubGrp = {
   name: "TC/UB", color: "#58a", clean_mode: true,
+  ui: { panels: [
+    { kind: "timecode", heading: ["Time Code Preset"], keys: ["k:tch", "k:tcm", "k:tcs", "k:tcfr"], format_key: "k:tcf", df_values: [0] },
+    { kind: "user_bit", heading: ["User Bit Preset"], keys: ["k:ub1", "k:ub2", "k:ub3", "k:ub4"] },
+  ] },
   rows: [
     row("k:tcf", "Time Code Format", { kind: "choice", editable: true, value: 0, label: "DF", options: [[0, "DF", true, null], [1, "NDF", true, null]] }),
     row("k:tch", "Time Code Preset: hours", { kind: "range", editable: true, lo: 0, hi: 23, step: 1, value: 1, label: "1" }),
@@ -6181,6 +6420,20 @@ const tcubDisplays = $("content").querySelectorAll(".tcub-display").map((n) => n
 // 2. Interval Shoot Func. & Reg. Flash Shooting Set
 const ivFlashGrp = {
   name: "Drive & Flash", color: "#c44", clean_mode: true,
+  ui: { panels: [
+    { kind: "interval_bulb", sub_kind: "interval", heading: ["Interval Shoot Func."], slots: [
+      { key: "k:iv_on", label: "Interval Shooting", role: "toggle", on_value: 1, off_value: 0 },
+      { key: "k:iv_st", label: "Interval Rec Shooting Start Time", role: "start_time" },
+      { key: "k:iv_int", label: "Interval Rec Shooting Interval", role: "interval" },
+      { key: "k:iv_num", label: "Interval Rec Number Of Shots", role: "shots" },
+    ] },
+    { kind: "reg_flash", heading: ["Reg. Flash Shooting Set"], slots: [
+      { key: "k:rf_sst", label: "Shutter Speed Range", role: "ss_toggle", on_value: 1, off_value: 0 },
+      { key: "k:rf_ssmin", label: "Shutter Speed Min", role: "ss_min" },
+      { key: "k:rf_ssmax", label: "Shutter Speed Max", role: "ss_max" },
+      { key: "k:rf_isot", label: "ISO", role: "iso_toggle", on_value: 1, off_value: 0 },
+    ] },
+  ] },
   rows: [
     row("k:iv_on", "Interval Shooting", { kind: "choice", editable: true, value: 0, label: "Off", options: [[0, "Off", true, null], [1, "On", true, null]] }),
     row("k:iv_st", "Interval Rec Shooting Start Time", { kind: "range", editable: true, lo: 0, hi: 3600, step: 1, value: 1, label: "1" }),
@@ -6227,7 +6480,11 @@ const zbRows = [
   row("k:zbr", "Zebra Level > Custom 1 > Range", { kind: "range", editable: true, lo: 1, hi: 10, step: 1, value: 5, label: "5%" }),
   row("k:zbl", "Zebra Level > Custom 1 > Lower Limit", { kind: "range", editable: true, lo: 0, hi: 109, step: 1, value: 100, label: "100+" }),
 ];
-const zbInlineNodes = groupRows({ name: "Zebra Display", clean_mode: true, rows: zbRows, layout: zbRows.map((x) => ({ key: x.key, depth: 0 })) }, "inline:Exposure/Color:Zebra Display:Custom 1");
+const zbInlineNodes = groupRows({
+  name: "Zebra Display", clean_mode: true,
+  ui: { panels: [{ kind: "zebra_custom", heading: ["Zebra Level", "Custom 1"], mode_key: "k:zbt", std_key: "k:zbs", range_key: "k:zbr", lower_key: "k:zbl", lower_values: [1], option_label: "Custom 1" }] },
+  rows: zbRows, layout: zbRows.map((x) => ({ key: x.key, depth: 0 })),
+}, "inline:Exposure/Color:Zebra Display:Custom 1");
 $("content").replaceChildren(...zbInlineNodes);
 const zebraInlineSummary = $("content").querySelector(".zebra-band-head strong")?.textContent || "";
 const zebraInlineKeys = $("content").querySelectorAll(".row[data-key]").map((n) => n.dataset.key);
@@ -6235,6 +6492,20 @@ const zebraInlineKeys = $("content").querySelectorAll(".row[data-key]").map((n) 
 // 4. File/Folder Settings (Stills) & Cinema Line File Settings
 const fileGrp = {
   name: "File", color: "#58a", clean_mode: true,
+  ui: {
+    panels: [
+      {
+        kind: "file_preview",
+        heading: ["File/Folder Settings"],
+        preview: { kind: "still", default_folder: "100MSDCF", date_folder: "100YMMDD", default_prefix: "DSC", sample_stem: "00001", sample_ext: ".ARW", prefix_key: "k:fpfx", folder_form_key: "k:ffld", number_key: "k:fnum" },
+      },
+      {
+        kind: "file_preview",
+        heading: ["File Settings"],
+        preview: { kind: "movie", format_key: "k:mfmt", cam_id_key: "k:mcid", reel_key: "k:mreel", cam_pos_key: "k:mpos", movie_formats: [{ match_values: [0], match_token: "cam id", template: "{cam_id}{reel:03}{cam_pos}0001_YYMMDD_0000.MP4" }] },
+      },
+    ],
+  },
   rows: [
     row("k:fnum", "File Number", { kind: "choice", editable: true, value: 0, label: "Series", options: [[0, "Series", true, null], [1, "Reset", true, null]] }),
     row("k:fpfx", "File Name (prefix)", { kind: "text", editable: true, label: "DSC", max_len: 3, uppercase: true }),
@@ -6257,6 +6528,7 @@ const filePreviews = $("content").querySelectorAll(".fileprev-pill .strong").map
 // 5. Touch Pad Operation Area 9-zone picker, Cont. Bracket 2D matrix, and 640x480 AF canvas
 const tpadDom = drawRow(row("k:op", "Operation Area", {
   kind: "choice", editable: true, value: 0, label: "Whole Screen",
+  touch_pad_zones: [{ value: 0, mask: 0xff }, { value: 1, mask: 0xcc }, { value: 2, mask: 0x88 }, { value: 3, mask: 0x0c }, { value: 4, mask: 0xc0 }, { value: 5, mask: 0x33 }, { value: 6, mask: 0x11 }, { value: 7, mask: 0x03 }, { value: 8, mask: 0x30 }],
   options: [
     [0, "Whole Screen", true, null], [1, "Right 1/2", true, null], [2, "Right 1/4", true, null],
     [3, "Upper Right", true, null], [4, "Lower Right", true, null], [5, "Left 1/2", true, null],
@@ -6266,14 +6538,17 @@ const tpadDom = drawRow(row("k:op", "Operation Area", {
 const tpadBtns = tpadDom.querySelectorAll(".tpad-btn").length;
 
 const brkOpts = [];
+const brkCellSpecs = [];
 let bvi = 0;
-for (const ev of ["0.3EV", "0.5EV", "0.7EV", "1.0EV"]) {
+for (const ev of ["0.3 EV", "0.5 EV", "0.7 EV", "1.0 EV"]) {
   for (const col of ["3", "5", "7"]) {
-    brkOpts.push([bvi++, `${ev} ${col}`, true, null]);
+    brkCellSpecs.push({ row: ev, col, value: bvi });
+    brkOpts.push([bvi++, `${ev.replace(" ", "")} ${col}`, true, null]);
   }
 }
 const brkDom = drawRow(row("k:brk", "Cont. Bracket", {
   kind: "choice", editable: true, value: 0, label: "0.3EV 3", options: brkOpts,
+  bracket_grid: { rows: ["0.3 EV", "0.5 EV", "0.7 EV", "1.0 EV"], cols: ["3", "5", "7"], cells: brkCellSpecs },
 }));
 const brkCells = brkDom.querySelectorAll("table.brk-tbl button.brk-cell").length;
 
@@ -6411,7 +6686,7 @@ def test_all_shipped_definitions_interval_and_bulb_panels_web_dom_invariants(tmp
                     })
                 layout_js.append({"key": k, "depth": 1})
             if any("interval" in e["name"].lower() or "start time" in e["name"].lower() or "exposure time" in e["name"].lower() for e in expected):
-                cases.append({"model": p.stem, "head": head, "rows": rows_js, "layout": layout_js, "expected": expected})
+                cases.append({"model": p.stem, "head": head, "ui": data.get("camera", {}).get("ui"), "rows": rows_js, "layout": layout_js, "expected": expected})
 
     assert len(cases) >= 1, "expected at least 1 shipped definition with Interval/BULB timer rows"
     payload = json.dumps(cases)
@@ -6419,7 +6694,7 @@ def test_all_shipped_definitions_interval_and_bulb_panels_web_dom_invariants(tmp
 const cases = {payload};
 const results = [];
 for (const c of cases) {{
-  const grp = {{ name: c.head, color: "#c44", clean_mode: true, rows: c.rows, layout: c.layout }};
+  const grp = {{ name: c.head, color: "#c44", clean_mode: true, ui: c.ui, rows: c.rows, layout: c.layout }};
   $("content").replaceChildren(...drawGroups([grp], "Shooting", true));
   const wrap = $("content").querySelector(".iv-wrap");
   const tbl = wrap?.querySelector("table.iv-tbl");
@@ -6471,6 +6746,10 @@ const codecGrp = {
   name: "Image Quality/Rec",
   color: "#c44",
   clean_mode: true,
+  ui: { codec_groups: [{
+    kind: "movie", heading: ["Movie Settings"], file_format_key: "g:mff",
+    formats: [{ label: "XAVC HS 4K", match_values: [0], fps_key: "g:mfr", record_setting_key: "g:mrs0" }],
+  }] },
   rows: [
     { key: "g:mff", name: "Movie File Format", kind: "choice", label: "XAVC HS 4K", editable: true, options: [[0, "XAVC HS 4K", true, null], [1, "XAVC S 4K", true, null]] },
     { key: "g:mfr", name: "Rec Frame Rate (XAVC HS 4K)", kind: "choice", label: "24p", editable: true, options: richOpts },
@@ -6509,7 +6788,18 @@ for (const half of ["Upper", "Lower"]) {
     fnLayout.push({ key, depth: 1 });
   }
 }
-$("content").replaceChildren(...drawGroups([{ name: "Operation Customize", color: "#ba0", clean_mode: true, rows: fnRows, layout: fnLayout }], "Setup", true));
+$("content").replaceChildren(...drawGroups([{
+  name: "Operation Customize", color: "#ba0", clean_mode: true,
+  ui: { panels: [{
+    kind: "fn_menu", heading: ["Fn Menu Settings (Still)"],
+    fn_groups: [{
+      label: "Still", short_label: "Still",
+      upper: [1, 2, 3, 4, 5, 6].map((s) => `g:fn_Upper_${s}`),
+      lower: [1, 2, 3, 4, 5, 6].map((s) => `g:fn_Lower_${s}`),
+    }],
+  }] },
+  rows: fnRows, layout: fnLayout,
+}], "Setup", true));
 const hasFnGrid = !!$("content").querySelector(".fn-grid");
 
 const ckOpts = Array.from({ length: 22 }, (_, i) => [i, `Fn ${i}`, true, null]);
@@ -6517,6 +6807,14 @@ const ckGrp = {
   name: "Operation Customize",
   color: "#ba0",
   clean_mode: true,
+  ui: { panels: [{
+    kind: "custom_keys", heading: ["Custom Key Setting"],
+    controls: [
+      { key: "g:c1", surface: "top", short_label: "C1" },
+      { key: "g:fn", surface: "rear", short_label: "Fn" },
+      { key: "g:mv", surface: "top", short_label: "MOVIE" },
+    ],
+  }] },
   rows: [
     { key: "g:c1", name: "Custom Key(Playback): Custom Button 1", kind: "choice", label: "Protect", editable: true, options: ckOpts },
     { key: "g:fn", name: "Custom Key(Playback): Fn Button", kind: "choice", label: "Send", editable: true, options: ckOpts },
@@ -6536,6 +6834,12 @@ const iq1Grp = {
   name: "Image Quality/Rec",
   color: "#c44",
   clean_mode: true,
+  ui: { image_quality: { rows: [
+    { label: "File Format", standard_key: "g:ff", gate: "always", raw_values: [0, 1], jh_values: [1] },
+    { label: "RAW File Type", standard_key: "g:rf", gate: "raw" },
+    { label: "JPEG Quality", standard_key: "g:jq", gate: "jh" },
+    { label: "JPEG Image Size", standard_key: "g:js", gate: "jh" },
+  ] } },
   rows: [
     { key: "g:ff", name: "File Format", kind: "choice", label: "RAW & JPEG", editable: true, options: [[0, "RAW", true, null], [1, "RAW & JPEG", true, null]] },
     { key: "g:rf", name: "RAW File Type", kind: "choice", label: "Lossless Comp (L)", editable: true, options: [[0, "Uncompressed", true, null], [1, "Lossless Comp (L)", true, null]] },
@@ -6561,6 +6865,14 @@ const rfGrp = {
   name: "Flash",
   color: "#d29",
   clean_mode: true,
+  ui: { panels: [{
+    kind: "reg_flash", heading: ["Reg. Flash Shooting Set"],
+    slots: [
+      { key: "g:iso", label: "ISO", role: "flash_iso", on_value: 0 },
+      { key: "g:smin", label: "Minimum Speed", role: "ss_min" },
+      { key: "g:smax", label: "Maximum Speed", role: "ss_max" },
+    ],
+  }] },
   rows: [
     { key: "g:iso", name: "Reg. Flash Shooting Set: ISO", kind: "choice", label: "AUTO", editable: true, options: [["AUTO", 0], ["100", 1], ["200", 2], ["400", 3], ["800", 4], ["1600", 5], ["3200", 6], ["6400", 7], ["12800", 8], ["25600", 9]].map(([l, v]) => [v, l, true, null]) },
     { key: "g:smin", name: "Reg. Flash Shooting Set: Minimum Speed", kind: "choice", label: "1/125", editable: true, options: [[0, "1/125", true, null], [1, "1/250", true, null], [2, "1/500", true, null]] },
@@ -6590,6 +6902,7 @@ const tpGrp = {
     kind: "choice",
     label: "Whole Screen",
     editable: true,
+    touch_pad_zones: [{ value: 0, mask: 0xff }, { value: 1, mask: 0xcc }, { value: 2, mask: 0x88 }, { value: 3, mask: 0x0c }, { value: 4, mask: 0xc0 }, { value: 5, mask: 0x33 }, { value: 6, mask: 0x11 }, { value: 7, mask: 0x03 }, { value: 8, mask: 0x30 }],
     options: ["Whole Screen", "Right 1/2", "Right 1/4", "Upper Right", "Lower Right", "Left 1/2", "Left 1/4", "Upper Left", "Lower Left"]
       .map((l, idx) => [idx, l, true, null]),
   }],
@@ -6660,7 +6973,18 @@ for (const half of ["Upper", "Lower"]) {
     fn2Layout.push({ key: k, depth: 1 });
   }
 }
-$("content").replaceChildren(...drawGroups([{ name: "Operation Customize", color: "#ba0", clean_mode: true, rows: fn2Rows, layout: fn2Layout }], "Setup", true));
+$("content").replaceChildren(...drawGroups([{
+  name: "Operation Customize", color: "#ba0", clean_mode: true,
+  ui: { panels: [{
+    kind: "fn_menu", heading: ["Fn Menu Settings"],
+    fn_groups: [
+      { label: "Still", short_label: "Still", upper: [1, 2, 3, 4, 5, 6].map((s) => `g:fn_Still_Upper_${s}`), lower: [1, 2, 3, 4, 5, 6].map((s) => `g:fn_Still_Lower_${s}`) },
+      { label: "Movie", short_label: "Movie", upper: [1, 2, 3, 4, 5, 6].map((s) => `g:fn_Movie_Upper_${s}`), lower: [1, 2, 3, 4, 5, 6].map((s) => `g:fn_Movie_Lower_${s}`) },
+      { label: "Playback", short_label: "Playback", upper: [1, 2, 3, 4, 5, 6].map((s) => `g:fn_pb_Upper_${s}`), lower: [1, 2, 3, 4, 5, 6].map((s) => `g:fn_pb_Lower_${s}`) },
+    ],
+  }] },
+  rows: fn2Rows, layout: fn2Layout,
+}], "Setup", true));
 const fnWraps = $("content").querySelectorAll(".fn-grid-wrap").length;
 const fnTabs = [...$("content").querySelectorAll(".fn-tabs button.sel")].map((b) => b.textContent);
 const fnHeads = [...$("content").querySelectorAll(".rowhead .name")].map((n) => n.textContent);
@@ -7725,6 +8049,23 @@ const mkReg = (key, name, val = 0) => row(key, name, {
 });
 const grp = {
   name: "Shooting Mode", tab: "Shooting", color: "#ca0c35", clean_mode: true,
+  ui: {
+    custom_holds: {
+      heading: ["Reg. Custom Shoot Set"],
+      slots: [{ index: 1, label: "Hold 1" }, { index: 2, label: "Hold 2" }],
+      rows: [
+        {
+          canon: "ISO", label: "ISO",
+          cells: [{ slot: 1, reg_key: "k:h1_iso_reg", val_key: "k:h1_iso", on_value: 0, off_value: 1 }, { slot: 2, reg_key: "k:h2_iso_reg", val_key: "k:h2_iso", on_value: 0, off_value: 1 }],
+          subs: [{ label: "ISO AUTO Min", trigger_kind: "parent_values", trigger_values: [0], slots: [{ slot: 1, key: "global:0x0c05", elem: 0 }, { slot: 2, key: "global:0x0c05", elem: 1 }] }],
+        },
+        {
+          canon: "Aperture", label: "Aperture",
+          cells: [{ slot: 1, reg_key: "global:0x0bd6", reg_elem: 0, val_key: "k:h1_ap", on_value: 0, off_value: 1 }, { slot: 2, reg_key: "global:0x0bd6", reg_elem: 1, val_key: "k:h2_ap", on_value: 0, off_value: 1 }],
+        },
+      ],
+    },
+  },
   rows: [
     row("global:0x0bd6", "Recall Custom hold: Aperture registered", {
       kind: "slots", editable: true, options: [[0, "Registered", true, ""], [1, "Not registered", true, ""]],
@@ -8060,6 +8401,7 @@ const makeMain = (target, badge) => ({
       target,
       has_memories: true,
       full_mode: "Manual Exposure (M)",
+      card_presets_note: "card M1–M4 presets live as separate settings files on the memory card",
       slots: [
         { section: 1, mr: "MR1", name: "Still Memory 1", badge: "M", registered: true, summary: "1/250 · F5.6 · ISO AUTO" },
         { section: 2, mr: "MR2", name: "Still Memory 2", badge: "A", registered: false, summary: "" },
@@ -8170,6 +8512,15 @@ def test_web_compact_rail_vector_icons_tab_colors_and_group_breadcrumb(tmp_path)
 state = {
   ...state,
   menus: [{ name: "Still" }, { name: "Movie" }],
+  movie_menus: ["Movie", "S&Q"],
+  tab_icons: {
+    Shooting: "camera",
+    "Exposure/Color": "exposure",
+    Focus: "focus",
+    Playback: "playback",
+    Network: "network",
+    Setup: "setup",
+  },
   menu: "Still",
   all_settings: { count: 120, edited: 0 },
   main_sets: ["Stills"],
@@ -8469,8 +8820,22 @@ const rmObj = row("k:rm", "Recording Media", {
   image_quality_link: iqLink,
   rec_media_link: rmLink,
 });
+const sharedIqUi = {
+  image_quality: {
+    heading: "Image Quality Settings",
+    rec_media_heading: "Rec. Media Settings",
+    rec_media_still_key: "k:rm",
+    sort_value: 2,
+    slot1_value: 0,
+    rows: [
+      { label: "File Format", standard_key: "k:ff0", slot1_key: "k:ff1", slot2_key: "k:ff2", gate: "always", raw_values: [0], jh_values: [0] },
+      { label: "RAW File Type", standard_key: "k:rt0", slot1_key: "k:rt1", slot2_key: "k:rt2", gate: "raw" },
+    ],
+  },
+};
 const mediaGrp = {
   name: "Media", color: "#58a", clean_mode: true,
+  ui: sharedIqUi,
   image_quality_link: iqLink,
   rows: [rmObj],
   layout: [
@@ -8480,6 +8845,7 @@ const mediaGrp = {
 };
 const iqGrp = {
   name: "Image Quality/Rec", color: "#58a", clean_mode: true,
+  ui: sharedIqUi,
   rec_media_link: rmLink,
   recording_media: rmObj,
   rows: [

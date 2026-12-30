@@ -13,11 +13,11 @@ use super::*;
         let mut li = 0usize;
         while li < lines.len() {
             if let Line::Heading { label, .. } = &lines[li] {
-                if let Some((end_li, grid)) = fn_menu_grid(&lines, &rows, li) {
+                if let Some((end_li, grid)) = fn_menu_grid(&lines, &rows, li, app.schema.camera.ui.as_ref()) {
                     fn_grids.push((label.clone(), grid));
                     li = end_li;
                     continue;
-                } else if let Some((end_li, panel)) = custom_key_panel(&lines, &rows, li) {
+                } else if let Some((end_li, panel)) = custom_key_panel(&lines, &rows, li, app.schema.camera.ui.as_ref()) {
                     key_panels.push((label.clone(), panel));
                     li = end_li;
                     continue;
@@ -54,9 +54,9 @@ use super::*;
         let mut my_dial = None;
         for (li, l) in dial_lines.iter().enumerate() {
             if let Line::Heading { label, .. } = l {
-                if let Some((_, dw)) = dial_wheel_panel(&dial_lines, &dial_rows, li) {
+                if let Some((_, dw)) = dial_wheel_panel(&dial_lines, &dial_rows, li, app.schema.camera.ui.as_ref()) {
                     dial_panels.push((label.clone(), dw));
-                } else if let Some((_, md)) = my_dial_grid(&dial_lines, &dial_rows, li) {
+                } else if let Some((_, md)) = my_dial_grid(&dial_lines, &dial_rows, li, app.schema.camera.ui.as_ref()) {
                     my_dial = Some(md);
                 }
             }
@@ -73,7 +73,7 @@ use super::*;
         let custom5 = &rows[still_keys.1.controls[0].row_index][0];
         let offered = app.offered_values(custom5, 0);
         assert!(App::is_categorized_picker(custom5, offered.len()));
-        let cats = app.option_categories(&offered);
+        let cats = app.option_categories_for(custom5, &offered);
         assert!(cats.len() >= 5, "custom button options span multiple camera tabs: {cats:?}");
         let other_count = cats.iter().find(|(c, _)| c == "Other").map_or(0, |(_, v)| v.len());
         assert!(other_count * 5 < offered.len(), "at least 80% categorized into tabs ({other_count}/{})", offered.len());

@@ -242,9 +242,49 @@
     }
    },
    "additionalProperties": false
+  },
+  "menu_guides": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "Photographer guide entries for submenu headings and camera-only menu rows, merged from data/<model>_fw<fw>/help_<model>_fw<fw>.json.",
+   "properties": {
+    "submenus": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/guide_entry"
+     }
+    },
+    "no_record": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/guide_entry"
+     }
+    }
+   }
   }
  },
  "$defs": {
+  "guide_entry": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "help"
+   ],
+   "properties": {
+    "help": {
+     "type": "string",
+     "minLength": 1
+    },
+    "guide": {
+     "type": "string",
+     "minLength": 1
+    },
+    "affects": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
   "setting": {
    "type": "object",
    "additionalProperties": false,
@@ -292,6 +332,11 @@
     "name": {
      "type": "string",
      "description": "The setting's name: the camera's menu row or option where a proof went through one, else a photographer's name for it."
+    },
+    "display_name": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Optional photographer-facing display title when the setting's raw mapping name carries internal suffixes or verbose prose."
     },
     "tab": {
      "type": "string",
@@ -675,6 +720,289 @@
       }
      },
      "additionalProperties": false
+    },
+    "number_format": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "kind"
+     ],
+     "description": "Additive display formatter for numeric settings where plain shown_as scaling does not apply.",
+     "properties": {
+      "kind": {
+       "enum": [
+        "mm_ss",
+        "directional",
+        "f_number",
+        "hex_byte"
+       ]
+      },
+      "divide": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "decimals": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 9
+      },
+      "negative": {
+       "type": "string"
+      },
+      "positive": {
+       "type": "string"
+      },
+      "zero": {
+       "type": "string"
+      }
+     }
+    },
+    "short_labels": {
+     "type": "array",
+     "description": "Compact value badges for Main/Memories tiles as [stored_value, short_label] pairs.",
+     "items": {
+      "type": "array",
+      "prefixItems": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+     }
+    },
+    "display_labels": {
+     "type": "array",
+     "description": "Read-only display labels for unprobed hardware-dial or memory-recall codes not present in values, as [stored_value, label] pairs.",
+     "items": {
+      "type": "array",
+      "prefixItems": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+     }
+    },
+    "per_body": {
+     "type": "boolean",
+     "description": "Whether this setting is a per-body identity or factory meter-calibration setting preserved by default during cross-file B-cam Copy ALL."
+    },
+    "slot_labels": {
+     "type": "array",
+     "description": "Human-readable labels for each array element index of a multi-slot record.",
+     "items": {
+      "type": "string"
+     }
+    },
+    "expert_indices": {
+     "type": "array",
+     "description": "Array element indices of this record reserved for Expert mode.",
+     "items": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "grid_2d": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "axis",
+      "with"
+     ],
+     "description": "Paired 2D grid metadata (such as White Balance Amber/Blue × Green/Magenta).",
+     "properties": {
+      "axis": {
+       "enum": [
+        "x",
+        "y"
+       ]
+      },
+      "with": {
+       "type": "string",
+       "pattern": "^(global|set):0x[0-9a-f]{4}(\\[\\d+\\]|@\\d+)?$"
+      },
+      "bounds": {
+       "type": "array",
+       "prefixItems": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "integer"
+        }
+       ],
+       "minItems": 2,
+       "maxItems": 2
+      },
+      "pad_bounds": {
+       "type": "array",
+       "description": "Default interactive 2D pad bounds [min, max] when the stored range spans wider values.",
+       "prefixItems": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "integer"
+        }
+       ],
+       "minItems": 2,
+       "maxItems": 2
+      },
+      "kelvin_key": {
+       "type": "string",
+       "pattern": "^(global|set):0x[0-9a-f]{4}(\\[\\d+\\]|@\\d+)?$"
+      },
+      "sync_global_key": {
+       "type": "string",
+       "pattern": "^(global|set):0x[0-9a-f]{4}(\\[\\d+\\]|@\\d+)?$"
+      },
+      "grid_divisions": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "live_only_note": {
+       "type": "string"
+      }
+     }
+    },
+    "bracket_grid": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "rows",
+      "cols",
+      "cells"
+     ],
+     "description": "Pre-parsed 2-axis exposure bracketing matrix (EV step × shot count).",
+     "properties": {
+      "rows": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "cols": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "cells": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "row",
+         "col",
+         "value"
+        ],
+        "properties": {
+         "row": {
+          "type": "string"
+         },
+         "col": {
+          "type": "string"
+         },
+         "value": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     }
+    },
+    "ordered_scale": {
+     "type": "boolean",
+     "description": "True when flat option values form an ordered numeric/stop/unit scale."
+    },
+    "empty_sentinel_values": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     },
+     "description": "Held not_offered values representing an empty slot rather than a reset-only factory floor sentinel."
+    },
+    "modes_label": {
+     "type": "string",
+     "description": "Display-ready comma-separated shooting mode chip text."
+    },
+    "coord_pair": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "axis",
+      "with"
+     ],
+     "description": "Paired coordinate metadata linking an X/Y setting to its partner (and optional box width/height).",
+     "properties": {
+      "axis": {
+       "enum": [
+        "x",
+        "y"
+       ]
+      },
+      "with": {
+       "type": "string",
+       "pattern": "^(global|set):0x[0-9a-f]{4}(\\[\\d+\\]|@\\d+)?$"
+      },
+      "width_key": {
+       "type": "string",
+       "pattern": "^(global|set):0x[0-9a-f]{4}(\\[\\d+\\]|@\\d+)?$"
+      },
+      "height_key": {
+       "type": "string",
+       "pattern": "^(global|set):0x[0-9a-f]{4}(\\[\\d+\\]|@\\d+)?$"
+      },
+      "canvas": {
+       "type": "array",
+       "description": "Viewfinder coordinate canvas size [width, height] (for example [640, 480]).",
+       "prefixItems": [
+        {
+         "type": "integer",
+         "minimum": 1
+        },
+        {
+         "type": "integer",
+         "minimum": 1
+        }
+       ],
+       "minItems": 2,
+       "maxItems": 2
+      },
+      "focus_area_key": {
+       "type": "string",
+       "pattern": "^(global|set):0x[0-9a-f]{4}(\\[\\d+\\]|@\\d+)?$"
+      }
+     }
+    },
+    "picker_categories": {
+     "type": "array",
+     "description": "Ordered category buckets for long option pickers as [category_name, [stored_value, ...]] pairs.",
+     "items": {
+      "type": "array",
+      "prefixItems": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        }
+       }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+     }
     },
     "range": {
      "type": "array",

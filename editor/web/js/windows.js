@@ -196,8 +196,8 @@ function drawSend(j) {
     const slotList = unregSlots.map((s) => s.name).join(", ");
     topNodes.unshift(el("div", { class: "send-warn" },
       el("p", { class: "strong warn" }, "Register edited memory slot on the camera first"),
-      el("p", { class: "small" }, `Sony cameras ignore slot-registration flags in settings files, so edits to ${slotList} will not activate until saved once on the camera body.`),
-      el("p", { class: "small strong" }, `Save to ${slotList} once on the camera (MENU → Shooting → Shooting Mode → Camera Set. Memory), then click Re-check camera.`),
+      el("p", { class: "small" }, j.unregistered_warning || `Edits to ${slotList} may not activate until saved once on the camera body.`),
+      el("p", { class: "small strong" }, `Save to ${slotList} once on the camera${(state && state.memory_register_path) ? ` (${state.memory_register_path})` : ""}, then click Re-check camera.`),
       el("div", { class: "buttons" },
         el("button", { class: "small", onclick: () => checkSend(src) }, "🔄 Re-check camera"),
         el("button", { class: "small", onclick: () => { j._allowUnreg = true; drawSend(j); } }, "Write other changes anyway"))));
@@ -1243,7 +1243,7 @@ function cameraCards(where) {
     el("div", { class: "set-row" }, "Connection method:", link("usb", "USB cable"), link("network", "Network (wired LAN or Wi-Fi)")),
     el("div", { class: "set-row" },
       el("button", { disabled: busy, onclick: () => act("camera_search"),
-        title: c.search_tip || "Looks for every camera this computer can reach: USB ones in PC Remote mode and network ones with remote control on" }, "🔍 Search for cameras"),
+        title: c.search_tip || "Looks for every camera this computer can reach: USB ones set to remote control over USB and network ones with remote control on" }, "🔍 Search for cameras"),
       net ? el("button", { disabled: netChecking || !ipNow, onclick: () => act("camera_net_check"),
         title: !ipNow ? "Enter the camera IP address in the desktop app first" : "Check Wi-Fi/LAN ping latency, packet loss, and whether the camera remote control port answers (without changing any setting)" }, "Check Wi-Fi / LAN") : null,
       netChecking ? el("span", { class: "spinner", title: "Checking Wi-Fi / LAN link…" }) : null,
@@ -1896,17 +1896,18 @@ function askFtpDownload(defaultName) {
   pw1.focus();
 }
 
-/** Peek the first 4 bytes of `file`; route Sony CASE FTP containers to unlock without disturbing CAMSET files. */
+/** Peek the container header against `state.ftp_magic` so FTP containers unlock without disturbing CAMSET files. */
 async function openMaybeFtpFile(file, fallbackFn) {
-  let isCase = false;
-  if (file && typeof file.slice === "function") {
+  let isFtp = false;
+  const magic = (typeof state !== "undefined" && state && typeof state.ftp_magic === "string" && state.ftp_magic) || "";
+  if (magic && file && typeof file.slice === "function") {
     try {
-      isCase = (await file.slice(0, 4).text()) === "CASE";
+      isFtp = (await file.slice(0, magic.length).text()) === magic;
     } catch {
-      isCase = false;
+      isFtp = false;
     }
   }
-  if (isCase) {
+  if (isFtp) {
     const round = loginRound;
     try {
       const j = await api("open", {}, file);

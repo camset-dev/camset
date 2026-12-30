@@ -144,31 +144,6 @@ body:has(header.top :focus-visible) .cols .col.pane-focused .item.off[aria-curre
   --sony-act-bg: #757575; --sony-dbg: #232323; --sony-dfg: #9a9a9a; --sony-dhov: #363636;
   --sony-lbg: #e4e4e6; --sony-lfg: #4a4a4e; --sony-lhov: #d6d6da;
 }
-#menu .sel[data-icon="camera-still"], .tabstrip .sel[data-icon="camera-still"],
-#menu .sel[data-icon="camera-movie"], .tabstrip .sel[data-icon="camera-movie"] {
-  --sony-act-bg: #ca0c35; --sony-dbg: #440b12; --sony-dfg: #c4adb2; --sony-dhov: #63111c; --sony-dhfg: #f5e6e9;
-  --sony-lbg: #f8dce2; --sony-lfg: #9e0929; --sony-lhov: #f2c6d0;
-}
-#menu .sel[data-icon="exposure"], .tabstrip .sel[data-icon="exposure"] {
-  --sony-act-bg: #d12c97; --sony-dbg: #440835; --sony-dfg: #c4acbf; --sony-dhov: #64104e; --sony-dhfg: #f5e6f1;
-  --sony-lbg: #f8ddef; --sony-lfg: #a31e74; --sony-lhov: #f0c4e2;
-}
-#menu .sel[data-icon="focus"], .tabstrip .sel[data-icon="focus"] {
-  --sony-act-bg: #901bd8; --sony-dbg: #350948; --sony-dfg: #bdaed0; --sony-dhov: #4f106a; --sony-dhfg: #efe8f6;
-  --sony-lbg: #eedcfb; --sony-lfg: #7014aa; --sony-lhov: #e2c3f7;
-}
-#menu .sel[data-icon="playback"], .tabstrip .sel[data-icon="playback"] {
-  --sony-act-bg: #0871ea; --sony-dbg: #022548; --sony-dfg: #a2b9cc; --sony-dhov: #063b6e; --sony-dhfg: #e6f0f8;
-  --sony-lbg: #dbeafe; --sony-lfg: #0656b5; --sony-lhov: #c3dcfb;
-}
-#menu .sel[data-icon="network"], .tabstrip .sel[data-icon="network"] {
-  --sony-act-bg: #1aa837; --sony-dbg: #143d12; --sony-dfg: #a2c1a6; --sony-dhov: #1f591c; --sony-dhfg: #e6f5e8;
-  --sony-lbg: #dcfce7; --sony-lfg: #127d28; --sony-lhov: #c2f4d3;
-}
-#menu .sel[data-icon="setup"], .tabstrip .sel[data-icon="setup"] {
-  --sony-act-bg: #947a02; --sony-dbg: #352400; --sony-dfg: #bfb196; --sony-dhov: #523804; --sony-dhfg: #f5eee0;
-  --sony-lbg: #fef3c7; --sony-lfg: #786202; --sony-lhov: #fae6a0;
-}
 #menu .sel .ricon, .tabstrip .sel .ricon {
   display: inline-flex; width: 28px; height: 28px; border-radius: 2px; align-items: center; justify-content: center; flex: 0 0 auto; pointer-events: none;
   background: var(--tile-bg);
@@ -1116,16 +1091,26 @@ async function unpackCameraData(raw) {
   if (!raw || typeof raw !== "object" || typeof raw.gz !== "string") return raw;
   const d = await gunzipJson(raw.gz);
   const strs = await sharedViewerStrings();
-  if (strs && d && d.records) {
-    for (const r of Object.values(d.records)) {
-      if (!r || typeof r !== "object") continue;
-      for (const fld of ["n", "help", "guide", "affects", "g", "note"]) {
-        if (typeof r[fld] === "number") r[fld] = strs[r[fld]] ?? "";
+  if (strs && d && typeof d === "object") {
+    const restorePairs = (arr) => {
+      if (!Array.isArray(arr)) return;
+      for (const p of arr) {
+        if (Array.isArray(p) && typeof p[1] === "number") p[1] = strs[p[1]] ?? "";
       }
-      if (Array.isArray(r.oh)) {
-        for (const o of r.oh) {
-          if (Array.isArray(o) && typeof o[1] === "number") o[1] = strs[o[1]] ?? "";
+    };
+    if (Array.isArray(d.val_pool)) {
+      for (const entry of d.val_pool) restorePairs(entry);
+    }
+    if (d.records) {
+      for (const r of Object.values(d.records)) {
+        if (!r || typeof r !== "object") continue;
+        for (const fld of ["n", "help", "guide", "affects", "g", "note"]) {
+          if (typeof r[fld] === "number") r[fld] = strs[r[fld]] ?? "";
         }
+        restorePairs(r.vals);
+        restorePairs(r.sl);
+        restorePairs(r.dl);
+        restorePairs(r.oh);
       }
     }
   }
@@ -1226,6 +1211,8 @@ const KEY_RE = /^(global|set):0x([0-9a-f]+)(?:\[(\d+)\]|@(\d+))?$/;
 for (const r of Object.values(R)) {
   if (typeof r.vals === "number" && POOL) r.vals = POOL[r.vals] || [];
   else if (!r.vals) r.vals = [];
+  if (typeof r.sl === "number" && POOL) r.sl = POOL[r.sl] || [];
+  if (typeof r.dl === "number" && POOL) r.dl = POOL[r.dl] || [];
   if (r.pv === true) r.pv = r.vals.map((v) => v[0]);
   r.ev = r.ev || [];
   r.menu = r.menu || [];
@@ -1295,7 +1282,8 @@ for (const tabs of Object.values(SETS)) {
   if (memSpecs.length) {
     const nums = memSpecs[0].secs.map((_, i) => i + 1).join(", ");
     const memTab = { tab: nums ? `Memories ${nums}` : "Memories", kind: "memories", groups: [], others: [], special: memSpecs };
-    const tailIdx = tabs.findIndex((x) => x.tab === "Not in the menus" || x.tab === "Unmapped records" || x.tab === "Other");
+    const offMenuName = (DATA && DATA.text && DATA.text.off_menu_name) || "Not in the menus";
+    const tailIdx = tabs.findIndex((x) => x.tab === offMenuName || x.tab === "Not in the menus" || x.tab === "Unmapped records" || x.tab === "Other");
     if (tailIdx >= 0) tabs.splice(tailIdx, 0, memTab); else tabs.push(memTab);
   }
 }
@@ -1315,7 +1303,9 @@ const tabsNow = () => SETS[MENU_NOW] || SETS[MENU_NAMES[0]] || SETS[""];
 // the page's own set, not the build's copy of it: DATA.menu and DATA.menus are two objects once the page's data has
 // been through JSON, and the rows filled above are the ones in DATA.menus
 DATA.menu = tabsNow();
-const MEM_ROW_NAMES = new Set(["Recall Camera Setting", "Camera Set. Memory"]);
+const MEM_ROW_NAMES = new Set((typeof DATA !== "undefined" && DATA && DATA.ui && Array.isArray(DATA.ui.memory_menu_rows)) ? DATA.ui.memory_menu_rows : []);
+const IQ_HEADING = (typeof DATA !== "undefined" && DATA && DATA.ui && DATA.ui.image_quality && DATA.ui.image_quality.heading) || "Image Quality Settings";
+const REC_MEDIA_HEADING = (typeof DATA !== "undefined" && DATA && DATA.ui && DATA.ui.image_quality && DATA.ui.image_quality.rec_media_heading) || "Rec. Media Settings";
 function pvFindMenuNodeTarget(wantLabel) {
   const order = MENU_NAMES.length
     ? [MENU_NOW, ...MENU_NAMES.filter((m) => m !== MENU_NOW)]
@@ -1355,7 +1345,7 @@ function pvFindMenuNodeTarget(wantLabel) {
   return null;
 }
 function pvHasRecMediaIqLink() {
-  return Boolean(pvFindMenuNodeTarget("Image Quality Settings") && pvFindMenuNodeTarget("Rec. Media Settings"));
+  return Boolean(pvFindMenuNodeTarget(IQ_HEADING) && pvFindMenuNodeTarget(REC_MEDIA_HEADING));
 }
 function pvJumpToMenuNode(wantLabel) {
   let target = pvFindMenuNodeTarget(wantLabel);
@@ -1525,34 +1515,37 @@ menuTitle();
 const drawnLabel = (n) => n.icon ? `${n.l} (${n.icon})` : n.l;
 function shownNumber(r, v) {
   if (typeof v !== "number") return v === null || v === undefined ? "" : String(v);
-  const rn = String((r && r.n) || "");
-  const rlow = rn.toLowerCase();
-  if ((rlow.includes("wb fine-tune") || rlow.includes("white balance adjustment") || rlow.includes("white balance:"))
-    && (rn.includes("A-B") || rn.includes("G-M"))) {
-    if (v === 0) return "0";
-    const [negCh, posCh] = rn.includes("A-B") ? ["B", "A"] : ["M", "G"];
-    const ch = v < 0 ? negCh : posCh;
+  const nf = r && r.nf;
+  if (nf && nf.kind === "directional") {
+    if (v === 0) return nf.zero || "0";
+    const ch = v < 0 ? (nf.negative || "-") : (nf.positive || "+");
     const mag = Math.abs(v);
-    const scaled = Boolean((r && r.sa && r.sa.divide >= 1000) || (r && r.rg && !r.sa && mag > 14));
-    if (scaled) {
-      const whole = Math.floor(mag / 1000);
-      const rem = mag % 1000;
-      if (rem === 0) return `${ch}${whole}`;
-      return `${ch}${whole}.${String(rem).padStart(3, "0").replace(/0+$/, "")}`;
+    const div = nf.divide || 0;
+    if (div > 1) {
+      const dec = Math.min(Math.max(nf.decimals || 0, 0), 9);
+      const raw = (mag / div).toFixed(dec);
+      const trimmed = raw.includes(".") ? raw.replace(/\.?0+$/, "") : raw;
+      return `${ch}${trimmed || "0"}`;
     }
     return `${ch}${mag}`;
   }
-  const rp0 = r && Array.isArray(r.rp) ? r.rp[0] : "";
-  const isTimeSec = (rp0 === "Interval Shoot Func." || rp0 === "BULB Timer Settings")
-    && (!r.u || r.u === "sec" || r.u === "s")
-    && !(r && r.sa)
-    && (rlow.includes("start time") || rlow.includes("shooting interval") || rlow.includes("exposure time"));
-  if (isTimeSec && v >= 60) {
-    const mm = String(Math.floor(v / 60)).padStart(2, "0");
-    const ss = String(v % 60).padStart(2, "0");
-    return `${mm}:${ss} (${v} sec)`;
+  if (nf && nf.kind === "mm_ss") {
+    if (v >= 60) {
+      const mm = String(Math.floor(v / 60)).padStart(2, "0");
+      const ss = String(v % 60).padStart(2, "0");
+      return `${mm}:${ss} (${v} sec)`;
+    }
+    if (v >= 0) return `${v} sec`;
   }
-  if (isTimeSec && v >= 0) return `${v} sec`;
+  if (nf && nf.kind === "hex_byte") {
+    return `0x${(v & 0xff).toString(16).padStart(2, "0").toUpperCase()}`;
+  }
+  if (nf && nf.kind === "f_number") {
+    const div = nf.divide || 100;
+    const dec = nf.decimals !== undefined ? nf.decimals : 1;
+    const s = (v / div).toFixed(dec);
+    return `f/${s.endsWith(".0") ? s.slice(0, -2) : s}`;
+  }
   const a = r && r.sa;
   let s;
   if (a && a.divide > 0) {
@@ -1575,20 +1568,10 @@ function label(r, v) {
     if (x) lbl = x[1];
   }
   if (lbl !== undefined) {
-    if (typeof v === "number" && lbl === String(v) && r) {
-      const rn = String(r.n || ""), rlow = rn.toLowerCase();
-      const rp0 = Array.isArray(r.rp) ? r.rp[0] : "";
-      const isWb = (rlow.includes("wb fine-tune") || rlow.includes("white balance adjustment") || rlow.includes("white balance:"))
-        && (rn.includes("A-B") || rn.includes("G-M"));
-      const isTimeSec = (rp0 === "Interval Shoot Func." || rp0 === "BULB Timer Settings")
-        && (!r.u || r.u === "sec" || r.u === "s")
-        && !r.sa
-        && (rlow.includes("start time") || rlow.includes("shooting interval") || rlow.includes("exposure time"));
-      if (isWb || (isTimeSec && v >= 0)) return shownNumber(r, v);
-    }
+    if (typeof v === "number" && lbl === String(v) && r && r.nf) return shownNumber(r, v);
     return lbl;
   }
-  return (r && (r.sa || r.u || r.rg)) ? shownNumber(r, v) : String(v);
+  return (r && (r.nf || r.sa || r.u || r.rg)) ? shownNumber(r, v) : String(v);
 }
 function otherSystemOf(r, v, fileSys) {
   if (!r || !r.vsv || typeof v !== "number" || !fileSys || !own(r.vsv, fileSys)) return null;
@@ -1693,7 +1676,7 @@ function diffMask(f) {
 }
 // the two menus in the top bar
 function cmpOptions() {
-  const f = L.f, n = f ? f.sections.length : 13;
+  const f = L.f, n = f ? f.sections.length : ((Array.isArray(DATA.section_counts) && DATA.section_counts.length) || (Object.keys(DATA.memory_names || {}).length + 1) || 1);
   const opt = (v, t, on) => el("option", { value: String(v), selected: on || undefined }, t);
   $("cmp-show").replaceChildren(...[...Array(n)].map((_, i) => opt(i, setName(i), CMP.show === i)));
   $("cmp-with").replaceChildren(opt("none", "nothing", CMP.with === "none"), opt("base", DATA.foreign ? "each section with Section 1" : "its mode's first memory", CMP.with === "base"),
@@ -1876,7 +1859,7 @@ function clearFilterAndFocus() {
 
 // the head of the section of a screen's rows no pane of its rail claims, as the build labels it (menu_rows.ALSO_KEPT,
 // its count after it); it is the screen node's last kid, its panes the ones before
-const ALSO_KEPT = "Saved AF box & tracking positions";
+const ALSO_KEPT = (typeof DATA !== "undefined" && DATA && DATA.ui && DATA.ui.also_kept_label) || "Saved AF box & tracking positions";
 // a two-pane screen node's rail: its panes in the rail's order, each with the records its pane shows, and its
 // also-kept section, which the page folds rather than shows as a pane (the camera's rail has no entry for it)
 function railOf(node) {
@@ -2207,26 +2190,29 @@ function pvGroupsBaseCompact() {
 }
 
 function pvRailIconKind(tabName, menuName) {
-  const low = String(tabName || "").toLowerCase();
-  const movie = /^(movie|s&q)$/i.test(String(menuName || ""));
-  if (low === "main") return "home";
-  if (low.startsWith("my menu")) return "star";
-  if (low.includes("shoot") || low.includes("camera")) return movie ? "camera-movie" : "camera-still";
-  if (low.includes("exposure") || low.includes("color")) return "exposure";
-  if (low.includes("focus") || low.includes("af")) return "focus";
-  if (low.includes("play")) return "playback";
-  if (low.includes("net")) return "network";
-  if (low.includes("setup")) return "setup";
-  if (low.includes("memor")) return "memories";
+  const ui = (typeof DATA !== "undefined" && DATA && DATA.ui) || {};
+  const txt = (typeof DATA !== "undefined" && DATA && DATA.text) || {};
+  const movie = Array.isArray(ui.movie_menus) && ui.movie_menus.includes(String(menuName || ""));
+  const tabIcons = ui.tab_icons && typeof ui.tab_icons === "object" ? ui.tab_icons : null;
+  const declared = tabIcons && own(tabIcons, tabName);
+  if (declared) return declared === "camera" ? (movie ? "camera-movie" : "camera-still") : declared;
+  const mainTitle = txt.main_title || "Main";
+  const myMenuTitle = txt.my_menu_name || "My Menu";
+  if (tabName === mainTitle || String(tabName || "").toLowerCase() === "main") return "home";
+  if (tabName === myMenuTitle || String(tabName || "").toLowerCase().startsWith("my menu")) return "star";
+  if (String(tabName || "").toLowerCase().startsWith("memor")) return "memories";
   return "records";
 }
 
 function pvRailTileColors(tabName) {
+  const txt = (typeof DATA !== "undefined" && DATA && DATA.text) || {};
+  const mainTitle = txt.main_title || "Main";
+  const myMenuTitle = txt.my_menu_name || "My Menu";
   const c = own(DATA.colors, tabName);
   let [r, g, b] = Array.isArray(c) && c.length === 3 && c.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
     ? c
-    : (String(tabName).toLowerCase() === "main" ? [112, 120, 134]
-      : String(tabName).toLowerCase().startsWith("my menu") ? [104, 108, 118]
+    : (tabName === mainTitle ? [112, 120, 134]
+      : tabName === myMenuTitle ? [104, 108, 118]
       : [98, 108, 124]);
   const rawHex = `#${[r, g, b].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
   const lum = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -2958,7 +2944,8 @@ function draw() {
   const navTabs = (() => {
     if (!allEntryTab) return visTabs;
     const out = [...visTabs];
-    const at = out.findIndex((x) => x.kind === "memories" || x.tab === "Not in the menus" || x.tab === "Unmapped records" || x.tab === "Other");
+    const offMenuName = (DATA && DATA.text && DATA.text.off_menu_name) || "Not in the menus";
+    const at = out.findIndex((x) => x.kind === "memories" || x.tab === offMenuName || x.tab === "Not in the menus" || x.tab === "Unmapped records" || x.tab === "Other");
     if (at >= 0) out.splice(at, 0, allEntryTab);
     else out.push(allEntryTab);
     return out;
@@ -3545,21 +3532,22 @@ function detail(it, tab, group) {
     }, `Open ${memTab.tab} →`)));
   }
   if (pvHasRecMediaIqLink()) {
-    const inRecMedia = (it.node && it.node.l === "Rec. Media Settings")
-      || (it.under && it.under.l === "Rec. Media Settings")
-      || ancestors.some((a) => a.node && a.node.l === "Rec. Media Settings")
-      || Boolean(it.rec && Array.isArray(it.rec.rp) && it.rec.rp[0] === "Rec. Media Settings");
+    const inRecMedia = (it.node && it.node.l === REC_MEDIA_HEADING)
+      || (it.under && it.under.l === REC_MEDIA_HEADING)
+      || ancestors.some((a) => a.node && a.node.l === REC_MEDIA_HEADING)
+      || Boolean(it.rec && Array.isArray(it.rec.rp) && it.rec.rp[0] === REC_MEDIA_HEADING);
     const inIq = !inRecMedia && (
-      (it.node && it.node.l === "Image Quality Settings")
-      || (it.under && it.under.l === "Image Quality Settings")
-      || ancestors.some((a) => a.node && a.node.l === "Image Quality Settings")
-      || Boolean(it.rec && Array.isArray(it.rec.rp) && it.rec.rp[0] === "Image Quality Settings")
+      (it.node && it.node.l === IQ_HEADING)
+      || (it.under && it.under.l === IQ_HEADING)
+      || ancestors.some((a) => a.node && a.node.l === IQ_HEADING)
+      || Boolean(it.rec && Array.isArray(it.rec.rp) && it.rec.rp[0] === IQ_HEADING)
     );
     if (inRecMedia || inIq) {
-      const crossTarget = inRecMedia ? "Image Quality Settings" : "Rec. Media Settings";
-      const crossTip = inRecMedia
-        ? "Open Shooting › Image Quality/Rec › Image Quality Settings"
-        : "Open Shooting › Media › Rec. Media Settings";
+      const crossTarget = inRecMedia ? IQ_HEADING : REC_MEDIA_HEADING;
+      const targetLoc = pvFindMenuNodeTarget(crossTarget);
+      const crossTip = targetLoc
+        ? `Open ${targetLoc.tabName} › ${targetLoc.groupId.replace(/^g:/, "")} › ${crossTarget}`
+        : `Open ${crossTarget}`;
       const crossLi = el("li", {}, el("button", {
         type: "button",
         class: "pv-cross-link",
@@ -4339,20 +4327,13 @@ function helpBlock(text, gids, who, cls = "help") {
 // ---- the Main entry and My Menu (2026-11-06): the definition's camera section beside the frames of the camera's own
 // screens. Each special group's lines are made here and drawn by specialItem and specialDetail; the search keeps a
 // line whose name or value matches, a filter one whose records (or its own proof or difference) pass it.
-const MEMORY_HUD_NAMES = [
-  "shoot mode", "exposure mode", "exposure mode stored in the memory (p/a/s/m), the value the camera recalls",
-  "shutter speed", "aperture", "aperture (f-number)", "iso",
-  "exposure comp.", "metering mode", "drive mode", "focus mode", "focus area",
-  "white balance", "creative look", "picture profile",
-  "file format", "file format (one slot)", "file format (stills)", "movie file format",
-];
 function memoryMainMode(modeName) {
   if (!DATA.main || !DATA.main.modes || !DATA.main.modes.length) return null;
   const want = String(modeName || "").toLowerCase();
   return DATA.main.modes.find((m) => {
     const mn = m.name.toLowerCase();
     return mn === want || (want === "stills" && mn === "still");
-  }) || (want === "time-lapse" ? DATA.main.modes[0] : null);
+  }) || null;
 }
 function memoryHudItems(sec, modeName) {
   if (!L.f || !L.f.sections[sec]) return [];
@@ -4360,21 +4341,35 @@ function memoryHudItems(sec, modeName) {
   if (mm && mm.tiles && mm.tiles.length) {
     return mm.tiles.map((t) => {
       const keys = tileKeys(t, sec).filter((k) => R[k]);
-      const val = keys.length ? tileText(t, L.f, sec) : "";
+      const val = keys.length ? tileText(t, L.f, sec, modeName) : "";
       return { label: t.caption, val, keys };
     }).filter((x) => x.val && x.val !== "—" && x.keys.length);
   }
-  const out = [], seen = new Set(), allR = Object.values(R);
-  for (const want of MEMORY_HUD_NAMES) {
-    const r = allR.find((x) => x.raw === undefined && !x.x && x.n.toLowerCase() === want && !seen.has(x.n) && valueIn(L.f, sec, x.k) !== undefined);
-    if (!r) continue;
-    seen.add(r.n);
-    const label = /^exposure mode stored in the memory/i.test(r.n) ? "Exposure Mode"
-      : /^file format \(/i.test(r.n) ? "File Format"
-      : /^aperture \(/i.test(r.n) ? "Aperture"
-      : r.n;
-    out.push({ label, val: describeV(r, valueIn(L.f, sec, r.k)), keys: [r.k] });
+  const hud = (DATA && DATA.ui && DATA.ui.memories_hud) || {};
+  const ui = (DATA && DATA.ui) || {};
+  const isVideo = Array.isArray(ui.movie_menus) && ui.movie_menus.includes(String(modeName || ""));
+  const out = [];
+  const pushKey = (caption, keys) => {
+    for (const k of keys || []) {
+      const r = R[k];
+      if (!r) continue;
+      const v = valueIn(L.f, sec, k);
+      if (v === undefined) continue;
+      const val = describeV(r, v);
+      if (val && val !== "—") {
+        out.push({ label: caption || r.n, val, keys: [k] });
+        return true;
+      }
+    }
+    return false;
+  };
+  if (hud.mode_key) pushKey("Mode", [hud.mode_key]);
+  if (hud.aperture_key) pushKey("Aperture", [hud.aperture_key]);
+  if (hud.comp_key) pushKey("Exposure Comp.", [hud.comp_key]);
+  const items = isVideo ? (hud.video_items || []) : (hud.stills_items || []);
+  for (const item of items) {
     if (out.length >= 8) break;
+    pushKey(item.caption, item.keys);
   }
   return out;
 }
@@ -4524,346 +4519,146 @@ function describeV(r, v) {
 }
 // what a tile shows for one section of a file, as the editor's tile_text: a fraction n/d (n" when d is 1) from a memory
 // set, the definition's words where the section holds none ("on the camera"), else its settings' values joined by " · "
-function shootModeTileBadge(caption, raw) {
-  const clean = String(raw || "").includes(": ") ? String(raw).split(": ").slice(1).join(": ").trim() : String(raw || "").trim();
-  if (!clean || clean === "—" || clean === "-") return "—";
-  const low = clean.toLowerCase();
-  let b = clean;
-  if (low === "p" || low === "program auto" || low === "mode program") b = "P";
-  else if (low === "a" || low === "aperture priority" || low === "aperture prio." || low === "mode iris") b = "A";
-  else if (low === "s" || low === "shutter priority" || low === "mode shutter") b = "S";
-  else if (low === "m" || low === "manual exposure" || low === "manual exp." || low === "mode manual") b = "M";
-  else if (low === "flexible exp. mode" || low === "flexible exp." || low === "flex") b = "Flex";
-  else if (["intelligent auto", "superior auto", "auto", "auto mode", "ia", "ia+"].includes(low)) b = "AUTO";
-  else if (low === "cam.set1" || low === "mr1") b = "MR1";
-  else if (low === "cam.set2" || low === "mr2") b = "MR2";
-  else if (low === "cam.set3" || low === "mr3") b = "MR3";
-  else if (low.startsWith("cam.set m")) b = "MR " + clean.split(/\s+/).pop().toUpperCase();
-  else if (low === "scene selection" || low.startsWith("scn")) b = "SCN";
-  return caption === "S&Q Shoot Mode" && b !== "—" ? `S&Q ${b}` : b;
+function pvLabelFromPairs(pairs, v) {
+  if (!Array.isArray(pairs) || v === null || v === undefined) return null;
+  const hit = pairs.find((p) => Array.isArray(p) && p[0] === v);
+  return hit ? hit[1] : null;
 }
-function compactMainTileBadge(caption, raw, f = null, sec = 0) {
-  const s = String(raw || "").trim(), low = s.toLowerCase();
-  if (!s || s === "—") return s;
-  const findDriveSub = (names) => {
-    if (!f || typeof R !== "object" || !R) return "";
-    for (const want of names) {
-      const wl = want.toLowerCase();
-      const rec = Object.values(R).find((r) => r && r.g === "Drive Mode" && (sec === 0 || r.is) && String(r.n || "").toLowerCase() === wl);
-      if (rec) {
-        const useSec = rec.is ? sec : 0;
-        const v = describeV(rec, valueIn(f, useSec, rec.k));
-        if (v && v !== "—") return v;
-      }
-    }
-    return "";
-  };
-  if (caption === "Drive Mode") {
-    if (low === "single shooting" || low === "1 image shooting") return "Single";
-    if (low.includes("spd priority") || low.includes("speed prior")) return "Spd Cont.";
-    if (low.startsWith("continuous shooting") || low.startsWith("cont. shooting")) {
-      const src = (low.endsWith("hi+") || low.endsWith(" hi") || low.endsWith(" mid") || low.endsWith(" lo") || low.endsWith(" low"))
-        ? low
-        : findDriveSub(["Drive memory - continuous shooting speed", "Drive Mode / Continuous Shooting", "Drive Mode Cont. Shooting", "Drive Mode Cont. Shooting Limited"]).toLowerCase();
-      if (src.endsWith("hi+") || src.includes(": hi+")) return "Cont. Hi+";
-      if (src.endsWith(" hi") || src.includes(": hi")) return "Cont. Hi";
-      if (src.endsWith(" mid") || src.includes(": mid")) return "Cont. Mid";
-      if (src.endsWith(" lo") || src.endsWith(" low") || src.includes(": lo")) return "Cont. Lo";
-      return "Cont.";
-    }
-    if (low.includes("single burst") || low === "drive mode burst shooting") {
-      const src = (low.endsWith("hi") || low.endsWith("mid") || low.endsWith("lo"))
-        ? low
-        : findDriveSub(["Drive Mode Single Burst Shooting"]).toLowerCase();
-      if (src.endsWith("hi")) return "Burst Hi";
-      if (src.endsWith("mid")) return "Burst Mid";
-      if (src.endsWith("lo")) return "Burst Lo";
-      return "Single Burst";
-    }
-    if (low.includes("self-timer(cont") || low.includes("cont. self timer")) {
-      const sub = findDriveSub(["Drive memory - continuous self-timer variant", "Drive Mode / Self-timer(Cont.)", "Drive Mode Cont. Self Timer"]).toLowerCase();
-      const m = low.match(/(\d+)\s*sec.*?(\d+)\s*img/) || sub.match(/(\d+)\s*sec.*?(\d+)\s*img/);
-      return m ? `Timer ${m[1]}s ×${m[2]}` : "Cont. Timer";
-    }
-    if (low.includes("self-timer") || low === "self timer") {
-      const sub = findDriveSub(["Drive memory - self-timer delay", "Drive Mode / Self-timer(Single)", "Drive Mode Self Timer"]).toLowerCase();
-      const m = low.match(/(\d+)\s*sec/) || sub.match(/(\d+)\s*sec/);
-      return m ? `Timer ${m[1]}s` : "Self-timer";
-    }
-    if (low.includes("cont. bracket")) return "Cont. BRK";
-    if (low.includes("single bracket") || low.includes("bracket single")) return "Single BRK";
-    if (low.includes("focus bracket")) return "Focus BRK";
-    if (low.includes("white balance bracket") || low.includes("wb bracket")) return low.endsWith(": hi") ? "WB BRK Hi" : low.endsWith(": lo") ? "WB BRK Lo" : "WB BRK";
-    if (low.includes("dro bracket") || low.includes("dro adv bracket")) return low.endsWith(": hi") ? "DRO BRK Hi" : low.endsWith(": lo") ? "DRO BRK Lo" : "DRO BRK";
-    if (low.includes("lpf bracket")) return "LPF BRK";
-    if (low === "remote commander") return "Remote";
-    if (low === "drive mode motion shot") return "Motion Shot";
-  }
-  if (caption === "Focus Area") {
-    const m = low.match(/^(?:tracking:\s*|tracking af\s+)(.+)$/);
-    if (m) {
-      const r = m[1].trim();
-      if (r === "wide") return "Trk Wide";
-      if (r === "zone") return "Trk Zone";
-      if (r === "center" || r === "center fix") return "Trk Center";
-      if (r === "expand spot" || r === "expanded flexible spot") return "Trk Expand";
-      const sp = r.match(/(?:flexible\s+)?spot:?\s+(xs|s|m|l|xl)$/);
-      if (sp) return `Trk Spot ${sp[1].toUpperCase()}`;
-      const cu = r.match(/^custom\s+([123])$/);
-      if (cu) return `Trk Custom ${cu[1]}`;
-    }
-    if (low === "expanded flexible spot") return "Expand Spot";
-    const sp = low.match(/^(?:flexible\s+)?spot:?\s+(xs|s|m|l|xl)$/);
-    if (sp) return `Spot ${sp[1].toUpperCase()}`;
-  }
-  if (caption === "RAW File Type") {
-    if (s === "Lossless Comp (L)") return "Lossless L";
-    if (s === "Lossless Comp (M)") return "Lossless M";
-    if (s === "Lossless Comp (S)") return "Lossless S";
-    if (s === "Lossless Comp") return "Lossless";
-    if (s === "Compressed(HQ)" || s === "Compressed (HQ)") return "Comp. HQ";
-    if (s === "Type Lossless Quality Priority") return "Lossless Qual.";
-    if (s === "Type Lossless Cont. Shoot Priority") return "Lossless Cont.";
-  }
-  if (caption === "White Balance") {
-    if (s === "Fluor.: Warm White" || s === "Fluorescent Minus 1 Warm White") return "Fluor. Warm";
-    if (s === "Fluor.: Cool White" || s === "Fluorescent 0 White") return "Fluor. Cool";
-    if (s === "Fluor.: Day White" || s === "Fluorescent Plus 1 Day White") return "Fluor. Day W";
-    if (s === "Fluor.: Daylight" || s === "Fluorescent Plus 2 Day Light") return "Fluor. Day";
-    if (s === "Color Temp Color Filter" || s === "C.Temp./Filter") return "C.Temp/Filter";
-    if (s === "Custom White Balance Set") return "Custom Set";
-    if (s === "Custom White Balance") return "Custom WB";
-    if (s === "Underwater Auto") return "Underwater";
-  }
-  return s;
+function pvShortOrDescribe(r, v) {
+  if (!r || v === null || v === undefined) return "—";
+  const sl = pvLabelFromPairs(r.sl, v);
+  if (sl) return sl;
+  return describeV(r, v);
 }
-function pvIqParseName(r) {
-  const n = String((r && r.n) || "").trim();
-  const low = n.toLowerCase();
-  if (n.endsWith(")")) {
-    const open = n.lastIndexOf("(");
-    if (open >= 0) {
-      const prefix = n.slice(0, open).trim();
-      const tag = n.slice(open + 1, -1).trim().toLowerCase();
-      if (tag.endsWith(", copy")) return null;
-      if (prefix) {
-        if (tag === "one slot" || tag === "stills" || tag === "single / simult.") return [prefix, "std"];
-        if (tag === "slot 1" || tag === "slot 1 stills") return [prefix, "s1"];
-        if (tag === "slot 2" || tag === "slot 2 stills") return [prefix, "s2"];
-      }
-    }
-  }
-  if (low === "file format") {
-    const vals = (r.vals || []).map((p) => String(p[1] || ""));
-    if (vals.some((l) => l.includes("XAVC"))) return null;
-    if (!vals.some((l) => /RAW|JPEG|HEIF/i.test(l))) return null;
-    return ["File Format", "std"];
-  }
-  const plain = {
-    "raw file type": "RAW File Type",
-    "jpeg quality": "JPEG Quality",
-    "heif quality": "HEIF Quality",
-    "jpeg/heif quality": "JPEG/HEIF Quality",
-    "jpeg image size": "JPEG Image Size",
-    "heif image size": "HEIF Image Size",
-    "jpeg/heif image size": "JPEG/HEIF Image Size",
-  };
-  return plain[low] ? [plain[low], "std"] : null;
+function shootModeTileBadge(rec, v, prefix = "") {
+  const b = pvLabelFromPairs(rec && rec.dl, v) || pvLabelFromPairs(rec && rec.sl, v) || describeV(rec, v);
+  if (!b || b === "—" || b === "-") return "—";
+  return prefix ? `${prefix}${b}` : b;
 }
-function pvIqRank(prefix) {
-  const low = String(prefix || "").trim().toLowerCase();
-  if (low === "file format") return 0;
-  if (low === "raw file type") return 1;
-  if (low === "jpeg quality" || low === "jpeg/heif quality") return 2;
-  if (low === "heif quality") return 3;
-  if (low === "jpeg image size" || low === "jpeg/heif image size") return 4;
-  if (low === "heif image size") return 5;
-  return 6;
-}
-function pvFmtGate(lbl) {
-  const up = String(lbl || "").trim().toUpperCase();
-  if (!up || up === "—") return [true, true];
-  const hasRaw = up.includes("RAW");
-  const hasJh = up.includes("JPEG") || up.includes("HEIF");
-  return (!hasRaw && !hasJh) ? [true, true] : [hasRaw, hasJh];
-}
-function pvRateCandidates(rateLbl) {
-  const low = String(rateLbl || "").split("  [")[0].trim().toLowerCase().replace("24 00p", "24.00p");
-  if (low === "24.00p") return ["24.00p", "24p"];
-  if (low === "60p" || low === "59.94p") return ["60p", null];
-  if (low === "50p") return ["50p", "60p"];
-  if (low === "30p" || low === "29.97p") return ["30p", null];
-  if (low === "25p") return ["25p", "30p"];
-  if (low === "24p" || low === "23.98p") return ["24p", null];
-  if (low === "120p" || low === "119.88p") return ["120p", null];
-  if (low === "100p") return ["100p", "120p"];
-  return [null, null];
-}
-function pvClassifyCodecRow(r, sortedCodecs) {
-  const name = String((r && r.n) || "").trim();
-  const low = name.toLowerCase();
-  const rp = Array.isArray(r.rp) ? r.rp : [];
-  const tail = rp.length ? rp[rp.length - 1] : "";
-  let codec = null;
-  const rates = [];
-  if (name.endsWith(")")) {
-    const open = name.lastIndexOf("(");
-    if (open >= 0) {
-      const paren = name.slice(open + 1, -1).trim();
-      codec = sortedCodecs.find((c) => paren.includes(c)) || null;
-      let rem = codec ? paren.replace(codec, " ") : paren;
-      rem = rem.replace(/Time-lapse|S&Q|Movie/g, " ");
-      for (const part of rem.split(/[, ]+/)) {
-        for (const sub of part.split("/")) {
-          const tok = sub.trim().toLowerCase();
-          if (tok.endsWith("p") && /^\d/.test(tok)) rates.push(tok);
-        }
-      }
-    }
-  }
-  const derived = low.includes("active format") || String(r.note || "").toLowerCase().includes("derived");
-  const kind = (tail === "Rec Frame Rate" || low.startsWith("rec frame rate")) ? "rec"
-    : (tail === "Frame Rate" || low.startsWith("s&q frame rate") || low.startsWith("frame rate")) ? "cap"
-      : (tail === "Interval Time" || low.includes("interval time")) ? "iv"
-        : (tail === "Record Setting" || low.startsWith("record setting")) ? "rs"
-          : "other";
-  return { r, kind, codec, rates, derived };
+function memorySlotCode(sec) {
+  if (!(sec > 0)) return "";
+  const sn = (typeof DATA !== "undefined" && DATA && DATA.memory_short && DATA.memory_short[String(sec)]) || "";
+  if (sn) return /^\d+$/.test(String(sn)) ? `MR${sn}` : String(sn);
+  const mn = (typeof DATA !== "undefined" && DATA && DATA.memory_names && DATA.memory_names[String(sec)]) || "";
+  return mn || `M${sec}`;
 }
 function activeMainTileInfo(t, modeName, f, sec) {
   const staticKs = tileKeys(t, sec).filter((k) => R[k]);
   if (!f || sec === null || sec === undefined || (typeof showHidden === "boolean" && showHidden) || typeof R !== "object" || !R) {
     return { keys: staticKs, badgeOverride: null, hoverNote: null };
   }
-  const kept = (r) => (sec === 0 ? !r.k.startsWith("set:") : !!r.is);
-  const allRecs = Object.values(R);
-  if (t.caption === "Image Quality Settings") {
-    const allIq = [];
-    let hasStd = false, hasS1 = false, hasS2 = false, hasJq = false, hasHq = false;
-    for (const r of allRecs) {
-      if (r.x || !Array.isArray(r.rp) || r.rp[0] !== "Image Quality Settings" || !kept(r)) continue;
-      const p = pvIqParseName(r);
-      if (!p) continue;
-      const [prefix, col] = p;
-      if (col === "std") hasStd = true;
-      else if (col === "s1") hasS1 = true;
-      else if (col === "s2") hasS2 = true;
-      const pl = prefix.toLowerCase();
-      if (pl === "jpeg quality") hasJq = true;
-      if (pl === "heif quality") hasHq = true;
-      allIq.push({ r, prefix, col });
-    }
-    if (hasStd && (hasS1 || hasS2)) {
-      const rmRec = allRecs.find((o) => !o.x && Array.isArray(o.rp) && o.rp.length > 0 && o.t === "Shooting" && (o.vals || []).some((p) => p[1] === "Sort Recording"))
-        || allRecs.find((o) => !o.x && Array.isArray(o.rp) && o.rp[0] === "Rec. Media Settings" && !/movie|#1$/i.test(o.n || "") && (o.vals || []).some((p) => p[1] === "Slot 1") && (o.vals || []).some((p) => p[1] === "Slot 2"));
-      const rmLbl = rmRec ? describeV(rmRec, valueIn(f, rmRec.is ? sec : 0, rmRec.k)) : "";
-      const isSort = rmLbl === "Sort Recording";
-      const sepJh = hasJq && hasHq;
-      const jhSw = allRecs.find((o) => !o.x && Array.isArray(o.rp) && o.rp.length === 1 && o.rp[0] === "JPEG/HEIF Switch" && (o.vals || []).some((p) => /^HEIF/i.test(String(p[1] || ""))));
-      let anyJpeg = true, anyHeif = true;
-      if (jhSw) {
-        const swLbl = describeV(jhSw, valueIn(f, jhSw.is ? sec : 0, jhSw.k));
-        if (/^HEIF/i.test(swLbl)) { anyJpeg = false; anyHeif = true; }
-        else if (swLbl && swLbl !== "—") { anyJpeg = true; anyHeif = false; }
+  const ui = (typeof DATA !== "undefined" && DATA && DATA.ui) || {};
+  if (t.role === "drive_mode" && ui.drive_mode && ui.drive_mode.key && R[ui.drive_mode.key]) {
+    const dm = ui.drive_mode;
+    const baseRec = R[dm.key];
+    const baseSec = baseRec.is ? sec : 0;
+    const baseVal = valueIn(f, baseSec, baseRec.k);
+    const baseBadge = pvShortOrDescribe(baseRec, baseVal);
+    const extraKeys = [];
+    for (const br of dm.brackets || []) {
+      if (Array.isArray(br.drive_values) && br.drive_values.includes(baseVal) && br.sub_key && R[br.sub_key]) {
+        extraKeys.push(br.sub_key);
       }
-      const collectCol = (want) => {
-        const fmt = allIq.find((it) => it.col === want && it.prefix.toLowerCase() === "file format");
-        const [rawOk, jhOk] = fmt ? pvFmtGate(describeV(fmt.r, valueIn(f, fmt.r.is ? sec : 0, fmt.r.k))) : [true, true];
-        return allIq
-          .filter((it) => {
-            if (it.col !== want) return false;
-            const pl = it.prefix.toLowerCase();
-            if (pl.includes("raw") && !rawOk) return false;
-            if ((pl.includes("quality") || pl.includes("image size")) && !jhOk) return false;
-            if (sepJh && pl.startsWith("jpeg ") && !anyJpeg && anyHeif) return false;
-            if (sepJh && pl.startsWith("heif ") && !anyHeif && anyJpeg) return false;
-            return true;
-          })
-          .sort((a, b) => (pvIqRank(a.prefix) - pvIqRank(b.prefix)) || ((a.r.o || 0) - (b.r.o || 0)));
-      };
-      const fmtItem = (it) => {
-        const full = describeV(it.r, valueIn(f, it.r.is ? sec : 0, it.r.k));
-        return it.prefix.toLowerCase().includes("raw") ? compactMainTileBadge("RAW File Type", full, f, sec) : full;
-      };
-      if (!isSort) {
-        const items = collectCol("std");
-        if (items.length) {
-          return { keys: items.map((it) => it.r.k), badgeOverride: items.map(fmtItem).join(" · "), hoverNote: null };
-        }
-      } else {
-        const s1 = collectCol("s1"), s2 = collectCol("s2");
-        if (s1.length || s2.length) {
-          const b1 = s1.length ? s1.map(fmtItem).join(" · ") : "—";
-          const b2 = s2.length ? s2.map(fmtItem).join(" · ") : "—";
-          return { keys: [...s1, ...s2].map((it) => it.r.k), badgeOverride: `1: ${b1}  ·  2: ${b2}`, hoverNote: null };
-        }
+    }
+    const checkSub = (k) => {
+      if (!k || !R[k]) return "";
+      const sr = R[k];
+      return pvShortOrDescribe(sr, valueIn(f, sr.is ? sec : 0, k));
+    };
+    const isCont = baseBadge === "Cont." || baseBadge === "Cont";
+    const subBadge = isCont && dm.cont_speed_key ? checkSub(dm.cont_speed_key) : "";
+    if (subBadge && subBadge !== "—") {
+      return { keys: [baseRec.k, dm.cont_speed_key, ...extraKeys], badgeOverride: subBadge, hoverNote: null };
+    }
+    if (extraKeys.length) {
+      return { keys: [baseRec.k, ...extraKeys], badgeOverride: baseBadge, hoverNote: null };
+    }
+    return { keys: [baseRec.k], badgeOverride: baseBadge, hoverNote: null };
+  }
+  if (t.role === "image_quality" && ui.image_quality && Array.isArray(ui.image_quality.rows)) {
+    const iq = ui.image_quality;
+    const rmRec = iq.rec_media_still_key ? R[iq.rec_media_still_key] : null;
+    const rmVal = rmRec ? valueIn(f, rmRec.is ? sec : 0, rmRec.k) : null;
+    const isSort = iq.sort_value !== undefined && rmVal === iq.sort_value;
+    const jhSw = iq.jh_switch_key ? R[iq.jh_switch_key] : null;
+    const jhVal = jhSw ? valueIn(f, jhSw.is ? sec : 0, jhSw.k) : null;
+    const isHeif = Array.isArray(iq.jh_heif_values) && iq.jh_heif_values.includes(jhVal);
+    const collectCol = (field, isSlot) => {
+      const fmtRow = iq.rows.find((row) => row.gate === "always" && row[field] && R[row[field]]);
+      const fmtRec = fmtRow ? R[fmtRow[field]] : null;
+      const fmtVal = fmtRec ? valueIn(f, fmtRec.is ? sec : 0, fmtRec.k) : null;
+      const rawVals = fmtRow ? (isSlot && Array.isArray(fmtRow.slot_raw_values) ? fmtRow.slot_raw_values : fmtRow.raw_values) : null;
+      const jhVals = fmtRow ? (isSlot && Array.isArray(fmtRow.slot_jh_values) ? fmtRow.slot_jh_values : fmtRow.jh_values) : null;
+      const rawOk = !Array.isArray(rawVals) || fmtVal === null || fmtVal === undefined || rawVals.includes(fmtVal);
+      const jhOk = !Array.isArray(jhVals) || fmtVal === null || fmtVal === undefined || jhVals.includes(fmtVal);
+      const items = [];
+      for (const row of iq.rows) {
+        const k = row[field];
+        if (!k || !R[k]) continue;
+        if (row.gate === "raw" && !rawOk) continue;
+        if (row.gate === "jh" && !jhOk) continue;
+        if (row.gate === "jpeg" && (!jhOk || isHeif)) continue;
+        if (row.gate === "heif" && (!jhOk || !isHeif)) continue;
+        const r = R[k];
+        items.push({ r, text: pvShortOrDescribe(r, valueIn(f, r.is ? sec : 0, k)) });
+      }
+      return items;
+    };
+    if (!isSort) {
+      const items = collectCol("standard_key", false);
+      if (items.length) {
+        return { keys: items.map((it) => it.r.k), badgeOverride: items.map((it) => it.text).join(" · "), hoverNote: null };
+      }
+    } else {
+      const s1 = collectCol("slot1_key", true), s2 = collectCol("slot2_key", true);
+      if (s1.length || s2.length) {
+        const b1 = s1.length ? s1.map((it) => it.text).join(" · ") : "—";
+        const b2 = s2.length ? s2.map((it) => it.text).join(" · ") : "—";
+        return { keys: [...s1, ...s2].map((it) => it.r.k), badgeOverride: `1: ${b1}  ·  2: ${b2}`, hoverNote: null };
       }
     }
   }
-  const codecCaps = new Set(["Rec Frame Rate", "Record Setting", "S&Q Frame Rate Settings", "S&Q Record Setting", "Frame Rate Settings"]);
-  if (staticKs.length && codecCaps.has(t.caption)) {
-    const headingName = modeName === "S&Q" ? "S&Q Settings"
-      : modeName === "Time-lapse" ? "Time-lapse Settings"
-        : modeName === "Movie" ? "Movie Settings"
-          : String(t.caption || "").startsWith("S&Q") ? "S&Q Settings"
-            : t.caption === "Frame Rate Settings" ? "Time-lapse Settings"
-              : (R[staticKs[0]] && Array.isArray(R[staticKs[0]].rp) ? R[staticKs[0]].rp[0] : null);
-    if (headingName === "Movie Settings" || headingName === "S&Q Settings" || headingName === "Time-lapse Settings") {
-      const ff = allRecs.find((o) => !o.x && Array.isArray(o.rp) && o.rp.length === 1 && o.rp[0] === "File Format" && (o.vals || []).some((p) => String(p[1] || "").includes("XAVC")));
-      const activeCodec = ff ? String(describeV(ff, valueIn(f, ff.is ? sec : 0, ff.k)) || "").trim() : "";
-      if (ff && activeCodec && activeCodec !== "—") {
-        const sortedCodecs = [...new Set((ff.vals || []).map((p) => String(p[1] || "").trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
-        const entries = allRecs
-          .filter((o) => !o.x && Array.isArray(o.rp) && o.rp[0] === headingName && kept(o))
-          .map((o) => pvClassifyCodecRow(o, sortedCodecs));
-        if (entries.length) {
-          const taggedRec = new Set(entries.filter((e) => e.kind === "rec" && !e.derived && e.codec).map((e) => e.codec));
-          if (taggedRec.size) {
-            const missing = sortedCodecs.filter((c) => !taggedRec.has(c));
-            const bare = entries.filter((e) => e.kind === "rec" && !e.codec && !e.derived);
-            if (missing.length === 1 && bare.length === 1 && headingName === "Movie Settings") bare[0].codec = missing[0];
-            else if (!missing.length) for (const b of bare) b.derived = true;
-          }
-          const hasTaggedRec = entries.some((e) => e.kind === "rec" && e.codec);
-          const hasTaggedRs = entries.some((e) => e.kind === "rs" && e.codec);
-          const activeRec = hasTaggedRec
-            ? entries.find((e) => e.kind === "rec" && !e.derived && e.codec === activeCodec)
-            : entries.find((e) => e.kind === "rec" && !e.derived);
-          const recLbl = activeRec ? describeV(activeRec.r, valueIn(f, activeRec.r.is ? sec : 0, activeRec.r.k)) : "";
-          const [pri, fb] = recLbl ? pvRateCandidates(recLbl) : [null, null];
-          const matchRs = hasTaggedRs ? entries.filter((e) => e.kind === "rs" && e.codec === activeCodec) : entries.filter((e) => e.kind === "rs");
-          const activeRs = !hasTaggedRs ? matchRs[0]
-            : matchRs.length
-              ? (pri && matchRs.find((e) => e.rates.includes(pri))) || (fb && matchRs.find((e) => e.rates.includes(fb))) || entries.find((e) => e.kind === "rs" && !e.codec)
-              : null;
-          const outKeys = [];
-          let badgeOverride = null, hoverNote = null;
-          for (const k of staticKs) {
-            const orig = R[k];
-            const cls = pvClassifyCodecRow(orig, sortedCodecs);
-            if (cls.kind === "rec") {
-              if (hasTaggedRec && !activeRec) {
-                badgeOverride = "—";
-                hoverNote = `Unavailable for the active File Format (${activeCodec}).`;
-              } else {
-                const target = activeRec ? activeRec.r.k : k;
-                if (!outKeys.includes(target)) outKeys.push(target);
-              }
-            } else if (cls.kind === "rs") {
-              if (hasTaggedRs && !activeRs) {
-                badgeOverride = "—";
-                hoverNote = (headingName !== "Movie Settings" && hasTaggedRec && !activeRec)
-                  ? `Unavailable for the active File Format (${activeCodec}).`
-                  : `Fixed by frame rate in ${activeCodec}; no separate Record Setting applies.`;
-              } else {
-                const target = activeRs ? activeRs.r.k : k;
-                if (!outKeys.includes(target)) outKeys.push(target);
-              }
-            } else if (!outKeys.includes(k)) {
-              outKeys.push(k);
-            }
-          }
-          return { keys: outKeys, badgeOverride, hoverNote };
+  if ((t.role === "codec_frame_rate" || t.role === "codec_record_setting") && Array.isArray(ui.codec_groups)) {
+    const modeLow = String(modeName || "").toLowerCase();
+    const wantKind = modeLow === "s&q" ? "sq" : modeLow === "time-lapse" ? "timelapse" : "movie";
+    const cg = ui.codec_groups.find((g) => (g.tile_set && g.tile_set === modeName) || g.kind === wantKind);
+    if (cg && cg.file_format_key && R[cg.file_format_key]) {
+      const ff = R[cg.file_format_key];
+      const ffVal = valueIn(f, ff.is ? sec : 0, ff.k);
+      const ffLbl = describeV(ff, ffVal);
+      const fmt = (cg.formats || []).find((x) => Array.isArray(x.match_values) && x.match_values.includes(ffVal));
+      if (t.role === "codec_frame_rate") {
+        if (cg.capture_fps_key && R[cg.capture_fps_key]) {
+          const ks = fmt && fmt.fps_key && R[fmt.fps_key] ? [cg.capture_fps_key, fmt.fps_key] : [cg.capture_fps_key];
+          return { keys: ks, badgeOverride: null, hoverNote: null };
         }
+        if (cg.interval_key && R[cg.interval_key]) {
+          const ks = fmt && fmt.fps_key && R[fmt.fps_key] ? [cg.interval_key, fmt.fps_key] : [cg.interval_key];
+          return { keys: ks, badgeOverride: null, hoverNote: null };
+        }
+        if (!fmt || !fmt.fps_key || !R[fmt.fps_key]) {
+          return { keys: [], badgeOverride: "—", hoverNote: `Unavailable for the active File Format (${ffLbl}).` };
+        }
+        return { keys: [fmt.fps_key], badgeOverride: null, hoverNote: null };
+      }
+      if (t.role === "codec_record_setting") {
+        if (!fmt) {
+          return { keys: [], badgeOverride: "—", hoverNote: `Unavailable for the active File Format (${ffLbl}).` };
+        }
+        const fpsRec = fmt.fps_key ? R[fmt.fps_key] : null;
+        const fpsVal = fpsRec ? valueIn(f, fpsRec.is ? sec : 0, fpsRec.k) : null;
+        const byRate = Array.isArray(fmt.record_setting_by_rate)
+          ? fmt.record_setting_by_rate.find((e) => Array.isArray(e.fps_values) && e.fps_values.includes(fpsVal) && R[e.key])
+          : null;
+        const rsKey = byRate ? byRate.key : (fmt.record_setting_key && R[fmt.record_setting_key] ? fmt.record_setting_key : null);
+        if (!rsKey) {
+          return {
+            keys: [],
+            badgeOverride: "—",
+            hoverNote: `Fixed by frame rate in ${fmt.label || ffLbl}; no separate Record Setting applies.`,
+          };
+        }
+        return { keys: [rsKey], badgeOverride: null, hoverNote: null };
       }
     }
   }
@@ -4881,13 +4676,15 @@ function tileText(t, f, sec, modeName = null) {
   if (info.badgeOverride !== null) return info.badgeOverride;
   const ks = info.keys;
   if (!ks.length) return live;
-  const joined = ks.map((k) => describeV(R[k], valueIn(f, sec, k))).join(" · ");
-  if ((t.caption === "Shoot Mode" || t.caption === "S&Q Shoot Mode" || t.caption === "Exposure Mode") && typeof shootModeTileBadge === "function") {
-    const b = shootModeTileBadge(t.caption, joined);
-    return sec > 0 && b !== "—" && !b.includes("MR") ? (t.caption === "S&Q Shoot Mode" ? `S&Q MR${((sec - 1) % 3) + 1} ${b.replace(/^S&Q /, "")}` : `MR${((sec - 1) % 3) + 1} ${b}`) : b;
+  if (t.role === "shoot_mode" && ks.length === 1 && R[ks[0]]) {
+    const r = R[ks[0]];
+    const v = valueIn(f, sec, ks[0]);
+    const pfx = t.badge_prefix || (modeName === "S&Q" ? "S&Q " : "");
+    const b = shootModeTileBadge(r, v, pfx);
+    const mr = sec > 0 && b !== "—" && !/\bM[R ]?\d/.test(b) ? memorySlotCode(sec) : "";
+    return mr ? `${mr} ${b}` : b;
   }
-  if (typeof compactMainTileBadge === "function") return compactMainTileBadge(t.caption, joined, f, sec);
-  return joined;
+  return ks.map((k) => pvShortOrDescribe(R[k], valueIn(f, sec, k))).join(" · ");
 }
 // a tile's "—", explained (the editor draws it so)
 const DASH = "— stands where the section shown holds no value for a setting (a memory set keeps no live-only setting) or a stored time has no denominator";
@@ -6487,7 +6284,7 @@ function drawHex() {
           [FMT.trailer_checksum.at, `trailer checksum: ${own(SUM_DOC, ts.kind)}, over ${ts.from} up to ${ts.to} (stored ${sumHex(ts, ts.stored)}, computed ${sumHex(ts, ts.computed)} ${ts.stored === ts.computed ? "✓" : "✗"})`]]
           .map(([a, b]) => el("tr", {}, el("td", {}, a), el("td", {}, b)))),
       el("p", {}, "Colours: blue is structure (the header, counts, each record's eight header bytes, the checksum); the value bytes are green when the schema's settings for them are proved on the camera, teal when partly, amber when named but not proved, blue-grey when no proof can reach them (not on this camera, or skipped), grey when no setting covers them; a map cell takes the least-proved state among its bytes, so a green cell is proved throughout (the percentages above count every byte). Magenta marks bytes that differ under the comparison chosen at the top (Show … compared with …): each memory set from its mode's first memory (Movie Memory 2 and 3 from Movie Memory 1, each mode's first from Memory 1), two sections record by record (the live settings and a memory set are matched by record id), or the file from a file opened beside it. The menu view shows the same comparison as a second value column, with a Differs filter. A bright cyan outline, on a dark edge, goes round whatever is chosen in the structure (the file, a section, a block of records, a record, a field, an element); yellow is the setting you came from in the menu view (each setting there links here), or an item picked from the inspector's list."),
-      el("p", {}, `Each map cell is 16 bytes, one line of the hex dump, and each row a multiple of 256 bytes (choose how many above the map). The header and the live settings share a strip, as they follow each other in the file, and their rows start at file offsets ending 00. A memory set's strip counts from the set's own start (+0000), because every set holds the same records at the same place in it${stride ? `, ${stride.toLocaleString()} bytes after the one before` : ""}: a record sits in the same cell in every set. \u201cWhole file\u201d draws every section in one strip on the file's offsets, a step line and a name (Live, M1-M12, Sum) where each part starts. Drag the dividers between the columns to resize them; Stacked, at the top of the map, puts the bytes below the map.`),
+      el("p", {}, `Each map cell is 16 bytes, one line of the hex dump, and each row a multiple of 256 bytes (choose how many above the map). The header and the live settings share a strip, as they follow each other in the file, and their rows start at file offsets ending 00. A memory set's strip counts from the set's own start (+0000), because every set holds the same records at the same place in it${stride ? `, ${stride.toLocaleString()} bytes after the one before` : ""}: a record sits in the same cell in every set. \u201cWhole file\u201d draws every section in one strip on the file's offsets, a step line and a name (Live${f.sections.length > 2 ? `, M1-M${f.sections.length - 1}` : f.sections.length === 2 ? ", M1" : ""}, Sum) where each part starts. Drag the dividers between the columns to resize them; Stacked, at the top of the map, puts the bytes below the map.`),
       el("p", {}, `The structure is the file's parse tree, every part placed and named as the definition's container block says (its camera section's "file", which the editor and the kit read the file with; the page takes it from the definition when it is built), in file order, as 010 Editor's template results and ImHex's pattern data show a file: the header's fields, sections[0] (the live settings) and sections[1]-[${last}] (the memory sets), each section's records by id block of 256, and each record's header fields and elements. Every part's row chooses its bytes, outlined on the map and lit in the hex (the whole file's and a section's are listed in the inspector instead); a click on a row that folds also opens or closes it. For the ILCE-1M2, docs/formats/sony_camset.ksy describes the same container for Kaitai's tools and ImHex.`),
       el("p", {}, "The view is laid out as 010 Editor and ImHex lay out a file: the structure, the whole file's bytes in the middle (the byte map as a strip beside them: click or drag it to go somewhere), and this inspector, with the bytes at the cursor read every way a value is stored. A byte clicked chooses its item; choosing the file or a section lists its items here, each tied to its bytes. Side by side shows the two sections or files compared at the top, scrolling together, the differences in magenta in both (the live settings and a memory set matched record by record); Map is the byte map at full size."),
       el("p", {}, "In the bytes, the chosen ones are lit (cyan in the dark theme, blue in the light), as is the item picked in a list here and its row, with the record or block around them faintly; yellow is the setting you came from in the menu view or a match found, and the cursor's byte is ringed. Each text character shares its byte's highlights; a byte and its character outline each other under the pointer, a click on either is the same, and a drag over either selects a range in both (⌘C or Ctrl+C copies it as hex)."),

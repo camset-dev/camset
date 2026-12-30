@@ -104,15 +104,20 @@ impl App {
                 if let Some(info) = &shoot_info {
                     let dial_lock = settings.first().and_then(|s| self.shoot_mode_dial_state(doc, s, target));
                     let reason = if dial_lock.as_ref().is_some_and(|dl| dl.locked_by_dial) {
-                        if dial_lock.as_ref().and_then(|dl| dl.setup_dial_setting.as_ref()).is_some() {
-                            "Controlled by the physical Mode Dial on top of the camera when loading a settings file. Set Shooting Mode Dial to 'Set with Menu' in Setup to control P/A/S/M from menus and settings files.".to_string()
+                        if let Some(ds) = dial_lock.as_ref().and_then(|dl| dl.setup_dial_setting.as_ref()) {
+                            let ov_lbl = self.schema.camera.ui.as_ref()
+                                .and_then(|u| u.shoot_mode_dial.as_ref())
+                                .and_then(|sm| sm.menu_override_label.as_deref())
+                                .unwrap_or("menu control");
+                            format!("Controlled by the physical Mode Dial on top of the camera when loading a settings file. Set {} to '{ov_lbl}' in {} to control modes from menus and settings files.", ds.name, ds.tab)
                         } else {
                             "Controlled by the physical Mode Dial on top of the camera when loading a settings file.".to_string()
                         }
                     } else if let Some((why, _)) = settings.first().and_then(|s| self.locked_why(s, target)) {
                         why
                     } else {
-                        "Switch to MR1–MR3 to edit the P/A/S/M mode saved in a memory slot.".to_string()
+                        let rng = self.schema.camera.recall_range_label(info.mr_slots.len());
+                        format!("Switch to {rng} to edit the P/A/S/M mode saved in a memory slot.")
                     };
                     let setup_link = dial_lock.as_ref().and_then(|dl| dl.setup_dial_setting.as_ref()).map(|ds| {
                         json!({
@@ -130,6 +135,7 @@ impl App {
                         "target": target,
                         "has_memories": self.has_memories(),
                         "bank": info.bank_label,
+                        "range_label": self.schema.camera.recall_range_label(info.mr_slots.len()),
                         "slots": info.mr_slots.iter().map(|sl| json!({
                             "section": sl.section,
                             "mr": sl.mr_code,
@@ -188,11 +194,13 @@ impl App {
                     if !info.mr_slots.is_empty() {
                         row["mr_recall"] = json!({
                             "bank": info.bank_label,
+                            "range_label": self.schema.camera.recall_range_label(info.mr_slots.len()),
                             "dedicated": info.has_dedicated_banks,
                             "has_dial": !self.schema.camera.dial().is_empty(),
                             "target": target,
                             "has_memories": self.has_memories(),
                             "full_mode": info.full_mode,
+                            "card_presets_note": self.schema.camera.ui.as_ref().and_then(|u| u.card_presets_note.as_deref()),
                             "slots": info.mr_slots.iter().map(|sl| json!({
                                 "section": sl.section,
                                 "mr": sl.mr_code,
@@ -234,7 +242,7 @@ impl App {
     /// detail answer lists), the also-kept rows' keys (`menu_rows::also_kept`) and the section's words. The page
     /// draws it as the window's split view: a rail of the panes' labels, the records of one pane beside it, the
     /// also-kept section folded until opened.
-    pub(super) fn web_screen_line(rows: &[Vec<Setting>], index: usize, depth: usize) -> Value {
+    pub(super) fn web_screen_line(&self, rows: &[Vec<Setting>], index: usize, depth: usize) -> Value {
         let s = &rows[index][0];
         json!({
             "screen": s.key,
@@ -243,7 +251,7 @@ impl App {
                 .map(|p| json!({ "label": p.label, "rows": p.rows.into_iter().map(|i| rows[i][0].key.clone()).collect::<Vec<_>>() }))
                 .collect::<Vec<_>>(),
             "also": menu_rows::also_kept(s, rows).into_iter().map(|i| rows[i][0].key.clone()).collect::<Vec<_>>(),
-            "also_words": menu_rows::ALSO_KEPT,
+            "also_words": self.schema.camera.ui.as_ref().and_then(|u| u.also_kept_label.as_deref()).unwrap_or(menu_rows::ALSO_KEPT),
         })
     }
 
@@ -333,7 +341,7 @@ impl App {
                             _ => {}
                         }
                     }
-                    let guide = crate::pages::guides::submenu_photographer_guide(tab, group, label, &child_settings);
+                    let guide = crate::pages::guides::submenu_photographer_guide(&self.schema.menu_guides, tab, group, label, &child_settings);
                     let mut obj = json!({ "head": label, "depth": depth, "path": path, "at": at, "guide": guide.to_json() });
                     if *depth == 0 && self.is_memory_register_label(label) {
                         obj["open_memories"] = json!(true);
@@ -351,7 +359,7 @@ impl App {
                         }).any(|nl| match nl {
                             Line::Row { index: ci, .. } => {
                                 let cs = &rows[*ci][0];
-                                !App::is_af_registration_stored_data_row(cs) && !self.is_internal_mode_row(cs, _target)
+                                !self.is_af_registration_stored_data_row(cs) && !self.is_internal_mode_row(cs, _target)
                             }
                             Line::Screen { .. } => true,
                             _ => false,
@@ -370,11 +378,11 @@ impl App {
                     obj
                 }
                 Line::Mode(mode) => json!({ "mode": menu_rows::mode_words(mode), "name": mode }),
-                Line::Screen { index, depth } => Self::web_screen_line(rows, *index, *depth),
+                Line::Screen { index, depth } => self.web_screen_line(rows, *index, *depth),
                 Line::More => json!({ "more": menu_rows::MORE }),
                 // a camera menu row the file does not hold: static text on the page, nothing to open, unless it opens dial memories directly
                 Line::NoRecord { label, depth, at } => {
-                    let guide = crate::pages::guides::no_record_photographer_guide(tab, group, label);
+                    let guide = crate::pages::guides::no_record_photographer_guide(&self.schema.menu_guides, tab, group, label);
                     if self.is_memory_register_label(label) {
                         json!({ "no_record": label, "depth": depth, "at": at, "guide": guide.to_json(), "open_memories": true, "open_label": format!("Open {} ›", self.memories_title()) })
                     } else {
@@ -450,28 +458,30 @@ impl App {
         if let Some(layout) = layout {
             g["layout"] = json!(layout);
         }
+        let iq_spec = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref());
+        let iq_head = iq_spec.and_then(|iq| iq.heading.as_deref());
+        let rm_head = iq_spec.and_then(|iq| iq.rec_media_heading.as_deref());
         if camera && with_layout {
             if let Some((iq_link, rm_link)) = self.web_rec_media_iq_links(target, menu) {
-                if rows.iter().any(|r| r[0].row.first().is_some_and(|h| h == "Image Quality Settings")) {
+                if iq_head.is_some_and(|ih| rows.iter().any(|r| r[0].row.first().is_some_and(|h| h == ih))) {
                     g["rec_media_link"] = rm_link;
                 }
-                if rows.iter().any(|r| r[0].row.first().is_some_and(|h| h == "Rec. Media Settings")) {
+                if rm_head.is_some_and(|rh| rows.iter().any(|r| r[0].row.first().is_some_and(|h| h == rh))) {
                     g["image_quality_link"] = iq_link;
                 }
             }
         }
         if camera && with_layout
-            && rows.iter().any(|r| r[0].row.first().is_some_and(|h| h == "Image Quality Settings"))
+            && iq_head.is_some_and(|ih| rows.iter().any(|r| r[0].row.first().is_some_and(|h| h == ih)))
         {
             let among: Vec<Setting> = match menu.filter(|m| self.menu_named(m).is_some()) {
-                Some(m) => self.settings_in_menu(target, m, Some("Shooting")),
-                None => self.settings_in(target, Some("Shooting")).cloned().collect(),
+                Some(m) => self.settings_in_menu(target, m, None),
+                None => self.settings_in(target, None).cloned().collect(),
             };
-            if let Some(lead) = among.iter().find(|o| {
-                o.placed()
-                    && !Self::expert_only(o)
-                    && o.values.iter().any(|(_, l)| l == "Sort Recording")
-            }) {
+            if let Some(lead) = iq_spec
+                .and_then(|iq| iq.rec_media_still_key.as_deref())
+                .and_then(|k| among.iter().find(|o| o.key == k))
+            {
                 let rm_linked: Vec<Setting> = among.iter().filter(|x| x.links_with(lead)).cloned().collect();
                 if !rm_linked.is_empty() {
                     g["recording_media"] = self.web_row_in(target, menu, &rm_linked);
@@ -480,6 +490,9 @@ impl App {
         }
         if camera && with_layout {
             g["clean_mode"] = json!(!self.prefs.flat_list);
+            if let Some(ui) = &self.schema.camera.ui {
+                g["ui"] = json!(ui);
+            }
             if let Some(banner) = memories_banner {
                 g["memories_banner"] = banner;
             }
@@ -504,6 +517,9 @@ impl App {
         if !self.camera_layout() || !self.has_rec_media_iq_link() {
             return None;
         }
+        let iq_spec = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref())?;
+        let iq_head = iq_spec.heading.as_deref()?;
+        let rm_head = iq_spec.rec_media_heading.as_deref()?;
         let iq_lead = self.find_dual_slot_iq_lead()?;
         let (iq_menu, iq_tab, iq_grp) = self.jump_place(iq_lead, target, menu);
         let mut iq_link = json!({
@@ -512,8 +528,8 @@ impl App {
             "group": iq_lead.group,
             "open_group": iq_grp,
             "key": iq_lead.key,
-            "md_head": "Image Quality Settings",
-            "name": "Image Quality Settings",
+            "md_head": iq_head,
+            "name": iq_head,
         });
         if let Some(m) = iq_menu {
             iq_link["open_menu"] = json!(m);
@@ -530,8 +546,8 @@ impl App {
             "group": rm_shown.group,
             "open_group": rm_grp,
             "key": rm_shown.key,
-            "md_head": "Rec. Media Settings",
-            "name": "Rec. Media Settings",
+            "md_head": rm_head,
+            "name": rm_head,
         });
         if let Some(m) = rm_menu {
             rm_link["open_menu"] = json!(m);
@@ -640,7 +656,7 @@ impl App {
             "families": fams,
             "rows": sub_rows.iter().map(|r| self.web_row_in(target, menu, r)).collect::<Vec<_>>(),
             "layout": layout,
-            "pp_actions": if own.row.as_slice() == ["Picture Profile"] && dp.option.starts_with("PP") {
+            "pp_actions": if self.schema.camera.families.iter().any(|f| f.copy_reset && f.owner_row == own.row) {
                 let targets: Vec<String> = self.pp_profile_options(&own).into_iter().filter(|p| p != &dp.option).collect();
                 let reset_plan = self.pp_reset_actions(&rows, &own, &dp.option);
                 json!({
@@ -658,6 +674,7 @@ impl App {
             } else {
                 Value::Null
             },
+            "ui": self.schema.camera.ui.as_ref().map(|u| json!(u)).unwrap_or(Value::Null),
             "editable": self.editable(),
             "places": self.places(),
             "flat": self.prefs.flat_list,
@@ -722,7 +739,7 @@ impl App {
                 }
                 let linked = match &m { Some(m) => self.web_linked_in(target, Some(m), &shown.key), None => self.web_linked(target, &s.key) }.unwrap_or_else(|| vec![shown.clone()]);
                 let mut row = self.web_row_in(target, m.as_deref(), &linked);
-                row["name"] = json!(if self.expert_tech_details() { s.name.clone() } else { Self::humanize_flat_name(&s.name) });
+                row["name"] = json!(if self.expert_tech_details() { s.name.clone() } else { s.display_title() });
                 let mut place = self.web_place(&s, target, m.as_deref());
                 place.insert("key".into(), json!(s.key));
                 place.insert("where".into(), json!(at));
@@ -975,6 +992,18 @@ impl App {
         let full = self.full_name(s);
         if full != s.name {
             row["full_name"] = json!(full);
+            if !self.expert_tech_details() {
+                let full_disp = self.def_of(s).display_title();
+                if full_disp != full {
+                    row["full_display_name"] = json!(full_disp);
+                }
+            }
+        }
+        if !self.expert_tech_details() {
+            let disp = s.display_title();
+            if disp != s.name {
+                row["display_name"] = json!(disp);
+            }
         }
         let flat = Self::flat_setting_name(menu_rows::camera_group(s), s);
         if flat != s.name {
@@ -1045,9 +1074,13 @@ impl App {
             row["sampled"] = json!(true);
         }
         if let Some(dl) = self.shoot_mode_dial_state(doc, s, target) {
+            let override_label = self.schema.camera.ui.as_ref()
+                .and_then(|u| u.shoot_mode_dial.as_ref())
+                .and_then(|d| d.menu_override_label.as_deref());
             row["dial_control"] = json!({
                 "locked": dl.locked_by_dial,
                 "now": dl.setup_dial_label,
+                "override_label": override_label,
                 "setup_link": dl.setup_dial_setting.as_ref().map(|ds| json!({
                     "tab": self.layout_tab(ds),
                     "group": menu_rows::camera_group(ds),
@@ -1055,6 +1088,21 @@ impl App {
                     "name": ds.name,
                 })),
             });
+        }
+        if let Some(leaf) = s.row.last() {
+            row["row_leaf"] = json!(leaf);
+        }
+        if self.schema.camera.ui.as_ref().is_some_and(|u| u.orientation_groups.iter().any(|og| og.switch_key.as_deref() == Some(s.key.as_str()))) {
+            row["is_orientation_switch"] = json!(true);
+        }
+        if let Some(g2) = &s.grid_2d {
+            row["grid_2d"] = json!(g2);
+        }
+        if let Some(bg) = &s.bracket_grid {
+            row["bracket_grid"] = json!(bg);
+        }
+        if let Some(tp) = self.schema.camera.ui.as_ref().and_then(|u| u.panels.iter().find(|p| p.kind == "touch_pad_zones" && p.keys.contains(&s.key))) {
+            row["touch_pad_zones"] = json!(tp.zones);
         }
         if let Some(rule) = &s.text {
             let text_of = |c: &CamSet| c.sections.get(target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text());
@@ -1102,7 +1150,7 @@ impl App {
                     row["step"] = json!(s.step.unwrap_or(1).max(1));
                 }
                 if Self::is_categorized_picker(s, offered.len()) {
-                    let cats = self.option_categories(&offered);
+                    let cats = self.option_categories_for(s, &offered);
                     if cats.len() >= 2 {
                         let cats_json: Vec<Value> = cats.into_iter().map(|(cat, idxs)| {
                             let color = if cat == "Other" {
@@ -1155,12 +1203,14 @@ impl App {
             } else if non_scalar {
                 let cur_rec = doc.edited.sections.get(target).and_then(|sec| sec.get(s.id));
                 let orig_rec = doc.original.sections.get(target).and_then(|sec| sec.get(s.id));
-                let hide_raw_pfz = s.row.first().map(String::as_str) == Some("Preset Focus/Zoom") && !self.expert_tech_details();
+                let is_pfz = self.schema.camera.ui.as_ref().is_some_and(|u| {
+                    u.panels.iter().any(|p| p.kind == "preset_focus_zoom" && p.keys.contains(&s.key))
+                });
+                let hide_raw_pfz = is_pfz && !self.expert_tech_details();
                 if let Some(rec) = cur_rec.filter(|r| !hide_raw_pfz && r.count > 1 && matches!(r.elem_size, 1 | 2 | 4 | 8)) {
                     let count = rec.count as usize;
-                    let is_hold4 = count == 4 && s.name.starts_with("Recall Custom hold");
-                    let slot_indices: Vec<usize> = if is_hold4 && !self.expert_tech_details() {
-                        (0..3).collect()
+                    let slot_indices: Vec<usize> = if !s.expert_indices.is_empty() && !self.expert_tech_details() {
+                        (0..count).filter(|i| !s.expert_indices.contains(i)).collect()
                     } else {
                         (0..count).collect()
                     };
@@ -1177,12 +1227,15 @@ impl App {
                     let slots: Vec<Value> = slot_indices.iter().map(|&i| {
                         let cur_i = rec.elem(i);
                         let orig_i = orig_rec.and_then(|r| r.elem(i));
-                        let slot_label = if is_hold4 {
-                            match i {
-                                0..=2 => format!("Custom hold {}", i + 1),
-                                _ => "Registration working copy".to_string(),
-                            }
-                        } else if s.row.first().map(String::as_str) == Some("Preset Focus/Zoom") {
+                        let slot_label = if let Some(lbl) = s.slot_labels.get(i).filter(|l| !l.is_empty()) {
+                            lbl.clone()
+                        } else if !s.expert_indices.is_empty() && s.expert_indices.contains(&i) {
+                            self.schema.camera.ui.as_ref()
+                                .and_then(|u| u.custom_holds.as_ref())
+                                .and_then(|ch| ch.working_copy_label.as_deref())
+                                .unwrap_or("Working slot")
+                                .to_string()
+                        } else if is_pfz {
                             format!("Preset {}", i + 1)
                         } else {
                             format!("Item {}", i + 1)
@@ -1249,59 +1302,88 @@ impl App {
                     "y_hi": af.y_hi,
                     "box_w": af.box_w,
                     "box_h": af.box_h,
+                    "canvas_w": af.canvas_w,
+                    "canvas_h": af.canvas_h,
                     "editable": editable && shapes && af.x_editable && af.y_editable,
                 });
             }
         }
-        if s.row.first().map(String::as_str) == Some("Preset Focus/Zoom") {
+        if self.schema.camera.ui.as_ref().is_some_and(|u| u.panels.iter().any(|p| p.kind == "preset_focus_zoom" && p.keys.contains(&s.key))) {
             let pslots = self.web_preset_focus_zoom_slots(doc, target);
             if !pslots.as_array().is_some_and(Vec::is_empty) {
                 row["preset_slots"] = pslots;
             }
         }
-        if matches!(s.row.first().map(String::as_str), Some("Focus Area" | "AF Area Registration")) {
+        if self.has_orientation_owner_row(s) {
             let orients = self.web_focus_area_orientations(doc, target, s);
             if !orients.as_array().is_some_and(Vec::is_empty) {
                 row["orientations"] = orients;
             }
             if let Some((sw_label, is_off, switches_area)) = self.switch_vh_af_status(doc, target) {
+                let sw_name = self.schema.camera.ui.as_ref()
+                    .and_then(|u| u.orientation_groups.iter().find_map(|g| g.switch_key.as_deref()))
+                    .and_then(|k| self.index_of_key(k))
+                    .map_or("Orientation switch", |i| self.schema.settings[i].name.as_str());
                 row["switch_vh_switches_area"] = json!(switches_area);
+                row["switch_vh_name"] = json!(sw_name);
                 row["switch_vh_note"] = json!(if is_off {
-                    format!("Switch V/H AF Area is {sw_label} — camera uses Horizontal for all orientations (Vertical values stay stored in the file).")
+                    format!("{sw_name} is {sw_label} — camera uses Horizontal for all orientations (Vertical values stay stored in the file).")
                 } else if !switches_area {
-                    format!("Switch V/H AF Area is {sw_label} — camera switches AF point position vertically, but uses Horizontal's Focus Area mode for all orientations.")
+                    format!("{sw_name} is {sw_label} — camera switches AF point position vertically, but uses Horizontal's Focus Area mode for all orientations.")
                 } else {
-                    format!("Switch V/H AF Area is {sw_label} — camera switches Horizontal, Grip Up (shutter on top), and Grip Down (shutter on bottom) automatically.")
+                    format!("{sw_name} is {sw_label} — camera switches Horizontal, Grip Up (shutter on top), and Grip Down (shutter on bottom) automatically.")
                 });
             }
         }
         let companions = self.web_hold_companions(doc, target, now, s);
         if !companions.is_empty() {
             row["hold_companions"] = json!(companions);
+            if let Some(ch_row) = self.schema.camera.ui.as_ref()
+                .and_then(|u| u.custom_holds.as_ref())
+                .and_then(|ch| {
+                    let dk = self.def_of(s).key.as_str();
+                    ch.rows.iter().find(|r| !r.subs.is_empty() && r.cells.iter().any(|c| c.reg_key == dk || c.val_key.as_deref() == Some(dk)))
+                })
+            {
+                if let Some(h) = ch_row.companion_heading.as_deref() {
+                    row["hold_companions_heading"] = json!(h);
+                }
+                if let Some(sub) = ch_row.companion_subtitle.as_deref() {
+                    row["hold_companions_subtitle"] = json!(sub);
+                }
+            }
         }
-        let cam_grp = menu_rows::camera_group(s);
-        if (cam_grp == "Dial Customize" || s.name.starts_with("My Dial"))
+        let is_dial_panel = self.schema.camera.ui.as_ref().is_some_and(|u| {
+            u.panels.iter().any(|p| {
+                (p.kind == "dial_wheel" && p.controls.iter().any(|c| c.key == s.key))
+                    || (p.kind == "my_dial" && p.my_dial_sets.iter().any(|ms| ms.slots.iter().any(|sl| sl.key == s.key)))
+            })
+        });
+        if is_dial_panel
             && s.copy_of.is_none()
             && s.copies.is_empty()
             && s.row_icons.iter().flatten().next().is_none()
             && s.row_menus.len() >= 2
         {
+            let joined = match s.row_menus.as_slice() {
+                [a, b] => format!("{a} and {b}"),
+                many => format!("{}, and {}", many[..many.len() - 1].join(", "), many[many.len() - 1]),
+            };
             row["camera_wide"] = json!(true);
+            row["camera_wide_note"] = json!(format!("Camera-wide setting: applies across {joined} modes."));
         }
         if let Some(role) = self.image_quality_role_note(s) {
             row["iq_role_note"] = json!(role);
         }
         if self.camera_layout() {
             if let Some((iq_link, rm_link)) = self.web_rec_media_iq_links(target, menu) {
-                match s.row.first().map(String::as_str) {
-                    Some("Rec. Media Settings") => {
-                        row["image_quality_link"] = iq_link;
-                        row["rec_media_link"] = rm_link;
-                    }
-                    Some("Image Quality Settings") => {
-                        row["rec_media_link"] = rm_link;
-                    }
-                    _ => {}
+                let iq_spec = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref());
+                let head0 = s.row.first().map(String::as_str);
+                if head0.is_some() && head0 == iq_spec.and_then(|iq| iq.rec_media_heading.as_deref()) {
+                    row["image_quality_link"] = iq_link;
+                    row["rec_media_link"] = rm_link;
+                } else if head0.is_some() && head0 == iq_spec.and_then(|iq| iq.heading.as_deref()) {
+                    row["rec_media_link"] = rm_link;
                 }
             }
         }
@@ -1341,6 +1423,9 @@ impl App {
             row["affects"] = json!(s.affects);
         }
         row["modes"] = json!(s.modes);
+        if let Some(ml) = s.modes_label.as_deref() {
+            row["modes_label"] = json!(ml);
+        }
         row["stored"] = json!(if s.in_sets { Some("sets") } else if s.area == "global" { Some("live") } else { None });
         // where it sits on the camera (the name's hover), and, as the window's detail panel has them, the options that
         // have a choice of their own and the choice of the option chosen now, a row of its own to change it with
@@ -1362,22 +1447,19 @@ impl App {
             if target > 0 {
                 let mut drop_global = std::collections::HashSet::new();
                 for (sub, opt) in &subs {
-                    if sub.area == "set" && crate::pages::detail::wb_fine_tune_axis(&sub.name) == Some("G-M") {
-                        if let Some((g_sub, _)) = subs.iter().find(|(g, opt2)| {
-                            opt2 == opt
-                                && g.area == "global"
-                                && g.in_sets
-                                && crate::pages::detail::wb_fine_tune_axis(&g.name) == Some("G-M")
-                        }) {
-                            if g_sub.key != sub.key {
-                                mirror_gm_by_sub_key.insert(sub.key.clone(), g_sub.key.clone());
-                            }
-                            if !show_expert
-                                && doc.value(target, g_sub.slot()) == doc.value(target, sub.slot())
-                                && (doc.value(target, g_sub.slot()) != doc.original_value(target, g_sub.slot()))
-                                    == (doc.value(target, sub.slot()) != doc.original_value(target, sub.slot()))
-                            {
-                                drop_global.insert(g_sub.key.clone());
+                    if sub.area == "set" && crate::pages::detail::grid_2d_axis(sub) == Some("y") {
+                        if let Some(sync_k) = sub.grid_2d.as_ref().and_then(|g| g.sync_global_key.as_deref()) {
+                            if let Some((g_sub, _)) = subs.iter().find(|(g, opt2)| opt2 == opt && g.key == sync_k) {
+                                if g_sub.key != sub.key {
+                                    mirror_gm_by_sub_key.insert(sub.key.clone(), g_sub.key.clone());
+                                }
+                                if !show_expert
+                                    && doc.value(target, g_sub.slot()) == doc.value(target, sub.slot())
+                                    && (doc.value(target, g_sub.slot()) != doc.original_value(target, g_sub.slot()))
+                                        == (doc.value(target, sub.slot()) != doc.original_value(target, sub.slot()))
+                                {
+                                    drop_global.insert(g_sub.key.clone());
+                                }
                             }
                         }
                     }
@@ -1516,12 +1598,15 @@ impl App {
         if let Some(t) = s.text.as_ref().and(self.compare.as_ref()).and_then(|d| d.edited.sections.get(target)?.get(s.id)?.text()) {
             row["compare_text"] = json!(t);
         }
-        if self.is_internal_mode_row(s, target) || Self::is_af_registration_stored_data_row(s) {
+        if self.is_internal_mode_row(s, target) || self.is_af_registration_stored_data_row(s) {
             row["internal"] = json!(true);
         }
+        let is_af_reg_master = self.is_af_registration_master_row(s);
+        if is_af_reg_master {
+            row["collapse_orient_children"] = json!(true);
+        }
         if !self.expert_hidden_settings()
-            && s.row.first().map(String::as_str) == Some("AF Area Registration")
-            && s.name.eq_ignore_ascii_case("AF Area Registration")
+            && is_af_reg_master
             && self.af_registration_companion_changed(target)
         {
             row["changed"] = json!(true);
@@ -1603,8 +1688,7 @@ impl App {
             if idx_u64 >= rec.count as u64 || !matches!(rec.elem_size, 1 | 2 | 4 | 8) {
                 return refuse(self, 400, "Invalid slot index.");
             }
-            let is_hold4 = rec.count == 4 && s.name.starts_with("Recall Custom hold");
-            if is_hold4 && !self.expert_tech_details() && idx_u64 >= 3 {
+            if !s.expert_indices.is_empty() && !self.expert_tech_details() && s.expert_indices.contains(&(idx_u64 as usize)) {
                 return refuse(self, 409, "That slot is available in Expert mode only.");
             }
             let cur_i = rec.elem(idx_u64 as usize);
@@ -1916,8 +2000,9 @@ impl App {
     /// menu `menu`.
     pub(crate) fn web_family(&self, target: usize, menu: Option<&str>, title: &str, pp: &[Setting]) -> Value {
         let show_noc = self.expert_hidden_settings();
+        let fam = self.family_of(pp);
         let visible_pp: Vec<&Setting> = pp.iter()
-            .filter(|s| show_noc || (!s.not_on_camera() && !Self::hidden_creative_look_cell(s)))
+            .filter(|s| show_noc || (!s.not_on_camera() && !Self::hidden_family_cell(fam, s)))
             .collect();
         let mut params: Vec<&str> = Vec::new();
         for s in &visible_pp {
@@ -1986,63 +2071,52 @@ impl App {
     }
 
     fn web_hold_companions(&self, doc: &Doc, target: usize, now: Option<&str>, s: &Setting) -> Vec<Value> {
-        if s.row.len() < 2 {
-            return Vec::new();
-        }
-        let def_name = self.def_of(s).name.as_str();
-        if crate::pages::menu_view::classify_hold_companion(def_name).is_some() {
-            return Vec::new();
-        }
-        let parent_param = def_name.strip_suffix(": registered").unwrap_or(def_name);
-        if !matches!(parent_param, "ISO" | "Metering Mode" | "Drive Mode" | "Exposure Comp.") {
-            return Vec::new();
-        }
-        let Some(top_row) = s.row.first() else {
+        let Some(ch) = self.schema.camera.ui.as_ref().and_then(|u| u.custom_holds.as_ref()) else {
             return Vec::new();
         };
-        let has_reg_siblings = self.schema.settings.iter().any(|x| {
-            x.row.first() == Some(top_row) && x.name.ends_with(": registered")
-        });
-        if !has_reg_siblings {
+        let def_key = self.def_of(s).key.as_str();
+        let Some(parent_row) = ch.rows.iter().find(|r| {
+            !r.subs.is_empty()
+                && r.cells.iter().any(|c| c.reg_key == def_key || c.val_key.as_deref() == Some(def_key))
+        }) else {
             return Vec::new();
-        }
+        };
         let show_expert = self.expert_tech_details();
         let in_menu = s.shown_in.as_deref().filter(|m| self.menu_named(m).is_some()).or(now);
         let mut out = Vec::new();
         let mut seen_keys = std::collections::HashSet::new();
-        for x in &self.schema.settings {
-            if x.row.first() != Some(top_row) || !kept_in(x, target) {
-                continue;
-            }
-            let Some((p, sub_label, _)) = crate::pages::menu_view::classify_hold_companion(&x.name) else {
-                continue;
-            };
-            if p != parent_param {
-                continue;
-            }
-            let is_array = !x.scalar && x.index.is_none();
-            let edited = if is_array {
-                doc.edited.sections.get(target).and_then(|sec| sec.get(x.id)).is_some_and(|rec| {
-                    (0..rec.count as usize).any(|i| {
-                        doc.value(target, (x.id, Some(i as u16))) != doc.original_value(target, (x.id, Some(i as u16)))
+        for sub in &parent_row.subs {
+            let sub_label = sub.label.as_str();
+            for sl in &sub.slots {
+                let Some(idx) = self.index_of_key(&sl.key) else { continue };
+                let x = &self.schema.settings[idx];
+                if !kept_in(x, target) {
+                    continue;
+                }
+                let is_array = !x.scalar && x.index.is_none();
+                let edited = if is_array {
+                    doc.edited.sections.get(target).and_then(|sec| sec.get(x.id)).is_some_and(|rec| {
+                        (0..rec.count as usize).any(|i| {
+                            doc.value(target, (x.id, Some(i as u16))) != doc.original_value(target, (x.id, Some(i as u16)))
+                        })
                     })
-                })
-            } else {
-                doc.value(target, x.slot()) != doc.original_value(target, x.slot())
-            };
-            if x.expert && !show_expert && !edited {
-                continue;
+                } else {
+                    doc.value(target, x.slot()) != doc.original_value(target, x.slot())
+                };
+                if x.expert && !show_expert && !edited {
+                    continue;
+                }
+                if !is_array && !show_expert && x.index.is_some_and(|idx| x.expert_indices.contains(&(idx as usize))) && !edited {
+                    continue;
+                }
+                if !seen_keys.insert(x.key.clone()) {
+                    continue;
+                }
+                let linked = self.web_linked_in(target, in_menu, &x.key).unwrap_or_else(|| vec![x.clone()]);
+                let mut row = self.web_row_in(target, now, &linked);
+                row["sub_label"] = json!(sub_label);
+                out.push(row);
             }
-            if !is_array && !show_expert && (x.index == Some(3) || x.row.get(1).is_some_and(|h| h.ends_with('4'))) && !edited {
-                continue;
-            }
-            if !seen_keys.insert(x.key.clone()) {
-                continue;
-            }
-            let linked = self.web_linked_in(target, in_menu, &x.key).unwrap_or_else(|| vec![x.clone()]);
-            let mut row = self.web_row_in(target, now, &linked);
-            row["sub_label"] = json!(sub_label);
-            out.push(row);
         }
         out
     }

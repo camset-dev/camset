@@ -206,7 +206,7 @@ impl App {
                         !*h && match l {
                             Line::Heading { path, at, .. } => menu_rows::fold_id(path, at) == *p,
                             Line::Row { depth: 0, .. } if allow_custom => {
-                                detect_custom_entry(lines, active_rows, &def_names, rec_media_iq.as_ref(), li)
+                                detect_custom_entry(lines, active_rows, &def_names, rec_media_iq.as_ref(), li, self.schema.camera.ui.as_ref())
                                     .is_some_and(|e| menu_rows::fold_id(&e.path, &e.at) == *p)
                             }
                             _ => false,
@@ -216,15 +216,16 @@ impl App {
                 let norec_shown = self.item_no_record.as_ref().is_some_and(|(nl, nd, na)| {
                     lines.iter().zip(&hidden).any(|(l, h)| !*h && matches!(l, Line::NoRecord { label, depth, at } if label == nl && depth == nd && at == na))
                 });
+                let iq_head = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref()).and_then(|iq| iq.heading.as_deref());
                 let iq_rm_shown = !in_option_page
                     && self.camera_layout()
-                    && lines.iter().any(|l| matches!(l, Line::Heading { label, depth: 0, .. } if label == "Image Quality Settings"))
+                    && iq_head.is_some_and(|ih| lines.iter().any(|l| matches!(l, Line::Heading { label, depth: 0, .. } if label == ih)))
                     && rec_media_iq.as_ref().is_some_and(|rm| self.item_key.as_deref() == Some(rm.key.as_str()));
                 if iq_rm_shown {
                     let mut unfolded = false;
                     for l in lines {
                         if let Line::Heading { label, path, at, depth: 0, .. } = l {
-                            if label == "Image Quality Settings" {
+                            if iq_head == Some(label.as_str()) {
                                 unfolded |= self.folded.remove(&fold_key(&menu_rows::fold_id(path, at)));
                             }
                         }
@@ -242,8 +243,8 @@ impl App {
                         }
                     });
                     match first_line {
-                        Some(((li, _), _)) if allow_custom && detect_custom_entry(lines, active_rows, &def_names, rec_media_iq.as_ref(), li).is_some() => {
-                            let e = detect_custom_entry(lines, active_rows, &def_names, rec_media_iq.as_ref(), li).unwrap();
+                        Some(((li, _), _)) if allow_custom && detect_custom_entry(lines, active_rows, &def_names, rec_media_iq.as_ref(), li, self.schema.camera.ui.as_ref()).is_some() => {
+                            let e = detect_custom_entry(lines, active_rows, &def_names, rec_media_iq.as_ref(), li, self.schema.camera.ui.as_ref()).unwrap();
                             self.select(None, self.group.clone(), None);
                             self.item_head = Some(menu_rows::fold_id(&e.path, &e.at));
                         }
@@ -328,7 +329,7 @@ impl App {
                 l if l.depth() <= *depth => break,
                 Line::Row { index: ci, .. } => {
                     let cs = &rows[*ci][0];
-                    let hidden = Self::is_af_registration_stored_data_row(cs)
+                    let hidden = self.is_af_registration_stored_data_row(cs)
                         || (self.is_internal_mode_row(cs, self.target)
                             && Some(*ci) != cur
                             && !rows[*ci].iter().any(|l| self.changed(l)));
@@ -359,7 +360,7 @@ impl App {
         let def_names: Vec<String> = rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
         let rec_media_iq = self.cached_rec_media_iq();
         (0..lines.len()).any(|li| {
-            detect_custom_entry(&lines, rows, &def_names, rec_media_iq.as_ref(), li)
+            detect_custom_entry(&lines, rows, &def_names, rec_media_iq.as_ref(), li, self.schema.camera.ui.as_ref())
                 .is_some_and(|e| menu_rows::fold_id(&e.path, &e.at) == path)
         })
     }
@@ -463,7 +464,7 @@ impl App {
             while pos < items.len() {
                 if clean_mode && !only_changed {
                     if let Item::Line(li) = &items[pos] {
-                        if let Some(entry) = detect_custom_entry(lines, active_rows, def_names, rec_media_iq.as_ref(), *li) {
+                        if let Some(entry) = detect_custom_entry(lines, active_rows, def_names, rec_media_iq.as_ref(), *li, self.schema.camera.ui.as_ref()) {
                             let fold_id = menu_rows::fold_id(&entry.path, &entry.at);
                             let end_li = entry.block.end_li();
                             stops.push(ItemsNavStop::Heading(fold_id));
@@ -486,7 +487,7 @@ impl App {
                                         Line::Heading { depth: d, .. } | Line::NoRecord { depth: d, .. } | Line::Row { depth: d, .. } | Line::Screen { depth: d, .. } if *d <= *depth => break,
                                         Line::Row { index, .. } => {
                                             let s0 = &active_rows[*index][0];
-                                            let hid = Self::is_af_registration_stored_data_row(s0)
+                                            let hid = self.is_af_registration_stored_data_row(s0)
                                                 || (self.is_internal_mode_row(s0, self.target)
                                                     && Some(*index) != cur
                                                     && !active_rows[*index].iter().any(|l| self.changed(l)));
@@ -505,7 +506,7 @@ impl App {
                         Line::Row { index, .. } | Line::Screen { index, .. } => {
                             let s0 = &active_rows[*index][0];
                             let hid = clean_mode && !self.expert_hidden_settings() && (
-                                Self::is_af_registration_stored_data_row(s0)
+                                self.is_af_registration_stored_data_row(s0)
                                     || (self.is_internal_mode_row(s0, self.target)
                                         && Some(*index) != cur
                                         && !active_rows[*index].iter().any(|l| self.changed(l)))
@@ -522,7 +523,7 @@ impl App {
                     Item::Member(i, _) => {
                         let s0 = &active_rows[*i][0];
                         let hid = clean_mode && !self.expert_hidden_settings() && (
-                            Self::is_af_registration_stored_data_row(s0)
+                            self.is_af_registration_stored_data_row(s0)
                                 || (self.is_internal_mode_row(s0, self.target)
                                     && Some(*i) != cur
                                     && !active_rows[*i].iter().any(|l| self.changed(l)))
@@ -991,7 +992,9 @@ impl App {
                         });
                         let trigger_matched = (0..matrix.holds.len()).any(|hi| {
                             mr.cells.get(hi).and_then(|c| c.as_ref()).and_then(|c| c.val_idx).is_some_and(|vi| {
-                                sub.trigger.matches_parent_label(&self.row_value(&active_rows[vi][0]))
+                                let vs = &active_rows[vi][0];
+                                let vv = self.doc.as_ref().and_then(|d| d.value(self.target, vs.slot()));
+                                sub.trigger.matches_parent_value(vv)
                             })
                         });
                         let default_open = trigger_matched || any_edited;
@@ -1036,7 +1039,7 @@ impl App {
                             continue;
                         };
                         let reg = &active_rows[cell.reg_idx][0];
-                        let Some((reg_v, unreg_v)) = registered_pair(reg) else {
+                        let Some((reg_v, unreg_v)) = cell.on_value.zip(cell.off_value) else {
                             ui.label(RichText::new("—").color(tone::weak(ui.visuals())));
                             continue;
                         };
@@ -1126,12 +1129,14 @@ impl App {
                             let parent_checked = mr.cells.get(hi).and_then(|c| c.as_ref()).is_some_and(|c| {
                                 let reg = &active_rows[c.reg_idx][0];
                                 let reg_slot = c.reg_elem.map_or_else(|| reg.slot(), |e| (reg.id, Some(e)));
-                                registered_pair(reg).is_some_and(|(rv, _)| {
+                                c.on_value.is_some_and(|rv| {
                                     self.doc.as_ref().and_then(|d| d.value(self.target, reg_slot)) == Some(rv)
                                 })
                             });
                             let parent_matches = mr.cells.get(hi).and_then(|c| c.as_ref()).and_then(|c| c.val_idx).is_some_and(|vi| {
-                                sub.trigger.matches_parent_label(&self.row_value(&active_rows[vi][0]))
+                                let vs = &active_rows[vi][0];
+                                let vv = self.doc.as_ref().and_then(|d| d.value(self.target, vs.slot()));
+                                sub.trigger.matches_parent_value(vv)
                             });
                             let selected_sub = Some(row_idx) == current;
                             let mut sub_txt = RichText::new(if cell_edited { format!("{EDIT_MARK} {val_str}") } else { val_str }).small();
@@ -1370,7 +1375,8 @@ impl App {
                                 }
                             }
                             if r.hovered() {
-                                r.on_hover_text("Click to open full Preset Focus/Zoom details.");
+                                let head = primary.row.first().map(String::as_str).unwrap_or(primary.name.as_str());
+                                r.on_hover_text(format!("Click to open full {head} details."));
                             }
                             ui.label(if sl.registered { RichText::new(&sl.status).strong() } else { RichText::new(&sl.status).color(tone::weak(ui.visuals())) });
                             ui.label(&sl.lens);
@@ -1596,7 +1602,7 @@ impl App {
 
     pub(super) fn no_record_detail_ui(&mut self, ui: &mut egui::Ui, tab: &str, gname: &str, label: &str, open_ftp: &mut bool) {
         self.detail_nav.detail_ctx_custom_head.borrow_mut().take();
-        let guide = guides::no_record_photographer_guide(tab, gname, label);
+        let guide = guides::no_record_photographer_guide(&self.schema.menu_guides, tab, gname, label);
         let mut clicked_mode = None;
         let head_cap = (ui.available_height() * 0.35).max(68.0);
         let head_wrap_w = (ui.available_width() - 8.0).max(64.0);
@@ -1634,8 +1640,13 @@ impl App {
 
         let n_lbl = menu_rows::norm(label);
         let n_grp = menu_rows::norm(gname);
+        let ui_spec = self.schema.camera.ui.as_ref();
+        let notes = ui_spec.and_then(|u| u.no_record_notes.as_ref());
 
-        if n_lbl == "version" {
+        let is_version = notes
+            .and_then(|n| n.version_row.as_deref())
+            .is_some_and(|vr| n_lbl == menu_rows::norm(vr));
+        if is_version {
             let fw = self.doc.as_ref()
                 .map(|d| d.edited.firmware())
                 .filter(|s| !s.is_empty())
@@ -1657,7 +1668,10 @@ impl App {
             return;
         }
 
-        if n_lbl.contains("ntscpalselector") {
+        let is_video_sys = ui_spec
+            .and_then(|u| u.video_system_row.as_deref())
+            .is_some_and(|vr| label.trim().eq_ignore_ascii_case(vr));
+        if is_video_sys {
             let sys = self.doc.as_ref()
                 .and_then(|_| self.system_in_src(Src::A, self.target))
                 .unwrap_or_else(|| "Unknown".to_string());
@@ -1669,7 +1683,14 @@ impl App {
             return;
         }
 
-        if n_grp.contains("ftp") || n_lbl.contains("ftp") || n_lbl.contains("serversetting") {
+        let is_ftp = notes.is_some_and(|n| {
+            n.ftp_rows.iter().any(|r| menu_rows::norm(r) == n_lbl)
+                || n.ftp_groups.iter().any(|g| {
+                    let ng = menu_rows::norm(g);
+                    !ng.is_empty() && (n_grp.contains(&ng) || n_lbl.contains(&ng))
+                })
+        });
+        if is_ftp {
             self.detail_nav.detail_sub_kind.set(DetailSubKind::CustomPanel);
             let entered_via_key = self.detail_nav.detail_scroll_cursor.replace(false);
             crate::window::widgets::clear_detail_custom_widgets(ui.ctx());
@@ -1701,7 +1722,7 @@ impl App {
         let custom_entry = if clean_mode && !only_changed {
             self.item_head.as_ref().and_then(|head| {
                 (0..lines.len()).find_map(|li| {
-                    detect_custom_entry(lines, active_rows, def_names, rec_media_iq, li)
+                    detect_custom_entry(lines, active_rows, def_names, rec_media_iq, li, self.schema.camera.ui.as_ref())
                         .filter(|e| menu_rows::fold_id(&e.path, &e.at) == *head)
                 })
             })
@@ -1746,7 +1767,7 @@ impl App {
             }
             out
         };
-        let guide = guides::submenu_photographer_guide(tab, gname, label, &child_settings);
+        let guide = guides::submenu_photographer_guide(&self.schema.menu_guides, tab, gname, label, &child_settings);
 
         let mut clicked_mode = None;
         let mut picked_child_item: Option<(String, String)> = None;
@@ -1781,7 +1802,8 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_max_width(scroll_max_w);
-                if label == "Image Quality Settings" && self.prefs.clean_ai_help_mode() != AiHelpMode::Off && !is_custom {
+                let is_iq_head = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref()).and_then(|iq| iq.heading.as_deref()) == Some(label);
+                if is_iq_head && self.prefs.clean_ai_help_mode() != AiHelpMode::Off && !is_custom {
                     if let Some(rm) = rec_media_iq {
                         ui.add_space(10.0);
                         ui.label(RichText::new("Recording Media options").strong());
@@ -1868,7 +1890,7 @@ impl App {
                     } else if let Some(pi) = md_pick_item {
                         picked_child_item = Some(pi);
                     }
-                    if label == "Image Quality Settings" && self.prefs.clean_ai_help_mode() != AiHelpMode::Off {
+                    if is_iq_head && self.prefs.clean_ai_help_mode() != AiHelpMode::Off {
                         if let Some(rm) = rec_media_iq {
                             ui.add_space(10.0);
                             ui.separator();

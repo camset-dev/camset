@@ -316,13 +316,13 @@ impl App {
                 "Connect the camera to this computer's network (wired LAN or Wi-Fi).",
                 "Turn on network remote control on the camera.",
                 "If access authentication is on, save the camera's user name and password above.",
-                "Leave the camera on the shooting screen (not in menus or memory recall 1/2/3).",
+                "Leave the camera on the shooting screen (not in menus or memory recall).",
             ].map(String::from).to_vec(),
             (false, _, _) => [
-                "Set USB Connection Mode to PC Remote on the camera.",
+                "Set USB connection mode to remote control on the camera.",
                 "Insert a memory card in the camera.",
                 "Connect the USB cable and close other apps that claim cameras.",
-                "Leave the camera on the shooting screen (not in menus or memory recall 1/2/3).",
+                "Leave the camera on the shooting screen (not in menus or memory recall).",
             ].map(String::from).to_vec(),
         };
         let note = if net { txt.connect_network_note.clone() } else { None };
@@ -422,7 +422,11 @@ impl App {
                 });
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.label("Camera login:").on_hover_text("The user name and password set on the camera (Access Authen. Settings)");
+                    let login_hover = self.schema.camera.ui.as_ref()
+                        .and_then(|u| u.diagnostics.as_ref())
+                        .and_then(|d| d.login_hover.as_deref())
+                        .unwrap_or("The user name and password set on the camera");
+                    ui.label("Camera login:").on_hover_text(login_hover);
                     named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_user).hint_text(RichText::new("user").color(tone::weak(ui.visuals()))).desired_width(110.0)), "Camera user name");
                     named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_pass).password(true).hint_text(RichText::new("password").color(tone::weak(ui.visuals()))).desired_width(130.0)), "Camera password");
                     if ui.add_enabled(!self.link_ui.net_user.trim().is_empty() && !self.link_ui.net_pass.is_empty(), egui::Button::new("Save")).clicked() {
@@ -964,8 +968,12 @@ impl App {
                             });
                         } else {
                             ui.horizontal_wrapped(|ui| {
+                                let login_hover = self.schema.camera.ui.as_ref()
+                                    .and_then(|u| u.diagnostics.as_ref())
+                                    .and_then(|d| d.login_hover.as_deref())
+                                    .unwrap_or("The user name and password set on the camera");
                                 ui.label(RichText::new("Login:").small().color(tone::weak(&v)))
-                                    .on_hover_text("User name and password set on the camera (Access Authen. Settings)");
+                                    .on_hover_text(login_hover);
                                 named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_user).hint_text(RichText::new("user").color(tone::weak(&v))).desired_width(88.0)), "Camera user name");
                                 named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_pass).password(true).hint_text(RichText::new("password").color(tone::weak(&v))).desired_width(104.0)), "Camera password");
                                 if ui.add_enabled(!self.link_ui.net_user.trim().is_empty() && !self.link_ui.net_pass.is_empty(), egui::Button::new("Save").small()).clicked() {

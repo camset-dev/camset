@@ -62,10 +62,10 @@ fn differential_rust_and_python_agree_on_all_shipped_samples_and_edits() {
             (r.count == 1 && matches!(r.elem_size, 1 | 2)).then_some(s.id)
         }).expect("at least one scalar global setting");
 
-        let pos = cs.sections[0].records.iter().position(|r| r.id == scalar_rec).unwrap();
-        let old_s = cs.sections[0].records[pos].as_int().unwrap();
+        let srec = cs.sections[0].get_mut(scalar_rec).unwrap();
+        let old_s = srec.as_int().unwrap();
         let new_s = if old_s == 0 { 1 } else { 0 };
-        cs.sections[0].records[pos].put(None, new_s).unwrap();
+        srec.put(None, new_s).unwrap();
 
         // Also mutate a FIELD setting when present on this camera.
         let mut mutated_field = None;
@@ -77,10 +77,10 @@ fn differential_rust_and_python_agree_on_all_shipped_samples_and_edits() {
             let r = cs.sections.first()?.get(s.id)?;
             (r.value.len() >= ((ix & !FIELD) as usize + 2)).then_some((s.id, ix))
         }) {
-            let rpos = cs.sections[0].records.iter().position(|r| r.id == rid).unwrap();
-            let old_f = cs.sections[0].records[rpos].get(Some(idx_val)).unwrap();
+            let frec = cs.sections[0].get_mut(rid).unwrap();
+            let old_f = frec.get(Some(idx_val)).unwrap();
             let new_f = if old_f == 0 { 1 } else { 0 };
-            cs.sections[0].records[rpos].put(Some(idx_val), new_f).unwrap();
+            frec.put(Some(idx_val), new_f).unwrap();
             mutated_field = Some((rid, (idx_val & !FIELD) as usize, new_f));
         }
 
@@ -88,10 +88,10 @@ fn differential_rust_and_python_agree_on_all_shipped_samples_and_edits() {
         let mut mirror_check = None;
         if let Some(m) = schema.camera.mirrors.first() {
             let sec1 = m.sections[0];
-            if let Some(s1_pos) = cs.sections[sec1].records.iter().position(|r| r.id == m.set_record) {
-                let first_byte = cs.sections[sec1].records[s1_pos].value[0];
+            if let Some(s1_rec) = cs.sections[sec1].get_mut(m.set_record) {
+                let first_byte = s1_rec.value[0];
                 let flipped = first_byte ^ 0x01;
-                cs.sections[sec1].records[s1_pos].value[0] = flipped;
+                s1_rec.value[0] = flipped;
                 mirror_check = Some((sec1, m.set_record, flipped));
             }
         }
@@ -107,7 +107,7 @@ fn differential_rust_and_python_agree_on_all_shipped_samples_and_edits() {
             "py_dat": py_out_dat,
             "signature": cs.layout_signature(),
             "scalar_id": scalar_rec,
-            "scalar_bytes": cs.sections[0].records[pos].value,
+            "scalar_bytes": cs.sections[0].get(scalar_rec).unwrap().value,
             "field": mutated_field.map(|(rid, off, _)| serde_json::json!({"id": rid, "offset": off, "bytes": cs.sections[0].get(rid).unwrap().value[off..off + 2].to_vec()})),
             "mirror": mirror_check.map(|(sec, rid, b)| serde_json::json!({"sec": sec, "id": rid, "b0": b})),
         }));

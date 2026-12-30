@@ -20,152 +20,16 @@ fn leading_rows_span(lines: &[Line], start_li: usize) -> Option<usize> {
     Some(end_li)
 }
 
-fn is_pos_label(low: &str) -> bool {
-    matches!(
-        low,
-        "allowed"
-            | "allowed (ticked)"
-            | "allow"
-            | "do not restrict"
-            | "not limited"
-            | "mode not limited"
-            | "ticked"
-            | "checked"
-            | "included in disp cycle"
-            | "valid"
-            | "registered"
-            | "on"
-            | "enable"
-            | "enabled"
-    ) || low.ends_with(" valid")
-}
-
-fn is_neg_label(low: &str) -> bool {
-    matches!(
-        low,
-        "excluded"
-            | "restrict"
-            | "not allow"
-            | "limited"
-            | "mode limited"
-            | "not ticked"
-            | "unchecked"
-            | "not included"
-            | "invalid"
-            | "not registered"
-            | "off"
-            | "disable"
-            | "disabled"
-    ) || low.ends_with(" invalid")
-}
-
-fn star_count(s: &str) -> Option<usize> {
-    let n = s.chars().filter(|&c| c == '★').count();
-    (1..=5).contains(&n).then_some(n)
-}
-
-/// Resolve `(checked_val, unchecked_val)` for any 2-value boolean/tick/limit/star setting.
-pub(crate) fn checkbox_pair(s: &Setting) -> Option<(i64, i64)> {
-    if !s.scalar || s.values.len() != 2 {
-        return None;
-    }
-    let a_val = s.values[0].0;
-    let b_val = s.values[1].0;
-    let a_trim = s.values[0].1.trim();
-    let b_trim = s.values[1].1.trim();
-    let a_low = a_trim.to_ascii_lowercase();
-    let b_low = b_trim.to_ascii_lowercase();
-
-    // Never match exposure timeout pairs or yes/no / never-set value toggles as checkboxes.
-    if a_low.contains("timeout")
-        || b_low.contains("timeout")
-        || matches!((a_low.as_str(), b_low.as_str()), ("yes", "no") | ("no", "yes") | ("set once", "never set") | ("never set", "set once"))
-    {
-        return None;
-    }
-
-    if is_pos_label(&a_low) && is_neg_label(&b_low) {
-        return Some((a_val, b_val));
-    }
-    if is_pos_label(&b_low) && is_neg_label(&a_low) {
-        return Some((b_val, a_val));
-    }
-    if star_count(a_trim).is_some() && !a_low.contains("off") && (b_low == "★off" || is_neg_label(&b_low)) {
-        return Some((a_val, b_val));
-    }
-    if star_count(b_trim).is_some() && !b_low.contains("off") && (a_low == "★off" || is_neg_label(&a_low)) {
-        return Some((b_val, a_val));
-    }
-    if a_low == "★off" && is_neg_label(&b_low) {
-        return Some((a_val, b_val));
-    }
-    if b_low == "★off" && is_neg_label(&a_low) {
-        return Some((b_val, a_val));
-    }
-    None
-}
-
-/// Star pill tag (`"★"`..`"★★★★★"` or `"★OFF"`) for rating toggle settings.
-pub(crate) fn rating_star_tag(s: &Setting) -> Option<&'static str> {
-    let low = s.name.to_ascii_lowercase();
-    if low.contains("★off")
-        || low.ends_with("rating off")
-        || low.ends_with("off selecting")
-        || s.values.iter().any(|(_, l)| l.trim().eq_ignore_ascii_case("★off"))
-            && !s.values.iter().any(|(_, l)| {
-                let t = l.trim();
-                !t.to_ascii_lowercase().contains("off") && star_count(t).is_some()
-            })
-    {
-        return Some("★OFF");
-    }
-    let from_name = star_count(&s.name).or_else(|| {
-        ["5", "4", "3", "2", "1"]
-            .into_iter()
-            .position(|d| low.contains(&format!("rating {d}")))
-            .map(|d| 5 - d)
-    });
-    let from_val = s.values.iter().find_map(|(_, l)| {
-        let t = l.trim();
-        if t.to_ascii_lowercase().contains("off") { None } else { star_count(t) }
-    });
-    match from_name.or(from_val) {
-        Some(1) => Some("★"),
-        Some(2) => Some("★★"),
-        Some(3) => Some("★★★"),
-        Some(4) => Some("★★★★"),
-        Some(5) => Some("★★★★★"),
-        _ => None,
-    }
-}
-
-fn strip_bracket_tag(s: &str) -> &str {
-    let trimmed = s.trim();
-    if let Some(rest) = trimmed.strip_prefix('[') {
-        rest.split_once(']').map_or(trimmed, |(_, r)| r).trim()
-    } else {
-        trimmed
-    }
-}
-
-fn timeout_pair(s: &Setting) -> Option<(i64, i64)> {
-    if !s.scalar || s.values.len() != 2 {
-        return None;
-    }
-    let to_idx = s.values.iter().position(|(_, l)| l.to_ascii_lowercase().contains("timeout"))?;
-    let on_idx = 1 - to_idx;
-    Some((s.values[on_idx].0, s.values[to_idx].0))
-}
-
 #[derive(Clone)]
 pub(crate) struct StarRatingItem {
     pub(crate) row_idx: usize,
-    pub(crate) tag: &'static str,
+    pub(crate) tag: String,
     pub(crate) on_val: i64,
     pub(crate) off_val: i64,
 }
 
 pub(crate) struct StarRatingBlock {
+    pub(crate) caption: Option<String>,
     pub(crate) items: Vec<StarRatingItem>,
     pub(crate) extra_lines: Vec<usize>,
 }
@@ -177,6 +41,9 @@ pub(crate) enum CopyFormRow {
 
 pub(crate) struct CopyFormBlock {
     pub(crate) summary_row: Option<usize>,
+    pub(crate) caption: Option<String>,
+    pub(crate) gate_key: Option<String>,
+    pub(crate) gate_values: Vec<i64>,
     pub(crate) entries: Vec<CopyFormRow>,
 }
 
@@ -214,13 +81,16 @@ pub(crate) fn copy_form_block(
     lines: &[Line],
     rows: &[Vec<Setting>],
     start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
 ) -> Option<(usize, CopyFormBlock)> {
     let Line::Heading { label, .. } = lines.get(start_li)? else {
         return None;
     };
-    if label != "Copy" {
-        return None;
-    }
+    let panel = ui_spec?.panels.iter().find(|p| {
+        p.kind == "copy_form" && p.heading.last().is_some_and(|h| h == label)
+    })?;
+    let slot_by_key: std::collections::HashMap<&str, &camset_editor::schema::UiPanelSlotSpec> =
+        panel.slots.iter().map(|sl| (sl.key.as_str(), sl)).collect();
     let end_li = heading_span(lines, start_li)?;
     let mut entries: Vec<CopyFormRow> = Vec::new();
     let mut star_pos: Option<usize> = None;
@@ -228,11 +98,14 @@ pub(crate) fn copy_form_block(
     let mut selectors = 0usize;
     let mut star_count_total = 0usize;
 
-    // Preserve exact `lines` (`row_at`) order per ADR 30 instead of hardcoding Copy field slots.
+    // Preserve exact `lines` (`row_at`) order per ADR 30.
     for l in &lines[start_li + 1..end_li] {
         let Line::Row { index, .. } = l else { continue };
         let s = &rows[*index][0];
-        if let (Some(tag), Some((on_val, off_val))) = (rating_star_tag(s), checkbox_pair(s)) {
+        let Some(sl) = slot_by_key.get(s.key.as_str()).copied() else { continue };
+        if sl.role.as_deref() == Some("star") {
+            let (Some(on_val), Some(off_val)) = (sl.on_value, sl.off_value) else { continue };
+            let tag = sl.tag.clone().unwrap_or_default();
             star_count_total += 1;
             let item = StarRatingItem { row_idx: *index, tag, on_val, off_val };
             if let Some(pos) = star_pos {
@@ -245,45 +118,66 @@ pub(crate) fn copy_form_block(
             }
         } else {
             selectors += 1;
-            if summary_row.is_none() || s.name.to_ascii_lowercase().contains("target group") {
+            if sl.group.as_deref() == Some("summary") || summary_row.is_none() {
                 summary_row = Some(*index);
             }
-            entries.push(CopyFormRow::Selector {
-                row_idx: *index,
-                label: clean_copy_row_label(s),
-            });
+            let lbl = if sl.label.is_empty() { clean_copy_row_label(s) } else { sl.label.clone() };
+            entries.push(CopyFormRow::Selector { row_idx: *index, label: lbl });
         }
     }
     if selectors == 0 || star_count_total == 0 {
         return None;
     }
-    Some((end_li, CopyFormBlock { summary_row, entries }))
+    Some((
+        end_li,
+        CopyFormBlock {
+            summary_row,
+            caption: panel.caption.clone(),
+            gate_key: panel.gate_key.clone(),
+            gate_values: panel.gate_values.clone(),
+            entries,
+        },
+    ))
 }
 
-pub(crate) fn star_rating_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, StarRatingBlock)> {
+pub(crate) fn star_rating_block(
+    lines: &[Line],
+    rows: &[Vec<Setting>],
+    start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
+) -> Option<(usize, StarRatingBlock)> {
     let Line::Heading { label, .. } = lines.get(start_li)? else {
         return None;
     };
-    if label != "Rating Set(Custom Key)" && label != "Target Img (Rating)" && label != "Copy" {
-        return None;
-    }
+    let panel = ui_spec?.panels.iter().find(|p| {
+        p.kind == "star_rating" && p.heading.last().is_some_and(|h| h == label)
+    })?;
+    let slot_by_key: std::collections::HashMap<&str, &camset_editor::schema::UiPanelSlotSpec> =
+        panel.slots.iter().map(|sl| (sl.key.as_str(), sl)).collect();
     let end_li = heading_span(lines, start_li)?;
     let mut items = Vec::new();
     let mut extra_lines = Vec::new();
     for (li, l) in lines.iter().enumerate().take(end_li).skip(start_li + 1) {
         if let Line::Row { index, .. } = l {
             let s = &rows[*index][0];
-            if let (Some(tag), Some((on_val, off_val))) = (rating_star_tag(s), checkbox_pair(s)) {
-                items.push(StarRatingItem { row_idx: *index, tag, on_val, off_val });
-                continue;
+            if let Some(sl) = slot_by_key.get(s.key.as_str()) {
+                if let (Some(on_val), Some(off_val)) = (sl.on_value, sl.off_value) {
+                    items.push(StarRatingItem {
+                        row_idx: *index,
+                        tag: sl.tag.clone().unwrap_or_default(),
+                        on_val,
+                        off_val,
+                    });
+                    continue;
+                }
             }
         }
         extra_lines.push(li);
     }
-    if items.len() < 4 {
+    if items.is_empty() {
         return None;
     }
-    Some((end_li, StarRatingBlock { items, extra_lines }))
+    Some((end_li, StarRatingBlock { caption: panel.caption.clone(), items, extra_lines }))
 }
 
 pub(crate) struct ChecklistItem {
@@ -295,120 +189,75 @@ pub(crate) struct ChecklistItem {
 }
 
 pub(crate) struct ChecklistBlock {
-    pub(crate) summary_word: &'static str,
-    pub(crate) caption: Option<&'static str>,
+    pub(crate) summary_word: String,
+    pub(crate) caption: Option<String>,
     pub(crate) items: Vec<ChecklistItem>,
     pub(crate) extra_lines: Vec<usize>,
 }
 
-fn clean_checklist_label(heading: &str, raw_name: &str) -> String {
-    let trimmed = raw_name.trim();
-    let stripped = match heading {
-        "Drive Mode Limit" => trimmed
-            .strip_prefix("Drive Mode Limit")
-            .unwrap_or(trimmed),
-        "Different Set for Still/Mv" => {
-            let s = trimmed
-                .strip_prefix("Different Set for Still/Mv")
-                .or_else(|| trimmed.strip_prefix("Separate Movie"))
-                .unwrap_or(trimmed);
-            strip_bracket_tag(s)
-        }
-        "Recog Trgt Select Set" => trimmed
-            .strip_prefix("Recog Trgt Select Set")
-            .or_else(|| trimmed.strip_prefix("Recog Trgt Select"))
-            .unwrap_or(trimmed),
-        "Recog. Part Sel. Settings" => trimmed
-            .rsplit_once("Recog. Part Sel. Settings")
-            .map_or(trimmed, |(_, r)| r),
-        "Auto" => trimmed
-            .strip_prefix("Auto Recog. Target")
-            .unwrap_or(trimmed),
-        _ => trimmed,
-    };
-    let s = strip_bracket_tag(stripped).trim_start_matches(':').trim();
-    if s.is_empty() { trimmed.to_string() } else { s.to_string() }
-}
-
-pub(crate) fn checklist_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, ChecklistBlock)> {
+pub(crate) fn checklist_block(
+    lines: &[Line],
+    rows: &[Vec<Setting>],
+    start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
+) -> Option<(usize, ChecklistBlock)> {
     let Line::Heading { label, path, .. } = lines.get(start_li)? else {
         return None;
     };
-    let (end_li, summary_word, caption, min_items) = match label.as_str() {
-        "Drive Mode Limit" => (heading_span(lines, start_li)?, "allowed", None, 4usize),
-        "Different Set for Still/Mv" => (
-            heading_span(lines, start_li)?,
-            "separate",
-            Some("Checked settings keep separate values between Still and Movie/S&Q"),
-            4usize,
-        ),
-        "Recog Trgt Select Set" => (heading_span(lines, start_li)?, "enabled", None, 3usize),
-        "Recog. Part Sel. Settings" => (heading_span(lines, start_li)?, "enabled", None, 2usize),
-        "Auto" if path.first().map(String::as_str) == Some("Recognition Target") => (
-            leading_rows_span(lines, start_li)?,
-            "enabled",
-            Some("Subjects active when Recognition Target is set to Auto"),
-            3usize,
-        ),
-        _ => return None,
+    let panel = ui_spec?.panels.iter().find(|p| {
+        p.kind == "checklist"
+            && p.heading.last().is_some_and(|h| h == label)
+            && (p.heading.len() < 2 || p.heading.first().is_none_or(|h0| path.first().is_none_or(|p0| h0 == p0)))
+    })?;
+    let end_li = if panel.leading_only {
+        leading_rows_span(lines, start_li)?
+    } else {
+        heading_span(lines, start_li)?
     };
+    let slot_by_key: std::collections::HashMap<&str, &camset_editor::schema::UiPanelSlotSpec> =
+        panel.slots.iter().map(|sl| (sl.key.as_str(), sl)).collect();
     let mut items = Vec::new();
     let mut extra_lines = Vec::new();
     for (li, l) in lines.iter().enumerate().take(end_li).skip(start_li + 1) {
         if let Line::Row { index, .. } = l {
             let s = &rows[*index][0];
-            if let Some((on_val, off_val)) = checkbox_pair(s) {
-                items.push(ChecklistItem {
-                    row_idx: *index,
-                    line_idx: li,
-                    label: clean_checklist_label(label, &s.name),
-                    on_val,
-                    off_val,
-                });
-                continue;
+            if let Some(sl) = slot_by_key.get(s.key.as_str()) {
+                if let (Some(on_val), Some(off_val)) = (sl.on_value, sl.off_value) {
+                    items.push(ChecklistItem {
+                        row_idx: *index,
+                        line_idx: li,
+                        label: if sl.label.is_empty() { s.name.clone() } else { sl.label.clone() },
+                        on_val,
+                        off_val,
+                    });
+                    continue;
+                }
             }
         }
         extra_lines.push(li);
     }
-    if items.len() < min_items {
+    if items.len() < 2 {
         return None;
     }
     Some((
         end_li,
         ChecklistBlock {
-            summary_word,
-            caption,
+            summary_word: panel.summary_word.clone().unwrap_or_else(|| "enabled".to_string()),
+            caption: panel.caption.clone(),
             items,
             extra_lines,
         },
     ))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum DispScopeKind {
-    Generic,
-    Still,
-    Movie,
-}
-
-impl DispScopeKind {
-    fn tag(self) -> &'static str {
-        match self {
-            Self::Generic => "",
-            Self::Still => "Still",
-            Self::Movie => "Movie",
-        }
-    }
-}
-
 pub(crate) struct DispEntry {
     pub(crate) row_idx: usize,
     pub(crate) label: String,
-    pub(crate) scope: DispScopeKind,
+    pub(crate) scope: String,
     pub(crate) on_val: i64,
     pub(crate) off_val: i64,
     pub(crate) timeout_row: Option<(usize, i64, i64)>,
-    pub(crate) custom_toggles: Vec<(usize, &'static str, i64, i64)>,
+    pub(crate) custom_toggles: Vec<(usize, String, i64, i64)>,
 }
 
 pub(crate) struct DispBlock {
@@ -418,157 +267,67 @@ pub(crate) struct DispBlock {
     pub(crate) extra_lines: Vec<usize>,
 }
 
-fn disp_scope_and_mode_key(raw_name: &str) -> (DispScopeKind, String, Option<&'static str>) {
-    let low = raw_name.to_ascii_lowercase();
-    let scope = if low.contains("still shoot") || low.contains("still disp") || low.ends_with(" still") || low.contains("custom1 still") || low.contains("custom2 still") || low.contains("custom3 still") {
-        DispScopeKind::Still
-    } else if low.contains("movie shoot") || low.contains("movie disp") || low.ends_with(" movie") {
-        DispScopeKind::Movie
-    } else {
-        DispScopeKind::Generic
-    };
-    let custom_slot = if low.contains("custom 1") || low.contains("custom1") || low.contains("customize1") {
-        Some("custom1")
-    } else if low.contains("custom 2") || low.contains("custom2") || low.contains("customize2") {
-        Some("custom2")
-    } else if low.contains("custom 3") || low.contains("custom3") || low.contains("customize3") {
-        Some("custom3")
-    } else {
-        None
-    };
-    let sub_part = custom_slot.and_then(|_| {
-        if low.contains("histogram") || low.contains("histgram") {
-            Some("Histogram")
-        } else if low.contains("level") {
-            Some("Level")
-        } else {
-            None
-        }
-    });
-    let canon = if let Some(cs) = custom_slot {
-        cs.to_string()
-    } else if low.contains("all info") {
-        "all".to_string()
-    } else if low.contains("no disp") || low.contains("no info") {
-        "none".to_string()
-    } else if low.contains("histogram") && low.contains("level") {
-        "hist_level".to_string()
-    } else if low.contains("histogram") || low.contains("histgram") {
-        "hist".to_string()
-    } else if low.contains("level") {
-        "level".to_string()
-    } else if low.contains("viewfinder") {
-        "vf".to_string()
-    } else if low.contains("monitor off") {
-        "moff".to_string()
-    } else {
-        low
-    };
-    (scope, canon, sub_part)
-}
-
-fn clean_disp_label(raw_name: &str, scope: DispScopeKind, multi_scope: bool) -> String {
-    let mut s = raw_name.trim();
-    for pref in ["Monitor:", "Finder:", "Valid DISP Mode"] {
-        if let Some(rest) = s.strip_prefix(pref) {
-            s = rest.trim();
-        }
-    }
-    for mid in ["Still Shoot Monitor", "Still Shoot Finder", "Movie Shoot Monitor", "Movie Shoot Finder", "Shoot Monitor", "Shoot Finder", "Still", "Movie"] {
-        if let Some(rest) = s.strip_prefix(mid) {
-            s = rest.trim();
-        }
-    }
-    let pretty = match s.to_ascii_lowercase().as_str() {
-        "all info" => "Display All Info.".to_string(),
-        "no info" => "No Disp. Info.".to_string(),
-        "for viewfinder" => "For viewfinder".to_string(),
-        "monitor off" => "Monitor Off".to_string(),
-        "histogram level" | "histogram&level" => "Histogram & Level".to_string(),
-        "customize1" | "custom1" => "Custom 1".to_string(),
-        "customize2" | "custom2" => "Custom 2".to_string(),
-        "customize3" | "custom3" => "Custom 3".to_string(),
-        _ => s.trim_start_matches(':').trim().to_string(),
-    };
-    if multi_scope && !scope.tag().is_empty() {
-        format!("{}: {pretty}", scope.tag())
-    } else {
-        pretty
-    }
-}
-
-pub(crate) fn disp_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, DispBlock)> {
+pub(crate) fn disp_block(
+    lines: &[Line],
+    rows: &[Vec<Setting>],
+    start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
+) -> Option<(usize, DispBlock)> {
     let Line::Heading { label, path, .. } = lines.get(start_li)? else {
         return None;
     };
-    if (label != "Monitor" && label != "Finder")
-        || !path.first().is_some_and(|p| p.starts_with("DISP "))
-    {
-        return None;
-    }
+    let panel = ui_spec?.panels.iter().find(|p| {
+        p.kind == "disp_cycle"
+            && p.heading.last().is_some_and(|h| h == label)
+            && p.heading.first().is_none_or(|h0| path.first().is_none_or(|p0| h0 == p0))
+    })?;
     let end_li = heading_span(lines, start_li)?;
-    let mut active_selectors = Vec::new();
-    let mut raw_entries: Vec<(usize, DispScopeKind, String)> = Vec::new();
-    let mut timeouts: Vec<(DispScopeKind, String, usize, i64, i64)> = Vec::new();
-    let mut sub_toggles: Vec<(DispScopeKind, String, &'static str, usize, i64, i64)> = Vec::new();
+    let mut row_by_key: std::collections::HashMap<&str, usize> = Default::default();
+    let mut consumed_keys: std::collections::HashSet<&str> = Default::default();
+    for k in &panel.keys {
+        consumed_keys.insert(k.as_str());
+    }
+    for sl in &panel.slots {
+        consumed_keys.insert(sl.key.as_str());
+        if let Some(tk) = sl.timeout_key.as_deref() {
+            consumed_keys.insert(tk);
+        }
+        for st in &sl.sub_toggles {
+            consumed_keys.insert(st.key.as_str());
+        }
+    }
     let mut extra_lines = Vec::new();
-
     for (li, l) in lines.iter().enumerate().take(end_li).skip(start_li + 1) {
-        let Line::Row { index, .. } = l else {
-            extra_lines.push(li);
-            continue;
-        };
-        let s = &rows[*index][0];
-        if s.scalar && s.values.len() >= 4 && s.name.to_ascii_lowercase().contains("disp mode") {
-            active_selectors.push(*index);
-            continue;
-        }
-        let (scope, canon, sub_part) = disp_scope_and_mode_key(&s.name);
-        if let Some((on_v, to_v)) = timeout_pair(s) {
-            timeouts.push((scope, canon, *index, on_v, to_v));
-            continue;
-        }
-        if let Some((on_v, off_v)) = checkbox_pair(s) {
-            if let Some(part) = sub_part {
-                sub_toggles.push((scope, canon, part, *index, on_v, off_v));
-            } else {
-                raw_entries.push((*index, scope, canon));
+        if let Line::Row { index, .. } = l {
+            let k = rows[*index][0].key.as_str();
+            if consumed_keys.contains(k) {
+                row_by_key.insert(k, *index);
+                continue;
             }
-            continue;
         }
         extra_lines.push(li);
     }
 
-    if raw_entries.len() < 3 {
-        return None;
-    }
-    let scopes_seen: std::collections::HashSet<DispScopeKind> = raw_entries.iter().map(|(_, sc, _)| *sc).collect();
-    let multi_scope = scopes_seen.len() > 1;
+    let active_selectors: Vec<usize> = panel.keys.iter().filter_map(|k| row_by_key.get(k.as_str()).copied()).collect();
     let mut entries = Vec::new();
-    for (row_idx, scope, canon) in raw_entries {
-        let s = &rows[row_idx][0];
-        let Some((on_val, off_val)) = checkbox_pair(s) else { continue };
-        let to_pos = timeouts
-            .iter()
-            .position(|(sc, k, ..)| *sc == scope && k == &canon)
-            .or_else(|| timeouts.iter().position(|(_, k, ..)| k == &canon));
-        let timeout_row = to_pos.map(|p| {
-            let (_, _, ti, ov, tv) = timeouts.remove(p);
-            (ti, ov, tv)
-        });
-        let mut custom_toggles = Vec::new();
-        let mut i = 0;
-        while i < sub_toggles.len() {
-            if sub_toggles[i].1 == canon && (sub_toggles[i].0 == scope || !multi_scope) {
-                let (_, _, part, si, ov, fv) = sub_toggles.remove(i);
-                custom_toggles.push((si, part, ov, fv));
-            } else {
-                i += 1;
-            }
-        }
+    let mut scopes_seen = std::collections::HashSet::new();
+    for sl in &panel.slots {
+        let Some(&row_idx) = row_by_key.get(sl.key.as_str()) else { continue };
+        let (Some(on_val), Some(off_val)) = (sl.on_value, sl.off_value) else { continue };
+        let scope = sl.tag.clone().unwrap_or_default();
+        scopes_seen.insert(scope.clone());
+        let timeout_row = sl.timeout_key.as_deref()
+            .and_then(|tk| row_by_key.get(tk).copied())
+            .zip(sl.timeout_on)
+            .zip(sl.timeout_off)
+            .map(|((ti, ov), tv)| (ti, ov, tv));
+        let custom_toggles = sl.sub_toggles.iter().filter_map(|st| {
+            let &si = row_by_key.get(st.key.as_str())?;
+            Some((si, st.label.clone(), st.on_value, st.off_value))
+        }).collect();
         entries.push(DispEntry {
             row_idx,
-            label: clean_disp_label(&s.name, scope, multi_scope),
+            label: sl.label.clone(),
             scope,
             on_val,
             off_val,
@@ -576,18 +335,10 @@ pub(crate) fn disp_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize)
             custom_toggles,
         });
     }
-    // Any unmatched timeout/sub-toggle rows fall back to normal rows so nothing is lost.
-    for (_, _, ti, _, _) in timeouts {
-        if let Some(li) = (start_li + 1..end_li).find(|&i| matches!(lines[i], Line::Row { index, .. } if index == ti)) {
-            extra_lines.push(li);
-        }
+    if entries.is_empty() {
+        return None;
     }
-    for (_, _, _, si, _, _) in sub_toggles {
-        if let Some(li) = (start_li + 1..end_li).find(|&i| matches!(lines[i], Line::Row { index, .. } if index == si)) {
-            extra_lines.push(li);
-        }
-    }
-    extra_lines.sort_unstable();
+    let multi_scope = scopes_seen.len() > 1;
     Some((
         end_li,
         DispBlock {
@@ -599,56 +350,8 @@ pub(crate) fn disp_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize)
     ))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum FilterKind {
-    Date,
-    Folder,
-    Contents,
-    StillFmt,
-    MovieFmt,
-    Rating,
-    Protect,
-    ShotMark,
-    Ftp,
-    Smartphone,
-    VoiceMemo,
-}
-
-impl FilterKind {
-    fn all_ordered() -> [Self; 11] {
-        [
-            Self::Date,
-            Self::Folder,
-            Self::Contents,
-            Self::StillFmt,
-            Self::MovieFmt,
-            Self::Rating,
-            Self::Protect,
-            Self::ShotMark,
-            Self::Ftp,
-            Self::Smartphone,
-            Self::VoiceMemo,
-        ]
-    }
-    fn label(self) -> &'static str {
-        match self {
-            Self::Date => "Date",
-            Self::Folder => "Folder",
-            Self::Contents => "Still Images/Movies",
-            Self::StillFmt => "Still Image File Format",
-            Self::MovieFmt => "Movie File Format",
-            Self::Rating => "Rating",
-            Self::Protect => "Protect",
-            Self::ShotMark => "Shot Mark",
-            Self::Ftp => "FTP Transfer Status",
-            Self::Smartphone => "Smartphone Trans State",
-            Self::VoiceMemo => "Voice Memo",
-        }
-    }
-}
-
 pub(crate) struct FilterCriterion {
-    pub(crate) label: &'static str,
+    pub(crate) label: String,
     pub(crate) enable: Option<(usize, i64, i64)>,
     pub(crate) value_rows: Vec<usize>,
     pub(crate) star_items: Vec<StarRatingItem>,
@@ -657,162 +360,93 @@ pub(crate) struct FilterCriterion {
 
 pub(crate) struct PlaybackFilterBlock {
     pub(crate) criteria: Vec<FilterCriterion>,
-    pub(crate) custom_key_stars: Vec<StarRatingItem>,
     pub(crate) internal_flags: Vec<usize>,
     pub(crate) extra_rows: Vec<usize>,
 }
 
-fn filter_enable_pair(s: &Setting) -> Option<(i64, i64)> {
-    if let Some(p) = checkbox_pair(s) {
-        return Some(p);
-    }
-    if s.scalar
-        && s.values.len() == 2
-        && s.values[0].1.trim().eq_ignore_ascii_case("not ticked")
-        && rating_star_tag(s).is_none()
-    {
-        return Some((s.values[1].0, s.values[0].0));
-    }
-    None
-}
-
-fn classify_filter_kind(s: &Setting) -> Option<FilterKind> {
-    let low = s.name.to_ascii_lowercase();
-    let row_tail = s.row.last().map(|x| x.to_ascii_lowercase()).unwrap_or_default();
-    if low.contains("date") {
-        Some(FilterKind::Date)
-    } else if low.contains("folder") {
-        Some(FilterKind::Folder)
-    } else if low.contains("still images/movies") || low.contains("contents type") || low.contains("content type") || row_tail.contains("still images/movies") {
-        Some(FilterKind::Contents)
-    } else if low.contains("still image file format") || low.contains("still format") || (low.contains("file format") && low.contains("still")) {
-        Some(FilterKind::StillFmt)
-    } else if low.contains("movie file format") || low.contains("movie format") || (low.contains("file format") && low.contains("movie")) {
-        Some(FilterKind::MovieFmt)
-    } else if low.contains("rating") || low.contains("raiting") || row_tail == "rating" {
-        Some(FilterKind::Rating)
-    } else if low.contains("protect") || row_tail == "protect" {
-        Some(FilterKind::Protect)
-    } else if low.contains("shot mark") || low.contains("shotmark") || row_tail == "shot mark" {
-        Some(FilterKind::ShotMark)
-    } else if low.contains("ftp transfer") || row_tail.contains("ftp") {
-        Some(FilterKind::Ftp)
-    } else if low.contains("smartphone") || low.contains("smf transfer") || row_tail.contains("smartphone") {
-        Some(FilterKind::Smartphone)
-    } else if low.contains("voice memo") || row_tail == "voice memo" {
-        Some(FilterKind::VoiceMemo)
-    } else {
-        None
-    }
-}
-
-pub(crate) fn playback_filter_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, PlaybackFilterBlock)> {
+pub(crate) fn playback_filter_block(
+    lines: &[Line],
+    rows: &[Vec<Setting>],
+    start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
+) -> Option<(usize, PlaybackFilterBlock)> {
     let Line::Heading { label, depth, .. } = lines.get(start_li)? else {
         return None;
     };
-    if label != "Playback Filter Condition" || *depth != 0 {
+    let panel = ui_spec?.panels.iter().find(|p| {
+        p.kind == "playback_filter" && p.heading.last().is_some_and(|h| h == label)
+    })?;
+    if *depth != 0 {
         return None;
     }
     let end_li = heading_span(lines, start_li)?;
+    let slot_by_key: std::collections::HashMap<&str, &camset_editor::schema::UiPanelSlotSpec> =
+        panel.slots.iter().map(|sl| (sl.key.as_str(), sl)).collect();
 
     let mut internal_flags = Vec::new();
     let mut extra_rows = Vec::new();
-    let custom_key_stars = Vec::new();
-    let mut enables: std::collections::HashMap<FilterKind, (usize, i64, i64)> = Default::default();
-    let mut val_rows: std::collections::HashMap<FilterKind, Vec<usize>> = Default::default();
-    let mut card_arrays: std::collections::HashMap<FilterKind, usize> = Default::default();
-    let mut filter_stars: Vec<(String, StarRatingItem)> = Vec::new();
+    let mut criteria: Vec<FilterCriterion> = Vec::new();
+    let find_or_push = |list: &mut Vec<FilterCriterion>, group_lbl: &str| -> usize {
+        if let Some(pos) = list.iter().position(|c| c.label == group_lbl) {
+            pos
+        } else {
+            list.push(FilterCriterion {
+                label: group_lbl.to_string(),
+                enable: None,
+                value_rows: Vec::new(),
+                star_items: Vec::new(),
+                card_array_idx: None,
+            });
+            list.len() - 1
+        }
+    };
 
     for l in &lines[(start_li + 1)..end_li] {
         let Line::Row { index, .. } = l else { continue };
         let s = &rows[*index][0];
-        let low = s.name.to_ascii_lowercase();
-
-        if low.ends_with(" never set") || low.ends_with(" not set") {
-            internal_flags.push(*index);
-            continue;
-        }
-        if low.starts_with("rating set(custom key)") || (low.contains("is valid rating") && low.contains("selecting")) {
-            internal_flags.push(*index);
-            continue;
-        }
-        let Some(kind) = classify_filter_kind(s) else {
+        let Some(sl) = slot_by_key.get(s.key.as_str()).copied() else {
             extra_rows.push(*index);
             continue;
         };
-        if !s.scalar && s.index.is_none() && matches!(kind, FilterKind::Date | FilterKind::Folder) {
-            card_arrays.entry(kind).or_insert(*index);
-            continue;
-        }
-        if s.scalar && s.values.len() == 1 {
+        let role = sl.role.as_deref().unwrap_or("");
+        if role == "internal" {
             internal_flags.push(*index);
             continue;
         }
-        if kind == FilterKind::Rating {
-            if low.contains("(box)") || low.contains("is valid playback filter raiting") {
-                if let Some((on_v, off_v)) = filter_enable_pair(s) {
-                    enables.entry(FilterKind::Rating).or_insert((*index, on_v, off_v));
-                    continue;
-                }
-            }
-            if let (Some(tag), Some((on_val, off_val))) = (rating_star_tag(s), checkbox_pair(s)) {
-                if !filter_stars.iter().any(|(t, _)| t == tag) {
-                    filter_stars.push((tag.to_string(), StarRatingItem { row_idx: *index, tag, on_val, off_val }));
-                } else {
-                    extra_rows.push(*index);
-                }
-                continue;
-            }
-        }
-        let looks_like_box = low.contains("(box)")
-            || low.starts_with("is valid playback filter")
-            || (s.values.len() == 2 && s.values[0].1.trim().eq_ignore_ascii_case("not ticked"));
-        if looks_like_box && !enables.contains_key(&kind) {
-            if let Some((on_v, off_v)) = filter_enable_pair(s) {
-                enables.insert(kind, (*index, on_v, off_v));
-                continue;
-            }
-        }
-        if let Some(p) = checkbox_pair(s).filter(|_| !enables.contains_key(&kind) && (low.contains("exclusion") || low.contains("valid"))) {
-            enables.insert(kind, (*index, p.0, p.1));
+        let Some(grp_lbl) = sl.group.as_deref().filter(|g| !g.is_empty()) else {
+            extra_rows.push(*index);
             continue;
-        }
-        val_rows.entry(kind).or_default().push(*index);
-    }
-
-    let rank_star = |t: &str| match t {
-        "★" => 0,
-        "★★" => 1,
-        "★★★" => 2,
-        "★★★★" => 3,
-        "★★★★★" => 4,
-        "★OFF" => 5,
-        _ => 6,
-    };
-    filter_stars.sort_by_key(|(_, it)| rank_star(it.tag));
-
-    let mut criteria = Vec::new();
-    for kind in FilterKind::all_ordered() {
-        let enable = enables.remove(&kind);
-        let value_rows = val_rows.remove(&kind).unwrap_or_default();
-        let card_array_idx = card_arrays.remove(&kind);
-        let star_items: Vec<StarRatingItem> = if kind == FilterKind::Rating {
-            filter_stars.iter().map(|(_, it)| it.clone()).collect()
-        } else {
-            Vec::new()
         };
-        if enable.is_none() && value_rows.is_empty() && star_items.is_empty() && card_array_idx.is_none() {
-            continue;
+        let pos = find_or_push(&mut criteria, grp_lbl);
+        let crit = &mut criteria[pos];
+        match role {
+            "enable" => {
+                if let (Some(on_v), Some(off_v)) = (sl.on_value, sl.off_value) {
+                    if crit.enable.is_none() {
+                        crit.enable = Some((*index, on_v, off_v));
+                    }
+                }
+            }
+            "star" => {
+                if let (Some(on_val), Some(off_val)) = (sl.on_value, sl.off_value) {
+                    let tag = sl.tag.clone().unwrap_or_default();
+                    if !crit.star_items.iter().any(|it| it.tag == tag) {
+                        crit.star_items.push(StarRatingItem { row_idx: *index, tag, on_val, off_val });
+                    }
+                }
+            }
+            "card_array" => {
+                if crit.card_array_idx.is_none() {
+                    crit.card_array_idx = Some(*index);
+                }
+            }
+            _ => {
+                crit.value_rows.push(*index);
+            }
         }
-        criteria.push(FilterCriterion {
-            label: kind.label(),
-            enable,
-            value_rows,
-            star_items,
-            card_array_idx,
-        });
     }
 
+    criteria.retain(|c| c.enable.is_some() || !c.value_rows.is_empty() || !c.star_items.is_empty() || c.card_array_idx.is_some());
     if criteria.is_empty() {
         return None;
     }
@@ -820,7 +454,6 @@ pub(crate) fn playback_filter_block(lines: &[Line], rows: &[Vec<Setting>], start
         end_li,
         PlaybackFilterBlock {
             criteria,
-            custom_key_stars,
             internal_flags,
             extra_rows,
         },
@@ -1127,7 +760,7 @@ impl App {
         lines: &[Line],
         ctx: &mut MenuPanelCtx<'_>,
     ) {
-        let HeadingSpec { label, depth, .. } = heading;
+        let HeadingSpec { depth, .. } = heading;
         let on_cnt = block.items.iter().filter(|it| {
             let s = &ctx.active_rows[it.row_idx][0];
             self.doc.as_ref().and_then(|d| d.value(self.target, s.slot())) == Some(it.on_val)
@@ -1141,8 +774,8 @@ impl App {
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 2, bottom: 4 })
             .show(ui, |ui| {
-                if label == "Copy" {
-                    ui.label(RichText::new("Target Img (Rating)").small().weak());
+                if let Some(ref bar_lbl) = block.caption {
+                    ui.label(RichText::new(bar_lbl).small().weak());
                 }
                 self.draw_star_bar_inline(ui, &block.items, false, ctx);
                 if in_detail && !block.items.iter().any(|it| {
@@ -1185,7 +818,7 @@ impl App {
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 0, bottom: 0 })
             .show(ui, |ui| {
-                if let Some(cap) = block.caption {
+                if let Some(ref cap) = block.caption {
                     ui.label(RichText::new(cap).small().color(tone::weak(ui.visuals())));
                 }
                 let mid = block.items.len().div_ceil(2);
@@ -1230,11 +863,11 @@ impl App {
         let (tab, gname, active_rows, editable, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.editable, ctx.foreign);
         let fold_id = menu_rows::fold_id(path, at);
         let indent = INDENT * (depth + 1) as f32;
-        let mut scope_counts: std::collections::HashMap<DispScopeKind, usize> = Default::default();
+        let mut scope_counts: std::collections::HashMap<&str, usize> = Default::default();
         for e in &block.entries {
             let s = &active_rows[e.row_idx][0];
             if self.doc.as_ref().and_then(|d| d.value(self.target, s.slot())) == Some(e.on_val) {
-                *scope_counts.entry(e.scope).or_default() += 1;
+                *scope_counts.entry(e.scope.as_str()).or_default() += 1;
             }
         }
         let guard_tip = "At least one DISP screen must remain enabled on the camera";
@@ -1256,7 +889,7 @@ impl App {
                         for e in &block.entries {
                             let s = &active_rows[e.row_idx][0];
                             let is_checked = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot())) == Some(e.on_val);
-                            let sc_cnt = scope_counts.get(&e.scope).copied().unwrap_or(0);
+                            let sc_cnt = scope_counts.get(e.scope.as_str()).copied().unwrap_or(0);
                             let lock_last = if sc_cnt <= 1 { Some(guard_tip) } else { None };
                             self.draw_checkbox_cell(ui, CheckboxCell::new(e.row_idx, &e.label, e.on_val, e.off_val).disabled_title(lock_last), ctx);
                             if e.timeout_row.is_none() && e.custom_toggles.is_empty() {
@@ -1266,7 +899,7 @@ impl App {
                                     if let Some((ti, _, _)) = e.timeout_row {
                                         self.draw_compact_row_control(ui, ("disp_to", e.row_idx), ti, !is_checked, ctx);
                                     }
-                                    for &(si, part, ov, fv) in &e.custom_toggles {
+                                    for &(si, ref part, ov, fv) in &e.custom_toggles {
                                         self.draw_checkbox_cell(ui, CheckboxCell::new(si, part, ov, fv).access(editable && is_checked, foreign || !is_checked), ctx);
                                     }
                                 });
@@ -1317,11 +950,11 @@ impl App {
                                 Some((ri, on_v, off_v)) => {
                                     let s = &active_rows[ri][0];
                                     let on = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot())) == Some(on_v);
-                                    self.draw_checkbox_cell(ui, CheckboxCell::new(ri, c.label, on_v, off_v), ctx);
+                                    self.draw_checkbox_cell(ui, CheckboxCell::new(ri, &c.label, on_v, off_v), ctx);
                                     on
                                 }
                                 None => {
-                                    ui.label(RichText::new(c.label));
+                                    ui.label(RichText::new(&c.label));
                                     true
                                 }
                             };
@@ -1348,11 +981,6 @@ impl App {
                             } else {
                                 ui.label("");
                             }
-                            ui.end_row();
-                        }
-                        if !block.custom_key_stars.is_empty() {
-                            ui.label(RichText::new("Custom Key Rating Set").small().weak());
-                            self.draw_star_bar_inline(ui, &block.custom_key_stars, false, ctx);
                             ui.end_row();
                         }
                     });
@@ -1436,14 +1064,21 @@ impl App {
             }
             ui.end_row();
         };
-        let copy_rating_active = block.entries.iter().find_map(|e| match e {
-            CopyFormRow::Selector { row_idx, label } if label.to_ascii_lowercase().contains("target img") => {
-                let s = &active_rows[*row_idx][0];
-                let v = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
-                Some(Self::describe(s, v).to_ascii_lowercase().contains("rating"))
-            }
-            _ => None,
-        }).unwrap_or(true);
+        let copy_rating_active = match block.gate_key.as_deref() {
+            Some(gk) if !block.gate_values.is_empty() => block.entries.iter().find_map(|e| match e {
+                CopyFormRow::Selector { row_idx, .. } => {
+                    let s = &active_rows[*row_idx][0];
+                    if s.key == gk {
+                        let v = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
+                        Some(v.is_some_and(|val| block.gate_values.contains(&val)))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            }).unwrap_or(true),
+            _ => true,
+        };
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 2, bottom: 4 })
             .show(ui, |ui| {
@@ -1453,7 +1088,8 @@ impl App {
                     match &block.entries[i] {
                         CopyFormRow::StarBar(items) => {
                             ui.add_space(2.0);
-                            let mut lbl_rt = RichText::new("Target Img (Rating)");
+                            let bar_lbl = block.caption.as_deref().unwrap_or("Rating");
+                            let mut lbl_rt = RichText::new(bar_lbl);
                             if !copy_rating_active {
                                 lbl_rt = lbl_rt.weak();
                             }

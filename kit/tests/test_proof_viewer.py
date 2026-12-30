@@ -945,7 +945,7 @@ def test_the_main_tiles_the_help_frames_and_the_setting_at_the_cursor():
     where the section holds none), the guide frames and differing readings of a help text (the camera's words only),
     whose words each text is, and the setting whose bytes hold the file layout's cursor (a 16-bit field's, else its
     element's, none in a record's header)."""
-    code = ("".join(page_function(n) for n in ("own", "tileKeys", "describeV", "pvIqParseName", "pvIqRank", "pvFmtGate", "pvRateCandidates", "pvClassifyCodecRow", "activeMainTileInfo", "tileText", "helpParts", "keyAt", "helpBlock", "helpSource"))
+    code = ("".join(page_function(n) for n in ("own", "tileKeys", "describeV", "pvLabelFromPairs", "pvShortOrDescribe", "shootModeTileBadge", "memorySlotCode", "activeMainTileInfo", "tileText", "helpParts", "keyAt", "helpBlock", "helpSource"))
             + page_line("HELP_FROM") + page_line("helpTip") + PAGE_PARTS)
     r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
@@ -1089,9 +1089,10 @@ TOP_KEYS = {"public", "model", "camera", "pictures", "file", "values", "colors",
             "records", "my_menu", "main", "guides", "help_source", "menu_name", "menu_names"}
 # Plus optional per-camera fields: menus + menu_expert (when body defines camera.menus) or menu (otherwise),
 # live_mode, val_pool (shared option lists), and draft (when unverified firmware extraction).
-TOP_MAY = TOP_KEYS | {"menu", "menu_expert", "menus", "live_mode", "val_pool", "draft"}
+TOP_MAY = TOP_KEYS | {"menu", "menu_expert", "menus", "live_mode", "val_pool", "draft",
+                      "ui", "text", "section_counts", "memory_short", "memory_dial"}
 RECORD_KEYS = {"k"}
-RECORD_MAY = RECORD_KEYS | {"n", "g", "vals", "pv", "sampled", "proved", "draft", "why", "us", "is", "note",
+RECORD_MAY = RECORD_KEYS | {"n", "nf", "sl", "dl", "g", "vals", "pv", "sampled", "proved", "draft", "why", "us", "is", "note",
                             "help", "guide", "affects", "own_help", "hs", "hg", "oh", "rg", "u", "x", "txt", "sa", "vsv", "menu", "ev"}
 # a node's icon is the words the camera tells a row from a row of its label beside it by (the definition's row_icons),
 # which the page draws "label (words)"; its mode is kept as an allowed key, no test asking a page for one; its "screen"
@@ -1218,16 +1219,24 @@ def data_scripts(text: str) -> dict:
         if isinstance(val, dict) and set(val) == {"gz"} and isinstance(val.get("gz"), str):
             val = json.loads(gzip.decompress(base64.b64decode(val["gz"])).decode("utf-8"))
             if isinstance(val, dict):
-                if strs and isinstance(val.get("records"), dict):
-                    for r in val["records"].values():
-                        if not isinstance(r, dict):
-                            continue
-                        for fld in vp._POOL_RECORD_FIELDS:
-                            if isinstance(r.get(fld), int) and not isinstance(r.get(fld), bool):
-                                r[fld] = strs[r[fld]]
-                        for o in r.get("oh") or []:
-                            if isinstance(o, list) and len(o) >= 2 and isinstance(o[1], int) and not isinstance(o[1], bool):
-                                o[1] = strs[o[1]]
+                if strs:
+                    def _restore_pairs(arr):
+                        for p in arr or []:
+                            if isinstance(p, list) and len(p) >= 2 and isinstance(p[1], int) and not isinstance(p[1], bool):
+                                p[1] = strs[p[1]]
+                    for entry in val.get("val_pool") or []:
+                        if isinstance(entry, list):
+                            _restore_pairs(entry)
+                    if isinstance(val.get("records"), dict):
+                        for r in val["records"].values():
+                            if not isinstance(r, dict):
+                                continue
+                            for fld in vp._POOL_RECORD_FIELDS:
+                                if isinstance(r.get(fld), int) and not isinstance(r.get(fld), bool):
+                                    r[fld] = strs[r[fld]]
+                            for fld in ("vals", "sl", "dl", "oh"):
+                                if isinstance(r.get(fld), list):
+                                    _restore_pairs(r[fld])
                 for b in val.get("menus") or []:
                     _restore_tree_ids(b.get("tabs") if isinstance(b, dict) else None)
                 _restore_tree_ids(val.get("menu_expert"))
@@ -1311,6 +1320,12 @@ def projection(s: dict, doc_unverified: bool = False) -> dict:
         r["oh"] = [[v, opts[v], [], "own"] for v in sorted(opts)]
     if s.get("shown_as"):
         r["sa"] = s["shown_as"]
+    if nf := s.get("number_format"):
+        r["nf"] = nf
+    if sl := s.get("short_labels"):
+        r["sl"] = sl
+    if dl := s.get("display_labels"):
+        r["dl"] = dl
     if s.get("range"):
         r.update(rg=True, u=s.get("unit") or "")
     elif s.get("unit"):
@@ -1404,7 +1419,10 @@ def test_every_cameras_data_holds_nothing_but_its_public_definition_and_sample(v
         recs = data["records"]
         pool = data.get("val_pool") or []
         hydrated = {
-            k: ({**r, "vals": pool[r["vals"]]} if isinstance(r.get("vals"), int) else r)
+            k: {
+                **r,
+                **{fld: pool[r[fld]] for fld in ("vals", "sl", "dl") if isinstance(r.get(fld), int)},
+            }
             for k, r in recs.items()
         }
         doc_unverified = (doc.get("provenance") or {}).get("evidence_tier") == "unverified"
@@ -3151,8 +3169,8 @@ def test_proof_viewer_helpers_and_ui_elements(viewer):
 const rPct = { k: "k1", vals: [], rg: true, sa: { divide: 100, decimals: 0 }, u: "%" };
 const rList = { k: "k2", vals: [[0, "AWB"], [1, "Daylight"]] };
 const rVsv = { k: "k3", vals: [[1, "24p"], [2, "25p"]], vsv: { NTSC: [1], PAL: [2] } };
-const rWb = { k: "k4", n: "White Balance Adjustment A-B Auto", vals: [], rg: true };
-const rIv = { k: "k5", n: "Shooting Start Time", rp: ["Interval Shoot Func.", "Shooting Start Time"], u: "sec", vals: [[5, "5"], [65, "65"]], rg: true };
+const rWb = { k: "k4", n: "White Balance Adjustment A-B Auto", vals: [], rg: true, nf: { kind: "directional", negative: "B", positive: "A", zero: "0", divide: 1000, decimals: 1 } };
+const rIv = { k: "k5", n: "Shooting Start Time", rp: ["Interval Shoot Func.", "Shooting Start Time"], u: "sec", vals: [[5, "5"], [65, "65"]], rg: true, nf: { kind: "mm_ss" } };
 const parts = galleryParts({ k: "k1", ev: [{ v: 80, how: "edge", frames: [] }, { v: 1, how: "proof", frames: [] }] }, undefined);
 console.log(JSON.stringify({
   shown: shownNumber(rPct, 9250),
@@ -3972,7 +3990,7 @@ def test_structure_image_quality_node_groups_by_slot_in_camera_order():
     iq_keys = [s["key"] for s in doc["settings"] if s.get("row") == ["Image Quality Settings"]]
     assert len(iq_keys) == 18
     node = pv._make_tree_node("n_iq", "Image Quality Settings", iq_keys)
-    assert pv._structure_image_quality_node(node, by_key) is True
+    assert pv._structure_image_quality_node(node, by_key, iq_spec=doc["camera"]["ui"]["image_quality"]) is True
     assert node["recs"] == []
     assert [k["l"] for k in node["kids"]] == [
         "Single / Simult. Recording",
@@ -4134,37 +4152,35 @@ def test_proof_viewer_buttons_have_tactile_active_press_css():
 
 @needs_node
 def test_proof_viewer_compact_main_tile_badges():
-    """Proof viewer compactMainTileBadge formats Drive Mode (including companion Cont. Shooting speed), Focus Area,
-    RAW File Type, and White Balance badges identically to Desktop and Web."""
+    """Proof viewer resolves Shoot Mode, Drive Mode (including companion Cont. Shooting speed), Focus Area,
+    RAW File Type, and White Balance badges declaratively from short_labels/display_labels and ui.drive_mode."""
     code = (
-        "".join(page_function(n) for n in ("tileKeys", "describeV", "shootModeTileBadge", "compactMainTileBadge", "pvIqParseName", "pvIqRank", "pvFmtGate", "pvRateCandidates", "pvClassifyCodecRow", "activeMainTileInfo", "tileText"))
+        "".join(page_function(n) for n in ("tileKeys", "describeV", "pvLabelFromPairs", "pvShortOrDescribe", "shootModeTileBadge", "memorySlotCode", "activeMainTileInfo", "tileText"))
         + """
-const R = {
-  "global:0x02ae": { k: "global:0x02ae", n: "Drive Mode", g: "Drive Mode", is: true, vals: [[0, "Single Shooting"], [1, "Cont. Shooting"]] },
-  "global:0x04b7": { k: "global:0x04b7", n: "Drive Mode Cont. Shooting", g: "Drive Mode", is: true, vals: [[0, "Continuous Shooting: Hi+"], [2, "Continuous Shooting: Mid"]] },
+const DATA = {
+  ui: { drive_mode: { key: "global:0x02ae", cont_speed_key: "global:0x04b7" } },
+  memory_short: { "1": "Still 1", "2": "Still 2", "3": "Still 3", "4": "Movie 1" },
 };
-const vals = { "global:0x02ae": 1, "global:0x04b7": 2 };
+const R = {
+  "global:0x02ae": { k: "global:0x02ae", n: "Drive Mode", g: "Drive Mode", is: true, vals: [[0, "Single Shooting"], [1, "Cont. Shooting"]], sl: [[0, "Single"], [1, "Cont."]] },
+  "global:0x04b7": { k: "global:0x04b7", n: "Drive Mode Cont. Shooting", g: "Drive Mode", is: true, vals: [[0, "Continuous Shooting: Hi+"], [2, "Continuous Shooting: Mid"]], sl: [[0, "Cont. Hi+"], [2, "Cont. Mid"]] },
+  "global:0x0b8d": { k: "global:0x0b8d", n: "Exposure Mode", is: true, vals: [[4, "Manual Exposure"]], dl: [[4, "M"]] },
+};
+const vals = { "global:0x02ae": 1, "global:0x04b7": 2, "global:0x0b8d": 4 };
 const valueIn = (_f, _sec, k) => vals[k];
 console.log(JSON.stringify({
-  hiPlus: compactMainTileBadge("Drive Mode", "Continuous Shooting Hi+"),
-  lo: compactMainTileBadge("Drive Mode", "Continuous Shooting: Lo"),
-  fx3Mid: tileText({ caption: "Drive Mode", kind: "keys", keys: ["global:0x02ae"] }, {}, 0),
-  expMode: tileText({ caption: "Exposure Mode", kind: "keys", keys: ["global:0x02ae"] }, { dummy: 1 }, 0),
-  spotXs: compactMainTileBadge("Focus Area", "Tracking: Spot XS"),
-  rawS: compactMainTileBadge("RAW File Type", "Lossless Comp (S)"),
-  wbWarm: compactMainTileBadge("White Balance", "Fluor.: Warm White"),
+  fx3Mid: tileText({ caption: "Drive Mode", role: "drive_mode", kind: "keys", keys: ["global:0x02ae"] }, {}, 0),
+  liveMode: tileText({ caption: "Shoot Mode", role: "shoot_mode", kind: "keys", keys: ["global:0x0b8d"] }, {}, 0),
+  mem4Mode: tileText({ caption: "Shoot Mode", role: "shoot_mode", kind: "keys", keys: ["global:0x0b8d"] }, {}, 4),
 }));
 """
     )
     r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
-    assert got["hiPlus"] == "Cont. Hi+"
-    assert got["lo"] == "Cont. Lo"
     assert got["fx3Mid"] == "Cont. Mid"
-    assert got["spotXs"] == "Trk Spot XS"
-    assert got["rawS"] == "Lossless S"
-    assert got["wbWarm"] == "Fluor. Warm"
+    assert got["liveMode"] == "M"
+    assert got["mem4Mode"] == "Movie 1 M"
 
 
 @needs_node
@@ -4183,6 +4199,18 @@ const DATA = {
     "Shooting": [202, 12, 53],
     "Focus": [160, 28, 239],
     "Setup": [186, 150, 8],
+  },
+  ui: {
+    tab_icons: {
+      "Shooting": "camera",
+      "Exposure/Color": "exposure",
+      "Focus": "focus",
+      "Playback": "playback",
+      "Network": "network",
+      "Setup": "setup",
+      "My Menu": "star",
+    },
+    movie_menus: ["Movie", "S&Q"],
   },
 };
 const focusNode = pvRailIconNode(pvRailIconKind("Focus", "Still"));
@@ -4218,25 +4246,47 @@ def test_proof_viewer_main_tiles_follow_recording_media_and_active_codec():
             for n in (
                 "tileKeys",
                 "describeV",
-                "compactMainTileBadge",
-                "pvIqParseName",
-                "pvIqRank",
-                "pvFmtGate",
-                "pvRateCandidates",
-                "pvClassifyCodecRow",
+                "pvLabelFromPairs",
+                "pvShortOrDescribe",
+                "shootModeTileBadge",
+                "memorySlotCode",
                 "activeMainTileInfo",
                 "tileText",
             )
         )
         + """
 const showHidden = false;
+const DATA = {
+  ui: {
+    image_quality: {
+      rec_media_still_key: "g:rm",
+      sort_value: 3,
+      rows: [
+        { label: "File Format", standard_key: "g:ff_std", slot1_key: "g:ff_s1", slot2_key: "g:ff_s2", gate: "always", raw_values: [0, 1], jh_values: [1, 3], slot_raw_values: [0], slot_jh_values: [3] },
+        { label: "RAW File Type", standard_key: "g:raw_std", slot1_key: "g:raw_s1", gate: "raw" },
+        { label: "JPEG/HEIF Quality", standard_key: "g:q_std", slot2_key: "g:q_s2", gate: "jh" },
+      ],
+    },
+    codec_groups: [
+      {
+        kind: "movie",
+        file_format_key: "g:mff",
+        formats: [
+          { label: "XAVC S 4K", match_values: [0], fps_key: "g:rfr_s4", record_setting_key: "g:rs_s4_60", record_setting_by_rate: [{ fps_values: [0], key: "g:rs_s4_60" }] },
+          { label: "XAVC S HD", match_values: [1], fps_key: "g:rfr_hd", record_setting_key: "g:rs_hd_30", record_setting_by_rate: [{ fps_values: [0], key: "g:rs_hd_30" }] },
+          { label: "XAVC S-I 4K", match_values: [2], fps_key: "g:rfr_si" },
+        ],
+      },
+    ],
+  },
+};
 const R = {
   "g:rm": { k: "g:rm", n: "Recording Media", t: "Shooting", rp: ["Rec. Media Settings", "Recording Media"], is: true, vals: [[0, "Slot 1"], [1, "Slot 2"], [2, "Simult. Recording"], [3, "Sort Recording"]] },
   "g:ff_std": { k: "g:ff_std", n: "File Format (one slot)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[0, "RAW"], [1, "RAW & JPEG"], [3, "JPEG"]] },
-  "g:raw_std": { k: "g:raw_std", n: "RAW File Type (one slot)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[0, "Uncompressed"], [2, "Lossless Comp (L)"]] },
+  "g:raw_std": { k: "g:raw_std", n: "RAW File Type (one slot)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[0, "Uncompressed"], [2, "Lossless Comp (L)"]], sl: [[2, "Lossless L"]] },
   "g:q_std": { k: "g:q_std", n: "JPEG/HEIF Quality (one slot)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[0, "Extra fine"], [1, "Fine"]] },
   "g:ff_s1": { k: "g:ff_s1", n: "File Format (Slot 1)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[0, "RAW"], [3, "JPEG"]] },
-  "g:raw_s1": { k: "g:raw_s1", n: "RAW File Type (Slot 1)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[2, "Lossless Comp (L)"]] },
+  "g:raw_s1": { k: "g:raw_s1", n: "RAW File Type (Slot 1)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[2, "Lossless Comp (L)"]], sl: [[2, "Lossless L"]] },
   "g:ff_s2": { k: "g:ff_s2", n: "File Format (Slot 2)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[3, "JPEG"]] },
   "g:q_s2": { k: "g:q_s2", n: "JPEG/HEIF Quality (Slot 2)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[1, "Fine"]] },
   "g:mff": { k: "g:mff", n: "Movie File Format", t: "Shooting", rp: ["File Format"], is: true, vals: [[0, "XAVC S 4K"], [1, "XAVC S HD"], [2, "XAVC S-I 4K"]] },
@@ -4248,9 +4298,9 @@ const R = {
 };
 const state = { "g:rm": 0, "g:ff_std": 0, "g:raw_std": 2, "g:q_std": 0, "g:ff_s1": 0, "g:raw_s1": 2, "g:ff_s2": 3, "g:q_s2": 1, "g:mff": 0, "g:rfr_s4": 0, "g:rfr_hd": 0, "g:rfr_si": 0, "g:rs_s4_60": 0, "g:rs_hd_30": 0 };
 const valueIn = (_f, _sec, k) => state[k];
-const iqTile = { caption: "Image Quality Settings", kind: "keys", keys: ["g:ff_s1", "g:raw_s1"] };
-const rfrTile = { caption: "Rec Frame Rate", kind: "keys", keys: ["g:rfr_s4"] };
-const rsTile = { caption: "Record Setting", kind: "keys", keys: ["g:rs_s4_60"] };
+const iqTile = { caption: "Image Quality Settings", role: "image_quality", kind: "keys", keys: ["g:ff_s1", "g:raw_s1"] };
+const rfrTile = { caption: "Rec Frame Rate", role: "codec_frame_rate", kind: "keys", keys: ["g:rfr_s4"] };
+const rsTile = { caption: "Record Setting", role: "codec_record_setting", kind: "keys", keys: ["g:rs_s4_60"] };
 
 const iqSlot1 = tileText(iqTile, {}, 0, "Stills");
 state["g:rm"] = 3;

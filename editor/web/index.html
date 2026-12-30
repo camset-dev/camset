@@ -550,30 +550,6 @@ select option { background: var(--panel); color: var(--text); }
   --sony-act-bg: #757575; --sony-dbg: #232323; --sony-dfg: #9a9a9a; --sony-dhov: #363636;
   --sony-lbg: #e4e4e6; --sony-lfg: #4a4a4e; --sony-lhov: #d6d6da;
 }
-.mi button[data-icon="camera-still"], .mi button[data-icon="camera-movie"] {
-  --sony-act-bg: #ca0c35; --sony-dbg: #440b12; --sony-dfg: #c4adb2; --sony-dhov: #63111c; --sony-dhfg: #f5e6e9;
-  --sony-lbg: #f8dce2; --sony-lfg: #9e0929; --sony-lhov: #f2c6d0;
-}
-.mi button[data-icon="exposure"] {
-  --sony-act-bg: #d12c97; --sony-dbg: #440835; --sony-dfg: #c4acbf; --sony-dhov: #64104e; --sony-dhfg: #f5e6f1;
-  --sony-lbg: #f8ddef; --sony-lfg: #a31e74; --sony-lhov: #f0c4e2;
-}
-.mi button[data-icon="focus"] {
-  --sony-act-bg: #901bd8; --sony-dbg: #350948; --sony-dfg: #bdaed0; --sony-dhov: #4f106a; --sony-dhfg: #efe8f6;
-  --sony-lbg: #eedcfb; --sony-lfg: #7014aa; --sony-lhov: #e2c3f7;
-}
-.mi button[data-icon="playback"] {
-  --sony-act-bg: #0871ea; --sony-dbg: #022548; --sony-dfg: #a2b9cc; --sony-dhov: #063b6e; --sony-dhfg: #e6f0f8;
-  --sony-lbg: #dbeafe; --sony-lfg: #0656b5; --sony-lhov: #c3dcfb;
-}
-.mi button[data-icon="network"] {
-  --sony-act-bg: #1aa837; --sony-dbg: #143d12; --sony-dfg: #a2c1a6; --sony-dhov: #1f591c; --sony-dhfg: #e6f5e8;
-  --sony-lbg: #dcfce7; --sony-lfg: #127d28; --sony-lhov: #c2f4d3;
-}
-.mi button[data-icon="setup"] {
-  --sony-act-bg: #947a02; --sony-dbg: #352400; --sony-dfg: #bfb196; --sony-dhov: #523804; --sony-dhfg: #f5eee0;
-  --sony-lbg: #fef3c7; --sony-lfg: #786202; --sony-lhov: #fae6a0;
-}
 .mi button .ricon {
   display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 2px; flex: none; pointer-events: none;
   background: var(--tile-bg);
@@ -1358,7 +1334,7 @@ input.iv-num { width: 4.1rem; text-align: right; }
 .zebra-ire-track { position: relative; height: 18px; background: var(--field); border: 1px solid var(--sep); border-radius: 2px; overflow: hidden; }
 .zebra-ire-fill { position: absolute; top: 1px; bottom: 1px; border: 1px solid var(--sel-fg); border-radius: 2px; background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--sel-bg) 70%, transparent), color-mix(in srgb, var(--sel-bg) 70%, transparent) 3px, color-mix(in srgb, var(--strong) 25%, transparent) 3px, color-mix(in srgb, var(--strong) 25%, transparent) 6px); }
 .zebra-ire-std { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--edit); transform: translateX(-50%); }
-.zebra-ire-100 { position: absolute; top: 0; bottom: 0; left: 90.91%; width: 1px; background: var(--warn); opacity: 0.75; }
+.zebra-ire-100 { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--warn); opacity: 0.75; }
 .zebra-ire-ticks { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--weak); }
 .tpad-wrap, .brk-grid-wrap, .af-canvas-wrap { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; }
 .tpad-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }

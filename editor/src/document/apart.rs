@@ -189,11 +189,28 @@ impl App {
         if !kept_in(sw, section) || !kept_in(fam, section) || !k.apart.contains(&now) {
             return None;
         }
+        let mut copy_modes: Vec<String> = Vec::new();
+        for c in std::iter::once(fam).chain(copies.iter().copied()) {
+            for m in &c.copy_for {
+                if !copy_modes.iter().any(|x| x == m) {
+                    copy_modes.push(m.clone());
+                }
+            }
+        }
+        if copy_modes.len() < 2 {
+            copy_modes = self.schema.camera.mode_names().into_iter().take(2).collect();
+        }
+        let modes_words = match copy_modes.as_slice() {
+            [] => "different shooting modes".to_string(),
+            [only] => only.clone(),
+            [a, b] => format!("{a} and {b}"),
+            many => format!("{}, and {}", many[..many.len() - 1].join(", "), many[many.len() - 1]),
+        };
         let copies: Vec<String> = copies.iter().filter(|c| kept_in(c, section)).map(|c| c.name.clone()).collect();
         if copies.is_empty() {
             return None;
         }
-        Some(format!("{} is {} in this file, so Stills and Movie keep separate {} settings on the camera ({}). Editing {} here updates whichever modes currently share this value.",
+        Some(format!("{} is {} in this file, so {modes_words} keep separate {} settings on the camera ({}). Editing {} here updates whichever modes currently share this value.",
             sw.name, Self::label(sw, now), fam.name, or_list(&copies), fam.name))
     }
 
@@ -321,7 +338,7 @@ impl App {
         if made {
             return None;
         }
-        if before.sections.iter().zip(&d.edited.sections).any(|(a, b)| a.records != b.records) {
+        if before.sections.iter().zip(&d.edited.sections).any(|(a, b)| a.records() != b.records()) {
             self.undo.pop();
             if let Some(f) = first {
                 self.undo.insert(0, f);
@@ -1066,7 +1083,7 @@ mod apart_tests {
     #[test]
     fn a_switch_that_keeps_the_family_apart_says_so_on_its_rows() {
         let (mut app, three, sw, (_, on)) = with_switch(3, 3, 3, true);
-        let hint = format!("{} is {} in this file, so Stills and Movie keep separate {} settings on the camera ({} or {}). Editing {} here updates whichever modes currently share this value.",
+        let hint = format!("{} is {} in this file, so Stills, Movie, S&Q, and Time-lapse keep separate {} settings on the camera ({} or {}). Editing {} here updates whichever modes currently share this value.",
             sw.name, named(&sw, on), three[0].name, three[1].name, three[2].name, three[0].name);
         assert_eq!(app.apart_note(&three[0], 0), Some(hint.clone()));
         assert_eq!(app.copy_note(&three[0], 0).map(|(w, _)| w), Some(hint.clone()), "the setting itself: the hint alone");

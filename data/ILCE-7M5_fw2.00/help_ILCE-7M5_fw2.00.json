@@ -9652,5 +9652,714 @@
    "guide": "Tracking: Expand Spot or Tracking: Spot S/M is the most versatile action setup: place the small box on your subject, half-press to lock, and recompose freely while Sony AI tracks it across the frame. Use Spot S/XS without Tracking to punch cleanly through branches, fences, or wire cages.\n\nOrientation columns: Horizontal is standard landscape shooting; Vertical (Grip Up) means the shutter button is at the top; Vertical (Grip Down) means the shutter button is at the bottom. Whether Grip Up and Grip Down follow Horizontal or switch independently is controlled by Switch V/H AF Area.",
    "affects": "Autofocus"
   }
+ },
+ "submenus": {
+  "Adjust": {
+   "help": "Shapes tonal roll-off, shadow contrast, per-hue saturation, or sharpening inside the active Picture Profile.",
+   "guide": "Make small, repeatable tweaks across matched cameras and check highlights on a waveform or zebra display.",
+   "affects": "Picture Profile"
+  },
+  "Airplane": {
+   "help": "Fine-tunes subject detection priority, eye/head/body tracking targets, and stickiness for this subject type.",
+   "guide": "Keep Tracking Shift Range balanced in crowded scenes and widen Recognition Sensitivity when subjects briefly turn away or pass behind foliage.",
+   "affects": "Subject Recognition"
+  },
+  "Animal": {
+   "help": "Fine-tunes subject detection priority, eye/head/body tracking targets, and stickiness for this subject type.",
+   "guide": "Keep Tracking Shift Range balanced in crowded scenes and widen Recognition Sensitivity when subjects briefly turn away or pass behind foliage.",
+   "affects": "Subject Recognition"
+  },
+  "Animal/Bird": {
+   "help": "Fine-tunes subject detection priority, eye/head/body tracking targets, and stickiness for this subject type.",
+   "guide": "Keep Tracking Shift Range balanced in crowded scenes and widen Recognition Sensitivity when subjects briefly turn away or pass behind foliage.",
+   "affects": "Subject Recognition"
+  },
+  "Anti-dust Function": {
+   "help": "Configures shutter-closed-on-power-off and dust-shake sensor protection options.",
+   "guide": "Closing the shutter at power-off helps keep dust out during lens swaps; active sensor cleaning runs directly on the camera body.",
+   "affects": "Sensor Maintenance"
+  },
+  "Anti-flicker Set.": {
+   "help": "Mitigates exposure and color banding under flickering artificial lighting (50/60 Hz LEDs, fluorescents, or stadium lights).",
+   "guide": "Use standard Anti-flicker for 50/60 Hz mains flicker; use Var. Shutter (high-resolution shutter) for high-frequency LED walls and digital signs.",
+   "affects": "Shutter"
+  },
+  "Aspect Marker Disp.": {
+   "help": "Configures guide overlays (such as 4:5, 1:1, 9:16, or 2.39:1) for multi-aspect delivery framing.",
+   "guide": "Markers never crop the captured file—they keep social and cinema crops framed safely in camera.",
+   "affects": "Framing"
+  },
+  "Audio NR Settings": {
+   "help": "Controls digital wind-noise and background noise-reduction processing on recorded movie audio.",
+   "guide": "Prefer physical deadcat wind protection outdoors and keep aggressive electronic noise reduction low when clean dialogue matters.",
+   "affects": "Audio"
+  },
+  "Auto Framing Settings": {
+   "help": "Configures automatic subject tracking crop and framing behavior for solo video shoots.",
+   "guide": "Start with a wider lens than needed so the camera has room to crop and smoothly pan around the speaker.",
+   "affects": "Movie Framing"
+  },
+  "Auto Set": {
+   "help": "Shapes tonal roll-off, shadow contrast, per-hue saturation, or sharpening inside the active Picture Profile.",
+   "guide": "Make small, repeatable tweaks across matched cameras and check highlights on a waveform or zebra display.",
+   "affects": "Picture Profile"
+  },
+  "Auto/Manual Swt. Set.": {
+   "help": "Chooses whether each exposure dial toggles between Auto and Manual behavior cleanly.",
+   "guide": "Helpful if you jump rapidly between manual shutter/aperture control and Auto ISO.",
+   "affects": "Exposure"
+  },
+  "Av/Tv Rotate": {
+   "help": "Configures which exposure parameters the front, rear, and control dials adjust and their rotation direction.",
+   "guide": "Keep dial direction consistent across your camera bodies so exposure adjustments become muscle memory in M, A, and S modes.",
+   "affects": "Controls & Dials"
+  },
+  "BULB Timer Settings": {
+   "help": "Automates timed BULB exposures longer than 30 seconds without holding the shutter button down.",
+   "guide": "Mount securely on a tripod, disable SteadyShot, and turn Long Exposure NR on if you want automatic dark-frame noise subtraction.",
+   "affects": "Long Exposure"
+  },
+  "Bird": {
+   "help": "Fine-tunes subject detection priority, eye/head/body tracking targets, and stickiness for this subject type.",
+   "guide": "Keep Tracking Shift Range balanced in crowded scenes and widen Recognition Sensitivity when subjects briefly turn away or pass behind foliage.",
+   "affects": "Subject Recognition"
+  },
+  "Black Gamma": {
+   "help": "Shapes tonal roll-off, shadow contrast, per-hue saturation, or sharpening inside the active Picture Profile.",
+   "guide": "Make small, repeatable tweaks across matched cameras and check highlights on a waveform or zebra display.",
+   "affects": "Picture Profile"
+  },
+  "Bracket Settings": {
+   "help": "Configures exposure, white balance, or DRO bracketing behavior, self-timer delay, and shot order.",
+   "guide": "Shooting the metered frame first (0, −, +) makes it easier to compare exposures when reviewing thumbnails back to back.",
+   "affects": "Drive & Exposure"
+  },
+  "Car/Train": {
+   "help": "Fine-tunes subject detection priority, eye/head/body tracking targets, and stickiness for this subject type.",
+   "guide": "Keep Tracking Shift Range balanced in crowded scenes and widen Recognition Sensitivity when subjects briefly turn away or pass behind foliage.",
+   "affects": "Subject Recognition"
+  },
+  "Cont. Shooting Speed": {
+   "help": "Customizes frame rates (fps) assigned to Hi+, Hi, Mid, and Lo continuous burst modes.",
+   "guide": "Tuning Lo/Mid downward saves card space on long events while reserving Hi/Hi+ for peak action.",
+   "affects": "Drive Mode"
+  },
+  "Copy": {
+   "help": "Configures batch image copying options between memory card slots during playback.",
+   "guide": "Verify target slot and date/rating filter before starting a card-to-card backup copy on location.",
+   "affects": "Playback"
+  },
+  "Custom 1": {
+   "help": "Sets luminance IRE thresholds for Zebra exposure warning stripes in the viewfinder and monitor.",
+   "guide": "Use Lower Limit around 95–100+ for highlight clipping warnings in Rec.709, or custom bands calibrated to skin tones (~50–70 IRE depending on Log/HLG profile).",
+   "affects": "Exposure Aid"
+  },
+  "Custom 2": {
+   "help": "Sets luminance IRE thresholds for Zebra exposure warning stripes in the viewfinder and monitor.",
+   "guide": "Use Lower Limit around 95–100+ for highlight clipping warnings in Rec.709, or custom bands calibrated to skin tones (~50–70 IRE depending on Log/HLG profile).",
+   "affects": "Exposure Aid"
+  },
+  "Custom Key Z. Speed": {
+   "help": "Sets power-zoom motor speed independently for the camera lever, custom keys, and remote control.",
+   "guide": "Use lower speeds (1–3) for smooth on-air zooms during video recording and faster speeds for quick reframing between takes.",
+   "affects": "Power Zoom"
+  },
+  "Custom Key/Dial Set.": {
+   "help": "Assigns physical buttons and dials separately for Stills, Movie/S&Q, and Playback.",
+   "guide": "Keep critical actions (Tracking On, Eye AF, White Balance, Focus Magnifier) on identical buttons across Stills and Movie, or toggle Compare across modes to audit all modes side by side.",
+   "affects": "Controls & Dials"
+  },
+  "DISP (Screen Display)": {
+   "help": "Selects which overlay layouts (All Info, Histogram, Level, Viewfinder-style, No Info) cycle when pressing the DISP button.",
+   "guide": "Hide overlay styles you never check so toggling between a clean framing screen and Histogram + Level takes a single click.",
+   "affects": "Viewfinder & LCD"
+  },
+  "Detail": {
+   "help": "Shapes tonal roll-off, shadow contrast, per-hue saturation, or sharpening inside the active Picture Profile.",
+   "guide": "Make small, repeatable tweaks across matched cameras and check highlights on a waveform or zebra display.",
+   "affects": "Picture Profile"
+  },
+  "Dial Customize": {
+   "help": "Configures which exposure parameters the front, rear, and control dials adjust and their rotation direction.",
+   "guide": "Keep dial direction consistent across your camera bodies so exposure adjustments become muscle memory in M, A, and S modes.",
+   "affects": "Controls & Dials"
+  },
+  "Enlarge Screen": {
+   "help": "Configures spoken menu guidance, display magnification, and mode-dial accessibility controls.",
+   "guide": "Plug in headphones and set Screen Reader volume low first before adjusting spoken guidance on the camera body.",
+   "affects": "Accessibility"
+  },
+  "Exposure Std. Adjust": {
+   "help": "Applies a permanent micro-offset to the camera's internal light meter for Still, Movie, or S&Q.",
+   "guide": "Leave at 0 EV unless you consistently calibrate metering across matched camera bodies.",
+   "affects": "Exposure"
+  },
+  "FTP Transfer": {
+   "help": "Controls automatic and manual FTP image/video transfer behavior and file filtering.",
+   "guide": "Server hosts, usernames, passwords, and certificates live in encrypted FTP settings files—use Camset's FTP Settings page to edit them.",
+   "affects": "FTP & Network"
+  },
+  "FTP Transfer Func.": {
+   "help": "Controls automatic and manual FTP image/video transfer behavior and file filtering.",
+   "guide": "Server hosts, usernames, passwords, and certificates live in encrypted FTP settings files—use Camset's FTP Settings page to edit them.",
+   "affects": "FTP & Network"
+  },
+  "File Settings": {
+   "help": "Configures movie clip numbering, filename format (Standard, Title, Date, or Cam ID + Reel#), and custom clip title prefix.",
+   "guide": "Use Title + Date or Cam ID + Reel# on multi-camera productions so dailies sort chronologically and identify which body shot each clip without renaming on ingest.",
+   "affects": "Movie & S&Q"
+  },
+  "File/Folder Settings": {
+   "help": "Configures still-image file numbering (Series vs Reset), custom 3-character filename prefix, and Standard vs Date folder naming.",
+   "guide": "Keep File Number on Series and assign each camera body a unique 3-character prefix (such as A1A / A1B) so filenames from multi-body shoots or swapped cards never collide in post.",
+   "affects": "Cards & Files"
+  },
+  "Fn Menu Settings": {
+   "help": "Configures the 12 quick-access Function (Fn) menu tiles for Stills and Movie/S&Q.",
+   "guide": "Reserve Fn slots for settings you adjust between scenes—Audio Rec Level, SteadyShot, Silent Mode, Peaking, Zebra, or Recording Media—leaving moment-to-moment controls on physical buttons.",
+   "affects": "Controls & Dials"
+  },
+  "Focus Area Limit": {
+   "help": "Chooses which AF area modes appear when cycling Focus Area from the Fn menu or a custom dial.",
+   "guide": "Uncheck AF area sizes you never use so cycling between Spot, Zone, Wide, and Tracking stays fast during live shooting.",
+   "affects": "Autofocus"
+  },
+  "Focus Bracket Settings": {
+   "help": "Sets step width, shot count, and exposure smoothing for automated focus-stacked sequences.",
+   "guide": "Use a narrower step width (1–3) for macro lenses at wide apertures and a wider step (5–8) for landscapes stopped down to f/8–f/11.",
+   "affects": "Focus Stacking"
+  },
+  "Frame Rate Settings": {
+   "help": "Controls recording frame rate and high-speed capture cadence.",
+   "guide": "Keep shutter angle near 180° (shutter speed ≈ 1 / (2 × fps)) for natural motion blur.",
+   "affects": "Movie"
+  },
+  "HDMI Output Settings": {
+   "help": "Sets HDMI output resolution, color depth, RAW/4K signal, info display, and external recorder trigger.",
+   "guide": "Disable HDMI Info Display for clean capture feeds and match Time Code Output when triggering Atomos or Blackmagic recorders.",
+   "affects": "External Output"
+  },
+  "Human": {
+   "help": "Fine-tunes subject detection priority, eye/head/body tracking targets, and stickiness for this subject type.",
+   "guide": "Keep Tracking Shift Range balanced in crowded scenes and widen Recognition Sensitivity when subjects briefly turn away or pass behind foliage.",
+   "affects": "Subject Recognition"
+  },
+  "ISO": {
+   "help": "Bounds automatic ISO or shutter-speed choices to protect motion sharpness and noise levels.",
+   "guide": "Set a higher Min. Shutter Speed for telephoto or active subjects so Auto ISO boosts before motion blur ruins shots.",
+   "affects": "Exposure & Flash"
+  },
+  "Image Jump Setting": {
+   "help": "Sets how many frames or which grouping (by 10, 100, rating, or date) the front dial skips in Playback.",
+   "guide": "Jumping by Date or Rating helps locate key bursts quickly on large high-capacity cards.",
+   "affects": "Playback"
+  },
+  "Image Quality Settings": {
+   "help": "Sets still-image file format (RAW, JPEG, HEIF), compression, quality, and pixel dimensions—either shared across cards or split per slot.",
+   "guide": "Use Slot 1, Slot 2, or Simult. Recording when shooting to a single card or mirroring backups, or switch Recording Media to Sort Recording to unlock separate Slot 1 and Slot 2 columns (for example lossless RAW on Slot 1 and lightweight JPEG/HEIF on Slot 2 for instant transfer).",
+   "affects": "RAW & JPEG/HEIF"
+  },
+  "Insect": {
+   "help": "Fine-tunes subject detection priority, eye/head/body tracking targets, and stickiness for this subject type.",
+   "guide": "Keep Tracking Shift Range balanced in crowded scenes and widen Recognition Sensitivity when subjects briefly turn away or pass behind foliage.",
+   "affects": "Subject Recognition"
+  },
+  "Interval Shoot Func.": {
+   "help": "Captures timed sequences of full-resolution RAW/JPEG still frames on the card for high-resolution time-lapses or star trails.",
+   "guide": "Unlike in-camera Time-lapse Movie, Interval Shoot preserves full dynamic range in RAW for LRTimelapse or post deflickering. Leave AE Tracking Sensitivity Low for smooth sunrise/sunset ramps.",
+   "affects": "Interval & Time-lapse"
+  },
+  "Knee": {
+   "help": "Shapes tonal roll-off, shadow contrast, per-hue saturation, or sharpening inside the active Picture Profile.",
+   "guide": "Make small, repeatable tweaks across matched cameras and check highlights on a waveform or zebra display.",
+   "affects": "Picture Profile"
+  },
+  "Lens Compensation": {
+   "help": "Enables in-camera shading, chromatic aberration, distortion, and breathing compensation corrections.",
+   "guide": "JPEGs and movies bake these in directly; RAW shooters can disable Shading Comp. if their converter applies lens profiles.",
+   "affects": "Optics"
+  },
+  "Live View Display Set.": {
+   "help": "Controls whether live view previews final exposure/white balance (Setting Effect ON) or bright framing for studio flash (OFF).",
+   "guide": "Turn Setting Effect OFF in dark studios with strobes so your viewfinder stays bright enough to compose and focus accurately.",
+   "affects": "Viewfinder & LCD"
+  },
+  "Log Shooting Setting": {
+   "help": "Enables S-Log3 Flexible ISO or Cine EI recording with custom color gamut and display LUT preview.",
+   "guide": "Expose consistently using base ISOs and preview with a monitoring LUT so framing and skin exposure stay accurate on location.",
+   "affects": "Movie Grading"
+  },
+  "Manual Set": {
+   "help": "Shapes tonal roll-off, shadow contrast, per-hue saturation, or sharpening inside the active Picture Profile.",
+   "guide": "Make small, repeatable tweaks across matched cameras and check highlights on a waveform or zebra display.",
+   "affects": "Picture Profile"
+  },
+  "Mode Dial Control Set": {
+   "help": "Configures spoken menu guidance, display magnification, and mode-dial accessibility controls.",
+   "guide": "Plug in headphones and set Screen Reader volume low first before adjusting spoken guidance on the camera body.",
+   "affects": "Accessibility"
+  },
+  "Monitor Brightness": {
+   "help": "Adjusts rear LCD monitor or electronic viewfinder brightness (Manual or Auto/Sunny Weather).",
+   "guide": "Avoid boosting screen brightness indoors—an overly bright monitor can make correctly exposed photos look overexposed and tempt you to underexpose.",
+   "affects": "Display"
+  },
+  "Movie Settings": {
+   "help": "Configures recording frame rate and bitrate/color sampling for the active Movie File Format.",
+   "guide": "Pick frame rate first (24p/25p for cinema cadence, 30p for web, 60p/120p for smooth motion or slow-motion retiming), then choose a 10-bit 4:2:2 Record Setting when grading Log/HLG or 8-bit/lower bitrate for long unattended takes.",
+   "affects": "Movie"
+  },
+  "My Dial Settings": {
+   "help": "Registers up to three alternate dial-assignment banks recalled via a custom button.",
+   "guide": "Handy for temporarily remapping control dials to Kelvin White Balance, ISO, or Audio Level without leaving the viewfinder.",
+   "affects": "Controls & Dials"
+  },
+  "NR Shooting Settings": {
+   "help": "Configures multi-frame noise-reduction composite bursts for cleaner high-ISO stills.",
+   "guide": "Combine images in Sony Imaging Edge Desktop; best suited to static or slow-moving low-light scenes.",
+   "affects": "Composite RAW"
+  },
+  "PP1": {
+   "help": "Configures color, gamma, black level, knee, and detail curves baked into movies (and stills when active).",
+   "guide": "Use S-Log3/HLG profiles for grading flexibility or S-Cinetone for ready-to-deliver skin tones. Leave Picture Profile Off to use Creative Look.",
+   "affects": "Picture Profile"
+  },
+  "PP10": {
+   "help": "Configures color, gamma, black level, knee, and detail curves baked into movies (and stills when active).",
+   "guide": "Use S-Log3/HLG profiles for grading flexibility or S-Cinetone for ready-to-deliver skin tones. Leave Picture Profile Off to use Creative Look.",
+   "affects": "Picture Profile"
+  },
+  "PP11": {
+   "help": "Configures color, gamma, black level, knee, and detail curves baked into movies (and stills when active).",
+   "guide": "Use S-Log3/HLG profiles for grading flexibility or S-Cinetone for ready-to-deliver skin tones. Leave Picture Profile Off to use Creative Look.",
+   "affects": "Picture Profile"
+  },
+  "PP2": {
+   "help": "Configures color, gamma, black level, knee, and detail curves baked into movies (and stills when active).",
+   "guide": "Use S-Log3/HLG profiles for grading flexibility or S-Cinetone for ready-to-deliver skin tones. Leave Picture Profile Off to use Creative Look.",
+   "affects": "Picture Profile"
+  },
+  "PP3": {
+   "help": "Configures color, gamma, black level, knee, and detail curves baked into movies (and stills when active).",
+   "guide": "Use S-Log3/HLG profiles for grading flexibility or S-Cinetone for ready-to-deliver skin tones. Leave Picture Profile Off to use Creative Look.",
+   "affects": "Picture Profile"
+  },
+  "PP4": {
+   "help": "Configures color, gamma, black level, knee, and detail curves baked into movies (and stills when active).",
+   "guide": "Use S-Log3/HLG profiles for grading flexibility or S-Cinetone for ready-to-deliver skin tones. Leave Picture Profile Off to use Creative Look.",
+   "affects": "Picture Profile"
+  },
+  "PP5": {
+   "help": "Configures color, gamma, black level, knee, and detail curves baked into movies (and stills when active).",
+   "guide": "Use S-Log3/HLG profiles for grading flexibility or S-Cinetone for ready-to-deliver skin tones. Leave Picture Profile Off to use Creative Look.",
+   "affects": "Picture Profile"
+  },
+  "PP6": {
+   "help": "Configures color, gamma, black level, knee, and detail curves baked into movies (and stills when active).",
+   "guide": "Use S-Log3/HLG profiles for grading flexibility or S-Cinetone for ready-to-deliver skin tones. Leave Picture Profile Off to use Creative Look.",
+   "affects": "Picture Profile"
+  },
+  "Picture Profile": {
+   "help": "Configures color, gamma, black level, knee, and detail curves baked into movies (and stills when active).",
+   "guide": "Use S-Log3/HLG profiles for grading flexibility or S-Cinetone for ready-to-deliver skin tones. Leave Picture Profile Off to use Creative Look.",
+   "affects": "Picture Profile"
+  },
+  "Playback Filter Condition": {
+   "help": "Filters which photos and videos appear during playback by card, date, file type, protection, or star rating.",
+   "guide": "Remember to clear filters before handing a camera to a client or checking whether shots were saved—filtered shots stay safely on the card even when hidden.",
+   "affects": "Playback"
+  },
+  "Pre-Capture Settings": {
+   "help": "Buffers RAW/JPEG frames continuously while the shutter is half-pressed and saves them when you press all the way down.",
+   "guide": "Great for bird takeoffs, splashes, and sports reactions; set pre-capture duration to 0.3–0.5 s to balance hit rate against burst card writes.",
+   "affects": "Drive Mode"
+  },
+  "Preset Focus/Zoom": {
+   "help": "Shows lens focus and zoom presets saved on the camera body for instant recall via a custom button.",
+   "guide": "Useful for stage, interview, or wildlife hides where you jump repeatedly between two fixed distances or focal lengths. Stored presets appear read-only here.",
+   "affects": "Lens Presets"
+  },
+  "Proxy Settings": {
+   "help": "Records lightweight low-bitrate proxy clips alongside full-resolution masters for faster editing and wireless transfer.",
+   "guide": "Match frame rate automatically via the camera and link proxies by filename/timecode in your NLE.",
+   "affects": "Movie Workflow"
+  },
+  "Rec. Media Settings": {
+   "help": "Configures dual-slot card selection, simultaneous backup, sort routing, and automatic card overflow.",
+   "guide": "Pair matching speed-rated cards when using Simult. Recording so burst buffer clearing and high-bitrate video are not bottlenecked by a slower card.",
+   "affects": "Cards & Files"
+  },
+  "Recall Custom hold 1": {
+   "help": "Overrides registered shooting parameters temporarily while you hold a custom button assigned to this slot.",
+   "guide": "Use separate hold slots for distinct sudden subjects—for example Hold 1 for fast action (high shutter speed + AF-C), Hold 2 for portraits (wide aperture + Eye AF), and Hold 3 for locked-exposure pan shots.",
+   "affects": "Custom Holds"
+  },
+  "Recall Custom hold 2": {
+   "help": "Overrides registered shooting parameters temporarily while you hold a custom button assigned to this slot.",
+   "guide": "Use separate hold slots for distinct sudden subjects—for example Hold 1 for fast action (high shutter speed + AF-C), Hold 2 for portraits (wide aperture + Eye AF), and Hold 3 for locked-exposure pan shots.",
+   "affects": "Custom Holds"
+  },
+  "Recall Custom hold 3": {
+   "help": "Overrides registered shooting parameters temporarily while you hold a custom button assigned to this slot.",
+   "guide": "Use separate hold slots for distinct sudden subjects—for example Hold 1 for fast action (high shutter speed + AF-C), Hold 2 for portraits (wide aperture + Eye AF), and Hold 3 for locked-exposure pan shots.",
+   "affects": "Custom Holds"
+  },
+  "Recognition Target": {
+   "help": "Selects which subject classes the AI processor can detect and track during autofocus.",
+   "guide": "Enable only the subjects you expect for the shoot to avoid accidental locks on passersby, or leave Auto on for unpredictable run-and-gun work.",
+   "affects": "Autofocus"
+  },
+  "Reg. Custom Shoot Set": {
+   "help": "Registers shooting-mode, exposure, AF, and drive overrides recalled instantly while holding a custom button.",
+   "guide": "Check each parameter you want overridden when holding Recall Custom hold 1–3 (for example switching to AF-C, wide Tracking, and 1/2000 s for sudden birds in flight). Unchecked parameters leave your current shooting settings untouched.",
+   "affects": "Custom Holds"
+  },
+  "Reg. Flash Shooting Set": {
+   "help": "Registers dedicated flash mode, compensation, and shutter overrides recalled with a custom flash-hold button.",
+   "guide": "Keep ambient shooting dialed in normally, then hold a custom button to jump straight to bounce or fill-flash settings.",
+   "affects": "Flash"
+  },
+  "Remote Shoot Function": {
+   "help": "Controls wired/wireless remote shooting behavior, save destination (PC + Camera vs PC only), and selective transfer.",
+   "guide": "Some pairing and connection rows stay by-hand on the camera body to protect your active link and credentials.",
+   "affects": "Tethering & Remote"
+  },
+  "Remote Shoot Setting": {
+   "help": "Controls wired/wireless remote shooting behavior, save destination (PC + Camera vs PC only), and selective transfer.",
+   "guide": "Some pairing and connection rows stay by-hand on the camera body to protect your active link and credentials.",
+   "affects": "Tethering & Remote"
+  },
+  "Remote Zoom Speed": {
+   "help": "Sets power-zoom motor speed independently for the camera lever, custom keys, and remote control.",
+   "guide": "Use lower speeds (1–3) for smooth on-air zooms during video recording and faster speeds for quick reframing between takes.",
+   "affects": "Power Zoom"
+  },
+  "S&Q Settings": {
+   "help": "Sets output playback frame rate and sensor capture rate for in-camera Slow & Quick motion video (recorded without audio).",
+   "guide": "Capturing faster than the playback rate produces smooth slow motion (e.g. 120 fps into 24p = 5× slower), while slower capture produces time-compressed quick motion.",
+   "affects": "S&Q"
+  },
+  "Screen Reader": {
+   "help": "Configures spoken menu guidance, display magnification, and mode-dial accessibility controls.",
+   "guide": "Plug in headphones and set Screen Reader volume low first before adjusting spoken guidance on the camera body.",
+   "affects": "Accessibility"
+  },
+  "Select on Cam & Send": {
+   "help": "Controls wired/wireless remote shooting behavior, save destination (PC + Camera vs PC only), and selective transfer.",
+   "guide": "Some pairing and connection rows stay by-hand on the camera body to protect your active link and credentials.",
+   "affects": "Tethering & Remote"
+  },
+  "Selection/Memo Shot": {
+   "help": "Configures quick select/voice-memo capture tagging during fast shooting workflows.",
+   "guide": "Speeds up delivery for newsroom, sports, and editorial editors sorting thousands of frames.",
+   "affects": "Workflow & Metadata"
+  },
+  "Shooting Screen": {
+   "help": "Configures tap-to-focus, tracking, shutter, and swipe gestures on the LCD screen and EVF touch pad.",
+   "guide": "When shooting eye-to-EVF, restrict Touch Pad Operation Area to the right half so your nose never moves the focus point.",
+   "affects": "Touch Controls"
+  },
+  "Shooting for HDR Set": {
+   "help": "Configures multi-frame RAW bursts captured for high-dynamic-range merging in post.",
+   "guide": "Shoot on a tripod when possible and keep shutter speed fast enough to avoid ghosting on moving branches or water.",
+   "affects": "Composite RAW"
+  },
+  "Shutter Speed Range": {
+   "help": "Bounds automatic ISO or shutter-speed choices to protect motion sharpness and noise levels.",
+   "guide": "Set a higher Min. Shutter Speed for telephoto or active subjects so Auto ISO boosts before motion blur ruins shots.",
+   "affects": "Exposure & Flash"
+  },
+  "Silent Mode Settings": {
+   "help": "Chooses which sounds, illuminators, and indicators turn off together when Silent Mode is enabled.",
+   "guide": "Double-check AF Illuminator, tally lamps, and beeps before concerts, ceremonies, or quiet wildlife blinds.",
+   "affects": "Silent & Shutter"
+  },
+  "Slide Show": {
+   "help": "Configures automatic image playback interval and repeat loop for client or HDMI reviews.",
+   "guide": "Pair with a clean HDMI feed and longer interval (5–10 s) for on-set review monitors.",
+   "affects": "Playback"
+  },
+  "Target Function Settings": {
+   "help": "Selects which individual functions respond to the master Silent Mode toggle.",
+   "guide": "Leave aperture/shutter warnings visible on screen while silencing audible beeps and front lamps.",
+   "affects": "Silent & Shutter"
+  },
+  "Time-lapse Settings": {
+   "help": "Configures interval capture timing and output frame rate for in-camera time-lapse movies.",
+   "guide": "Shorter intervals (1–2 s) smooth clouds and traffic; longer intervals (5–30 s) suit stars, shadows, and construction.",
+   "affects": "Time-lapse"
+  },
+  "Touch Pad Settings": {
+   "help": "Configures tap-to-focus, tracking, shutter, and swipe gestures on the LCD screen and EVF touch pad.",
+   "guide": "When shooting eye-to-EVF, restrict Touch Pad Operation Area to the right half so your nose never moves the focus point.",
+   "affects": "Touch Controls"
+  },
+  "Touch Panel Settings": {
+   "help": "Configures tap-to-focus, tracking, shutter, and swipe gestures on the LCD screen and EVF touch pad.",
+   "guide": "When shooting eye-to-EVF, restrict Touch Pad Operation Area to the right half so your nose never moves the focus point.",
+   "affects": "Touch Controls"
+  },
+  "USB Streaming": {
+   "help": "Configures resolution, frame rate, and movie recording behavior when using the camera as a USB webcam.",
+   "guide": "Check Auto Power OFF Temp. High for long meetings or livestreams on USB-PD power.",
+   "affects": "Streaming"
+  },
+  "Viewfinder Bright.": {
+   "help": "Adjusts rear LCD monitor or electronic viewfinder brightness (Manual or Auto/Sunny Weather).",
+   "guide": "Avoid boosting screen brightness indoors—an overly bright monitor can make correctly exposed photos look overexposed and tempt you to underexpose.",
+   "affects": "Display"
+  },
+  "Zebra Level": {
+   "help": "Sets luminance IRE thresholds for Zebra exposure warning stripes in the viewfinder and monitor.",
+   "guide": "Use Lower Limit around 95–100+ for highlight clipping warnings in Rec.709, or custom bands calibrated to skin tones (~50–70 IRE depending on Log/HLG profile).",
+   "affects": "Exposure Aid"
+  }
+ },
+ "no_record": {
+  "accesspointset": {
+   "help": "Private network identity, credentials, pairing, or live connection status stored only on the camera body.",
+   "guide": "Sony omits Wi-Fi/LAN credentials from plain camera settings files for security. Configure pairing and network passwords directly on the camera.",
+   "affects": "Network"
+  },
+  "all": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "areadatetimesetting": {
+   "help": "Camera clock, region, or language setup configured directly on the camera body.",
+   "guide": "Keep your clock synced across multi-camera shoots right before rolling so files sort cleanly by capture timestamp.",
+   "affects": "Body Setup"
+  },
+  "autoftptarget": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "autoftptransfer": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "autopixelmapping": {
+   "help": "Active hardware sensor action executed immediately on the camera body.",
+   "guide": "Sensor cleaning and pixel mapping are intentionally run by hand on the camera body for hardware safety.",
+   "affects": "Sensor Maintenance"
+  },
+  "cloudinformation": {
+   "help": "Formats a memory card directly inside the camera body—never stored in settings files.",
+   "guide": "Always back up important photos and video first and format cards in-camera so folder structure and database files match the body.",
+   "affects": "Memory Cards"
+  },
+  "copyrightinfo": {
+   "help": "Camera-body metadata text entry or display (kept outside plain camera settings files).",
+   "guide": "Edit photographer, copyright, and IPTC strings directly on the camera body using its on-screen keyboard or Sony's IPTC metadata tool.",
+   "affects": "Metadata"
+  },
+  "createnewfolder": {
+   "help": "Card-specific folder action executed directly on the active memory card.",
+   "guide": "Creates or selects the active still-image recording folder on the card inside the camera (not stored in camera settings files).",
+   "affects": "Cards & Files"
+  },
+  "dispcopyrightinfo": {
+   "help": "Camera-body metadata text entry or display (kept outside plain camera settings files).",
+   "guide": "Edit photographer, copyright, and IPTC strings directly on the camera body using its on-screen keyboard or Sony's IPTC metadata tool.",
+   "affects": "Metadata"
+  },
+  "dispdeviceaddress": {
+   "help": "Read-only camera identity or regulatory logo screen displayed on the body.",
+   "guide": "Serial numbers and regulatory screens stay on the camera body and are never written into shareable camera definitions.",
+   "affects": "Hardware Info"
+  },
+  "displayftperrorinfo": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "displayftpresult": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "displayserialnumber": {
+   "help": "Read-only camera identity or regulatory logo screen displayed on the body.",
+   "guide": "Serial numbers and regulatory screens stay on the camera body and are never written into shareable camera definitions.",
+   "affects": "Hardware Info"
+  },
+  "displaywifiinfo": {
+   "help": "Private network identity, credentials, pairing, or live connection status stored only on the camera body.",
+   "guide": "Sony omits Wi-Fi/LAN credentials from plain camera settings files for security. Configure pairing and network passwords directly on the camera.",
+   "affects": "Network"
+  },
+  "displaywiredlaninfo": {
+   "help": "Private network identity, credentials, pairing, or live connection status stored only on the camera body.",
+   "guide": "Sony omits Wi-Fi/LAN credentials from plain camera settings files for security. Configure pairing and network passwords directly on the camera.",
+   "affects": "Network"
+  },
+  "forcedfilenumberreset": {
+   "help": "One-shot action that creates a new folder and resets still-image numbering to 0001 for the next shot.",
+   "guide": "Runs directly on the active memory card even when File Number is set to Series (not stored in camera settings files).",
+   "affects": "Cards & Files"
+  },
+  "format": {
+   "help": "Formats a memory card directly inside the camera body—never stored in settings files.",
+   "guide": "Always back up important photos and video first and format cards in-camera so folder structure and database files match the body.",
+   "affects": "Memory Cards"
+  },
+  "ftpfunction": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "ftppowersave": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "ftptransfer": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "ftptransferfunc": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "importrootcertificate": {
+   "help": "Read-only camera identity or regulatory logo screen displayed on the body.",
+   "guide": "Serial numbers and regulatory screens stay on the camera body and are never written into shareable camera definitions.",
+   "affects": "Hardware Info"
+  },
+  "ipaddresssetting": {
+   "help": "Private network identity, credentials, pairing, or live connection status stored only on the camera body.",
+   "guide": "Sony omits Wi-Fi/LAN credentials from plain camera settings files for security. Configure pairing and network passwords directly on the camera.",
+   "affects": "Network"
+  },
+  "iptcinformation": {
+   "help": "Camera-body metadata text entry or display (kept outside plain camera settings files).",
+   "guide": "Edit photographer, copyright, and IPTC strings directly on the camera body using its on-screen keyboard or Sony's IPTC metadata tool.",
+   "affects": "Metadata"
+  },
+  "language": {
+   "help": "Camera clock, region, or language setup configured directly on the camera body.",
+   "guide": "Keep your clock synced across multi-camera shoots right before rolling so files sort cleanly by capture timestamp.",
+   "affects": "Body Setup"
+  },
+  "pixelmapping": {
+   "help": "Active hardware sensor action executed immediately on the camera body.",
+   "guide": "Sensor cleaning and pixel mapping are intentionally run by hand on the camera body for hardware safety.",
+   "affects": "Sensor Maintenance"
+  },
+  "presetfocuszoom": {
+   "help": "Resets camera, network, or password settings immediately on the camera body.",
+   "guide": "Save a backup CAMSET file before performing any reset on the body so you can reload your shooting setup afterwards.",
+   "affects": "Camera Reset"
+  },
+  "protectimageinftptransfer": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "rawjhtransfertarget": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "resetnetworkset": {
+   "help": "Resets camera, network, or password settings immediately on the camera body.",
+   "guide": "Save a backup CAMSET file before performing any reset on the body so you can reload your shooting setup afterwards.",
+   "affects": "Camera Reset"
+  },
+  "resettransferstatus": {
+   "help": "Resets camera, network, or password settings immediately on the camera body.",
+   "guide": "Save a backup CAMSET file before performing any reset on the body so you can reload your shooting setup afterwards.",
+   "affects": "Camera Reset"
+  },
+  "saveloadftpsettings": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "selectrecfolder": {
+   "help": "Card-specific folder action executed directly on the active memory card.",
+   "guide": "Creates or selects the active still-image recording folder on the card inside the camera (not stored in camera settings files).",
+   "affects": "Cards & Files"
+  },
+  "serversetting": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "setcopyright": {
+   "help": "Camera-body metadata text entry or display (kept outside plain camera settings files).",
+   "guide": "Edit photographer, copyright, and IPTC strings directly on the camera body using its on-screen keyboard or Sony's IPTC metadata tool.",
+   "affects": "Metadata"
+  },
+  "setphotographer": {
+   "help": "Camera-body metadata text entry or display (kept outside plain camera settings files).",
+   "guide": "Edit photographer, copyright, and IPTC strings directly on the camera body using its on-screen keyboard or Sony's IPTC metadata tool.",
+   "affects": "Metadata"
+  },
+  "settingreset": {
+   "help": "Resets camera, network, or password settings immediately on the camera body.",
+   "guide": "Save a backup CAMSET file before performing any reset on the body so you can reload your shooting setup afterwards.",
+   "affects": "Camera Reset"
+  },
+  "ssidpwreset": {
+   "help": "Resets camera, network, or password settings immediately on the camera body.",
+   "guide": "Save a backup CAMSET file before performing any reset on the body so you can reload your shooting setup afterwards.",
+   "affects": "Camera Reset"
+  },
+  "stillimages": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "transferjpegsize": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "transfertarget": {
+   "help": "Sony keeps FTP servers, usernames, passwords, and certificates in encrypted FTP settings files, separate from camera settings files.",
+   "guide": "Use the Open FTP Settings button below (or File › FTP Settings) to open, read, inspect, or edit your FTP server slots securely.",
+   "affects": "FTP & Network"
+  },
+  "varshutterset": {
+   "help": "Live high-resolution shutter speed tuned on the camera while Var. Shutter is On.",
+   "guide": "Like live dial shutter speed, Var. Shutter Set. is not saved in camera settings files (only the Var. Shutter On/Off switch and any saved Camera Set. Memory snapshots are stored).",
+   "affects": "Anti-flicker"
+  },
+  "version": {
+   "help": "Displays the camera body model and installed firmware version.",
+   "guide": "Reported from the open settings file / loaded definition. Firmware updates must be performed directly on the camera body.",
+   "affects": "Camera Body"
+  },
+  "wififrequencyband": {
+   "help": "Private network identity, credentials, pairing, or live connection status stored only on the camera body.",
+   "guide": "Sony omits Wi-Fi/LAN credentials from plain camera settings files for security. Configure pairing and network passwords directly on the camera.",
+   "affects": "Network"
+  },
+  "wpspush": {
+   "help": "Private network identity, credentials, pairing, or live connection status stored only on the camera body.",
+   "guide": "Sony omits Wi-Fi/LAN credentials from plain camera settings files for security. Configure pairing and network passwords directly on the camera.",
+   "affects": "Network"
+  },
+  "writecopyrightinfo": {
+   "help": "Camera-body metadata text entry or display (kept outside plain camera settings files).",
+   "guide": "Edit photographer, copyright, and IPTC strings directly on the camera body using its on-screen keyboard or Sony's IPTC metadata tool.",
+   "affects": "Metadata"
+  },
+  "writeiptcinfo": {
+   "help": "Camera-body metadata text entry or display (kept outside plain camera settings files).",
+   "guide": "Edit photographer, copyright, and IPTC strings directly on the camera body using its on-screen keyboard or Sony's IPTC metadata tool.",
+   "affects": "Metadata"
+  },
+  "zoom": {
+   "help": "Live lens, Clear Image, or digital zoom control operated during shooting.",
+   "guide": "Only the Zoom Range selector is stored in camera settings files; live focal/zoom position changes on the lens or rocker directly.",
+   "affects": "Live Zoom"
+  }
  }
 }

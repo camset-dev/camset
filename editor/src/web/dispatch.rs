@@ -278,20 +278,42 @@ impl App {
                 let owner_key = body["owner_key"].as_str().unwrap_or("");
                 let owner_name = body["owner_name"].as_str().unwrap_or("");
                 let profile = body["profile"].as_str().unwrap_or("");
-                if !profile.starts_with("PP") {
-                    return WebReply::error(400, "Choose a Picture Profile (PP1..PP11).");
+                let copy_fam = self.schema.camera.families.iter().find(|f| f.copy_reset);
+                let fam_name = copy_fam.map_or("profile", |f| f.title.as_str());
+                if profile.is_empty() {
+                    return WebReply::error(400, &format!("Choose a {fam_name} slot."));
                 }
                 let groups = self.tab_groups_in(target, menu, tab, "", false);
                 let Some((_, false, rows)) = groups.into_iter().find(|(n, f, _)| !*f && n == group) else {
-                    return WebReply::error(404, "No such Picture Profile group.");
+                    return WebReply::error(404, &format!("No such {fam_name} group."));
                 };
                 let Some(own) = self.find_owner_in(&rows, owner_key, owner_name).cloned() else {
-                    return WebReply::error(404, "No Picture Profile row found.");
+                    return WebReply::error(404, &format!("No {fam_name} row found."));
                 };
+                let valid_slot = |p: &str| {
+                    if let Some(f) = copy_fam {
+                        let cols: std::collections::BTreeSet<String> = self
+                            .schema
+                            .settings
+                            .iter()
+                            .filter(|s| s.group.starts_with(&f.prefix))
+                            .map(|s| f.column_title(&s.group))
+                            .collect();
+                        cols.contains(p)
+                            || own.values.iter().any(|(_, l)| {
+                                l == p && (cols.contains(l.as_str()) || l.split_whitespace().next().is_some_and(|t| cols.contains(t)))
+                            })
+                    } else {
+                        own.values.iter().any(|(_, l)| l == p)
+                    }
+                };
+                if !valid_slot(profile) {
+                    return WebReply::error(400, &format!("Choose a {fam_name} slot."));
+                }
                 let (acts, msg) = if action == "pp_copy" {
                     let dst = body["dst"].as_str().unwrap_or("");
-                    if dst.is_empty() || dst == profile || !dst.starts_with("PP") {
-                        return WebReply::error(400, "Choose a different destination Picture Profile.");
+                    if dst.is_empty() || dst == profile || !valid_slot(dst) {
+                        return WebReply::error(400, &format!("Choose a different destination {fam_name} slot."));
                     }
                     let a = self.pp_copy_actions(&rows, &own, profile, dst);
                     (a, format!("Copied {profile} parameters to {dst}"))
@@ -957,12 +979,18 @@ impl App {
             });
             (issues, words, summary, app.link_warnings(), leave_on, review)
         });
-        let unreg_slots: Vec<Value> = self
-            .unregistered_edited_slots_on_camera(src)
+        let unreg_raw = self.unregistered_edited_slots_on_camera(src);
+        let slot_list: String = unreg_raw.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ");
+        let unreg_warning = if unreg_raw.is_empty() {
+            Value::Null
+        } else {
+            json!(self.unregistered_write_warning(&slot_list))
+        };
+        let unreg_slots: Vec<Value> = unreg_raw
             .into_iter()
             .map(|(sec, name)| json!({ "section": sec, "name": name }))
             .collect();
-        WebReply::json(json!({ "src": Self::web_src(src), "summary": summary, "warnings": warnings, "issues": issues, "words": words, "rev": rev, "leave_on": leave_on, "review": review, "unregistered_slots": unreg_slots }))
+        WebReply::json(json!({ "src": Self::web_src(src), "summary": summary, "warnings": warnings, "issues": issues, "words": words, "rev": rev, "leave_on": leave_on, "review": review, "unregistered_slots": unreg_slots, "unregistered_warning": unreg_warning }))
     }
 
     fn web_answer_send(&mut self, body: &Value) -> WebReply {

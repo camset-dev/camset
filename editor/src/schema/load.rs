@@ -39,6 +39,9 @@ pub struct Schema {
     /// Optional provenance metadata (evidence tier and source bundle digest).
     #[serde(default)]
     pub provenance: Option<Provenance>,
+    /// Optional photographer guide entries for submenu headings and camera-only rows.
+    #[serde(default)]
+    pub menu_guides: MenuGuides,
     /// The help file whose text replaced the schema's, and who wrote it; empty = the schema's own.
     #[serde(skip)]
     pub help_src: String,
@@ -134,6 +137,22 @@ pub struct HelpText {
     pub help: String,
     #[serde(default)]
     pub option_help: Vec<(i64, String)>,
+}
+
+/// Photographer guide entry for a submenu heading or camera-only row (`menu_guides`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct MenuGuideDef {
+    pub help: String,
+    pub guide: String,
+    pub affects: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct MenuGuides {
+    pub submenus: std::collections::BTreeMap<String, MenuGuideDef>,
+    pub no_record: std::collections::BTreeMap<String, MenuGuideDef>,
 }
 
 /// Maximum settings file size loaded locally (matches the web server limit).

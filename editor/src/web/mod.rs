@@ -752,7 +752,7 @@ impl App {
         if let Some((p, c)) = &self.base {
             p.hash(&mut h);
             c.header.hash(&mut h);
-            c.sections.iter().map(|s| s.records.len()).collect::<Vec<_>>().hash(&mut h);
+            c.sections.iter().map(|s| s.records().len()).collect::<Vec<_>>().hash(&mut h);
         }
         self.base.is_some().hash(&mut h);
         if let Some(ftp) = &self.ftp.ftp_doc {
@@ -780,7 +780,7 @@ impl App {
         if let Some((p, c)) = &self.base {
             p.hash(&mut h);
             c.header.hash(&mut h);
-            c.sections.iter().map(|s| s.records.len()).collect::<Vec<_>>().hash(&mut h);
+            c.sections.iter().map(|s| s.records().len()).collect::<Vec<_>>().hash(&mut h);
         }
         self.base.is_some().hash(&mut h);
         format!("{:x}", h.finish())
@@ -967,11 +967,16 @@ impl App {
             if let Some(d) = desktop {
                 lines.push((d.to_string(), false));
             }
+            let switch_usb_hover = self.schema.camera.ui.as_ref()
+                .and_then(|u| u.diagnostics.as_ref())
+                .and_then(|d| d.switch_usb_hover.as_deref())
+                .unwrap_or("Set the link to USB and read the camera");
             json!({ "title": r.title, "ok": r.ok, "lines": lines,
                 "has_probe": expert && !r.probe.trim().is_empty(),
                 "note": (!expert && !r.probe.trim().is_empty()).then_some(EXPERT_LINK_NOTE),
                 "retries": if expert && r.ok { r.probe.lines().filter(|l| l.starts_with("note: connect attempt")).count() } else { 0 },
                 "retry": r.retry.as_ref().is_some_and(|(k, _)| *k != JobKind::BeforeWrite), "put_back": put_back(r), "offer_usb": r.offer_usb,
+                "switch_usb_hover": switch_usb_hover,
                 "in_desktop": desktop })
         });
         let link_warn = matches!(self.link_ui.link_state, LinkState::Up { .. })
@@ -1065,10 +1070,40 @@ impl App {
         out["status_tone"] = json!(status_tone);
         out["has_last_report"] = json!(self.link_ui.last_camera_report.is_some());
         out["ftp"] = self.web_ftp_summary();
+        out["ftp_magic"] = json!("CASE");
+        out["ftp_supported"] = json!(
+            self.doc.is_none()
+                || self.schema.camera.ftp_server.is_some()
+                || !self.schema.camera.ftp_records.is_empty()
+        );
         out["ftp_allowed"] = json!(true);
         out["ftp_disabled_why"] = Value::Null;
         out["places"] = json!(self.places());
         out["all_settings"] = json!({ "count": all_count, "edited": all_edited });
+        out["copy_all_tip"] = json!(self.copy_all_tip());
+        if let Some(ui) = &self.schema.camera.ui {
+            if !ui.tab_icons.is_empty() {
+                out["tab_icons"] = json!(ui.tab_icons);
+            }
+            if !ui.movie_menus.is_empty() {
+                out["movie_menus"] = json!(ui.movie_menus);
+            }
+            if let Some(vr) = ui.video_system_row.as_deref() {
+                out["video_system_row"] = json!(vr);
+            }
+            if let Some(nr) = &ui.no_record_notes {
+                out["no_record_notes"] = json!(nr);
+            }
+            if !ui.also_kept_groups.is_empty() {
+                out["also_kept_groups"] = json!(ui.also_kept_groups);
+            }
+            if let Some(wbc) = &ui.wb_ctemp {
+                out["wb_ctemp"] = json!(wbc);
+            }
+            if !ui.screen_hidden_keys.is_empty() {
+                out["screen_hidden_keys"] = json!(ui.screen_hidden_keys);
+            }
+        }
         if self.doc.is_some() {
             let mut best_score = 0usize;
             let mut best_row: Option<Value> = None;
@@ -1087,7 +1122,7 @@ impl App {
                         let def_names: Vec<String> = rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
                         let mut li = 0usize;
                         while li < lines.len() {
-                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li, self.schema.camera.ui.as_ref()) {
                                 let score = entry.depth * 14 + entry.label.chars().count() * 8 + 210;
                                 if score > best_score {
                                     best_score = score;
@@ -1114,7 +1149,7 @@ impl App {
                                 Line::Row { index, depth } | Line::Screen { index, depth } => {
                                     let s0 = &rows[*index][0];
                                     if !show_hidden
-                                        && (Self::is_af_registration_stored_data_row(s0)
+                                        && (self.is_af_registration_stored_data_row(s0)
                                             || self.is_internal_mode_row(s0, target))
                                     {
                                         li += 1;
@@ -1160,6 +1195,11 @@ impl App {
             }
         }
         out["memory_modes"] = json!(self.schema.camera.modes().into_iter().map(|(m, secs)| json!([m, secs])).collect::<Vec<_>>());
+        out["empty_slot_tip"] = json!(self.empty_memory_slot_tip());
+        out["memory_register_path"] = json!(self.memory_register_breadcrumb());
+        let ui_ref = self.schema.camera.ui.as_ref();
+        out["per_body_label"] = json!(ui_ref.and_then(|u| u.per_body_label.as_deref()).unwrap_or("Include file name prefix & meter calibration"));
+        out["per_body_hover"] = json!(ui_ref.and_then(|u| u.per_body_hover.as_deref()).unwrap_or("When off (recommended for B-cam cloning), Copy ALL settings preserves per-body values on the destination file."));
         // the lines All edits lists (`edit_lines`), which its entry counts, as the window's
         out["edits_b"] = json!(self.unsaved_for(Src::B));
         out["total_edits"] = json!(self.total_unsaved() + ftp_edits);

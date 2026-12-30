@@ -259,7 +259,7 @@ impl App {
             return WebReply::error(400, "Not one of the camera's memories.");
         };
         if recall && self.col_is_unedited_empty(Col::a(m)) {
-            return WebReply::error(409, Self::EMPTY_MEMORY_SLOT_TIP);
+            return WebReply::error(409, &self.empty_memory_slot_tip());
         }
         let (live, memory) = (Col::a(0), Col::a(m));
         let (src, dst) = if recall { (memory, live) } else { (live, memory) };

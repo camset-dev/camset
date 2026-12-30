@@ -572,11 +572,13 @@ pub enum FtpFieldKind {
     EncryptedBlob { bytes: u16, populated: bool },
 }
 
-pub const PASSIVE_CHOICES: &[(u64, &str)] = &[(2, "On"), (1, "Off")];
-pub const SECURE_PROTOCOL_CHOICES: &[(u64, &str)] = &[(1, "Off"), (2, "On: FTPS"), (3, "On: SFTP")];
-pub const DIR_HIERARCHY_CHOICES: &[(u64, &str)] = &[(1, "Standard"), (2, "Same as in Camera")];
-pub const OVERWRITE_CHOICES: &[(u64, &str)] = &[(1, "Overwrite"), (2, "Does Not Overwrite")];
-pub const ROOT_CERT_CHOICES: &[(u64, &str)] = &[(1, "Connect"), (2, "Does Not Connect")];
+fn choice_valid(choices: &[(u64, String)], val: u8) -> bool {
+    choices.is_empty() || choices.iter().any(|(c, _)| *c == u64::from(val))
+}
+
+fn choice_u64_valid(choices: &[(u64, String)], val: u64) -> bool {
+    choices.is_empty() || choices.iter().any(|(c, _)| *c == val)
+}
 
 fn default_service_type() -> u8 {
     1
@@ -679,10 +681,14 @@ impl LiveFtpServer {
     }
 
     /// Validate all fields before sending to the camera via `SetFTPServerSetting`.
-    pub fn validate_for_write(&self) -> Result<(), String> {
+    pub fn validate_for_write(&self, spec: Option<&crate::schema::FtpServerSpec>) -> Result<(), String> {
         let id = self.server_id;
-        if !(1..=9).contains(&id) {
-            return Err(format!("Server ID {id} must be between 1 and 9."));
+        if let Some(max_s) = spec.and_then(|s| s.max_servers) {
+            if !(1..=max_s).contains(&id) {
+                return Err(format!("Server ID {id} must be between 1 and {max_s}."));
+            }
+        } else if id == 0 {
+            return Err(format!("Server ID {id} must be at least 1."));
         }
         for (name, val) in [
             ("Display Name", &self.display_name),
@@ -695,49 +701,68 @@ impl LiveFtpServer {
                 return Err(format!("Server {id} {name} cannot contain NUL bytes."));
             }
         }
-        if self.display_name.len() > 8 {
-            return Err(format!("Server {id} Display Name exceeds 8 bytes ({} B).", self.display_name.len()));
+        let lim = spec.map(|s| &s.limits);
+        if let Some(max) = lim.and_then(|l| l.display_name) {
+            if self.display_name.len() > max {
+                return Err(format!("Server {id} Display Name exceeds {max} bytes ({} B).", self.display_name.len()));
+            }
         }
-        if self.host_name.is_empty() || self.host_name.len() > 255 {
-            return Err(format!("Server {id} Host Name must be 1 to 255 bytes."));
+        if self.host_name.is_empty() {
+            return Err(format!("Server {id} Host Name cannot be empty."));
+        }
+        if let Some(max) = lim.and_then(|l| l.host_name) {
+            if self.host_name.len() > max {
+                return Err(format!("Server {id} Host Name exceeds {max} bytes."));
+            }
         }
         if self.port == 0 {
             return Err(format!("Server {id} Port No must be between 1 and 65535."));
         }
-        if self.user_name.is_empty() || self.user_name.len() > 64 {
-            return Err(format!("Server {id} User Name must be 1 to 64 bytes."));
+        if self.user_name.is_empty() {
+            return Err(format!("Server {id} User Name cannot be empty."));
         }
-        if self.destination_dir.len() > 128 {
-            return Err(format!("Server {id} Destination Directory exceeds 128 bytes."));
+        if let Some(max) = lim.and_then(|l| l.user_name) {
+            if self.user_name.len() > max {
+                return Err(format!("Server {id} User Name exceeds {max} bytes."));
+            }
         }
-        if self.password.len() > 64 {
-            return Err(format!("Server {id} Password exceeds 64 bytes."));
+        if let Some(max) = lim.and_then(|l| l.destination_dir) {
+            if self.destination_dir.len() > max {
+                return Err(format!("Server {id} Destination Directory exceeds {max} bytes."));
+            }
+        }
+        if let Some(max) = lim.and_then(|l| l.password) {
+            if self.password.len() > max {
+                return Err(format!("Server {id} Password exceeds {max} bytes."));
+            }
         }
         if self.password_exists && self.password.is_empty() {
             return Err(format!(
                 "Server {id} has Use Password turned on — enter the server password before writing (the camera does not read back existing passwords)."
             ));
         }
-        if !(1..=2).contains(&self.passive_mode) {
-            return Err(format!("Server {id} Passive Mode value ({}) is not valid.", self.passive_mode));
-        }
-        if !(1..=3).contains(&self.secure_protocol) {
-            return Err(format!("Server {id} Secure Protocol value ({}) is not valid.", self.secure_protocol));
-        }
-        if !(1..=2).contains(&self.directory_hierarchy) {
-            return Err(format!(
-                "Server {id} Directory Hierarchy value ({}) is not valid.",
-                self.directory_hierarchy
-            ));
-        }
-        if !(1..=2).contains(&self.overwrite) {
-            return Err(format!("Server {id} Same File Name value ({}) is not valid.", self.overwrite));
-        }
-        if !(1..=2).contains(&self.root_cert_error) {
-            return Err(format!(
-                "Server {id} Root Certificate Error value ({}) is not valid.",
-                self.root_cert_error
-            ));
+        if let Some(sp) = spec {
+            if !choice_valid(&sp.passive_mode, self.passive_mode) {
+                return Err(format!("Server {id} Passive Mode value ({}) is not valid.", self.passive_mode));
+            }
+            if !choice_valid(&sp.secure_protocol, self.secure_protocol) {
+                return Err(format!("Server {id} Secure Protocol value ({}) is not valid.", self.secure_protocol));
+            }
+            if !choice_valid(&sp.directory_hierarchy, self.directory_hierarchy) {
+                return Err(format!(
+                    "Server {id} Directory Hierarchy value ({}) is not valid.",
+                    self.directory_hierarchy
+                ));
+            }
+            if !choice_valid(&sp.overwrite, self.overwrite) {
+                return Err(format!("Server {id} Same File Name value ({}) is not valid.", self.overwrite));
+            }
+            if !choice_valid(&sp.root_cert_error, self.root_cert_error) {
+                return Err(format!(
+                    "Server {id} Root Certificate Error value ({}) is not valid.",
+                    self.root_cert_error
+                ));
+            }
         }
         Ok(())
     }
@@ -801,8 +826,8 @@ impl Drop for FtpDoc {
         fn wipe_camset(c: &mut CamSet) {
             wipe_bytes(&mut c.header);
             for s in &mut c.sections {
-                for r in &mut s.records {
-                    wipe_bytes(&mut r.value);
+                for v in s.values_mut() {
+                    wipe_bytes(v);
                 }
             }
         }
@@ -899,7 +924,7 @@ impl FtpDoc {
     }
 
     pub fn records(&self) -> &[crate::camset::Record] {
-        self.edited.sections.first().map_or(&[], |s| s.records.as_slice())
+        self.edited.sections.first().map_or(&[], |s| s.records())
     }
 
     fn structural_server_count(&self) -> usize {
@@ -916,12 +941,20 @@ impl FtpDoc {
             .map_or(0, |(c, _)| c)
     }
 
-    /// Number of server profile slots (from live servers if loaded, else structurally across section 0).
-    pub fn server_count(&self) -> usize {
+    /// Number of server profile slots (from live servers if loaded, else `spec.max_servers` or structural count).
+    pub fn server_count_for(&self, spec: Option<&crate::schema::FtpServerSpec>) -> usize {
         if self.has_live_servers() {
             return self.live_servers.len();
         }
-        self.structural_server_count()
+        spec.and_then(|s| s.max_servers)
+            .map(usize::from)
+            .filter(|&n| n > 0)
+            .unwrap_or_else(|| self.structural_server_count())
+    }
+
+    /// Number of server profile slots (from live servers if loaded, else structurally across section 0).
+    pub fn server_count(&self) -> usize {
+        self.server_count_for(None)
     }
 
     fn build_field_view(
@@ -1166,26 +1199,30 @@ impl FtpDoc {
         text: Option<&str>,
         uint: Option<u64>,
         flag: Option<bool>,
+        spec: Option<&crate::schema::FtpServerSpec>,
     ) -> Result<(), String> {
         let srv = self.live_servers.get_mut(slot).ok_or("server slot out of range")?;
-        let check_text = |s: &str, label: &str, max_bytes: usize| -> Result<String, String> {
+        let check_text = |s: &str, label: &str, max_bytes: Option<usize>| -> Result<String, String> {
             if s.as_bytes().contains(&0) {
                 return Err(format!("{label} cannot contain NUL bytes"));
             }
-            if s.len() > max_bytes {
-                return Err(format!("{label} is {} bytes; maximum is {max_bytes} bytes", s.len()));
+            if let Some(max) = max_bytes {
+                if s.len() > max {
+                    return Err(format!("{label} is {} bytes; maximum is {max} bytes", s.len()));
+                }
             }
             Ok(s.to_string())
         };
+        let lim = spec.map(|s| &s.limits);
         match field {
-            "display_name" => srv.display_name = check_text(text.ok_or("missing text")?, "Display Name", 8)?,
-            "host_name" => srv.host_name = check_text(text.ok_or("missing text")?, "Host Name", 255)?,
+            "display_name" => srv.display_name = check_text(text.ok_or("missing text")?, "Display Name", lim.and_then(|l| l.display_name))?,
+            "host_name" => srv.host_name = check_text(text.ok_or("missing text")?, "Host Name", lim.and_then(|l| l.host_name))?,
             "destination_dir" => {
-                srv.destination_dir = check_text(text.ok_or("missing text")?, "Destination Directory", 128)?;
+                srv.destination_dir = check_text(text.ok_or("missing text")?, "Destination Directory", lim.and_then(|l| l.destination_dir))?;
             }
-            "user_name" => srv.user_name = check_text(text.ok_or("missing text")?, "User Name", 64)?,
+            "user_name" => srv.user_name = check_text(text.ok_or("missing text")?, "User Name", lim.and_then(|l| l.user_name))?,
             "password" => {
-                let next = check_text(text.ok_or("missing text")?, "Password", 64)?;
+                let next = check_text(text.ok_or("missing text")?, "Password", lim.and_then(|l| l.password))?;
                 wipe_string(&mut srv.password);
                 srv.password = next;
             }
@@ -1204,38 +1241,38 @@ impl FtpDoc {
             }
             "passive_mode" => {
                 let v = uint.ok_or("missing integer value for passive_mode")?;
-                if !(1..=2).contains(&v) {
+                if spec.is_some_and(|sp| !choice_u64_valid(&sp.passive_mode, v)) {
                     return Err(format!("Passive Mode {v} is out of range"));
                 }
-                srv.passive_mode = v as u8;
+                srv.passive_mode = u8::try_from(v).map_err(|_| format!("Passive Mode {v} is out of range"))?;
             }
             "secure_protocol" => {
                 let v = uint.ok_or("missing integer value for secure_protocol")?;
-                if !(1..=3).contains(&v) {
+                if spec.is_some_and(|sp| !choice_u64_valid(&sp.secure_protocol, v)) {
                     return Err(format!("Secure Protocol {v} is out of range"));
                 }
-                srv.secure_protocol = v as u8;
+                srv.secure_protocol = u8::try_from(v).map_err(|_| format!("Secure Protocol {v} is out of range"))?;
             }
             "directory_hierarchy" => {
                 let v = uint.ok_or("missing integer value for directory_hierarchy")?;
-                if !(1..=2).contains(&v) {
+                if spec.is_some_and(|sp| !choice_u64_valid(&sp.directory_hierarchy, v)) {
                     return Err(format!("Directory Hierarchy {v} is out of range"));
                 }
-                srv.directory_hierarchy = v as u8;
+                srv.directory_hierarchy = u8::try_from(v).map_err(|_| format!("Directory Hierarchy {v} is out of range"))?;
             }
             "overwrite" => {
                 let v = uint.ok_or("missing integer value for overwrite")?;
-                if !(1..=2).contains(&v) {
+                if spec.is_some_and(|sp| !choice_u64_valid(&sp.overwrite, v)) {
                     return Err(format!("Same File Name {v} is out of range"));
                 }
-                srv.overwrite = v as u8;
+                srv.overwrite = u8::try_from(v).map_err(|_| format!("Same File Name {v} is out of range"))?;
             }
             "root_cert_error" => {
                 let v = uint.ok_or("missing integer value for root_cert_error")?;
-                if !(1..=2).contains(&v) {
+                if spec.is_some_and(|sp| !choice_u64_valid(&sp.root_cert_error, v)) {
                     return Err(format!("Root Certificate Error {v} is out of range"));
                 }
-                srv.root_cert_error = v as u8;
+                srv.root_cert_error = u8::try_from(v).map_err(|_| format!("Root Certificate Error {v} is out of range"))?;
             }
             _ => return Err(format!("unknown FTP server field: {field}")),
         }
@@ -1338,9 +1375,9 @@ impl FtpDoc {
     }
 
     /// Validate all edited live server profiles before sending to the camera.
-    pub fn validate_changed_servers(&self) -> Result<(), String> {
+    pub fn validate_changed_servers(&self, spec: Option<&crate::schema::FtpServerSpec>) -> Result<(), String> {
         for srv in self.changed_live_servers() {
-            srv.validate_for_write()?;
+            srv.validate_for_write(spec)?;
         }
         Ok(())
     }
@@ -1351,15 +1388,15 @@ impl FtpDoc {
         let records_differ = self.edited.header != self.original.header
             || self.edited.sections.len() != self.original.sections.len()
             || self.edited.sections.iter().zip(&self.original.sections).any(|(a, b)| {
-                a.records.len() != b.records.len()
-                    || a.records.iter().zip(&b.records).any(|(x, y)| {
+                a.records().len() != b.records().len()
+                    || a.records().iter().zip(b.records()).any(|(x, y)| {
                         x.id != y.id || x.elem_size != y.elem_size || x.count != y.count || x.value != y.value
                     })
             });
         if records_differ {
             for s in &mut self.edited.sections {
-                for r in &mut s.records {
-                    wipe_bytes(&mut r.value);
+                for v in s.values_mut() {
+                    wipe_bytes(v);
                 }
             }
             self.edited = self.original.clone();
@@ -1394,7 +1431,7 @@ impl FtpDoc {
             return 0;
         };
         let mut total = 0usize;
-        for (a, b) in orig.records.iter().zip(&edit.records) {
+        for (a, b) in orig.records().iter().zip(edit.records()) {
             if a.value == b.value {
                 continue;
             }
@@ -1436,9 +1473,9 @@ impl FtpDoc {
         let (Some(orig), Some(edit)) = (self.original.sections.first(), self.edited.sections.first()) else {
             return 0;
         };
-        orig.records
+        orig.records()
             .iter()
-            .zip(&edit.records)
+            .zip(edit.records())
             .filter(|(a, _)| a.count as usize == count)
             .filter(|(a, b)| {
                 let esz = a.elem_size as usize;
@@ -1688,23 +1725,38 @@ mod tests {
         assert_eq!(s1[0].kind, FtpFieldKind::Text { max_bytes: 256, sensitive: true });
         assert_eq!(s1[1].kind, FtpFieldKind::EncryptedBlob { bytes: 256, populated: false });
 
+        let spec = crate::schema::FtpServerSpec {
+            max_servers: Some(9),
+            limits: crate::schema::FtpServerLimits {
+                display_name: Some(8),
+                host_name: Some(255),
+                destination_dir: Some(128),
+                user_name: Some(64),
+                password: Some(64),
+            },
+            passive_mode: vec![(2, "On".into()), (1, "Off".into())],
+            secure_protocol: vec![(1, "Off".into()), (2, "On: FTPS".into()), (3, "On: SFTP".into())],
+            directory_hierarchy: vec![(1, "Standard".into()), (2, "Same as in Camera".into())],
+            overwrite: vec![(1, "Overwrite".into()), (2, "Does Not Overwrite".into())],
+            root_cert_error: vec![(1, "Connect".into()), (2, "Does Not Connect".into())],
+        };
         // Edit port on server 1 without re-entering password while password_exists=true -> validation error.
-        doc.set_live_server_field(0, "port", None, Some(2121), None).unwrap();
+        doc.set_live_server_field(0, "port", None, Some(2121), None, Some(&spec)).unwrap();
         assert_eq!(doc.slot_changed_count(0), 1);
         assert_eq!(doc.changed_live_server_count(), 1);
-        assert!(doc.validate_changed_servers().is_err());
+        assert!(doc.validate_changed_servers(Some(&spec)).is_err());
 
         // Enter password and verify validation passes; check invalid lengths/port=0 fail.
-        doc.set_live_server_field(0, "password", Some("pw123"), None, None).unwrap();
-        assert!(doc.validate_changed_servers().is_ok());
-        assert!(doc.set_live_server_field(0, "display_name", Some("123456789"), None, None).is_err());
-        assert!(doc.set_live_server_field(0, "port", None, Some(0), None).is_err());
+        doc.set_live_server_field(0, "password", Some("pw123"), None, None, Some(&spec)).unwrap();
+        assert!(doc.validate_changed_servers(Some(&spec)).is_ok());
+        assert!(doc.set_live_server_field(0, "display_name", Some("123456789"), None, None, Some(&spec)).is_err());
+        assert!(doc.set_live_server_field(0, "port", None, Some(0), None, Some(&spec)).is_err());
 
         // Empty host/user on server 2 fails validation.
-        doc.set_live_server_field(1, "display_name", Some("SRV2"), None, None).unwrap();
-        assert!(doc.validate_changed_servers().is_err());
+        doc.set_live_server_field(1, "display_name", Some("SRV2"), None, None, Some(&spec)).unwrap();
+        assert!(doc.validate_changed_servers(Some(&spec)).is_err());
         assert!(doc.revert_live_server(1));
-        assert!(doc.validate_changed_servers().is_ok());
+        assert!(doc.validate_changed_servers(Some(&spec)).is_ok());
 
         // Commit clears pending edits and wipes entered password.
         doc.commit_written();

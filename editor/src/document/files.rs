@@ -592,7 +592,7 @@ pub(crate) mod card_tests {
     fn next_free_name_and_count() {
         let app = App::new(vec![], Prefs::default());
         let dir = scratch("names");
-        assert_eq!(app.card_folder(), "PRIVATE/SONY/CAMSET");
+        assert_eq!(app.card_folder(), "CAMSET");
         assert_eq!(app.free_card_name(&dir).as_deref(), Some("CAMSET01.DAT"));
         let sample = include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT");
         std::fs::write(dir.join("CAMSET01.DAT"), sample).unwrap();

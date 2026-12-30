@@ -484,7 +484,7 @@ impl App {
                                 self.detail_nav.detail_sub_cursor.set(Some(idx));
                             }
                         }
-                        if s.row.as_slice() == ["Picture Profile"] && inspected_opt.starts_with("PP") {
+                        if self.schema.camera.families.iter().any(|f| f.copy_reset && f.owner_row == s.row) {
                             ui.add_space(6.0);
                             ui.separator();
                             self.pp_copy_reset_ui(ui, group_rows, s, &inspected_opt, editable, ("hybrid_pp", s.key.as_str()), actions);
@@ -638,8 +638,8 @@ impl App {
         nav: &mut InlineParamNav<'_>,
     ) {
         let InlineOwner { owner_name, owner_key, option, sub_rows, sub_lines } = owner;
-        if let Some((is_lower, sv, rv, lv)) = self.zebra_inline_meta(doc, owner_name, option, sub_rows) {
-            crate::pages::camera_panels::paint_zebra_ire_card(ui, is_lower, sv, rv, lv);
+        if let Some((is_lower, sv, rv, lv, ire_max)) = self.zebra_inline_meta(doc, owner_name, option, sub_rows) {
+            crate::pages::camera_panels::paint_zebra_ire_card(ui, is_lower, sv, rv, lv, ire_max);
             ui.add_space(4.0);
         }
         let mut grid_seq = 0usize;
@@ -961,7 +961,7 @@ impl App {
         let has_orients = !has_subs
             && !is_cat
             && self.doc.is_some()
-            && matches!(s.row.first().map(String::as_str), Some("Focus Area" | "AF Area Registration"))
+            && self.has_orientation_owner_row(s)
             && !self.collect_orientation_rows(s.row[0].as_str(), self.target, self.expert_tech_details()).is_empty();
         let eff_scalar_probe = self.effective_scalar_in(s, self.target);
         let locked_probe = linked.iter().any(|l| self.locked_why(l, self.target).is_some());
@@ -1608,9 +1608,12 @@ impl App {
                     } else if eff_scalar && s.values.len() >= 2 {
                         Self::with_muted_selection(ui, top_focused, |ui| {
                         if let Some(dl) = self.shoot_mode_dial_state(doc, s, self.target).filter(|d| d.menu_override_active) {
-                            ui.add(egui::Label::new(RichText::new("Shooting Mode Dial is set to 'Set with Menu' — P / A / S / M is controlled in software.").small().color(tone::note(ui.visuals()))).wrap());
+                            let dial_name = dl.setup_dial_setting.as_ref().map_or("Mode dial override".to_string(), |d| d.name.clone());
+                            let dial_tab = dl.setup_dial_setting.as_ref().map_or("Setup".to_string(), |d| d.tab.clone());
+                            let ov_lbl = dl.setup_dial_label.as_deref().unwrap_or("Menu");
+                            ui.add(egui::Label::new(RichText::new(format!("{dial_name} is set to '{ov_lbl}' — exposure mode is controlled in software.")).small().color(tone::note(ui.visuals()))).wrap());
                             if let Some(ds) = dl.setup_dial_setting {
-                                if ui.small_button("Shooting Mode Dial in Setup ›").clicked() {
+                                if ui.small_button(format!("{dial_name} in {dial_tab} ›")).clicked() {
                                     pending_go_to = Some(ds);
                                 }
                             }
@@ -1636,9 +1639,9 @@ impl App {
                         }
                         if chosen == cur {
                             let offered = self.offered_values(s, self.target);
-                            if let Some(v) = crate::pages::camera_panels::touch_pad_area_ui(ui, s, &offered, cur, can_edit) {
+                            if let Some(v) = crate::pages::camera_panels::touch_pad_area_ui(ui, s, &offered, cur, can_edit, self.schema.camera.ui.as_ref()) {
                                 chosen = Some(v);
-                            } else if let Some(v) = crate::pages::camera_panels::bracket_2d_matrix_ui(ui, &s.key, &offered, cur, can_edit) {
+                            } else if let Some(v) = crate::pages::camera_panels::bracket_2d_matrix_ui(ui, &s.key, s.bracket_grid.as_ref(), &offered, cur, can_edit) {
                                 chosen = Some(v);
                             }
                         }
@@ -1663,7 +1666,10 @@ impl App {
                             .filter(|rec| rec.count > 1);
                         let arr_can_edit = editable && locked.is_none() && linked.iter().all(|l| self.shape_ok(l));
                         if let Some(rec) = arr_rec {
-                            if s.row.first().map(String::as_str) == Some("Preset Focus/Zoom") {
+                            let is_pfz = self.schema.camera.ui.as_ref().is_some_and(|u| {
+                                u.panels.iter().any(|p| p.kind == "preset_focus_zoom" && p.keys.contains(&s.key))
+                            });
+                            if is_pfz {
                                 self.preset_focus_zoom_ui(ui, doc, s, rec, arr_can_edit, actions);
                             } else if matches!(rec.elem_size, 1 | 2 | 4 | 8) {
                                 self.array_slots_ui(ui, doc, s, rec, (arr_can_edit, None), actions);
@@ -1677,9 +1683,11 @@ impl App {
                                 if let Some(dl) = self.shoot_mode_dial_state(doc, s, self.target).filter(|d| d.locked_by_dial) {
                                     ui.add(egui::Label::new(RichText::new("Controlled by the camera's physical Mode Dial (the camera applies the hardware dial position when a settings file is loaded).").small().color(tone::weak(ui.visuals()))).wrap());
                                     if let Some(ds) = dl.setup_dial_setting {
-                                        let now = dl.setup_dial_label.as_deref().unwrap_or("Set with Dial");
-                                        ui.add(egui::Label::new(RichText::new(format!("Software override: Shooting Mode Dial is currently '{now}'. Switch it to 'Set with Menu' to choose P / A / S / M in software.")).small().color(tone::note(ui.visuals()))).wrap());
-                                        let sb = ui.small_button("Open Shooting Mode Dial in Setup ›");
+                                        let dial_name = ds.name.clone();
+                                        let dial_tab = ds.tab.clone();
+                                        let now = dl.setup_dial_label.as_deref().unwrap_or("Dial");
+                                        ui.add(egui::Label::new(RichText::new(format!("Software override: {dial_name} is currently '{now}'. Switch it to menu control to choose modes in software.")).small().color(tone::note(ui.visuals()))).wrap());
+                                        let sb = ui.small_button(format!("Open {dial_name} in {dial_tab} ›"));
                                         crate::window::widgets::record_detail_custom_widget(ui, in_custom_body, &sb);
                                         if sb.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_custom_body, sb.id) {
                                             pending_go_to = Some(ds);
@@ -1699,18 +1707,22 @@ impl App {
                     if chosen != cur && chosen != eff_cur {
                         if let Some(v) = chosen {
                             actions.push(Action::Set(self.target, s.slot(), v));
-                            // When Switch V/H AF Area is Off or AF Point Only, keep vertical Focus Area memories in step with Horizontal.
-                            if s.row.first().map(String::as_str) == Some("Focus Area")
-                                && focus_orientation_slot(&s.name).is_some_and(|(_, slot)| slot == 0)
-                                && self.switch_vh_af_status(doc, self.target).is_some_and(|(_, _, sa)| !sa)
-                            {
-                                for (_, cols) in self.collect_orientation_rows("Focus Area", self.target, false) {
-                                    if cols[0].is_some_and(|h| h.key == s.key) {
-                                        for vert in [&cols[1], &cols[2]].into_iter().flatten() {
-                                            if self.locked_why(vert, self.target).is_none()
-                                                && doc.value(self.target, vert.slot()) != Some(v)
-                                            {
-                                                actions.push(Action::Set(self.target, vert.slot(), v));
+                            let sync_owner = self.schema.camera.ui.as_ref().and_then(|u| {
+                                u.orientation_groups.iter().find(|og| {
+                                    og.sync_vertical_when_off
+                                        && og.entries.iter().any(|e| e.orientation == "horizontal" && e.keys.contains(&s.key))
+                                }).and_then(|og| og.owner_row.as_deref())
+                            });
+                            if let Some(owner) = sync_owner {
+                                if self.switch_vh_af_status(doc, self.target).is_some_and(|(_, _, sa)| !sa) {
+                                    for (_, cols) in self.collect_orientation_rows(owner, self.target, false) {
+                                        if cols[0].is_some_and(|h| h.key == s.key) {
+                                            for vert in [&cols[1], &cols[2]].into_iter().flatten() {
+                                                if self.locked_why(vert, self.target).is_none()
+                                                    && doc.value(self.target, vert.slot()) != Some(v)
+                                                {
+                                                    actions.push(Action::Set(self.target, vert.slot(), v));
+                                                }
                                             }
                                         }
                                     }
@@ -1747,7 +1759,7 @@ impl App {
                             }
                         }
                     });
-                    if matches!(s.row.first().map(String::as_str), Some("Focus Area" | "AF Area Registration")) {
+                    if self.has_orientation_owner_row(s) {
                         let bot_focused = detail_focused && sub_kind == DetailSubKind::Orientations && self.detail_nav.detail_pane_sub.get();
                         Self::with_pane_focus(ui, bot_focused, |ui| {
                             ui.add_space(8.0);
@@ -1757,16 +1769,25 @@ impl App {
                     Self::with_muted_selection(ui, top_focused, |ui| {
                         self.hold_companion_detail_ui(ui, doc, s, editable, actions);
                     });
-                    let cam_grp = menu_rows::camera_group(s);
-                    if (cam_grp == "Dial Customize" || s.name.starts_with("My Dial"))
+                    let in_dial_or_my_dial = self.schema.camera.ui.as_ref().is_some_and(|u| {
+                        u.panels.iter().any(|p| {
+                            (p.kind == "dial_wheel" && p.controls.iter().any(|c| c.key == s.key))
+                                || (p.kind == "my_dial" && p.my_dial_sets.iter().any(|ms| ms.slots.iter().any(|sl| sl.key == s.key)))
+                        })
+                    });
+                    if in_dial_or_my_dial
                         && s.copy_of.is_none()
                         && s.copies.is_empty()
                         && s.row_icons.iter().flatten().next().is_none()
                         && s.row_menus.len() >= 2
                     {
+                        let joined = match s.row_menus.as_slice() {
+                            [a, b] => format!("{a} and {b}"),
+                            many => format!("{}, and {}", many[..many.len() - 1].join(", "), many[many.len() - 1]),
+                        };
                         Self::with_muted_selection(ui, top_focused, |ui| {
                             ui.add_space(4.0);
-                            ui.label(RichText::new("Camera-wide setting: applies across Still, Movie, and S&Q modes.").small().color(tone::weak(ui.visuals())));
+                            ui.label(RichText::new(format!("Camera-wide setting: applies across {joined} modes.")).small().color(tone::weak(ui.visuals())));
                         });
                     }
                     if self.mode == Mode::Edit
@@ -1774,14 +1795,29 @@ impl App {
                         && (self.prefs.flat_list || self.only_changed || group_rows.is_none())
                         && self.has_rec_media_iq_link()
                     {
-                        let cross_btn = match s.row.first().map(String::as_str) {
-                            Some("Rec. Media Settings") => Some(if group == "Image Quality/Rec" {
-                                ("Rec. Media Settings ›", "Open Shooting › Media › Rec. Media Settings", PendingCrossJump::RecMediaSettings)
-                            } else {
-                                ("Image Quality Settings ›", "Open Shooting › Image Quality/Rec › Image Quality Settings", PendingCrossJump::ImageQualitySettings)
-                            }),
-                            Some("Image Quality Settings") => {
-                                Some(("Rec. Media Settings ›", "Open Shooting › Media › Rec. Media Settings", PendingCrossJump::RecMediaSettings))
+                        let iq_spec = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref());
+                        let rm_head = iq_spec.and_then(|q| q.rec_media_heading.as_deref());
+                        let iq_head = iq_spec.and_then(|q| q.heading.as_deref());
+                        let cross_btn: Option<(String, String, PendingCrossJump)> = match s.row.first().map(String::as_str) {
+                            r if rm_head.is_some() && r == rm_head => {
+                                let is_in_iq_group = self.find_dual_slot_iq_lead().is_some_and(|l| self.group_here(l) == group);
+                                if is_in_iq_group {
+                                    self.find_stills_recording_media().zip(rm_head).map(|(lead, target)| {
+                                        let (h, tip) = self.cross_jump_label_and_tip(lead, Some(target));
+                                        (format!("{h} ›"), tip, PendingCrossJump(target.to_string()))
+                                    })
+                                } else {
+                                    self.find_dual_slot_iq_lead().zip(iq_head).map(|(lead, target)| {
+                                        let (h, tip) = self.cross_jump_label_and_tip(lead, Some(target));
+                                        (format!("{h} ›"), tip, PendingCrossJump(target.to_string()))
+                                    })
+                                }
+                            }
+                            r if iq_head.is_some() && r == iq_head => {
+                                self.find_stills_recording_media().zip(rm_head).map(|(lead, target)| {
+                                    let (h, tip) = self.cross_jump_label_and_tip(lead, Some(target));
+                                    (format!("{h} ›"), tip, PendingCrossJump(target.to_string()))
+                                })
                             }
                             _ => None,
                         };
@@ -1826,7 +1862,7 @@ impl App {
         if self.mode != Mode::Edit || !matches!(self.view, View::All | View::Tab(_)) || self.prefs.flat_list || self.only_changed {
             return None;
         }
-        if wb_fine_tune_axis(&s.name).is_some() || is_wb_kelvin_sub(s) {
+        if grid_2d_axis(s).is_some() || self.is_wb_kelvin_key(&s.key) {
             if self.doc.is_some() {
                 let group_flat: Vec<Setting> = group_rows.iter().map(|r| r[0].clone()).collect();
                 let opt = s.under_option.clone().or_else(|| {
@@ -1851,7 +1887,7 @@ impl App {
                         .filter(|(_, o)| o == &opt)
                         .map(|(x, o)| (x.clone(), o))
                         .collect();
-                    let has_gm = vis.iter().any(|(x, _)| wb_fine_tune_axis(&x.name) == Some("G-M"));
+                    let has_gm = vis.iter().any(|(x, _)| grid_2d_axis(x) == Some("y"));
                     if has_gm {
                         return Some(DetailContextCard::WbFineTune { opt, vis, group_flat });
                     }
@@ -1876,6 +1912,7 @@ impl App {
                 &def_names,
                 rec_media_iq.as_ref(),
                 li,
+                self.schema.camera.ui.as_ref(),
             ) {
                 let end_li = entry.block.end_li().max(li + 1);
                 let has_row = if let Some(si) = sel_idx {
@@ -1909,11 +1946,24 @@ impl App {
         Some(DetailContextCard::Custom { entry: Box::new(entry), lines, sel_idx })
     }
 
-    /// Offered `PP*` profile labels for a `Picture Profile` owner row.
+    /// Offered mutable-family slot labels (e.g. `PP*`) for a family owner row (`camera.families` `copy_reset`).
     pub(crate) fn pp_profile_options(&self, own: &Setting) -> Vec<String> {
+        let Some(fam) = self.schema.camera.families.iter().find(|f| f.copy_reset && f.owner_row == own.row) else {
+            return Vec::new();
+        };
+        let cols: std::collections::BTreeSet<String> = self
+            .schema
+            .settings
+            .iter()
+            .filter(|s| s.group.starts_with(&fam.prefix))
+            .map(|s| fam.column_title(&s.group))
+            .collect();
         self.offered_values(own, self.target)
             .into_iter()
-            .filter(|(_, l)| l.starts_with("PP"))
+            .filter(|(_, l)| {
+                cols.contains(l.as_str())
+                    || l.split_whitespace().next().is_some_and(|tok| cols.contains(tok))
+            })
             .map(|(_, l)| l)
             .collect()
     }

@@ -80,16 +80,45 @@ def in_use_records(camera: str | None = None) -> dict | None:
     return {"model": facts["model"], "ids": tuple(int(pp[k], 16) for k in IN_USE)}
 
 
+def _family_prefixes(defn: dict) -> tuple[str, ...]:
+    """Group prefixes for mutable profile families (`camera.families` entries marked `copy_reset`)."""
+    prefixes = [
+        f["prefix"]
+        for f in (defn.get("camera") or {}).get("families") or []
+        if isinstance(f, dict) and f.get("copy_reset") and isinstance(f.get("prefix"), str) and f["prefix"]
+    ]
+    return tuple(prefixes)
+
+
+def _family_selector_range(defn: dict) -> tuple[int, int] | None:
+    """Valid 1-based selector value range derived from the definition's mutable family groups."""
+    prefixes = _family_prefixes(defn)
+    if not prefixes:
+        return None
+    nums: list[int] = []
+    for e in defn.get("settings") or []:
+        grp = e.get("group") or ""
+        for pfx in prefixes:
+            if grp.startswith(pfx):
+                tail = grp[len(pfx):].strip().split()[0] if grp[len(pfx):].strip() else ""
+                if tail.isdigit():
+                    nums.append(int(tail))
+    return (min(nums), max(nums)) if nums else None
+
+
 def pp_param_ids(camera: str | None = None) -> set:
-    """Every Picture Profile parameter record, all three copies (eleven profiles each), in the camera's definition (by
-    default the camera the kit works on): the settings of its "Picture Profile PP..." and "Picture Profile third copy
-    PP..." groups. Empty without a definition."""
+    """Every Picture Profile parameter record in the camera's definition (by default the camera the kit works on),
+    derived from `camera.families` entries marked `copy_reset`. Empty without a definition."""
     camera = camera or the_camera()
     if not camera or not definitions.path(camera).exists():
         return set()
+    defn = definitions.load(camera)
+    prefixes = _family_prefixes(defn)
+    if not prefixes:
+        return set()
     out = set()
-    for e in definitions.load(camera)["settings"]:
-        if e["group"].startswith(("Picture Profile PP", "Picture Profile third copy PP")):
+    for e in defn["settings"]:
+        if e["group"].startswith(prefixes):
             out.add(int(e["key"].split("0x")[1][:4], 16))
     return out
 
@@ -112,8 +141,13 @@ def in_use_changes(new: camset.Camset, ref: camset.Camset, camera: str | None = 
         return None
     if new.model != rec["model"] or ref.model != rec["model"]:
         return []                              # the in-use records and the profile groups are the camera's own
-    used = {v - 1 for cs in (new, ref) for rid in rec["ids"]
-            if (r := cs.get(0, rid)) and isinstance(v := r.value(), int) and 1 <= v <= 11}
+    defn = definitions.load(camera) if camera and definitions.path(camera).exists() else None
+    bounds = _family_selector_range(defn) if defn else None
+    if not bounds:
+        return []
+    lo, hi = bounds
+    used = {v - lo for cs in (new, ref) for rid in rec["ids"]
+            if (r := cs.get(0, rid)) and isinstance(v := r.value(), int) and lo <= v <= hi}
     return [(rid, i) for rid in sorted(pp_param_ids(camera)) for i in sorted(used)
             if new.get(0, rid) and ref.get(0, rid) and new.get(0, rid).values()[i] != ref.get(0, rid).values()[i]]
 
@@ -137,52 +171,73 @@ def read_noted(*files) -> list:
 KNOWN_LEFT: dict[str, tuple[str, ...]] = {}
 
 
-def _definition_known_left(model: str) -> set[str]:
-    """Read optional 'not_restored_by_file' / 'known_left' keys from camera data or definition files matching `model`."""
-    keys: set[str] = set()
-    candidates: list[Path] = []
+def _definition_known_left(model: str, firmware: str | None = None) -> set[str]:
+    """Read optional 'not_restored_by_file' / 'known_left' keys from camera data or definition files matching
+    `(model, firmware)` first, falling back to `model` alone."""
+    exact_candidates: list[Path] = []
+    model_candidates: list[Path] = []
     cam = the_camera()
-    if cam and cam.startswith(f"{model}_"):
-        candidates.extend([definitions.camera_file(cam), definitions.path(cam)])
+    if cam and firmware and cam == f"{model}_fw{firmware}":
+        exact_candidates.extend([definitions.camera_file(cam), definitions.path(cam)])
+    elif cam and cam.startswith(f"{model}_"):
+        model_candidates.extend([definitions.camera_file(cam), definitions.path(cam)])
     data_dir = ROOT / "data"
     if data_dir.is_dir():
-        candidates.extend(sorted(data_dir.glob(f"{model}_fw*/camera_{model}_fw*.json")))
+        if firmware:
+            exact_candidates.extend(sorted(data_dir.glob(f"{model}_fw{firmware}/camera_{model}_fw{firmware}.json")))
+        model_candidates.extend(sorted(data_dir.glob(f"{model}_fw*/camera_{model}_fw*.json")))
     with contextlib.suppress(Exception):
         active = definitions.active(required=False)
         if active is not None:
-            candidates.append(active)
-    seen: set[Path] = set()
-    for p in candidates:
-        if p is None or p in seen or not p.is_file():
-            continue
-        seen.add(p)
-        try:
-            doc = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        doc_model = doc.get("model") or (doc.get("camera") or {}).get("model")
-        if doc_model != model:
-            continue
-        for item in (doc.get("not_by_file") or {}).get("known_left") or ():
-            if isinstance(item, str) and item.strip():
-                keys.add(item.strip())
-        for field in ("not_restored_by_file", "known_left"):
-            for item in doc.get(field) or ():
+            model_candidates.append(active)
+
+    def _collect(candidates: list[Path], require_fw: bool) -> set[str]:
+        found: set[str] = set()
+        seen: set[Path] = set()
+        for p in candidates:
+            if p is None or p in seen or not p.is_file():
+                continue
+            seen.add(p)
+            try:
+                doc = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            doc_model = doc.get("model") or (doc.get("camera") or {}).get("model")
+            if doc_model != model:
+                continue
+            if require_fw:
+                doc_fws = {str(x.get("firmware")) for x in doc.get("layouts") or [] if isinstance(x, dict) and x.get("firmware")}
+                if doc.get("firmware"):
+                    doc_fws.add(str(doc["firmware"]))
+                if firmware not in doc_fws:
+                    continue
+            for item in (doc.get("not_by_file") or {}).get("known_left") or ():
                 if isinstance(item, str) and item.strip():
-                    keys.add(item.strip())
-                elif isinstance(item, dict) and isinstance(item.get("key"), str):
-                    keys.add(item["key"].strip())
-    return keys
+                    found.add(item.strip())
+            for field in ("not_restored_by_file", "known_left"):
+                for item in doc.get(field) or ():
+                    if isinstance(item, str) and item.strip():
+                        found.add(item.strip())
+                    elif isinstance(item, dict) and isinstance(item.get("key"), str):
+                        found.add(item["key"].strip())
+        return found
+
+    if firmware:
+        exact = _collect(exact_candidates, require_fw=True)
+        if exact:
+            return exact
+    return _collect(exact_candidates + model_candidates, require_fw=False)
 
 
 def known_left(f: Path, camera: Path | None = None) -> frozenset:
     """The keys of the records a settings file never sets back, for the model of the file `f`: KNOWN_LEFT, definition
     metadata, and the registration records of each memory slot the camera's download `camera` shows filled."""
     try:
-        model = camset.read(f).model
+        cs = camset.read(f)
+        model, firmware = cs.model, getattr(cs, "firmware", None)
     except Exception:
         return frozenset()
-    base = set(KNOWN_LEFT.get(model, ())) | _definition_known_left(model)
+    base = set(KNOWN_LEFT.get(model, ())) | _definition_known_left(model, firmware)
     return frozenset(base) | (filled_left_of(camera) if camera is not None else frozenset())
 
 

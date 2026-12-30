@@ -530,6 +530,20 @@ HEAD_WIDTH = 120
 
 
 def _head_lines(x, indent: int, lead: str) -> list:
+    if indent == 2 and lead == '"ui": ' and isinstance(x, dict) and x:
+        out = ["  " + lead + "{"]
+        uitems = list(x.items())
+        for i, (uk, uv) in enumerate(uitems):
+            comma = "," if i < len(uitems) - 1 else ""
+            if isinstance(uv, list) and uv:
+                out.append(f"   {json.dumps(uk)}: [")
+                for j, elem in enumerate(uv):
+                    ec = "," if j < len(uv) - 1 else ""
+                    out.append(f"    {json.dumps(elem, separators=(',', ':'))}{ec}")
+                out.append(f"   ]{comma}")
+            else:
+                out.append(f"   {json.dumps(uk)}: {json.dumps(uv, separators=(',', ':'))}{comma}")
+        return out + ["  }"]
     one = json.dumps(x)
     if indent + len(lead) + len(one) <= HEAD_WIDTH or not isinstance(x, (dict, list)) or not x:
         return [" " * indent + lead + one]
@@ -544,15 +558,33 @@ def _head_lines(x, indent: int, lead: str) -> list:
 
 def public_text(pub: dict) -> str:
     """A public definition's file as write() writes it, ASCII: one setting a line (each written compact, in its own key
-    order), and the rest (the camera section, the layouts, the menu list) with one-space indents, a value on one line
-    where it fits in HEAD_WIDTH characters, else one key or element a line. The same JSON as indent=1, about two
-    thirds of its size, and a change to a setting is a change to its one line."""
+    order), `camera.ui` and `menu_guides` entries written one per line, and the rest (the camera section, the layouts,
+    the menu list) with one-space indents, a value on one line where it fits in HEAD_WIDTH characters, else one key or
+    element a line. The same JSON as indent=1, about two thirds of its size, and a change to a setting is a change to
+    its one line."""
     lines = ["{"]
     items = list(pub.items())
     for i, (k, v) in enumerate(items):
         if k == "settings" and isinstance(v, list) and v:
             sub = [f" {json.dumps(k)}: ["] + ["  " + json.dumps(s, separators=(",", ":")) + "," for s in v] + [" ]"]
             sub[-2] = sub[-2][:-1]
+        elif k == "menu_guides" and isinstance(v, dict) and v:
+            sub = [f" {json.dumps(k)}: {{"]
+            gsections = list(v.items())
+            for si, (sk, sv) in enumerate(gsections):
+                scomma = "," if si < len(gsections) - 1 else ""
+                if isinstance(sv, dict) and sv:
+                    sub.append(f"  {json.dumps(sk)}: {{")
+                    gitems = list(sv.items())
+                    for gi, (gk, gv) in enumerate(gitems):
+                        gcomma = "," if gi < len(gitems) - 1 else ""
+                        sub.append(f"   {json.dumps(gk)}: {json.dumps(gv, separators=(',', ':'))}{gcomma}")
+                    sub.append(f"  }}{scomma}")
+                else:
+                    s_lines = _head_lines(sv, 2, json.dumps(sk) + ": ")
+                    s_lines[-1] += scomma
+                    sub += s_lines
+            sub.append(" }")
         else:
             sub = _head_lines(v, 1, json.dumps(k) + ": ")
         sub[-1] += "," if i < len(items) - 1 else ""

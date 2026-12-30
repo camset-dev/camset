@@ -973,10 +973,13 @@ impl App {
                                         self.cmp_mem.matrix_only_same = false;
                                         changed = true;
                                     }
-                                    // the first two shooting modes the definition names (Stills, Movie, …)
-                                    let label = match self.schema.camera.more_columns_modes() {
-                                        Some((first, second)) => format!("Compare starts with the {second} memories too, beside the live settings and the {first} memories"),
-                                        None => "Compare starts with a second shooting mode's memories too".to_string(),
+                                    // the additional shooting modes the definition names (modes[1..])
+                                    let modes = self.schema.camera.modes();
+                                    let extra = self.schema.camera.extra_modes();
+                                    let label = match (modes.first(), extra.as_slice()) {
+                                        (Some((first, _)), [second]) => format!("Compare starts with the {second} memories too, beside the live settings and the {first} memories"),
+                                        (Some((first, _)), many) if !many.is_empty() => format!("Compare starts with {} memories too, beside the live settings and the {first} memories", many.join(", ")),
+                                        _ => "Compare starts with additional shooting mode memories too".to_string(),
                                     };
                                     if ui.checkbox(&mut self.prefs.all_memory_cols, label).changed() {
                                         changed = true;

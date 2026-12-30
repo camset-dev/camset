@@ -731,32 +731,57 @@ impl Record {
 
 #[derive(Clone, Debug, Default)]
 pub struct Section {
-    pub records: Vec<Record>,
+    records: Vec<Record>,
     /// (id, position) of every record, sorted by id and then position, so `get` finds a record by binary search
-    /// instead of reading the whole section. Built once by `parse` (or `Section::new`) and shared by every copy of
-    /// the section (an edit changes values, never which record sits where). A position it cannot confirm, after
-    /// `records` was changed by hand, falls back to reading the records in order, so a lookup is always right.
+    /// instead of reading the whole section. Built by `Section::new` / `parse` and rebuilt by structural mutations
+    /// (`push`, `retain`), and shared by every copy of the section (an edit changes values, never which record sits
+    /// where). Sections exceeding `u16::MAX` records leave `index` empty and fall back to reading the records in order.
     index: std::sync::Arc<[(u16, u16)]>,
 }
 
 impl Section {
+    fn build_index(records: &[Record]) -> std::sync::Arc<[(u16, u16)]> {
+        if records.len() > u16::MAX as usize {
+            return std::sync::Arc::from([]);
+        }
+        let mut index: Vec<(u16, u16)> = records.iter().enumerate().map(|(i, r)| (r.id, i as u16)).collect();
+        index.sort_unstable();
+        index.into()
+    }
+
     /// A section holding `records`, indexed for `get`.
     pub fn new(records: Vec<Record>) -> Self {
-        let mut index: Vec<(u16, u16)> = Vec::new();
-        if records.len() <= u16::MAX as usize {
-            index = records.iter().enumerate().map(|(i, r)| (r.id, i as u16)).collect();
-            index.sort_unstable();
-        }
-        Section { records, index: index.into() }
+        let index = Self::build_index(&records);
+        Section { records, index }
+    }
+
+    pub fn records(&self) -> &[Record] {
+        &self.records
+    }
+
+    /// Mutable access to each record's value bytes in place (e.g. for zeroing secrets without exposing `&mut [Record]`).
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut [u8]> {
+        self.records.iter_mut().map(|r| r.value.as_mut_slice())
+    }
+
+    pub fn push(&mut self, record: Record) {
+        self.records.push(record);
+        self.index = Self::build_index(&self.records);
+    }
+
+    pub fn retain<F: FnMut(&Record) -> bool>(&mut self, f: F) {
+        self.records.retain(f);
+        self.index = Self::build_index(&self.records);
     }
 
     /// Where the first record with this id sits.
     fn position(&self, id: u16) -> Option<usize> {
-        let i = self.index.partition_point(|(x, _)| *x < id);
-        if let Some(&(x, p)) = self.index.get(i) {
-            if x == id && self.records.get(p as usize).is_some_and(|r| r.id == id) {
-                return Some(p as usize);
-            }
+        if self.index.len() == self.records.len() {
+            let i = self.index.partition_point(|(x, _)| *x < id);
+            return match self.index.get(i) {
+                Some(&(x, p)) if x == id && self.records.get(p as usize).is_some_and(|r| r.id == id) => Some(p as usize),
+                _ => None,
+            };
         }
         self.records.iter().position(|r| r.id == id)
     }
@@ -764,6 +789,8 @@ impl Section {
     pub fn get(&self, id: u16) -> Option<&Record> {
         self.position(id).map(|p| &self.records[p])
     }
+    /// Edit the first record with this id in place. Callers may modify values or shape, but must not change `r.id`,
+    /// which keys the lookup index.
     pub fn get_mut(&mut self, id: u16) -> Option<&mut Record> {
         self.position(id).map(|p| &mut self.records[p])
     }
@@ -1264,26 +1291,58 @@ pub(crate) mod tests {
         assert_eq!(back.sections[0].get(0x0b5b).unwrap().text().as_deref(), Some("XYZ"));
     }
 
-    /// Records found by id through the index are the ones a scan finds, also after records were removed or added
-    /// by hand (the index is then out of date and a lookup reads the records instead).
+    /// Records found by id through the index are the ones a scan finds, also after structural mutations
+    /// via `retain` and `push`.
     #[test]
     fn index_finds_what_a_scan_finds() {
         let f = samples().into_iter().next().unwrap();
         let mut c = parse(&std::fs::read(f).unwrap()).unwrap();
-        let scan = |s: &Section, id: u16| s.records.iter().position(|r| r.id == id);
+        let scan = |s: &Section, id: u16| s.records().iter().position(|r| r.id == id);
         for s in &c.sections {
-            for id in (0..=0x2000u16).step_by(7).chain(s.records.iter().map(|r| r.id)) {
-                assert_eq!(s.get(id).map(|r| r as *const Record), scan(s, id).map(|p| &s.records[p] as *const Record), "id 0x{id:04x}");
+            for id in (0..=0x2000u16).step_by(7).chain(s.records().iter().map(|r| r.id)) {
+                assert_eq!(s.get(id).map(|r| r as *const Record), scan(s, id).map(|p| &s.records()[p] as *const Record), "id 0x{id:04x}");
             }
         }
         let live = &mut c.sections[0];
-        let gone = live.records[3].id;
-        let kept = live.records[10].id;
-        live.records.retain(|r| r.id != gone);
-        live.records.push(Record { id: 0xfffe, elem_size: 1, count: 1, value: vec![7].into() });
+        let gone = live.records()[3].id;
+        let kept = live.records()[10].id;
+        live.retain(|r| r.id != gone);
+        live.push(Record { id: 0xfffe, elem_size: 1, count: 1, value: vec![7].into() });
         assert!(live.get(gone).is_none());
         assert_eq!(live.get(kept).map(|r| r.id), Some(kept));
         assert_eq!(live.get_mut(0xfffe).and_then(|r| r.as_int()), Some(7));
+        for id in live.records().iter().map(|r| r.id) {
+            assert_eq!(live.get(id).map(|r| r as *const Record), scan(live, id).map(|p| &live.records()[p] as *const Record), "id 0x{id:04x}");
+        }
+    }
+
+    #[test]
+    fn section_lookup_returns_first_duplicate_after_structural_mutations() {
+        let rec = |id: u16, val: u8| Record { id, elem_size: 1, count: 1, value: vec![val].into() };
+
+        // Initial duplicates: get(8) points to the first occurrence at index 1.
+        let mut s = Section::new(vec![rec(2, 10), rec(8, 20), rec(8, 30)]);
+        assert_eq!(s.get(8).map(|r| r as *const Record), Some(&s.records()[1] as *const Record));
+        assert_eq!(s.get(8).and_then(|r| r.as_int()), Some(20));
+
+        // Repro 1: removal shifting duplicate IDs left.
+        s.retain(|r| r.id != 2);
+        assert_eq!(s.records().len(), 2);
+        assert!(s.get(2).is_none());
+        assert_eq!(s.get(8).map(|r| r as *const Record), Some(&s.records()[0] as *const Record));
+        assert_eq!(s.get(8).and_then(|r| r.as_int()), Some(20));
+        s.get_mut(8).unwrap().set_int(25).unwrap();
+        assert_eq!(s.records()[0].as_int(), Some(25));
+        assert_eq!(s.records()[1].as_int(), Some(30));
+
+        // Repro 2: length-preserving remove + append (even with no initial duplicates).
+        let mut s = Section::new(vec![rec(2, 10), rec(8, 20)]);
+        s.retain(|r| r.id != 2);
+        s.push(rec(8, 30));
+        assert_eq!(s.records().len(), 2);
+        assert!(s.get(2).is_none());
+        assert_eq!(s.get(8).map(|r| r as *const Record), Some(&s.records()[0] as *const Record));
+        assert_eq!(s.get(8).and_then(|r| r.as_int()), Some(20));
     }
 
     #[test]

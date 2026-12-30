@@ -248,7 +248,7 @@ impl App {
                             } else if let Some(label) = self.item_head.as_ref().and_then(|p| {
                                 lines.iter().enumerate().find_map(|(li, l)| {
                                     if clean_mode && !only_changed {
-                                        if let Some(e) = detect_custom_entry(&lines, active_rows, &def_names, rec_media_iq.as_ref(), li) {
+                                        if let Some(e) = detect_custom_entry(&lines, active_rows, &def_names, rec_media_iq.as_ref(), li, self.schema.camera.ui.as_ref()) {
                                             if menu_rows::fold_id(&e.path, &e.at) == *p {
                                                 return Some(e.label);
                                             }
@@ -311,7 +311,7 @@ impl App {
                     let mut found = false;
                     while scan_li < lines.len() {
                         if clean_mode && !only_changed {
-                            if let Some(e) = detect_custom_entry(&lines, active_rows, &def_names, rec_media_iq.as_ref(), scan_li) {
+                            if let Some(e) = detect_custom_entry(&lines, active_rows, &def_names, rec_media_iq.as_ref(), scan_li, self.schema.camera.ui.as_ref()) {
                                 scan_li = e.block.end_li().max(scan_li + 1);
                                 continue;
                             }
@@ -470,7 +470,7 @@ impl App {
                         return false;
                     }
                     let s0 = &active_rows[index][0];
-                    if Self::is_af_registration_stored_data_row(s0) {
+                    if self.is_af_registration_stored_data_row(s0) {
                         return true;
                     }
                     self.is_internal_mode_row(s0, self.target)
@@ -506,13 +506,14 @@ impl App {
                         }
                         return;
                     }
+                    let ui_spec_for_custom = self.schema.camera.ui.clone();
                     let custom_cache: std::cell::RefCell<std::collections::HashMap<usize, Option<CustomEntry>>> = Default::default();
                     let ensure_custom = |pos: usize| {
                         if !clean_mode || only_changed || custom_cache.borrow().contains_key(&pos) {
                             return;
                         }
                         let val = match items.get(pos) {
-                            Some(Item::Line(li)) => detect_custom_entry(&lines, active_rows, &def_names, rec_media_iq.as_ref(), *li),
+                            Some(Item::Line(li)) => detect_custom_entry(&lines, active_rows, &def_names, rec_media_iq.as_ref(), *li, ui_spec_for_custom.as_ref()),
                             _ => None,
                         };
                         custom_cache.borrow_mut().insert(pos, val);
@@ -521,7 +522,7 @@ impl App {
                         let mut m = std::collections::HashMap::new();
                         for (pos_i, it) in items.iter().enumerate() {
                             if let Item::Line(li) = it {
-                                if let Some(entry) = detect_custom_entry(&lines, active_rows, &def_names, rec_media_iq.as_ref(), *li) {
+                                if let Some(entry) = detect_custom_entry(&lines, active_rows, &def_names, rec_media_iq.as_ref(), *li, ui_spec_for_custom.as_ref()) {
                                     let end_li = entry.block.end_li();
                                     let ed = lines.get((*li + 1)..end_li.min(lines.len())).is_some_and(|slice| {
                                         slice.iter().any(|l| match l {
@@ -550,8 +551,8 @@ impl App {
                         ensure_custom(pos);
                         custom_cache.borrow_mut().remove(&pos).flatten()
                     };
-                    if let Some((is_lower, sv, rv, lv)) = active_sub_zebra {
-                        crate::pages::camera_panels::paint_zebra_ire_card(ui, is_lower, sv, rv, lv);
+                    if let Some((is_lower, sv, rv, lv, ire_max)) = active_sub_zebra {
+                        crate::pages::camera_panels::paint_zebra_ire_card(ui, is_lower, sv, rv, lv, ire_max);
                         ui.add_space(4.0);
                     }
                     let btn_font = egui::TextStyle::Button.resolve(ui.style());
@@ -803,11 +804,9 @@ impl App {
                                     // the screen's also-kept section: folded until opened (the one inversion of `folded`)
                                     let key = fold_key(id);
                                     let open = self.folded.contains(&key);
-                                    let also_title = if clean_mode && self.target > 0 {
-                                        "Saved AF frame positions & Custom 1–3 box sizes"
-                                    } else {
-                                        menu_rows::ALSO_KEPT
-                                    };
+                                    let also_title = self.schema.camera.ui.as_ref()
+                                        .and_then(|u| u.also_kept_label.as_deref())
+                                        .unwrap_or(menu_rows::ALSO_KEPT);
                                     ui.horizontal(|ui| {
                                         ui.set_min_width(col1_min_w);
                                         ui.set_max_width(col1_cap);
@@ -853,8 +852,7 @@ impl App {
                                 (Some(li), Some(al)) => li == al,
                                 _ => true,
                             };
-                            let is_af_reg_master = active_rows[index][0].row.first().map(String::as_str) == Some("AF Area Registration")
-                                && active_rows[index][0].name.eq_ignore_ascii_case("AF Area Registration");
+                            let is_af_reg_master = self.is_af_registration_master_row(&active_rows[index][0]);
                             let edited = row.iter().any(|l| self.changed(l))
                                 || (clean_mode && !self.expert_hidden_settings() && is_af_reg_master && self.af_registration_companion_changed(self.target));
                             // greyed on the camera as the menu shown stands for it (`grey`): dimmed, or as usual with
@@ -915,7 +913,7 @@ impl App {
                                         let c = ui.add_sized(
                                             [12.0, row_h],
                                             egui::Label::new(RichText::new(if open { "⏷" } else { "⏵" })).sense(egui::Sense::click()),
-                                        ).on_hover_text(if open { "Click to hide the Focus Area panes and saved positions" } else { "Click to show the Focus Area panes and saved positions" });
+                                        ).on_hover_text(if open { "Click to hide the screen panes and saved positions" } else { "Click to show the screen panes and saved positions" });
                                         if c.clicked() {
                                             also_toggle = Some(sc_key);
                                         }
@@ -1032,12 +1030,17 @@ impl App {
                         pos = end_pos;
                     }
                     if let Some((own_key, own_name, chosen_opt, _, _)) = &active_sub_opt {
-                        if !only_changed && chosen_opt.starts_with("PP") {
+                        if !only_changed {
                             if let Some(own) = self.find_owner_in(rows, own_key, own_name) {
-                                if own.row.as_slice() == ["Picture Profile"] {
-                                    ui.add_space(6.0);
-                                    ui.separator();
-                                    self.pp_copy_reset_ui(ui, rows, own, chosen_opt, editable, ("center_pp", own.key.as_str()), &mut actions);
+                                if let Some(fam) = self.schema.camera.families.iter().find(|f| f.copy_reset && f.owner_row == own.row) {
+                                    let is_slot = self.schema.settings.iter().any(|s| {
+                                        s.group.starts_with(&fam.prefix) && fam.column_title(&s.group) == *chosen_opt
+                                    });
+                                    if is_slot {
+                                        ui.add_space(6.0);
+                                        ui.separator();
+                                        self.pp_copy_reset_ui(ui, rows, own, chosen_opt, editable, ("center_pp", own.key.as_str()), &mut actions);
+                                    }
                                 }
                             }
                         }
@@ -1159,13 +1162,15 @@ impl App {
                     let rows = self.compare_rows(self.compare_menu().as_deref(), &self.compare_key(), &self.search);
                     let mut group_slice: Vec<crate::pages::compare::Row> = Vec::new();
                     let mut last_tg: Option<(String, String)> = None;
+                    let ui_ref = self.schema.camera.ui.as_ref();
                     fn flush_subs(
                         closed: &mut std::collections::HashSet<(String, String)>,
                         slice: &mut Vec<crate::pages::compare::Row>,
                         tg: Option<(String, String)>,
+                        ui_spec: Option<&camset_editor::schema::CameraUi>,
                     ) {
                         if let Some((t, g)) = tg.filter(|(_, g)| !g.is_empty()) {
-                            for sub in App::resolve_rows_sub_sections(slice).into_iter().flatten() {
+                            for sub in App::resolve_rows_sub_sections(slice, ui_spec).into_iter().flatten() {
                                 closed.insert((t.clone(), format!("{g}\0{sub}")));
                             }
                         }
@@ -1179,11 +1184,11 @@ impl App {
                         }
                         let cur_tg = (t.clone(), g.clone());
                         if last_tg.as_ref() != Some(&cur_tg) {
-                            flush_subs(&mut self.cmp_mem.matrix_closed, &mut group_slice, last_tg.replace(cur_tg));
+                            flush_subs(&mut self.cmp_mem.matrix_closed, &mut group_slice, last_tg.replace(cur_tg), ui_ref);
                         }
                         group_slice.push(row.clone());
                     }
-                    flush_subs(&mut self.cmp_mem.matrix_closed, &mut group_slice, last_tg);
+                    flush_subs(&mut self.cmp_mem.matrix_closed, &mut group_slice, last_tg, ui_ref);
                 } else {
                     self.cmp_mem.matrix_closed.clear();
                 }
@@ -1213,7 +1218,7 @@ impl App {
                     self.cached_view_lines(&tab, gname, active_rows)
                 };
                 let clean_mode = !self.prefs.flat_list;
-                let def_names: Vec<String> = active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
+                let ui_spec = self.schema.camera.ui.as_ref();
                 for (li, l) in lines.iter().enumerate() {
                     // a camera row that holds others: a heading over its rows, or an own row over the records it
                     // stores under it (`own_row_fold_id`). A screen's also-kept section folds the other way round
@@ -1226,9 +1231,10 @@ impl App {
                         Line::Row { index, depth } => {
                             let mut ids: Vec<Vec<String>> = menu_rows::own_row_fold_id(&lines, active_rows, li).into_iter().collect();
                             if clean_mode && !self.only_changed && *depth == 0
-                                && crate::pages::image_quality::single_slot_image_quality_block(&lines, active_rows, &def_names, li).is_some()
+                                && crate::pages::image_quality::single_slot_image_quality_block(&lines, active_rows, li, ui_spec).is_some()
                             {
-                                ids.push(menu_rows::fold_id(&["Image Quality Settings".into()], &active_rows[*index][0].row_at));
+                                let iq_lbl = ui_spec.and_then(|u| u.image_quality.as_ref()).and_then(|q| q.heading.as_deref()).unwrap_or("Image Quality");
+                                ids.push(menu_rows::fold_id(&[iq_lbl.into()], &active_rows[*index][0].row_at));
                             }
                             if collapse { (ids, Vec::new()) } else { (Vec::new(), ids) }
                         }
@@ -1288,7 +1294,7 @@ impl App {
                         self.all_closed.insert((g.tab.clone(), String::new()));
                         self.all_closed.insert((g.tab.clone(), g.group.clone()));
                         let lead_refs: Vec<&Setting> = g.rows.iter().map(|r| &r[0]).collect();
-                        for sub in Self::resolve_group_sub_sections(&g.group, &lead_refs).into_iter().flatten() {
+                        for sub in Self::resolve_group_sub_sections(&g.group, &lead_refs, self.schema.camera.ui.as_ref()).into_iter().flatten() {
                             self.all_closed.insert((g.tab.clone(), format!("{}\0{sub}", g.group)));
                         }
                         if self.camera_layout() {
@@ -1425,7 +1431,7 @@ impl App {
                         return false;
                     }
                     let s0 = &g.group_rows[ri][0];
-                    Self::is_af_registration_stored_data_row(s0)
+                    self.is_af_registration_stored_data_row(s0)
                         || (self.is_internal_mode_row(s0, self.target)
                             && self.item_key.as_deref() != Some(s0.key.as_str())
                             && !g.group_rows[ri].iter().any(|l| self.changed(l)))
@@ -1451,7 +1457,7 @@ impl App {
                         li += 1;
                         continue;
                     }
-                    if let Some(entry) = detect_custom_entry(lines, &g.group_rows, def_names, rec_media_iq.as_ref(), li) {
+                    if let Some(entry) = detect_custom_entry(lines, &g.group_rows, def_names, rec_media_iq.as_ref(), li, self.schema.camera.ui.as_ref()) {
                         let end_li = entry.block.end_li();
                         let ed = lines.get((li + 1)..end_li.min(lines.len())).is_some_and(|slice| {
                             slice.iter().any(|l| match l {
@@ -1544,7 +1550,7 @@ impl App {
                 continue;
             }
             let lead_refs: Vec<&Setting> = g.rows.iter().map(|r| &r[0]).collect();
-            let group_subs = Self::resolve_group_sub_sections(&g.group, &lead_refs);
+            let group_subs = Self::resolve_group_sub_sections(&g.group, &lead_refs, self.schema.camera.ui.as_ref());
             let mut sub_tally: std::collections::HashMap<&str, (usize, usize)> = Default::default();
             for (ri, sub_opt) in group_subs.iter().enumerate() {
                 if let Some(sub) = sub_opt.as_deref() {
@@ -1580,6 +1586,7 @@ impl App {
             }
         }
 
+        let ui_spec_for_owns = self.schema.camera.ui.clone();
         let custom_owns_key = |gi: usize, start_li: usize, end_li: usize, key: &str| -> bool {
             let g = &groups[gi];
             let Some(lines) = group_lines_cache.get(gi).and_then(|o| o.as_ref()) else {
@@ -1596,7 +1603,7 @@ impl App {
             if in_slice {
                 return true;
             }
-            if let Some(entry) = detect_custom_entry(lines, &g.group_rows, &group_def_names[gi], rec_media_iq.as_ref(), start_li) {
+            if let Some(entry) = detect_custom_entry(lines, &g.group_rows, &group_def_names[gi], rec_media_iq.as_ref(), start_li, ui_spec_for_owns.as_ref()) {
                 if (0..g.group_rows.len()).any(|ri| entry.block.contains_row(ri) && g.group_rows[ri].iter().any(|s| s.key == key)) {
                     return true;
                 }
@@ -1874,8 +1881,9 @@ impl App {
                             let mut card_pick = None;
                             self.detail_panel_with_context(ui, crate::pages::detail::DetailTarget { tab: &g.tab, group: &g.group, linked: row, group_rows: Some(&g.group_rows), editable }, &mut actions, Some(&mut card_pick));
                             if let Some((pname, pkey)) = card_pick {
-                                let is_iq_rm = g.group_rows.iter().any(|r| {
-                                    r[0].row.first().map(String::as_str) == Some("Image Quality Settings")
+                                let iq_head = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref()).and_then(|iq| iq.heading.as_deref());
+                                let is_iq_rm = iq_head.is_some() && g.group_rows.iter().any(|r| {
+                                    r[0].row.first().map(String::as_str) == iq_head
                                 }) && self.cached_rec_media_iq().is_some_and(|rm| rm.key == pkey);
                                 let (ptab, pgrp) = if is_iq_rm {
                                     (g.tab.clone(), g.group.clone())
@@ -1900,8 +1908,9 @@ impl App {
                             let mut card_pick = None;
                             self.detail_panel_with_context(ui, crate::pages::detail::DetailTarget { tab: &g.tab, group: &g.group, linked: row, group_rows: Some(&g.group_rows), editable }, &mut actions, Some(&mut card_pick));
                             if let Some((pname, pkey)) = card_pick {
-                                let is_iq_rm = g.rows.iter().any(|r| {
-                                    r[0].row.first().map(String::as_str) == Some("Image Quality Settings")
+                                let iq_head = self.schema.camera.ui.as_ref().and_then(|u| u.image_quality.as_ref()).and_then(|iq| iq.heading.as_deref());
+                                let is_iq_rm = iq_head.is_some() && g.rows.iter().any(|r| {
+                                    r[0].row.first().map(String::as_str) == iq_head
                                 }) && self.cached_rec_media_iq().is_some_and(|rm| rm.key == pkey);
                                 let (ptab, pgrp) = if is_iq_rm {
                                     (g.tab.clone(), g.group.clone())
@@ -2121,7 +2130,7 @@ impl App {
                                         let g = &groups[*gi];
                                         let lines = group_lines_cache[*gi].as_ref().unwrap();
                                         let def_names = &group_def_names[*gi];
-                                        if let Some(entry) = detect_custom_entry(lines, &g.group_rows, def_names, rec_media_iq.as_ref(), *start_li) {
+                                        if let Some(entry) = detect_custom_entry(lines, &g.group_rows, def_names, rec_media_iq.as_ref(), *start_li, self.schema.camera.ui.as_ref()) {
                                             let saved_head = if !is_sel { self.item_head.take() } else { None };
                                             let mut dummy_fold = None;
                                             let mut dummy_pick_item = None;
@@ -2565,7 +2574,7 @@ impl App {
                                 // greyed on the camera as the menu it opens in stands for it (`grey`), as the page's search says
                                 let grey = self.grey(s, self.target, m.as_deref());
                                 tr.col(|ui| {
-                                    let hit_label = if self.expert_tech_details() { s.name.clone() } else { Self::humanize_flat_name(&s.name) };
+                                    let hit_label = if self.expert_tech_details() { s.name.clone() } else { s.display_title() };
                                     let r = ui.link(hit_label).on_hover_text(if has_mymenu { format!("Click to open it in its menu; right-click to add it to {}", self.schema.camera.text.my_menu_name()) } else { "Click to open it in its menu".to_string() });
                                     if r.clicked() { go = Some(s.clone()); }
                                     self.mymenu_context(&r, s, &mut my_actions);

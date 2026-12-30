@@ -63,8 +63,8 @@ pub const CAMERA_ONLY: &str = "Camera only";
 pub const NO_RECORD_HOVER: &str = "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared.";
 
 /// The words of a screen's also-kept section (`also_kept`), the count of its records after them: the window's and
-/// the page's one section for them.
-pub const ALSO_KEPT: &str = "Saved AF box & tracking positions";
+/// the page's one section for them (overridden by `camera.ui.also_kept_label`).
+pub const ALSO_KEPT: &str = "Saved positions";
 
 /// The words of a `Line::Mode` heading: "In Movie mode".
 pub fn mode_words(mode: &str) -> String {

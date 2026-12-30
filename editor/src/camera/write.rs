@@ -280,7 +280,7 @@ impl App {
         // every record that differs from the file as opened (edits), or for a write from the camera's copy alone
         let mut records: Vec<(usize, u16, Vec<usize>, Vec<usize>)> = Vec::new();
         for (si, sec) in doc.edited.sections.iter().enumerate() {
-            for e in &sec.records {
+            for e in sec.records() {
                 let edits = differ(&doc.baseline, si, e);
                 let theirs: Vec<usize> = match camera {
                     Some(c) if !(si == 0 && cam.volatile_records.contains(&e.id)) => differ(c, si, e).into_iter().filter(|k| !edits.contains(k)).collect(),
@@ -714,18 +714,22 @@ impl App {
         }
     }
 
-    /// Memory slots edited in `src` that are still marked `Empty` (`Not set up on camera`) on the connected
-    /// camera read by `BeforeWrite` (Sony bodies ignore file-side slot registration markers).
+    /// Memory slots edited in `src` that are not marked filled (`camera.ui.memory_filled`) on the connected
+    /// camera read by `BeforeWrite`.
     pub(crate) fn unregistered_edited_slots_on_camera(&self, src: Src) -> Vec<(usize, String)> {
         let (Some(bw), Some(doc)) = (self.fresh_before_write(), self.doc_for(src)) else {
             return Vec::new();
         };
-        let Some(filled_s) = self.schema.settings.iter().find(|s| {
-            s.in_sets
-                && s.area == "set"
-                && s.values.iter().any(|(_, l)| l == "Empty")
-                && s.values.iter().any(|(_, l)| l.starts_with("Registered"))
-        }) else {
+        let Some(mf) = self.schema.camera.ui.as_ref().and_then(|u| u.memory_filled.as_ref()) else {
+            return Vec::new();
+        };
+        let Some(mf_key) = mf.key.as_deref() else {
+            return Vec::new();
+        };
+        if mf.filled_values.is_empty() {
+            return Vec::new();
+        }
+        let Some(filled_s) = self.index_of_key(mf_key).map(|i| &self.schema.settings[i]) else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -733,8 +737,8 @@ impl App {
         for si in 1..n {
             let orig = &doc.original.sections[si];
             let cur = &doc.edited.sections[si];
-            let edited = orig.records.len() != cur.records.len()
-                || orig.records.iter().any(|orec| cur.get(orec.id).is_none_or(|crec| crec.value != orec.value));
+            let edited = orig.records().len() != cur.records().len()
+                || orig.records().iter().any(|orec| cur.get(orec.id).is_none_or(|crec| crec.value != orec.value));
             if !edited {
                 continue;
             }
@@ -744,13 +748,23 @@ impl App {
                 .get(si)
                 .and_then(|sec| sec.get(filled_s.id))
                 .and_then(|r| r.get(filled_s.index))
-                .and_then(|v| filled_s.label_for(v))
-                .is_some_and(|lbl| lbl == "Empty");
+                .is_some_and(|v| !mf.filled_values.contains(&v));
             if cam_empty {
                 out.push((si, self.schema.camera.target_name(si)));
             }
         }
         out
+    }
+
+    pub(crate) fn unregistered_write_warning(&self, slot_list: &str) -> String {
+        let tmpl = self
+            .schema
+            .camera
+            .ui
+            .as_ref()
+            .and_then(|u| u.unregistered_write_warning.as_deref())
+            .unwrap_or("Edits to {slots} may not activate until those slots are saved once on the camera body.");
+        tmpl.replace("{slots}", slot_list)
     }
 
     fn pending_window_inner(&mut self, ctx: &egui::Context) -> Option<PendingAction> {
@@ -825,11 +839,12 @@ impl App {
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.label(RichText::new("Register edited memory slot on the camera first").strong().color(tone::caution(&v)));
+                        ui.label(RichText::new(self.unregistered_write_warning(&slot_list)).small());
+                        let via = self.memory_register_breadcrumb()
+                            .map(|p| format!(" ({p})"))
+                            .unwrap_or_default();
                         ui.label(RichText::new(format!(
-                            "Sony cameras ignore slot-registration flags in settings files, so edits to {slot_list} will not activate until saved once on the camera body."
-                        )).small());
-                        ui.label(RichText::new(format!(
-                            "Save to {slot_list} once on the camera (MENU → Shooting → Shooting Mode → Camera Set. Memory), then click Re-check camera."
+                            "Save to {slot_list} once on the camera{via}, then click Re-check camera."
                         )).small().strong());
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
@@ -1200,7 +1215,7 @@ pub(crate) mod safety_tests {
         let r = c.sections[0].get_mut(0x0cde).unwrap();
         r.count = 16;
         r.value.truncate(16 * r.elem_size as usize);
-        c.sections[0].records.retain(|r| r.id != 0x13ad);
+        c.sections[0].retain(|r| r.id != 0x13ad);
         c
     }
 
@@ -1999,7 +2014,7 @@ pub(crate) mod safety_tests {
         // a raw edit in Expert mode, of a record no setting covers
         app.prefs.expert = true;
         app.allow_raw_edits = true;
-        let raw = app.doc.as_ref().unwrap().edited.sections[0].records.iter()
+        let raw = app.doc.as_ref().unwrap().edited.sections[0].records().iter()
             .find(|r| app.schema.find(false, r.id).is_none() && r.elem_size == 1 && r.as_int().is_some()).map(|r| (r.id, r.as_int().unwrap())).expect("an unmapped one-byte record");
         app.apply(vec![Action::Set(0, (raw.0, None), raw.1 ^ 1)]);
         let issues = app.acceptance_issues();

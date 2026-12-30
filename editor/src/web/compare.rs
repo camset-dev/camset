@@ -306,7 +306,7 @@ impl App {
                 "tags": tags, "filters": filters,
             });
         }
-        let row_subs = Self::resolve_rows_sub_sections(&rows);
+        let row_subs = Self::resolve_rows_sub_sections(&rows, self.schema.camera.ui.as_ref());
         let kept = |s: &Setting| keep == Some(s.key.as_str());
         let shown: Vec<(&Row, Option<&str>)> = rows.iter().enumerate()
             .filter(|(_, r)| {
@@ -511,7 +511,7 @@ impl App {
         let in_set = base.section != 0;
         let q = q.to_lowercase();
         let mut rows = Vec::new();
-        for (ri, r) in base_sec.records.iter().enumerate() {
+        for (ri, r) in base_sec.records().iter().enumerate() {
             let off = offsets.get(ri).copied().unwrap_or_default();
             let setting = self.schema.find(in_set, r.id);
             let cell = |rec: Option<&camset_editor::camset::Record>| -> String {
@@ -548,7 +548,7 @@ impl App {
                 "cells": values.iter().map(|(v, d)| json!({ "text": v, "differs": d })).collect::<Vec<_>>(),
             }));
         }
-        out["total"] = json!(base_sec.records.len());
+        out["total"] = json!(base_sec.records().len());
         out["rows"] = json!(rows);
         out["unmapped_words"] = json!(UNMAPPED_WORDS);
         out

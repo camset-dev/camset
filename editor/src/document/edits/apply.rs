@@ -503,7 +503,7 @@ impl App {
         match start.filter(|_| !joins) {
             // a new step, when the file changed (records compared directly: no copy of the whole file as bytes)
             Some(before) => {
-                let changed = before.sections.iter().zip(&doc.edited.sections).any(|(a, b)| a.records != b.records);
+                let changed = before.sections.iter().zip(&doc.edited.sections).any(|(a, b)| a.records() != b.records());
                 if changed {
                     if self.undo.len() >= UNDO_LIMIT {
                         self.undo.remove(0);

@@ -935,20 +935,26 @@ pub(crate) mod camera_link_tests {
             ("bad_address", "not a valid address"),
             ("connect_failed", "Expert mode"),
             ("download_refused", "shooting screen"),
-            ("download_refused", "mode dial on 1, 2, or 3"),
-            ("download_refused", "M1–M4"),
+            ("download_refused", "Memory Recall"),
+            ("download_refused", "standard shooting mode"),
             ("download_refused_playback", "Playback"),
             ("download_refused_no_card", "memory card"),
-            ("download_refused_memory_recall", "M1–M4"),
+            ("download_refused_memory_recall", "Memory Recall"),
             ("upload_refused", "nothing was written"),
-            ("upload_refused", "mode dial on 1, 2, or 3"),
-            ("upload_refused", "M1–M4"),
+            ("upload_refused", "Memory Recall"),
+            ("upload_refused", "standard shooting mode"),
             ("upload_refused_playback", "Playback"),
             ("upload_refused_no_card", "memory card"),
-            ("upload_refused_memory_recall", "M1–M4"),
+            ("upload_refused_memory_recall", "Memory Recall"),
             ("not_a_settings_file", "nothing was sent"),
         ] {
             assert!(cause_sentence(token).is_some_and(|s| s.contains(words)), "{token}");
+        }
+        let def_txt = include_str!("../../definitions/ILCE-1M2_fw4.00.json");
+        let diag = camset_editor::schema::Schema::from_text(def_txt).unwrap().camera.ui.and_then(|u| u.diagnostics).expect("embedded diagnostics");
+        for token in ["download_refused", "upload_refused", "download_refused_memory_recall", "upload_refused_memory_recall"] {
+            let s = diag.causes.get(token).expect(token);
+            assert!(s.contains("M1–M4") && s.contains("1, 2, or 3"), "{token}: {s}");
         }
         // the parse itself, on a made-up header: continuation lines and the prose after the list are not tokens
         let made_up = "// intro\n// When a connection fails, one line `cause: <token>` goes out.\n//   one_token    what it means\n//                its next line\n// and, once connected:\n//   two_token    more\n\n//   not_this     after the comment\n";

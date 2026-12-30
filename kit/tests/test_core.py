@@ -3746,16 +3746,23 @@ def test_camset_ksy_matches_the_reader():
 def test_camera_json_matches_the_schema_copy():
     """Each data/<model>_fw<fw>/camera_<model>_fw<fw>.json and its definition's "camera" section are one set of facts
     kept twice: they must agree (the schema's had the movie memories' names, 2026-11-03, when the data file did not),
-    the container block included (docs/decisions/0020). The camera's menus are the one part the camera file never
-    holds: the definition's are its hand tables' MENUS (writer.fromdata.camera_menus), or none without the table."""
+    the container block included (docs/decisions/0020). The camera's menus and derived UI metadata are the parts the
+    camera file never holds: the definition's menus are its hand tables' MENUS (writer.fromdata.camera_menus), or none
+    without the table, and its ui is emitted deterministically by writer.ui_facts.attach_ui_facts."""
+    import copy
     from writer import hand_tables
     from writer.fromdata import camera_menus, strip_camera_only
+    from writer.ui_facts import attach_ui_facts
     for p, doc in definitions.every():
         data = strip_camera_only(json.loads(Path(definitions.camera_file(p.stem)).read_text(encoding="utf-8")))
-        assert "menus" not in data, p.name
-        assert data == {k: v for k, v in doc["camera"].items() if k != "menus"}, p.name
+        assert "menus" not in data and "ui" not in data, p.name
+        assert data == {k: v for k, v in doc["camera"].items() if k not in ("menus", "ui")}, p.name
         table = hand_tables.load(p.stem, evidence=False).MENUS
         assert doc["camera"].get("menus") == camera_menus({**doc, "camera": data}, table), p.name
+        cam_with_menus = dict(data)
+        if "menus" in doc["camera"]:
+            cam_with_menus["menus"] = doc["camera"]["menus"]
+        assert doc["camera"].get("ui") == attach_ui_facts(copy.deepcopy({**doc, "camera": cam_with_menus}))["camera"].get("ui"), p.name
 
 
 def test_volatile_records_have_one_source():

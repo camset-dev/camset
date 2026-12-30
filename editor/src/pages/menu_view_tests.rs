@@ -1,4 +1,4 @@
-use crate::pages::menu_view::{custom_hold_matrix, hold_short_titles, registered_pair};
+use crate::pages::menu_view::{custom_hold_matrix, hold_short_titles};
 use crate::*;
 
 /// The camera's menus in the window (the definition's `camera.menus`, stubbed onto the sample's in memory): the
@@ -633,7 +633,7 @@ mod menus_window_tests {
         let start = lines.iter().position(|l| matches!(l, Line::Heading { label, .. } if label == "Reg. Custom Shoot Set"))
             .expect("Reg. Custom Shoot Set heading");
         let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
-        let (end_li, matrix) = custom_hold_matrix(&lines, rows, &def_names, start).expect("3-hold custom matrix");
+        let (end_li, matrix) = custom_hold_matrix(&lines, rows, &def_names, start, app.schema.camera.ui.as_ref()).expect("3-hold custom matrix");
         assert_eq!(matrix.holds, vec!["Recall Custom hold 1", "Recall Custom hold 2", "Recall Custom hold 3"]);
         assert_eq!(matrix.rows.len(), 13, "all 13 custom hold parameters paired across 3 holds");
         assert!(matrix.rows.iter().all(|r| r.name != "Continuous speed (remembered)"),
@@ -657,18 +657,19 @@ mod menus_window_tests {
         for want in ["Cont. Bracket", "Single Bracket", "WB Bracket", "DRO Bracket", "Bracket Order"] {
             assert!(drive_subs.contains(&want.to_string()), "missing {want} in {drive_subs:?}");
         }
-        assert!(crate::pages::menu_view::HoldSubTrigger::IsoAuto.matches_parent_label("AUTO"));
-        assert!(crate::pages::menu_view::HoldSubTrigger::IsoAuto.matches_parent_label("ISO AUTO"));
-        assert!(crate::pages::menu_view::HoldSubTrigger::SpotMetering.matches_parent_label("Spot"));
-        assert!(crate::pages::menu_view::HoldSubTrigger::ContBracket.matches_parent_label("Cont. Bracket"));
-        assert!(crate::pages::menu_view::HoldSubTrigger::AnyBracket.matches_parent_label("DRO Bracket"));
+        assert!(crate::pages::menu_view::HoldSubTrigger::ParentValues(vec![0]).matches_parent_value(Some(0)));
+        assert!(!crate::pages::menu_view::HoldSubTrigger::ParentValues(vec![0]).matches_parent_value(Some(5)));
+        for param in ["ISO", "Metering Mode", "Drive Mode"] {
+            let row = matrix.rows.iter().find(|r| r.canon == param).expect(param);
+            assert!(row.subs.iter().any(|s| matches!(s.trigger, crate::pages::menu_view::HoldSubTrigger::ParentValues(ref v) if !v.is_empty())), "missing ParentValues trigger for {param}");
+        }
 
         assert_eq!(hold_short_titles(&matrix.holds), vec!["Hold 1", "Hold 2", "Hold 3"]);
         for mr in &matrix.rows {
             for cell in &mr.cells {
                 let c = cell.as_ref().expect("every hold has every param");
                 let reg = &rows[c.reg_idx][0];
-                assert_eq!(registered_pair(reg), Some((0, 1)), "inverted polarity (0 = Registered, 1 = Not registered) for {}", reg.key);
+                assert_eq!((c.on_value, c.off_value), (Some(0), Some(1)), "inverted polarity (0 = Registered, 1 = Not registered) for {}", reg.key);
                 assert!(c.val_idx.is_some(), "paired value row present for {}", mr.name);
             }
         }
@@ -722,7 +723,7 @@ mod menus_window_tests {
         let start7 = lines7.iter().position(|l| matches!(l, Line::Heading { label, .. } if label == "Reg. Custom Shoot Set"))
             .expect("7M5 Reg. Custom Shoot Set heading");
         let def7: Vec<String> = rows7.iter().map(|r| app7.def_of(&r[0]).name.clone()).collect();
-        let (_, m7) = custom_hold_matrix(&lines7, rows7, &def7, start7).expect("7M5 3-hold custom matrix");
+        let (_, m7) = custom_hold_matrix(&lines7, rows7, &def7, start7, app7.schema.camera.ui.as_ref()).expect("7M5 3-hold custom matrix");
         assert_eq!(m7.rows.len(), 14, "all 14 ILCE-7M5 custom hold rows paired (got {:?})", m7.rows.iter().map(|r| &r.name).collect::<Vec<_>>());
         assert!(m7.rows.iter().any(|r| r.name == "Aperture" && r.cells.iter().all(|c| c.as_ref().is_some_and(|c| c.reg_elem.is_some() && c.val_idx.is_some()))));
         assert!(m7.rows.iter().any(|r| r.name == "Shutter Speed" && r.cells.iter().all(|c| c.as_ref().is_some_and(|c| c.reg_elem.is_some() && c.val_idx.is_some()))));
@@ -2729,7 +2730,7 @@ mod menus_window_tests {
                 crate::pages::customize::cross_mode_matrix(&app, &lines, &rows)?;
                 lines.iter().enumerate().find_map(|(li, l)| {
                     let Line::Heading { path, at, .. } = l else { return None };
-                    let (_, panel) = crate::pages::customize::custom_key_panel(&lines, &rows, li)?;
+                    let (_, panel) = crate::pages::customize::custom_key_panel(&lines, &rows, li, app.schema.camera.ui.as_ref())?;
                     let cnt = crate::pages::customize::Surface::ALL.iter()
                         .filter(|&&sf| panel.controls.iter().any(|c| c.surface == sf))
                         .count();
@@ -2830,7 +2831,7 @@ mod menus_window_tests {
                 let lines = app.view_lines(t, &g, &rows);
                 lines.iter().enumerate().find_map(|(li, l)| {
                     let Line::Heading { path, at, .. } = l else { return None };
-                    let (_, grid) = crate::pages::customize::fn_menu_grid(&lines, &rows, li)?;
+                    let (_, grid) = crate::pages::customize::fn_menu_grid(&lines, &rows, li, app.schema.camera.ui.as_ref())?;
                     (grid.groups.len() >= 2).then(|| (t.clone(), g.clone(), menu_rows::fold_id(path, at)))
                 })
             })
@@ -2957,7 +2958,7 @@ mod menus_window_tests {
             app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
                 let lines = app.view_lines(t, &g, &rows);
                 lines.iter().enumerate().find_map(|(li, l)| {
-                    crate::pages::customize::dial_wheel_panel(&lines, &rows, li)?;
+                    crate::pages::customize::dial_wheel_panel(&lines, &rows, li, app.schema.camera.ui.as_ref())?;
                     let Line::Heading { path, at, .. } = l else { return None };
                     Some((t.clone(), g.clone(), menu_rows::fold_id(path, at)))
                 })
@@ -2980,7 +2981,7 @@ mod menus_window_tests {
                 .and_then(|(_, _, rows)| {
                     let lines = app.view_lines(&dial_tab, &dial_grp, &rows);
                     lines.iter().enumerate().find_map(|(li, l)| {
-                        crate::pages::customize::my_dial_grid(&lines, &rows, li)?;
+                        crate::pages::customize::my_dial_grid(&lines, &rows, li, app.schema.camera.ui.as_ref())?;
                         let Line::Heading { path, at, .. } = l else { return None };
                         Some(menu_rows::fold_id(path, at))
                     })
@@ -3021,13 +3022,13 @@ mod menus_window_tests {
         let g_gm = app.schema.settings.iter().find(|s| {
             s.area == "global"
                 && s.under_option.as_deref() == Some("Custom 1")
-                && crate::pages::detail::wb_fine_tune_axis(&s.name) == Some("G-M")
+                && crate::pages::detail::grid_2d_axis(s) == Some("y")
         }).expect("global Custom 1 G-M").clone();
         let s_gm = app.schema.settings.iter().find(|s| {
             s.area == "set"
                 && s.copy_of.is_none()
                 && s.under_option.as_deref() == Some("Custom 1")
-                && crate::pages::detail::wb_fine_tune_axis(&s.name) == Some("G-M")
+                && crate::pages::detail::grid_2d_axis(s) == Some("y")
         }).expect("set Custom 1 G-M").clone();
         let test_gm = [250, 500, 750, 1000]
             .into_iter()
@@ -3039,7 +3040,7 @@ mod menus_window_tests {
             })
             .unwrap();
         assert_eq!(
-            crate::pages::detail::companion_global_wb_gm(1, &s_gm, "Custom 1", &app.schema.settings).map(|c| c.key.as_str()),
+            crate::pages::detail::companion_global_sync(1, &s_gm, &app.schema.settings).map(|c| c.key.as_str()),
             Some(g_gm.key.as_str())
         );
         app.apply(vec![
@@ -4062,11 +4063,29 @@ mod menus_window_tests {
             interval_duration_summary(Some(1), Some(3), Some(30)).as_deref(),
             Some("Shooting Time: 0h 01min 27sec  (30 shots × 00:03, + 00:01 start)")
         );
-        assert_eq!(zebra_band_summary(false, 70, 5, 100).0, "65% – 75% IRE (70% ± 5%)");
-        assert_eq!(zebra_band_summary(true, 70, 5, 100).0, "100+ IRE (100% – 109%+)");
-        assert_eq!(stills_file_preview("DSC", "Standard Form", "Series"), "DCIM/100MSDCF/DSC00001.ARW  (Series)");
+        assert_eq!(zebra_band_summary(false, 70, 5, 100, 109).0, "65% – 75% IRE (70% ± 5%)");
+        assert_eq!(zebra_band_summary(true, 70, 5, 100, 109).0, "100+ IRE (100% – 109%+)");
+        let still_prev = camset_editor::schema::UiFilePreviewSpec {
+            kind: Some("still".into()),
+            default_folder: Some("100MSDCF".into()),
+            date_folder: Some("100YMMDD".into()),
+            default_prefix: Some("DSC".into()),
+            sample_stem: Some("DSC00001".into()),
+            sample_ext: Some(".ARW".into()),
+            ..Default::default()
+        };
+        assert_eq!(stills_file_preview("DSC", "Standard Form", "Series", Some(&still_prev)), "DCIM/100MSDCF/DSC00001.ARW  (Series)");
+        let movie_prev = camset_editor::schema::UiFilePreviewSpec {
+            kind: Some("movie".into()),
+            movie_formats: vec![camset_editor::schema::UiMovieFormatSpec {
+                match_values: vec![0],
+                match_token: Some("cam id".into()),
+                template: "{cam_id}{reel:03}{cam_pos}0001_YYMMDD_0000.MP4".into(),
+            }],
+            ..Default::default()
+        };
         assert_eq!(
-            movie_file_preview("Cam ID+Reel#+... ", "TITLE", Some("A"), Some(12), Some("L")),
+            movie_file_preview(Some(0), "Cam ID+Reel#+... ", "TITLE", Some("A"), Some(12), Some("L"), Some(&movie_prev)),
             "A012L0001_YYMMDD_0000.MP4"
         );
         assert_eq!(parse_bracket_label("0.3EV 5"), Some(("0.3 EV".into(), "5".into())));
@@ -4909,7 +4928,7 @@ mod menus_window_tests {
                     let mut hold_matrix_ranges: Vec<(usize, usize)> = Vec::new();
                     for (li, l) in lines.iter().enumerate() {
                         if matches!(l, Line::Heading { .. }) {
-                            if let Some((end_li, _)) = custom_hold_matrix(&lines, &rows, &def_names, li) {
+                            if let Some((end_li, _)) = custom_hold_matrix(&lines, &rows, &def_names, li, app.schema.camera.ui.as_ref()) {
                                 hold_matrix_ranges.push((li, end_li));
                             }
                         }
@@ -5279,7 +5298,6 @@ mod menus_window_tests {
                 .map(|(_, _, r)| r)
                 .unwrap_or_else(|| panic!("{model}: missing Shooting > Image Quality/Rec"));
             let iq_lines = app.view_lines("Shooting", "Image Quality/Rec", &iq_rows);
-            let iq_def_names: Vec<String> = iq_rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
             let rec_media = app.schema.settings.iter().find(|o| {
                 o.placed() && o.tab == "Shooting" && !App::expert_only(o) && o.values.iter().any(|(_, l)| l == "Sort Recording")
             }).cloned();
@@ -5289,18 +5307,18 @@ mod menus_window_tests {
                 if let Line::Heading { label, .. } = l {
                     if matches!(label.as_str(), "Movie Settings" | "S&Q Settings" | "Time-lapse Settings") {
                         assert!(
-                            crate::pages::customize::custom_key_panel(&iq_lines, &iq_rows, li).is_none(),
+                            crate::pages::customize::custom_key_panel(&iq_lines, &iq_rows, li, app.schema.camera.ui.as_ref()).is_none(),
                             "{model}: codec heading {label} hijacked by custom_key_panel"
                         );
-                        if crate::pages::image_quality::codec_settings_block(&iq_lines, &iq_rows, &iq_def_names, li).is_some() {
+                        if crate::pages::image_quality::codec_settings_block(&iq_lines, &iq_rows, li, app.schema.camera.ui.as_ref()).is_some() {
                             found_codec = true;
                         }
-                    } else if let Some((_, iq)) = crate::pages::image_quality::image_quality_block(&iq_lines, &iq_rows, &iq_def_names, rec_media.clone(), li) {
+                    } else if let Some((_, iq)) = crate::pages::image_quality::image_quality_block(&iq_lines, &iq_rows, rec_media.clone(), li, app.schema.camera.ui.as_ref()) {
                         found_iq = true;
                         if iq.has_dual_slots { dual_slot_iq_count += 1; } else { single_slot_iq_count += 1; }
                     }
                 } else if matches!(l, Line::Row { depth: 0, .. }) {
-                    if let Some((_, iq)) = crate::pages::image_quality::single_slot_image_quality_block(&iq_lines, &iq_rows, &iq_def_names, li) {
+                    if let Some((_, iq)) = crate::pages::image_quality::single_slot_image_quality_block(&iq_lines, &iq_rows, li, app.schema.camera.ui.as_ref()) {
                         found_iq = true;
                         assert!(!iq.has_dual_slots);
                         single_slot_iq_count += 1;
@@ -5317,11 +5335,11 @@ mod menus_window_tests {
                 let s_lines = app.group_lines(&s_rows);
                 for (li, l) in s_lines.iter().enumerate() {
                     if matches!(l, Line::Heading { .. }) {
-                        if crate::pages::customize::fn_menu_grid(&s_lines, &s_rows, li).is_some() {
+                        if crate::pages::customize::fn_menu_grid(&s_lines, &s_rows, li, app.schema.camera.ui.as_ref()).is_some() {
                             fn_count += 1;
-                        } else if crate::pages::customize::dial_wheel_panel(&s_lines, &s_rows, li).is_some() {
+                        } else if crate::pages::customize::dial_wheel_panel(&s_lines, &s_rows, li, app.schema.camera.ui.as_ref()).is_some() {
                             dw_count += 1;
-                        } else if crate::pages::customize::custom_key_panel(&s_lines, &s_rows, li).is_some() {
+                        } else if crate::pages::customize::custom_key_panel(&s_lines, &s_rows, li, app.schema.camera.ui.as_ref()).is_some() {
                             ck_count += 1;
                         }
                     }
@@ -5350,7 +5368,7 @@ mod menus_window_tests {
                 let fl_lines = app.group_lines(&fl_rows);
                 for (li, l) in fl_lines.iter().enumerate() {
                     if let Line::Heading { .. } = l {
-                        if let Some((_, rf)) = crate::pages::camera_panels::reg_flash_block(&fl_lines, &fl_rows, li) {
+                        if let Some((_, rf)) = crate::pages::camera_panels::reg_flash_block(&fl_lines, &fl_rows, li, app.schema.camera.ui.as_ref()) {
                             if rf.ss_toggle.is_none() && (rf.ss_min.is_some() || rf.ss_max.is_some()) {
                                 let sum = rf.collapsed_summary(&app, &fl_rows).unwrap().0;
                                 assert!(sum.contains("Shutter Speed Range"), "{model}: missing SS summary: {sum}");
@@ -6021,10 +6039,10 @@ mod menus_window_tests {
             app.undo.clear();
             let beside = app.beside(&wb);
             let ab_sub = beside.iter().find_map(|(s, o)| {
-                (o == opt_name && crate::pages::detail::wb_fine_tune_axis(&s.name) == Some("A-B")).then(|| s.clone())
+                (o == opt_name && crate::pages::detail::grid_2d_axis(s) == Some("x")).then(|| s.clone())
             });
             let gm_sub = beside.iter().find_map(|(s, o)| {
-                (o == opt_name && crate::pages::detail::wb_fine_tune_axis(&s.name) == Some("G-M")).then(|| s.clone())
+                (o == opt_name && crate::pages::detail::grid_2d_axis(s) == Some("y")).then(|| s.clone())
             }).expect("WB G-M sub setting");
 
             let ab_range = ab_sub.as_ref().and_then(|s| app.edit_range_in(target, s).or(s.range));
@@ -6220,7 +6238,7 @@ mod menus_window_tests {
             let mut li = 0usize;
             while li < op_lines.len() {
                 if let Line::Heading { .. } = &op_lines[li] {
-                    if let Some((end_li, grid)) = crate::pages::customize::fn_menu_grid(&op_lines, &op_rows, li) {
+                    if let Some((end_li, grid)) = crate::pages::customize::fn_menu_grid(&op_lines, &op_rows, li, app.schema.camera.ui.as_ref()) {
                         fn_grids.push(grid);
                         li = end_li;
                         continue;
@@ -6282,7 +6300,7 @@ mod menus_window_tests {
         app.prefs.show_record_ids = false;
 
         let ab_s = app.schema.settings.iter()
-            .find(|s| crate::pages::detail::wb_fine_tune_axis(&s.name) == Some("A-B"))
+            .find(|s| crate::pages::detail::grid_2d_axis(s) == Some("x"))
             .expect("WB A-B setting")
             .clone();
         assert_eq!(App::describe(&ab_s, Some(-3500)), "B3.5");
@@ -6290,7 +6308,7 @@ mod menus_window_tests {
         assert_eq!(App::describe(&ab_s, Some(0)), "0");
 
         let gm_s = app.schema.settings.iter()
-            .find(|s| crate::pages::detail::wb_fine_tune_axis(&s.name) == Some("G-M"))
+            .find(|s| crate::pages::detail::grid_2d_axis(s) == Some("y"))
             .expect("WB G-M setting")
             .clone();
         assert_eq!(App::describe(&gm_s, Some(-2000)), "M2");
@@ -6316,8 +6334,8 @@ mod menus_window_tests {
         app.prefs.show_raw = false;
         app.show_raw = false;
 
-        assert_eq!(App::humanize_flat_name("Focus Area remembered (horizontal)"), "Focus Area (Horizontal)");
-        assert_eq!(App::humanize_flat_name("Custom area remembered (vertical)"), "Registered AF Area (Vertical)");
+        assert_eq!(App::humanize_flat_name("ISO (copy)"), "ISO");
+        assert_eq!(App::humanize_flat_name("Focus Area (horizontal, copy)"), "Focus Area (horizontal)");
 
         assert_eq!(app.flat_setting_title(&iv_s.group, &iv_s), "Interval Shoot Func. › Shooting Interval");
         assert_eq!(app.setting_title(&iv_s), iv_s.name);
@@ -7392,7 +7410,7 @@ mod menus_window_tests {
                         let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
                         let mut li = 0usize;
                         while li < lines.len() {
-                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, rows, &def_names, rec_media_iq.as_ref(), li) {
+                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, rows, &def_names, rec_media_iq.as_ref(), li, app.schema.camera.ui.as_ref()) {
                                 found.insert((m.clone(), tab.clone(), gname.clone(), entry.label.clone()));
                                 li = entry.block.end_li().max(li + 1);
                             } else {
@@ -7489,7 +7507,7 @@ mod menus_window_tests {
         let edit_rows = app.tab_groups("Playback").into_iter().find(|(g, _, _)| g == "Edit").unwrap().2;
         let lines = app.cached_view_lines("Playback", "Edit", &edit_rows);
         let copy_li = lines.iter().position(|l| matches!(l, Line::Heading { label, .. } if label == "Copy")).expect("Copy heading");
-        let (end_li, cf) = crate::pages::checklists::copy_form_block(&lines, &edit_rows, copy_li).expect("CopyFormBlock");
+        let (end_li, cf) = crate::pages::checklists::copy_form_block(&lines, &edit_rows, copy_li, app.schema.camera.ui.as_ref()).expect("CopyFormBlock");
         let expected_from_lines: Vec<usize> = lines[copy_li + 1..end_li].iter().filter_map(|l| match l {
             Line::Row { index, .. } => Some(*index),
             _ => None,
@@ -7502,7 +7520,7 @@ mod menus_window_tests {
             .filter_map(|(i, l)| matches!(l, Line::Row { .. }).then_some(i))
             .collect();
         swapped.swap(row_positions[0], row_positions[1]);
-        let (_, cf_swapped) = crate::pages::checklists::copy_form_block(&swapped, &edit_rows, 0).expect("reordered CopyFormBlock");
+        let (_, cf_swapped) = crate::pages::checklists::copy_form_block(&swapped, &edit_rows, 0, app.schema.camera.ui.as_ref()).expect("reordered CopyFormBlock");
         let expected_swapped: Vec<usize> = swapped[1..].iter().filter_map(|l| match l {
             Line::Row { index, .. } => Some(*index),
             _ => None,
@@ -7880,7 +7898,7 @@ mod menus_window_tests {
                 let lines = app.view_lines("Shooting", "Drive Mode", dm_rows);
                 let def_names: Vec<String> = dm_rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
                 for li in 0..lines.len() {
-                    if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, dm_rows, &def_names, None, li) {
+                    if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, dm_rows, &def_names, None, li, app.schema.camera.ui.as_ref()) {
                         if entry.label == "Drive Mode Limit" {
                             if let CustomBlock::Checklist(_, chk) = entry.block {
                                 let labels: Vec<String> = chk.items.iter().map(|it| it.label.clone()).collect();
@@ -8232,11 +8250,20 @@ mod menus_window_tests {
         let em_txt = app.tile_text(app.doc.as_ref().unwrap(), 0, &fx3_em);
         assert!(["P", "A", "S", "M", "AUTO", "Flex"].contains(&em_txt.as_str()), "FX3 Movie Exposure Mode badge: {em_txt:?}");
 
-        // 4. Sibling compact badges unit checks (`Focus Area`, `RAW File Type`, `White Balance`).
-        assert_eq!(crate::pages::main_page::compact_focus_area_badge("Tracking: Spot XS"), "Trk Spot XS");
-        assert_eq!(crate::pages::main_page::compact_focus_area_badge("Tracking AF Expanded Flexible Spot"), "Trk Expand");
-        assert_eq!(crate::pages::main_page::compact_raw_file_type_badge("Lossless Comp (S)"), "Lossless S");
-        assert_eq!(crate::pages::main_page::compact_white_balance_badge("Fluor.: Warm White"), "Fluor. Warm");
+        // 4. Declarative `short_labels` checks (`Focus Area`, `RAW File Type`, `White Balance`).
+        let ilce1m2 = app.defs.list.iter().find(|d| d.model == "ILCE-1M2").expect("ILCE-1M2 def");
+        let short_of = |name: &str, needle: &str| {
+            ilce1m2.settings.iter()
+                .filter(|s| s.name == name || s.name.contains(name))
+                .find_map(|s| {
+                    s.values.iter()
+                        .find(|(_, l)| l == needle)
+                        .and_then(|(v, _)| s.short_label_for(*v))
+                })
+        };
+        assert_eq!(short_of("Focus Area", "Tracking: Spot XS"), Some("Trk Spot XS"));
+        assert_eq!(short_of("RAW File Type", "Lossless Comp (S)"), Some("Lossless S"));
+        assert_eq!(short_of("White Balance", "Fluor.: Warm White"), Some("Fluor. Warm"));
 
         // 5. Full 16-camera corpus sweep: every 1-column `Drive Mode`, `Focus Area`, `RAW File Type`, and `White Balance`
         //    tile fits cleanly without truncating discriminating suffixes, and all 4 continuous speeds are distinct.
@@ -8628,7 +8655,7 @@ mod menus_window_tests {
                         let mut candidate_picks: Vec<(String, String, &'static str)> = Vec::new();
                         let mut li = 0usize;
                         while li < lines.len() {
-                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li, app.schema.camera.ui.as_ref()) {
                                 total_panels += 1;
                                 let end_li = entry.block.end_li().max(li + 1);
                                 for sub_li in li..end_li {
@@ -8751,8 +8778,10 @@ mod menus_window_tests {
                             let ff_std = app.schema.settings.iter().find(|s| {
                                 !App::expert_only(s)
                                     && s.row.first().map(String::as_str) == Some("Image Quality Settings")
-                                    && crate::pages::image_quality::parse_iq_name(&s.name, s)
-                                        .is_some_and(|(p, c)| c == crate::pages::image_quality::IqCol::Standard && p.eq_ignore_ascii_case("File Format"))
+                                    && app.schema.camera.ui.as_ref()
+                                        .and_then(|u| u.image_quality.as_ref())
+                                        .and_then(|iq| crate::pages::image_quality::iq_row_for_key(iq, &s.key))
+                                        .is_some_and(|(r, c)| c == crate::pages::image_quality::IqCol::Standard && r.label.eq_ignore_ascii_case("File Format"))
                             }).cloned();
                             if let Some(ff_std) = ff_std {
                                 if let Some(raw_v) = ff_std.values.iter().find_map(|(v, l)| (l == "RAW").then_some(*v)) {
@@ -8764,8 +8793,10 @@ mod menus_window_tests {
                                     let has_raw_std = app.schema.settings.iter().any(|s| {
                                         !App::expert_only(s)
                                             && s.row.first().map(String::as_str) == Some("Image Quality Settings")
-                                            && crate::pages::image_quality::parse_iq_name(&s.name, s)
-                                                .is_some_and(|(p, c)| c == crate::pages::image_quality::IqCol::Standard && p.eq_ignore_ascii_case("RAW File Type"))
+                                            && app.schema.camera.ui.as_ref()
+                                                .and_then(|u| u.image_quality.as_ref())
+                                                .and_then(|iq| crate::pages::image_quality::iq_row_for_key(iq, &s.key))
+                                                .is_some_and(|(r, c)| c == crate::pages::image_quality::IqCol::Standard && r.label.eq_ignore_ascii_case("RAW File Type"))
                                     });
                                     let doc = app.doc.as_ref().unwrap();
                                     let (res_s1, _) = app.main_tile_resolved(doc, 0, Some(stills_name), iq_tile);
@@ -8939,37 +8970,52 @@ mod menus_window_tests {
             assert_eq!(mem_txt, "—", "non-memory Main tile must show '—' in memory slots, not Live's value");
         }
 
-        // 2. Setting::effective_shown_as() scales WB fine-tune A-B / G-M when JSON shown_as is absent.
+        // 2. Setting::effective_shown_as() uses number_format scaling when JSON shown_as is absent.
         let mut wb_ab = app.schema.settings.iter().find(|s| s.range == Some((-7000, 7000))).cloned().expect("WB fine-tune range setting");
-        wb_ab.name = "WB fine-tune A-B (AWB, stills)".into();
         wb_ab.shown_as = None;
-        wb_ab.step = Some(500);
+        wb_ab.number_format = Some(camset_editor::schema::NumberFormat {
+            kind: "directional".into(),
+            divide: Some(1000),
+            decimals: Some(2),
+            negative: Some("B".into()),
+            positive: Some("A".into()),
+            zero: Some("0".into()),
+        });
         let eff_ab = wb_ab.effective_shown_as().expect("WB fine-tune A-B effective_shown_as");
         assert_eq!((eff_ab.divide, eff_ab.decimals), (1000, 2));
         let mut wb_gm = wb_ab.clone();
-        wb_gm.name = "WB fine-tune G-M (AWB, stills)".into();
-        wb_gm.step = Some(250);
+        wb_gm.number_format = Some(camset_editor::schema::NumberFormat {
+            kind: "directional".into(),
+            divide: Some(1000),
+            decimals: Some(2),
+            negative: Some("M".into()),
+            positive: Some("G".into()),
+            zero: Some("0".into()),
+        });
         let eff_gm = wb_gm.effective_shown_as().expect("WB fine-tune G-M effective_shown_as");
         assert_eq!((eff_gm.divide, eff_gm.decimals), (1000, 2));
 
-        // 3. hidden_creative_look_cell hides BW Saturation and ST-SE Base Look outside Show hidden.
+        // 3. Family::is_absent_cell hides BW Saturation and ST-SE Base Look outside Show hidden.
+        let cl_fam = app.schema.camera.families.iter()
+            .find(|f| f.prefix.starts_with("Creative Look"))
+            .expect("Creative Look family");
         let mut cl_bw_sat = wb_ab.clone();
         cl_bw_sat.group = "Creative Look BW".into();
         cl_bw_sat.name = "Saturation".into();
         cl_bw_sat.index = Some(8);
-        assert!(App::hidden_creative_look_cell(&cl_bw_sat));
+        assert!(App::hidden_family_cell(Some(cl_fam), &cl_bw_sat));
         let mut cl_st_base = cl_bw_sat.clone();
         cl_st_base.group = "Creative Look ST".into();
         cl_st_base.name = "Base Look".into();
         cl_st_base.index = Some(0);
-        assert!(App::hidden_creative_look_cell(&cl_st_base));
+        assert!(App::hidden_family_cell(Some(cl_fam), &cl_st_base));
         let mut cl_c1_base = cl_st_base.clone();
         cl_c1_base.group = "Creative Look C1".into();
         cl_c1_base.index = Some(10);
-        assert!(!App::hidden_creative_look_cell(&cl_c1_base));
+        assert!(!App::hidden_family_cell(Some(cl_fam), &cl_c1_base));
         let mut cl_st_sat = cl_st_base.clone();
         cl_st_sat.name = "Saturation".into();
-        assert!(!App::hidden_creative_look_cell(&cl_st_sat));
+        assert!(!App::hidden_family_cell(Some(cl_fam), &cl_st_sat));
 
         // 4. ILCE-1M2 Picture Profile PP1 camera order + global:0x048c name fix.
         let pp1_names: Vec<&str> = app.schema.settings.iter()
@@ -9068,7 +9114,7 @@ mod menus_window_tests {
                 let found_copy = edit_groups.iter().find_map(|(g, _, rows)| {
                     let lines = app.cached_view_lines("Playback", g, rows);
                     let copy_li = lines.iter().position(|l| matches!(l, Line::Heading { label, .. } if label == "Copy"))?;
-                    crate::pages::checklists::copy_form_block(&lines, rows, copy_li)
+                    crate::pages::checklists::copy_form_block(&lines, rows, copy_li, app.schema.camera.ui.as_ref())
                 });
                 assert!(found_copy.is_some(), "{tag}: Playback > Edit > Copy failed to build CopyFormBlock");
                 copy_checked += 1;
@@ -9141,25 +9187,26 @@ mod menus_window_tests {
             }
         }
 
-        // 3. App::humanize_flat_name covers all Batch 3 display-only humanizations.
+        // 3. Generic copy-suffix stripping + definition display_name across shipped definitions.
         for (raw, want) in [
-            ("Playback Filter Condition: Date (box)", "Playback Filter Condition: Date"),
-            ("Zone position (current; grid index)", "Zone position (current)"),
-            ("Zone position memory (horizontal, grid index)", "Zone position memory (horizontal)"),
-            ("Zone position memory (grid index)", "Zone position memory"),
-            ("Registered AF Area status (vertical, orientation 1)", "Registered AF Area status (vertical, grip up)"),
-            ("Registered AF Area status (vertical, orientation 2)", "Registered AF Area status (vertical, grip down)"),
-            ("File Format (one slot, copy)", "File Format (Single / Simult.)"),
-            ("File Format (one slot)", "File Format (Single / Simult.)"),
-            ("Exposure mode stored in the memory (P/A/S/M), the value the camera recalls", "Memory Recall Exposure Mode (P/A/S/M)"),
-            ("Exposure mode last registered to a memory slot (P/A/S/M)", "Last Registered Exposure Mode (P/A/S/M)"),
-            ("Finder Frame Rate (memory sets)", "Finder Frame Rate (Memory Recall)"),
-            ("IS Valid Copy Target Image Rating 1", "Copy: Target Img (Rating) 1"),
             ("ISO (copy)", "ISO"),
             ("Focus Area (horizontal, copy)", "Focus Area (horizontal)"),
         ] {
             assert_eq!(App::humanize_flat_name(raw), want, "humanize_flat_name({raw:?})");
         }
+        let mut checked_disp = 0usize;
+        for def in &app.defs.list {
+            for s in &def.settings {
+                let dt = s.display_title();
+                assert!(!dt.ends_with(" (box)"), "{}: un-stripped (box) in {dt}", def.model);
+                assert!(!dt.contains("grid index)"), "{}: un-stripped grid index in {dt}", def.model);
+                assert!(!dt.contains(" (one slot"), "{}: un-humanized (one slot) in {dt}", def.model);
+                if s.display_name.is_some() {
+                    checked_disp += 1;
+                }
+            }
+        }
+        assert!(checked_disp > 0, "expected shipped definitions to emit display_name entries");
 
         // 4. locked_why uses plain photographer prose without kit/proof jargon.
         app.open_sample_by_camera_now("ILCE-1M2", "4.00");
@@ -9466,9 +9513,9 @@ mod menus_window_tests {
             let Some((tab, grp, rows)) = fa_group else { continue };
             let lines = app.view_lines(&tab, &grp, &rows);
             // Every row with `is_af_registration_stored_data_row` is hidden in clean mode.
-            let stored_rows: Vec<&Setting> = rows.iter().map(|r| &r[0]).filter(|s| App::is_af_registration_stored_data_row(s)).collect();
+            let stored_rows: Vec<&Setting> = rows.iter().map(|r| &r[0]).filter(|s| app.is_af_registration_stored_data_row(s)).collect();
             for s in &stored_rows {
-                assert!(App::is_af_registration_stored_data_row(s));
+                assert!(app.is_af_registration_stored_data_row(s));
             }
             // Master `AF Area Registration` row must NOT be hidden, and must have non-empty orientation table in Detail.
             let master = rows.iter().flat_map(|r| r.iter()).find(|s| {
@@ -9476,7 +9523,7 @@ mod menus_window_tests {
                     && s.name.eq_ignore_ascii_case("AF Area Registration")
             });
             if let Some(m) = master {
-                assert!(!App::is_af_registration_stored_data_row(m), "{model}: master AF Area Registration must stay visible");
+                assert!(!app.is_af_registration_stored_data_row(m), "{model}: master AF Area Registration must stay visible");
                 let orient_rows = app.collect_orientation_rows("AF Area Registration", 0, false);
                 assert!(
                     !orient_rows.is_empty(),
@@ -9493,7 +9540,7 @@ mod menus_window_tests {
                     }).any(|nl| match nl {
                         Line::Row { index: ci, .. } => {
                             let cs = &rows[*ci][0];
-                            !App::is_af_registration_stored_data_row(cs) && !app.is_internal_mode_row(cs, 0)
+                            !app.is_af_registration_stored_data_row(cs) && !app.is_internal_mode_row(cs, 0)
                         }
                         Line::Screen { .. } => true,
                         _ => false,
@@ -9587,7 +9634,7 @@ mod menus_window_tests {
                 let lines = app.view_lines(t, &g, &rows);
                 lines.iter().enumerate().find_map(|(li, l)| {
                     matches!(l, Line::Heading { .. })
-                        .then(|| crate::pages::checklists::playback_filter_block(&lines, &rows, li))
+                        .then(|| crate::pages::checklists::playback_filter_block(&lines, &rows, li, app.schema.camera.ui.as_ref()))
                         .flatten()
                         .map(|(_, blk)| (t.clone(), g.clone(), lines.clone(), rows.clone(), blk))
                 })
@@ -10130,7 +10177,7 @@ mod menus_window_tests {
                     let lines = app.cached_view_lines(tab, &gname, &rows);
                     let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
                     for (li, l) in lines.iter().enumerate() {
-                        if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                        if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li, app.schema.camera.ui.as_ref()) {
                             let mut children = Vec::new();
                             let mut seen = std::collections::HashSet::new();
                             for ri in 0..rows.len() {
@@ -10142,7 +10189,7 @@ mod menus_window_tests {
                                     }
                                 }
                             }
-                            let g = crate::pages::guides::submenu_photographer_guide(tab, &gname, &entry.label, &children);
+                            let g = crate::pages::guides::submenu_photographer_guide(&app.schema.menu_guides, tab, &gname, &entry.label, &children);
                             assert!(!g.affects.trim().is_empty(), "{tag} {tab}>{gname}>{}: empty custom affects", entry.label);
                             assert!(!g.brief.trim().is_empty(), "{tag} {tab}>{gname}>{}: empty custom brief", entry.label);
                             assert!(!g.detailed.trim().is_empty(), "{tag} {tab}>{gname}>{}: empty custom detailed", entry.label);
@@ -10165,7 +10212,7 @@ mod menus_window_tests {
                                         }
                                     }
                                 }
-                                let g = crate::pages::guides::submenu_photographer_guide(tab, &gname, label, &children);
+                                let g = crate::pages::guides::submenu_photographer_guide(&app.schema.menu_guides, tab, &gname, label, &children);
                                 assert!(!g.affects.trim().is_empty(), "{tag} {tab}>{gname}>{label}: empty heading affects");
                                 assert!(!g.brief.trim().is_empty(), "{tag} {tab}>{gname}>{label}: empty heading brief");
                                 assert!(!g.detailed.trim().is_empty(), "{tag} {tab}>{gname}>{label}: empty heading detailed");
@@ -10173,7 +10220,7 @@ mod menus_window_tests {
                                 checked_heads += 1;
                             }
                             Line::NoRecord { label, .. } => {
-                                let g = crate::pages::guides::no_record_photographer_guide(tab, &gname, label);
+                                let g = crate::pages::guides::no_record_photographer_guide(&app.schema.menu_guides, tab, &gname, label);
                                 assert!(!g.affects.trim().is_empty(), "{tag} {tab}>{gname}>{label}: empty no_record affects");
                                 assert!(!g.brief.trim().is_empty(), "{tag} {tab}>{gname}>{label}: empty no_record brief");
                                 assert!(!g.detailed.trim().is_empty(), "{tag} {tab}>{gname}>{label}: empty no_record detailed");
@@ -10223,7 +10270,7 @@ mod menus_window_tests {
                     let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
                     let rm_iq = app.cached_rec_media_iq();
                     (0..lines.len()).find_map(|li| {
-                        crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rm_iq.as_ref(), li)
+                        crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rm_iq.as_ref(), li, app.schema.camera.ui.as_ref())
                             .filter(|e| e.label.contains("Fn Menu"))
                             .map(|e| (t.clone(), g.clone(), menu_rows::fold_id(&e.path, &e.at)))
                     })
@@ -10291,7 +10338,7 @@ mod menus_window_tests {
                     let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
                     let rm_iq = app.cached_rec_media_iq();
                     (0..lines.len()).find_map(|li| {
-                        crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rm_iq.as_ref(), li)
+                        crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rm_iq.as_ref(), li, app.schema.camera.ui.as_ref())
                             .filter(|e| matches!(e.block, crate::pages::menu_view::CustomBlock::Hold(..)))
                             .map(|e| (t.clone(), g.clone(), menu_rows::fold_id(&e.path, &e.at)))
                     })
@@ -10557,7 +10604,7 @@ mod menus_window_tests {
                         let rec_media_iq = app.cached_rec_media_iq();
                         let mut li = 0usize;
                         while li < lines.len() {
-                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li, app.schema.camera.ui.as_ref()) {
                                 let end_li = entry.block.end_li().max(li + 1);
                                 let want = entry.label.contains("Custom Key")
                                     || entry.label == "Fn Menu Settings"
@@ -10870,7 +10917,7 @@ mod menus_window_tests {
                         // 1. Test 100% of CustomBlock headings in this group.
                         let mut custom_heads: Vec<(String, Vec<String>)> = Vec::new();
                         for li in 0..lines.len() {
-                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li, app.schema.camera.ui.as_ref()) {
                                 let fid = menu_rows::fold_id(&entry.path, &entry.at);
                                 if !custom_heads.iter().any(|(_, p)| p == &fid) {
                                     custom_heads.push((entry.label, fid));
@@ -11066,7 +11113,7 @@ mod menus_window_tests {
                 let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
                 let rm = app.cached_rec_media_iq();
                 (0..lines.len()).find_map(|li| {
-                    crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rm.as_ref(), li)
+                    crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rm.as_ref(), li, app.schema.camera.ui.as_ref())
                         .filter(|e| e.label == "Image Quality Settings")
                         .map(|e| (tab.clone(), gname.clone(), menu_rows::fold_id(&e.path, &e.at)))
                 })
@@ -11106,7 +11153,10 @@ mod menus_window_tests {
         assert_eq!(app.group.as_deref(), Some("Media"), "Enter on Rec. Media Settings › must jump to Media group");
 
         // Re-open Image Quality Settings, enter, and verify ArrowLeft from column 0 exits to Focus::Items.
-        app.pending_cross_jump = Some(PendingCrossJump::ImageQualitySettings);
+        app.pending_cross_jump = app.schema.camera.ui.as_ref()
+            .and_then(|u| u.image_quality.as_ref())
+            .and_then(|q| q.heading.clone())
+            .map(PendingCrossJump);
         let _ = sized_settle(&mut w, &mut app);
         assert_eq!(app.focus, Focus::Items);
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
@@ -11137,7 +11187,7 @@ mod menus_window_tests {
                 let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
                 let rm = app.cached_rec_media_iq();
                 (0..lines.len()).find_map(|li| {
-                    crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rm.as_ref(), li)
+                    crate::pages::menu_view::detect_custom_entry(&lines, &rows, &def_names, rm.as_ref(), li, app.schema.camera.ui.as_ref())
                         .filter(|e| matches!(e.block, crate::pages::menu_view::CustomBlock::FnGrid(..)))
                         .map(|e| (tab.clone(), gname.clone(), menu_rows::fold_id(&e.path, &e.at)))
                 })

@@ -139,8 +139,6 @@ function fileName(t) {
 
 /** Where the desktop app shows the access code. */
 const WEB_SETTINGS = "Settings > Camera support & web page > Web page for a phone or tablet";
-/** Where the desktop app takes the camera's user name and password. */
-const DESK_LOGIN = "Connect to the camera > Network address and camera login";
 /** A message naming the access code's place in older words, put in the desktop app's. */
 const wherePut = (t) => String(t).replace(/Settings(?: > |, )Web page/g, WEB_SETTINGS);
 

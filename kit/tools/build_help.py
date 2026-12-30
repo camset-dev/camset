@@ -922,7 +922,113 @@ def build_table_for_definition(doc: dict, catalog: dict) -> dict:
     return dict(sorted(table.items()))
 
 
-def render_help_file(doc: dict, table: dict, source: str) -> str:
+def _norm_label(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
+def _pick_no_record_key(tab: str, group: str, label: str) -> str | None:
+    n_lbl = _norm_label(label)
+    n_grp = _norm_label(group)
+    n_tab = _norm_label(tab)
+    if n_lbl == "version":
+        return "version"
+    if "ntscpalselector" in n_lbl:
+        return "ntscpalselector"
+    if "ftp" in n_grp or "ftp" in n_lbl or "serversetting" in n_lbl:
+        return "ftp"
+    if any(w in n_lbl for w in ("copyright", "iptc", "photographer")):
+        return "metadata"
+    if n_tab == "shooting" and "zoom" in n_lbl:
+        return "livezoom"
+    if "focusmagnifier" in n_lbl or "focusmagnif" in n_lbl:
+        return "focusmagnifier"
+    if n_lbl in ("varshutterset", "variableshutterset"):
+        return "varshutterset"
+    if "format" in n_lbl:
+        return "format"
+    if "initialize" in n_lbl or ("reset" in n_lbl and "filenumber" not in n_lbl and "seriescounter" not in n_lbl):
+        return "reset"
+    if any(w in n_grp for w in ("wifi", "wiredlan", "networkstreaming")) or any(w in n_lbl for w in ("ipaddress", "ssid")):
+        return "network"
+    if any(w in n_lbl for w in ("serialnumber", "deviceaddress", "certif")):
+        return "hwinfo"
+    if any(w in n_lbl for w in ("sensorclean", "pixelmapping")):
+        return "sensormaint"
+    if "areadate" in n_grp or any(w in n_lbl for w in ("datetime", "language")):
+        return "bodyclock"
+    if n_lbl == "forcedfilenumberreset":
+        return "forcedfilenumberreset"
+    if n_lbl == "seriescounterreset":
+        return "seriescounterreset"
+    if n_lbl in ("createnewfolder", "selectrecfolder"):
+        return "folderaction"
+    if "userlut" in n_lbl:
+        return "userlut"
+    return None
+
+
+def _guide_entry_clean(raw: dict) -> dict:
+    return {k: raw[k].strip() for k in ("help", "guide", "affects") if isinstance(raw.get(k), str) and raw[k].strip()}
+
+
+def build_menu_guides_for_definition(doc: dict, catalog: dict) -> dict:
+    cat_sub = catalog.get("submenus") or {}
+    cat_nr = catalog.get("no_record") or {}
+    headings: set[str] = set()
+    claimed: set[tuple[str, str, str]] = set()
+    for s in doc.get("settings") or []:
+        if s.get("group"):
+            headings.add(s["group"])
+        row = s.get("row") or []
+        if row:
+            for r in row[:-1]:
+                headings.add(r)
+            claimed.add((s.get("row_tab") or s.get("tab") or "", s.get("row_group") or s.get("group") or "", _norm_label(row[0])))
+        for rp in (s.get("row_places") or {}).values():
+            rr = rp.get("row") or []
+            for r in rr[:-1]:
+                headings.add(r)
+            if rr:
+                claimed.add((rp.get("row_tab") or s.get("row_tab") or s.get("tab") or "", rp.get("row_group") or s.get("row_group") or s.get("group") or "", _norm_label(rr[0])))
+    for m in doc.get("menu") or []:
+        path = m.get("path") or []
+        for r in path[:-1]:
+            headings.add(r)
+        if m.get("label"):
+            headings.add(m["label"])
+    for pg in (doc.get("camera") or {}).get("main_tiles") or []:
+        for tile in pg.get("tiles") or []:
+            if tile.get("caption"):
+                headings.add(tile["caption"])
+    for panel in ((doc.get("camera") or {}).get("ui") or {}).get("panels") or []:
+        for h in panel.get("heading") or []:
+            headings.add(h)
+        if panel.get("display_label"):
+            headings.add(panel["display_label"])
+
+    submenus = {
+        h: _guide_entry_clean(cat_sub[h])
+        for h in sorted(headings)
+        if h in cat_sub and _guide_entry_clean(cat_sub[h]).get("help")
+    }
+    no_record: dict[str, dict] = {}
+    for m in doc.get("menu") or []:
+        tab, grp, lbl = m.get("tab") or "", m.get("group") or "", m.get("label") or ""
+        nl = _norm_label(lbl)
+        if not nl or (tab, grp, nl) in claimed:
+            continue
+        k = _pick_no_record_key(tab, grp, lbl)
+        if k and k in cat_nr:
+            no_record[nl] = _guide_entry_clean(cat_nr[k])
+    out = {}
+    if submenus:
+        out["submenus"] = dict(sorted(submenus.items()))
+    if no_record:
+        out["no_record"] = dict(sorted(no_record.items()))
+    return out
+
+
+def render_help_file(doc: dict, table: dict, source: str, menu_guides: dict | None = None) -> str:
     path = help_files.own_path(doc)
     rel = Path("../" * (len(path.relative_to(ROOT).parts) - 1)) / "schemas" / "help-file.schema.json"
     out = {
@@ -932,6 +1038,10 @@ def render_help_file(doc: dict, table: dict, source: str) -> str:
         "source": source,
         "settings": dict(sorted(table.items())),
     }
+    if menu_guides:
+        for k in ("submenus", "no_record"):
+            if menu_guides.get(k):
+                out[k] = dict(sorted(menu_guides[k].items()))
     return json.dumps(out, indent=1, ensure_ascii=False) + "\n"
 
 
@@ -958,7 +1068,8 @@ def main(argv: list[str] | None = None) -> int:
         key = f"{doc['model']}_fw{doc['layouts'][0]['firmware']}"
         out_path = help_files.own_path(doc)
         table = build_table_for_definition(doc, catalog)
-        rendered = render_help_file(doc, table, source)
+        menu_guides = build_menu_guides_for_definition(doc, catalog)
+        rendered = render_help_file(doc, table, source, menu_guides)
 
         if args.write:
             out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -970,7 +1081,9 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.sync_definitions:
             help_files.taken(doc)
+            help_files.take_menu_guides(doc)
             help_files.put(doc, table)
+            help_files.put_menu_guides(doc, menu_guides)
             def_path.write_text(definitions.public_text(doc), encoding="utf-8", newline="\n")
 
         if args.stats:

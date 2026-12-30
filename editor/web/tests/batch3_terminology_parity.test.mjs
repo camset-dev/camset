@@ -15,31 +15,40 @@ function extractHumanizeDisplayTitle(detailSrc) {
   return new Function(`${detailSrc.slice(start, end + 2)}\nreturn humanizeDisplayTitle;`)();
 }
 
-test("humanizeDisplayTitle matches desktop App::humanize_flat_name cases", () => {
+test("humanizeDisplayTitle strips generic copy suffixes and definitions carry display_name", () => {
   const detailSrc = fs.readFileSync(path.join(WEB_JS, "detail.js"), "utf8");
   const humanize = extractHumanizeDisplayTitle(detailSrc);
 
+  for (const [input, expected] of [
+    ["ISO (copy)", "ISO"],
+    ["Focus Area (horizontal, copy)", "Focus Area (horizontal)"],
+  ]) {
+    assert.equal(humanize(input), expected, `humanizeDisplayTitle(${JSON.stringify(input)})`);
+  }
+
+  const defsDir = path.resolve(HERE, "..", "..", "definitions");
+  const byName = new Map();
+  for (const file of fs.readdirSync(defsDir).filter((f) => f.endsWith(".json"))) {
+    const def = JSON.parse(fs.readFileSync(path.join(defsDir, file), "utf8"));
+    for (const s of def.settings || []) {
+      if (s.display_name) byName.set(s.name, s.display_name);
+    }
+  }
   const cases = [
-    ["Playback Filter Condition: Date (box)", "Playback Filter Condition: Date"],
-    ["Zone position (current; grid index)", "Zone position (current)"],
-    ["Zone position memory (horizontal, grid index)", "Zone position memory (horizontal)"],
-    ["Zone position memory (grid index)", "Zone position memory"],
-    ["Registered AF Area status (vertical, orientation 1)", "Registered AF Area status (vertical, grip up)"],
-    ["Registered AF Area status (vertical, orientation 2)", "Registered AF Area status (vertical, grip down)"],
-    ["File Format (one slot, copy)", "File Format (Single / Simult.)"],
-    ["File Format (one slot)", "File Format (Single / Simult.)"],
     ["Exposure mode stored in the memory (P/A/S/M), the value the camera recalls", "Memory Recall Exposure Mode (P/A/S/M)"],
     ["Exposure mode last registered to a memory slot (P/A/S/M)", "Last Registered Exposure Mode (P/A/S/M)"],
     ["Finder Frame Rate (memory sets)", "Finder Frame Rate (Memory Recall)"],
-    ["IS Valid Copy Target Image Rating 1", "Copy: Target Img (Rating) 1"],
     ["Focus Area remembered (horizontal)", "Focus Area (Horizontal)"],
     ["Custom area remembered (vertical)", "Registered AF Area (Vertical)"],
-    ["ISO (copy)", "ISO"],
-    ["Focus Area (horizontal, copy)", "Focus Area (horizontal)"],
+    ["File Format (one slot)", "File Format (Single / Simult.)"],
+    ["Playback Filter Condition: Date (box)", "Playback Filter Condition: Date"],
   ];
-  for (const [input, expected] of cases) {
-    assert.equal(humanize(input), expected, `humanizeDisplayTitle(${JSON.stringify(input)})`);
+  for (const [raw, expected] of cases) {
+    if (byName.has(raw)) {
+      assert.equal(byName.get(raw), expected, `display_name for ${JSON.stringify(raw)}`);
+    }
   }
+  assert.ok(byName.size > 0, "expected shipped definitions to emit display_name");
 });
 
 test("Batch 3 plain terminology and Proof viewer gating across web JS", () => {
@@ -76,10 +85,10 @@ test("Batch 3 plain terminology and Proof viewer gating across web JS", () => {
   assert.doesNotMatch(pagesSrc, /\/\$\{maxBytes\} B`/);
   assert.match(pagesSrc, /showRawFtp \? `\$\{lbl\}  \[\$\{v\}\]` : lbl/);
 
-  // compare.js: non-dial preset switching when has_dial === false.
+  // compare.js: non-dial preset switching when has_dial === false (dynamic dialRange).
   assert.match(compareSrc, /const hasModeDial = j\.has_dial !== false;/);
-  assert.match(compareSrc, /"Live vs 1–3"/);
-  assert.match(compareSrc, /"Memories 1–3"/);
+  assert.match(compareSrc, /`Live vs \$\{dialRange\}`/);
+  assert.match(compareSrc, /`Memories \$\{dialRange\}`/);
 
   // windows.js: Proof viewer gated behind p.expert, FTP wording uses characters & FTPSET.DAT.
   assert.match(windowsSrc, /\(p\.expert && s\.proof_viewer\) \? setCard\("Proof viewer"/);

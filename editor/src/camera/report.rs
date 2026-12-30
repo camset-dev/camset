@@ -25,6 +25,10 @@ impl App {
         camera_words(name, model.map(|m| self.defs.model_words(m)).as_deref())
     }
 
+    pub(crate) fn diagnostic_causes(&self) -> Option<&std::collections::BTreeMap<String, String>> {
+        self.schema.camera.ui.as_ref().and_then(|u| u.diagnostics.as_ref()).map(|d| &d.causes).filter(|m| !m.is_empty())
+    }
+
     /// Record the latest camera report and open its window unless `expert_quiet_link` is suppressing connection popups.
     pub(crate) fn set_camera_report(&mut self, report: CameraReport) {
         self.link_ui.last_camera_report = Some(report.clone());
@@ -32,7 +36,7 @@ impl App {
             self.link_ui.camera_report = None;
             self.link_ui.suppress_toast_once = true;
             if self.status.contains("(see the Camera link window)") {
-                let reason = cause_words(&report.probe)
+                let reason = cause_words_with(&report.probe, self.diagnostic_causes())
                     .or_else(|| report.lines.first().map(|(l, _)| l.trim().to_string()))
                     .filter(|s| !s.is_empty());
                 if let Some(why) = reason {
@@ -110,7 +114,7 @@ impl App {
                 self.link_ui.discover_detail = if self.link_ui.discovered.is_empty() { direct_err.unwrap_or_default() } else { String::new() };
                 self.link_ui.discover_text = text.trim().to_string();
                 self.link_ui.discover_msg = if self.link_ui.discovered.is_empty() {
-                    let said = cause_words(&text).unwrap_or_else(|| "No camera found. Check the steps for the chosen link, then search again.".into());
+                    let said = cause_words_with(&text, self.diagnostic_causes()).unwrap_or_else(|| "No camera found. Check the steps for the chosen link, then search again.".into());
                     format!("{said}{tmux_note}")
                 } else if let Some(where_) = switched {
                     format!("1 camera found — switched to {where_}.")
@@ -128,7 +132,7 @@ impl App {
                 }
                 self.link_ui.discover_detail = text.trim().to_string();
                 self.link_ui.discover_text = text.trim().to_string();
-                self.link_ui.discover_msg = cause_words(&text).unwrap_or_else(|| "The search could not run.".into());
+                self.link_ui.discover_msg = cause_words_with(&text, self.diagnostic_causes()).unwrap_or_else(|| "The search could not run.".into());
                 self.status = self.link_ui.discover_msg.clone();
             }
             (JobKind::Read, Ok((p, text))) if as_b => {
@@ -155,7 +159,7 @@ impl App {
             (JobKind::Read, Err(text)) => {
                 let shown = self.doc.as_ref().map(|d| d.path.file_name().unwrap_or_default().to_string_lossy().to_string());
                 let mut own = Vec::new();
-                if cause_words(&text).is_none() { own.push(("The camera could not be reached, so nothing was read.".to_string(), true)); }
+                if cause_words_with(&text, self.diagnostic_causes()).is_none() { own.push(("The camera could not be reached, so nothing was read.".to_string(), true)); }
                 match shown {
                     Some(n) => own.push((format!("The file on screen is still {n}, loaded from disk. It is not the camera's current state."), true)),
                     None => own.push(("No file is open.".into(), false)),
@@ -164,7 +168,7 @@ impl App {
                     own.push(("⚠ Started inside tmux: macOS Local Network privacy blocks LAN connections (failing immediately with 'No route to host') for any program started inside tmux. Quit this window and launch Camset Editor from Finder or from a regular Terminal.app tab outside tmux.".to_string(), true));
                 }
                 let network = self.prefs.link == "network";
-                let lines = failure_lines_with(&text, network, own, self.read_failed_hint(network).as_deref());
+                let lines = failure_lines_with_causes(&text, network, own, self.read_failed_hint(network).as_deref(), self.diagnostic_causes());
                 self.status = "Camera: nothing read (see the Camera link window)".into();
                 self.link_ui.link_state = LinkState::Down { why: "not reached".into() };
                 #[cfg(not(test))]
@@ -206,7 +210,7 @@ impl App {
                 if open {
                     let network = self.prefs.link == "network";
                     let own = vec![(failed.to_string(), true)];
-                    let lines = failure_lines_with(&text, network, own, self.read_failed_hint(network).as_deref());
+                    let lines = failure_lines_with_causes(&text, network, own, self.read_failed_hint(network).as_deref(), self.diagnostic_causes());
                     self.status = "Camera: nothing written (see the Camera link window)".into();
                     self.set_camera_report(CameraReport { title: "✖ Nothing written".into(), ok: false, lines, probe: text, retry: Some((JobKind::BeforeWrite, None)), offer_usb: false, put_back: false });
                 } else {
@@ -311,7 +315,7 @@ impl App {
                 };
                 let lines = match &wrote {
                     Some(Wrote::Mismatch(_)) => vec![(why, true)],
-                    _ => failure_lines_with(&text, self.prefs.link == "network", vec![(why, true)], self.read_failed_hint(self.prefs.link == "network").as_deref()),
+                    _ => failure_lines_with_causes(&text, self.prefs.link == "network", vec![(why, true)], self.read_failed_hint(self.prefs.link == "network").as_deref(), self.diagnostic_causes()),
                 };
                 self.set_camera_report(CameraReport { title: "✖ Nothing written".into(), ok: false, lines, probe: text, retry, offer_usb: false, put_back: false });
             }
@@ -392,7 +396,7 @@ impl App {
                 };
                 let said = format!("The file was sent, but the camera could not be reached for {} afterwards. If the written file {what}, the camera restarted with the link off: check it on the camera, then read the camera again.", duration_words(self.link_timing().timeout_s));
                 self.set_camera_report(CameraReport { title: "⚠ Written, but the camera did not answer afterwards".into(), ok: false,
-                    lines: failure_lines_with(&text, network, vec![(said, true)], self.read_failed_hint(network).as_deref()), probe: text,
+                    lines: failure_lines_with_causes(&text, network, vec![(said, true)], self.read_failed_hint(network).as_deref(), self.diagnostic_causes()), probe: text,
                     retry: Some((JobKind::Verify, None)), offer_usb: network, put_back: !self.link_ui.last_send_skipped_pre_read });
             }
             (JobKind::ReadFtp, Ok((_, text))) => {
@@ -446,7 +450,7 @@ impl App {
             (JobKind::ReadFtp, Err(text)) => {
                 let network = self.prefs.link == "network";
                 let own = vec![("The camera's FTP transfer settings could not be read.".into(), true)];
-                let lines = failure_lines_with(&text, network, own, self.read_failed_hint(network).as_deref());
+                let lines = failure_lines_with_causes(&text, network, own, self.read_failed_hint(network).as_deref(), self.diagnostic_causes());
                 self.status = "Camera: FTP settings were not read (see the Camera link window)".into();
                 self.link_ui.link_state = LinkState::Down { why: "not reached".into() };
                 self.set_camera_report(CameraReport {
@@ -480,12 +484,13 @@ impl App {
                 let ftp_msg = ftp_write_failure_line(&text);
                 let lines = match ftp_msg {
                     Some(msg) if probe_cause(&text) == Some("upload_refused") => vec![(msg, true)],
-                    Some(msg) => failure_lines_with(&text, network, vec![(msg, true)], self.read_failed_hint(network).as_deref()),
-                    None => failure_lines_with(
+                    Some(msg) => failure_lines_with_causes(&text, network, vec![(msg, true)], self.read_failed_hint(network).as_deref(), self.diagnostic_causes()),
+                    None => failure_lines_with_causes(
                         &text,
                         network,
                         vec![("The camera did not accept the FTP transfer settings.".into(), true)],
                         self.read_failed_hint(network).as_deref(),
+                        self.diagnostic_causes(),
                     ),
                 };
                 self.status = "Camera: FTP settings were not written (see the Camera link window)".into();
@@ -680,7 +685,7 @@ impl App {
             let x = a.sections.get(si);
             let y = b.sections.get(si);
             if let Some(x) = x {
-                for r in &x.records {
+                for r in x.records() {
                     let other = y.and_then(|y| y.get(r.id));
                     if other.map(|o| o.value != r.value || o.elem_size != r.elem_size || o.count != r.count).unwrap_or(true) {
                         out.push((si, r.id, name_of(si, r.id)));
@@ -688,7 +693,7 @@ impl App {
                 }
             }
             if let Some(y) = y {
-                for r in &y.records {
+                for r in y.records() {
                     if x.and_then(|x| x.get(r.id)).is_none() {
                         out.push((si, r.id, name_of(si, r.id)));
                     }
@@ -700,7 +705,7 @@ impl App {
 
     /// Whether two files hold the same records, section by section, with the same values (header left out).
     pub(crate) fn same_records(a: &CamSet, b: &CamSet) -> bool {
-        a.sections.len() == b.sections.len() && a.sections.iter().zip(&b.sections).all(|(x, y)| x.records == y.records)
+        a.sections.len() == b.sections.len() && a.sections.iter().zip(&b.sections).all(|(x, y)| x.records() == y.records())
     }
 
     /// The records the camera changes on every load (`ids`, of the live section) of `to`, made `from`'s.
@@ -815,7 +820,11 @@ impl App {
                 let (label, hover) = if credentials { ("Enter user name and password", "Open Connect to the camera: enter the user name and password set on the camera, and press Save") }
                     else { ("Change connection", "Open Connect to the camera: choose USB or network and find the camera") };
                 if failed && ui.button(label).on_hover_text(hover).clicked() { do_connect = true; }
-                if offer_usb && ui.add_enabled(self.link_ui.camera_job.is_none(), egui::Button::new("Switch to USB and read")).on_hover_text("Set the link to USB (camera in PC Remote) and read the camera").clicked() { do_usb = true; }
+                let switch_usb_hover = self.schema.camera.ui.as_ref()
+                    .and_then(|u| u.diagnostics.as_ref())
+                    .and_then(|d| d.switch_usb_hover.as_deref())
+                    .unwrap_or("Set the link to USB and read the camera");
+                if offer_usb && ui.add_enabled(self.link_ui.camera_job.is_none(), egui::Button::new("Switch to USB and read")).on_hover_text(switch_usb_hover).clicked() { do_usb = true; }
                 if let Some(at) = &put_back {
                     if ui.add_enabled(self.link_ui.camera_job.is_none(), egui::Button::new(format!("↩ Put the camera back as it was at {at}")))
                         .on_hover_text(format!("Write the camera's settings read at {at}, just before the last write; the camera restarts")).clicked() { do_put_back = true; }
@@ -847,7 +856,7 @@ pub(crate) fn ftp_write_failure_line(text: &str) -> Option<String> {
     } else if text.contains("SetFTPServerSetting_Result_DeviceBusy") {
         Some("The camera is busy (an FTP transfer or menu operation may be in progress). Finish or cancel it on the camera and try again.".into())
     } else if text.contains("SetFTPServerSetting_Result_NG") {
-        Some("The camera rejected the FTP server settings. Check Host Name, Port, User Name, Password, and Directory values, then try again.".into())
+        Some("The camera rejected the FTP server configuration. Check Host Name, Port, User Name, Password, and Directory values, then try again.".into())
     } else if text.contains("FTPTransferSetting_Read_Result_NG_password") {
         Some("The camera rejected the FTP transfer encryption password.".into())
     } else if text.contains("FTPTransferSetting_Read_Result_Invalid") {
@@ -961,7 +970,7 @@ mod link_report_tests {
         let sent = test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
         let mut extra_rec = sent.clone();
         let unused_id = (0x8000u16..0xffff).find(|id| sent.sections[0].get(*id).is_none()).unwrap();
-        extra_rec.sections[0].records.push(crate::camset::Record { id: unused_id, elem_size: 1, count: 1, value: vec![1].into() });
+        extra_rec.sections[0].push(crate::camset::Record { id: unused_id, elem_size: 1, count: 1, value: vec![1].into() });
         let diffs = app.record_diff(&sent, &extra_rec);
         assert!(diffs.iter().any(|(si, id, _)| *si == 0 && *id == unused_id), "{diffs:?}");
 

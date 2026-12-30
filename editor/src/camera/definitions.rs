@@ -643,7 +643,7 @@ pub(crate) mod firmware_tests {
             r.count = 16;
             r.value.truncate(16 * r.elem_size as usize);
         }
-        c.sections[0].records.retain(|r| r.id != 0x13ad);
+        c.sections[0].retain(|r| r.id != 0x13ad);
         let synth = std::env::temp_dir().join(format!("synth_firmware2_{}.DAT", std::process::id()));
         std::fs::write(&synth, c.to_bytes()).unwrap();
         let others = crate::test_support::private_files(|c, def| c.model() == def.model && def.layout(&c.layout_signature()).is_none());

@@ -229,7 +229,7 @@ impl App {
         let in_set = self.target != 0;
         let offsets = doc.edited.record_offsets(self.target);
         let orig = doc.original.sections.get(self.target);
-        let rows: Vec<RecordRow> = doc.edited.sections.get(self.target).map(|sec| sec.records.iter().enumerate().map(|(ri, r)| {
+        let rows: Vec<RecordRow> = doc.edited.sections.get(self.target).map(|sec| sec.records().iter().enumerate().map(|(ri, r)| {
             let setting = self.setting_index_of(in_set, r.id);
             let value = match setting.and_then(|i| self.schema.settings.get(i)) {
                 Some(s) if s.text.is_some() => r.text().unwrap_or_default(),

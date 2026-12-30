@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Reference-counted read-only list of `(value, label)` option pairs so identical option tables across settings and
 /// definitions share one heap allocation and cloning a `Setting` never copies the option strings.
@@ -68,6 +68,8 @@ pub struct Setting {
     pub area: String,
     pub id: u16,
     pub name: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
     pub tab: String,
     pub group: String,
     #[serde(default)]
@@ -178,6 +180,42 @@ pub struct Setting {
     /// before `unit` (7500 with divide 100 is "75 %"). Editing takes the shown number and stores it multiplied back.
     #[serde(default)]
     pub shown_as: Option<ShownAs>,
+    /// Additive display formatter where plain `shown_as` scaling does not apply (`mm_ss`, `directional`, `f_number`, `hex_byte`).
+    #[serde(default)]
+    pub number_format: Option<NumberFormat>,
+    /// Compact value badges for Main/Memories tiles (`(stored_value, short_label)`).
+    #[serde(default)]
+    pub short_labels: Vec<(i64, String)>,
+    /// Read-only display labels for unprobed hardware-dial / memory-recall codes not present in `values`.
+    #[serde(default)]
+    pub display_labels: Vec<(i64, String)>,
+    /// Per-body identity or factory meter-calibration setting preserved by default during cross-file Copy ALL.
+    #[serde(default)]
+    pub per_body: bool,
+    /// Human-readable labels for multi-slot array elements.
+    #[serde(default)]
+    pub slot_labels: Vec<String>,
+    /// Array element indices reserved for Expert mode.
+    #[serde(default)]
+    pub expert_indices: Vec<usize>,
+    /// Paired 2D grid metadata (e.g. WB A-B × G-M).
+    #[serde(default)]
+    pub grid_2d: Option<Grid2d>,
+    /// Precomputed 2D bracket matrix metadata (row/col axes and stored values).
+    #[serde(default)]
+    pub bracket_grid: Option<BracketGridSpec>,
+    /// Paired X/Y coordinate metadata (with optional width/height box keys).
+    #[serde(default)]
+    pub coord_pair: Option<CoordPair>,
+    /// Precomputed option picker categories (`(category, stored_values)`).
+    #[serde(default)]
+    pub picker_categories: Vec<(String, Vec<i64>)>,
+    /// True when flat option values form an ordered numeric/stop/unit scale.
+    #[serde(default)]
+    pub ordered_scale: bool,
+    /// Held `not_offered` values representing an empty slot rather than a reset-only factory floor sentinel.
+    #[serde(default)]
+    pub empty_sentinel_values: Vec<i64>,
     /// The proofs disagree on this setting: left out of them until a mapper decides (Expert mode says so).
     #[serde(default)]
     pub disputed: bool,
@@ -217,6 +255,9 @@ pub struct Setting {
     /// Shooting modes in which the menu item appears (Sony Help Guide): "still image, movie, S&Q".
     #[serde(default)]
     pub modes: String,
+    /// Display-ready comma-separated shooting mode chip text.
+    #[serde(default)]
+    pub modes_label: Option<String>,
     /// The code My Menu stores for this setting's menu item (None = cannot be added, or not crawled).
     #[serde(default)]
     pub menu_code: Option<i64>,
@@ -323,6 +364,26 @@ impl Setting {
     /// True when this setting carries any Camset AI photographer-guide content (`Brief`, `guide`, or `affects`).
     pub fn has_ai_help(&self) -> bool {
         !self.ai_brief().is_empty() || !self.guide.is_empty() || !self.affects.is_empty()
+    }
+
+    /// Strip generic trailing copy markers when no definition `display_name` overrides the raw title.
+    pub fn strip_copy_suffix(name: &str) -> String {
+        if let Some(prefix) = name.strip_suffix(", copy)") {
+            return format!("{prefix})");
+        }
+        if let Some(prefix) = name.strip_suffix(" (copy)") {
+            return prefix.to_string();
+        }
+        name.to_string()
+    }
+
+    /// Photographer-facing display title: prefers `display_name` when provided by the definition,
+    /// otherwise strips generic trailing copy suffixes from `name`.
+    pub fn display_title(&self) -> String {
+        if let Some(d) = self.display_name.as_deref().filter(|s| !s.is_empty()) {
+            return d.to_string();
+        }
+        Self::strip_copy_suffix(&self.name)
     }
 }
 
@@ -1030,21 +1091,28 @@ impl Setting {
         }
     }
 
-    /// Display scaling for numeric settings: uses `shown_as` when declared, or derives `divide: 1000, decimals: 2`
-    /// for camera-proved White Balance fine-tune axes whose proof readout is directional (`B3.5`, `G1.25`) rather than numeric.
+    /// Display scaling for numeric settings: uses `shown_as` when declared, or falls back to `number_format`
+    /// when it specifies `divide > 0` (directional WB fine-tune, f_number, etc.).
     pub fn effective_shown_as(&self) -> Option<ShownAs> {
         if let Some(a) = self.shown_as.filter(|a| a.divide > 0) {
             return Some(a);
         }
-        let is_wb = (self.name.starts_with("WB fine-tune ") || self.name.contains("White Balance Adjustment "))
-            && (self.name.contains("A-B") || self.name.contains("G-M"));
-        if is_wb
-            && self.range.is_some_and(|(lo, hi)| lo <= -1000 && hi >= 1000)
-            && matches!(self.step, Some(250 | 500))
-        {
-            return Some(ShownAs { divide: 1000, decimals: 2 });
+        if let Some(nf) = &self.number_format {
+            if let Some(divide) = nf.divide.filter(|&d| d > 0) {
+                return Some(ShownAs { divide, decimals: nf.decimals.unwrap_or(0) });
+            }
         }
         None
+    }
+
+    /// Compact badge label for value `v`, if declared in `short_labels`.
+    pub fn short_label_for(&self, v: i64) -> Option<&str> {
+        self.short_labels.iter().find(|(k, _)| *k == v).map(|(_, l)| l.as_str())
+    }
+
+    /// Display label for value `v`: checks `values` first, then read-only `display_labels`.
+    pub fn display_label_for(&self, v: i64) -> Option<&str> {
+        self.label_for(v).or_else(|| self.display_labels.iter().find(|(k, _)| *k == v).map(|(_, l)| l.as_str()))
     }
 
     /// A stored number as shown (`shown_as`): 7500 divided by 100 with no decimals is "75", 3 by 10 with one "0.3";
@@ -1199,9 +1267,9 @@ impl Setting {
     }
 
     /// Whether `v` is one the editor offers when the person asks for every value: any but one the menus never offer,
-    /// or a reset-only factory sentinel (`held` with label != `"(empty)"`), which is shown only when currently held.
+    /// or a reset-only factory sentinel (`held` and not listed in `empty_sentinel_values`), which is shown only when currently held.
     pub fn offerable(&self, v: i64) -> bool {
-        !self.not_offered.iter().any(|n| n.value == v && (!n.held || n.label != "(empty)"))
+        !self.not_offered.iter().any(|n| n.value == v && (!n.held || !self.empty_sentinel_values.contains(&n.value)))
     }
 
     /// The (value, label) pairs to offer: those a proof established (`established`), or all of them when `all` is set;
@@ -1233,4 +1301,59 @@ pub struct MenuRow {
     pub path: Vec<String>,
     #[serde(default)]
     pub menus: Vec<String>,
+}
+
+/// Additive display formatter metadata for numeric settings (`number_format`).
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct NumberFormat {
+    pub kind: String,
+    pub divide: Option<i64>,
+    pub decimals: Option<u32>,
+    pub negative: Option<String>,
+    pub positive: Option<String>,
+    pub zero: Option<String>,
+}
+
+/// Paired 2D grid metadata (`grid_2d`, e.g. White Balance fine-tune A-B × G-M).
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Grid2d {
+    pub axis: String,
+    pub with: String,
+    pub bounds: Option<(i64, i64)>,
+    pub pad_bounds: Option<(i64, i64)>,
+    pub kelvin_key: Option<String>,
+    pub sync_global_key: Option<String>,
+    pub grid_divisions: Option<usize>,
+    pub live_only_note: Option<String>,
+}
+
+/// Precomputed 2D matrix metadata for bracket settings (`bracket_grid`).
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct BracketGridSpec {
+    pub rows: Vec<String>,
+    pub cols: Vec<String>,
+    pub cells: Vec<BracketGridCell>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct BracketGridCell {
+    pub row: String,
+    pub col: String,
+    pub value: i64,
+}
+
+/// Paired X/Y coordinate metadata (`coord_pair`), optionally naming box width/height settings and viewfinder canvas size.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CoordPair {
+    pub axis: String,
+    pub with: String,
+    pub width_key: Option<String>,
+    pub height_key: Option<String>,
+    pub canvas: Option<(i64, i64)>,
+    pub focus_area_key: Option<String>,
 }

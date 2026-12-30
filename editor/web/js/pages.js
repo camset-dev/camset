@@ -215,7 +215,7 @@ function drawMemories(j) {
         class: "small",
         "data-ctl": `mem-recall:${card.section}`,
         disabled: !j.editable || emptyUnedited,
-        title: emptyUnedited ? EMPTY_SLOT_TIP : `Recall all settings stored in ${card.name} into Live settings`,
+        title: emptyUnedited ? emptySlotTip() : `Recall all settings stored in ${card.name} into Live settings`,
         onclick: (e) => { e.stopPropagation(); slotWholeAction(card.section, card.name, true, j.dial); },
       }, "Load into Live");
       const saveBtn = el("button", {
@@ -242,11 +242,11 @@ function drawMemories(j) {
           el("span", {}, card.name),
           el("span", { class: "mem-card-badges" },
             isSel ? el("span", { class: "mem-card-sel" }, "● Selected") : null,
-            card.empty ? el("span", { class: "mem-empty-badge", title: EMPTY_SLOT_TIP }, "Not set up on camera") : null,
+            card.empty ? el("span", { class: "mem-empty-badge", title: emptySlotTip() }, "Not set up on camera") : null,
             diffTxt ? el("span", { class: "mem-card-diff" }, diffTxt) : null,
             card.edited_count ? el("span", { class: "mem-card-ed" }, plain(`✏ ${card.edited_count}`)) : null)),
         ...bodyRows,
-        emptyUnedited ? el("p", { class: "mem-empty-note" }, "Save to this slot once on the camera (MENU → Shooting → Shooting Mode → Camera Set. Memory) to turn it on.") : null,
+        emptyUnedited ? el("p", { class: "mem-empty-note" }, `Save to this slot once on the camera${(state && state.memory_register_path) ? ` (${state.memory_register_path})` : ""} to turn it on.`) : null,
         !isCompare ? el("div", { class: "mem-card-actions", onclick: (e) => e.stopPropagation() }, recallBtn, saveBtn) : null);
       cardEls.push(cardEl);
     }
@@ -981,17 +981,19 @@ function drawFtp(j) {
           }, plain(`↩ Revert server ${serverSlot + 1}`))
         : null);
 
+    const lim = (j && j.limits) || {};
+    const limOf = (k, def) => (typeof lim[k] === "number" && lim[k] > 0 ? lim[k] : def);
     const t = el("table", { class: "egrid" },
       el("thead", {}, el("tr", {}, ...["Field", "Value", ""].map((h) => el("th", {}, h)))),
       el("tbody", {},
-        liveText("display_name", "Display Name", srv.display_name, 8, false, true),
-        liveText("host_name", "Host Name", srv.host_name, 255, false, true),
+        liveText("display_name", "Display Name", srv.display_name, limOf("display_name", 8), false, true),
+        liveText("host_name", "Host Name", srv.host_name, limOf("host_name", 255), false, true),
         liveRow("port", "Port No", portNum),
-        liveText("user_name", "User Name", srv.user_name, 64, true, true),
+        liveText("user_name", "User Name", srv.user_name, limOf("user_name", 64), true, true),
         liveRow("password_exists", "Use Password", el("label", { class: "check" }, pwExists, srv.password_exists ? "On" : "Off")),
-        liveText("password", "Password", "", 64, true, !!srv.password_exists, pwOpts),
+        liveText("password", "Password", "", limOf("password", 64), true, !!srv.password_exists, pwOpts),
         liveChoice("passive_mode", "Passive Mode", srv.passive_mode),
-        liveText("destination_dir", "Destination Directory", srv.destination_dir, 128, false, true),
+        liveText("destination_dir", "Destination Directory", srv.destination_dir, limOf("destination_dir", 128), false, true),
         liveChoice("secure_protocol", "Secure Protocol", srv.secure_protocol),
         liveChoice("directory_hierarchy", "Directory Hierarchy", srv.directory_hierarchy),
         liveChoice("overwrite", "Same File Name", srv.overwrite),

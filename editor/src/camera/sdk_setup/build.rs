@@ -776,7 +776,7 @@ pub(super) fn post_build_note() -> Option<String> {
     if cfg!(target_os = "linux") && !Path::new("/etc/udev/rules.d/60-sony-camera.rules").exists() {
         Some("For USB connections on Linux, ensure your user has Sony USB permissions (udev rule 054c).".into())
     } else if cfg!(windows) {
-        Some("For USB connections on Windows, install Sony's Driver.exe (from the Sony SDK download) if Windows does not recognize the camera in PC Remote mode.".into())
+        Some("For USB connections on Windows, install Sony's Driver.exe (from the Sony SDK download) if Windows does not recognize the camera when set to remote control over USB.".into())
     } else {
         None
     }

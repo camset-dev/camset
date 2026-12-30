@@ -261,64 +261,13 @@ pub(crate) fn proved_hover(s: &Setting) -> &'static str {
 /// The proof line of a setting the definition marks `disputed` (Expert mode), in the window and the page.
 pub(crate) const DISPUTED: &str = "Disputed: left out of the proofs until a mapper decides";
 
-fn parse_scale_number(raw: &str) -> bool {
-    let t = raw.trim();
-    if t.is_empty() {
-        return false;
-    }
-    let main = t.split('(').next().unwrap_or(t).trim();
-    let s = if let Some(rest) = main.strip_prefix("ISO ") {
-        rest.trim()
-    } else if let Some(rest) = main.strip_prefix('F').or_else(|| main.strip_prefix('f')) {
-        if rest.chars().next().is_some_and(|c| c.is_ascii_digit()) { rest } else { main }
-    } else {
-        main
-    };
-    let mut core = s.trim();
-    for suf in [" seconds", " second", " EV", "EV", " fps", "fps", " mm", "mm", " dB", "dB", " Hz", "Hz", " K", "K", " s", "s", "%", "\""] {
-        if let Some(stripped) = core.strip_suffix(suf) {
-            core = stripped.trim();
-            break;
-        }
-    }
-    let core = core.trim_start_matches(['+', '-', '−']).trim();
-    if core.is_empty() {
-        return false;
-    }
-    if let Some((num, den)) = core.split_once('/') {
-        return !num.is_empty()
-            && !den.is_empty()
-            && num.trim().parse::<f64>().is_ok_and(|x| x.is_finite())
-            && den.trim().parse::<f64>().is_ok_and(|x| x.is_finite() && x != 0.0);
-    }
-    core.parse::<f64>().is_ok_and(|x| x.is_finite())
-}
-
-fn is_scale_endpoint(raw: &str) -> bool {
-    matches!(raw.trim().to_ascii_uppercase().as_str(), "AUTO" | "OFF" | "BULB" | "STD" | "STANDARD" | "—")
-}
-
-/// Structural check (100% data-driven, no setting keys): true when a setting has `>= 10` flat values whose labels
-/// form an ordered numeric/stop/unit scale (e.g., Exposure Comp., Shutter Speed, Aperture, ISO, Focal Length).
+/// Structural check (100% data-driven): true when the definition marks a setting's flat values as an ordered numeric/stop/unit scale.
 pub(crate) fn is_ordered_scale(s: &Setting) -> bool {
-    if s.values.len() < 10 || s.option_tree().is_some() {
-        return false;
-    }
-    let total = s.values.len();
-    let mut numeric = 0usize;
-    let mut endpoints = 0usize;
-    for (_, lbl) in &s.values {
-        if parse_scale_number(lbl) {
-            numeric += 1;
-        } else if is_scale_endpoint(lbl) {
-            endpoints += 1;
-        }
-    }
-    numeric >= 6 && (numeric + endpoints) * 4 >= total * 3
+    s.ordered_scale
 }
 
 /// When `s` is an ordered numeric/stop scale (`is_ordered_scale`) and `v` is a reset-only factory sentinel
-/// (`not_offered` with `held: true` and `label != "(empty)"`) sitting below the scale's lowest offered stop,
+/// (`not_offered` with `held: true` and not listed in `empty_sentinel_values`) sitting below the scale's lowest offered stop,
 /// the camera clamps and displays that lowest offered stop (`(floor_v, floor_label)`).
 pub(crate) fn clamped_scale_floor(s: &Setting, v: i64) -> Option<(i64, &str)> {
     if !is_ordered_scale(s) {
@@ -327,7 +276,7 @@ pub(crate) fn clamped_scale_floor(s: &Setting, v: i64) -> Option<(i64, &str)> {
     let is_held_sentinel = s
         .not_offered
         .iter()
-        .any(|n| n.value == v && n.held && n.label != "(empty)");
+        .any(|n| n.value == v && n.held && !s.empty_sentinel_values.contains(&n.value));
     if !is_held_sentinel {
         return None;
     }
@@ -481,30 +430,56 @@ impl App {
         Self::describe(s, rec.get(s.index))
     }
 
-    /// Photographer-facing formatting for bounded WB fine-tune axes and Interval/BULB second durations
-    /// when no discrete value label exists (`s.label_for(v)` is `None`).
+    /// Photographer-facing formatting for settings declaring `number_format` (`directional`, `mm_ss`, `f_number`,
+    /// `hex_byte`) when no discrete value label exists (`s.label_for(v)` is `None`).
     pub(crate) fn photographer_number(s: &Setting, v: i64) -> Option<String> {
-        if let Some(axis) = wb_fine_tune_axis(&s.name) {
-            let (_, hi) = wb_pad_bounds(s.range, v);
-            let (neg_ch, pos_ch) = if axis == "A-B" { ('B', 'A') } else { ('M', 'G') };
-            return Some(format_wb_offset(v, neg_ch, pos_ch, hi));
-        }
-        if s.range.is_some()
-            && s.effective_shown_as().is_none()
-            && matches!(s.unit.as_str(), "" | "sec" | "s")
-            && matches!(s.row.first().map(String::as_str), Some("Interval Shoot Func." | "BULB Timer Settings"))
-        {
-            let low = s.name.to_ascii_lowercase();
-            if low.contains("start time") || low.contains("shooting interval") || low.contains("exposure time") {
-                if v >= 60 {
-                    return Some(format!("{} ({v} sec)", super::camera_panels::format_mm_ss(v)));
+        let nf = s.number_format.as_ref()?;
+        match nf.kind.as_str() {
+            "directional" => {
+                if v == 0 {
+                    return Some(nf.zero.as_deref().filter(|z| !z.is_empty()).unwrap_or("0").to_string());
                 }
-                if v >= 0 {
-                    return Some(format!("{v} sec"));
+                let dir = if v < 0 {
+                    nf.negative.as_deref().unwrap_or("")
+                } else {
+                    nf.positive.as_deref().unwrap_or("")
+                };
+                let mag = v.unsigned_abs();
+                if let Some(div) = nf.divide.filter(|&d| d > 1) {
+                    let div_u = div as u64;
+                    let whole = mag / div_u;
+                    let rem = mag % div_u;
+                    if rem == 0 {
+                        Some(format!("{dir}{whole}"))
+                    } else {
+                        let frac = format!("{rem:03}").trim_end_matches('0').to_string();
+                        Some(format!("{dir}{whole}.{frac}"))
+                    }
+                } else {
+                    Some(format!("{dir}{mag}"))
                 }
             }
+            "mm_ss" => {
+                if v >= 60 {
+                    Some(format!("{} ({v} sec)", super::camera_panels::format_mm_ss(v)))
+                } else if v >= 0 {
+                    Some(format!("{v} sec"))
+                } else {
+                    None
+                }
+            }
+            "f_number" => {
+                if v <= 0 {
+                    None
+                } else {
+                    let div = nf.divide.unwrap_or(100).max(1) as f64;
+                    let dec = nf.decimals.unwrap_or(1) as usize;
+                    Some(format!("F{:.*}", dec, v as f64 / div))
+                }
+            }
+            "hex_byte" => Some(format!("{:02X}", v & 0xFF)),
+            _ => None,
         }
-        None
     }
 
     /// A value in words: its label; photographer-formatted WB fine-tune/interval durations; for a setting with a range,
@@ -783,21 +758,19 @@ impl App {
         self.family_of(pp).map(|f| f.note.trim()).filter(|n| !n.is_empty()).map(|n| format!("{n} ")).unwrap_or_default()
     }
 
-    /// Whether a Creative Look cell is absent on the camera UI outside Show hidden (preset Base Look / Look and BW Saturation).
-    pub(crate) fn hidden_creative_look_cell(s: &Setting) -> bool {
-        if !s.group.starts_with("Creative Look ") {
-            return false;
-        }
-        (s.name == "Saturation" && (s.group == "Creative Look BW" || s.index == Some(8)))
-            || (matches!(s.name.as_str(), "Base Look" | "Look")
-                && (s.index.is_some_and(|i| i <= 9) || matches!(s.group.as_str(), "Creative Look FL2" | "Creative Look FL3")))
+    /// Whether a family table cell is declared absent on this camera body outside Expert Show hidden.
+    pub(crate) fn hidden_family_cell(fam: Option<&camset_editor::schema::Family>, s: &Setting) -> bool {
+        let Some(f) = fam else { return false; };
+        let col = f.column_title(&s.group);
+        f.is_absent_cell(&col, &s.name)
     }
 
     pub(crate) fn pp_table(&self, ui: &mut egui::Ui, title: &str, pp: &[Setting], editable: bool, actions: &mut Vec<Action>) {
         let Some(doc) = &self.doc else { return };
         let show_noc = self.expert_hidden_settings();
+        let fam = self.family_of(pp);
         let visible_pp: Vec<&Setting> = pp.iter()
-            .filter(|s| show_noc || (!s.not_on_camera() && !Self::hidden_creative_look_cell(s)))
+            .filter(|s| show_noc || (!s.not_on_camera() && !Self::hidden_family_cell(fam, s)))
             .collect();
         let mut params: Vec<String> = Vec::new();
         for s in &visible_pp {
@@ -982,41 +955,27 @@ impl App {
             }
         }
         if let Some(role) = self.image_quality_role_note(s) {
-            parts.push(role.to_string());
+            parts.push(role);
         }
         parts.join("\n\n")
-    }
-
-    /// Shorten comma-separated camera mode strings (`still image, movie, S&Q` -> `Stills, Movie, S&Q`).
-    pub(crate) fn humanize_modes_chip(modes: &str) -> String {
-        modes
-            .split(',')
-            .map(|part| match part.trim() {
-                "still image" | "still images" | "stills" => "Stills",
-                "movie" | "movies" => "Movie",
-                "S&Q" => "S&Q",
-                other => other,
-            })
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(", ")
     }
 
     /// Single compact inline metadata chip row (`Affects`, shooting modes, `grey_in`, memory storage, plus optional extra tags).
     fn detail_meta_chips_ui(&self, ui: &mut egui::Ui, s: &Setting, extra: impl FnOnce(&mut egui::Ui)) {
         let mode = self.prefs.clean_ai_help_mode();
-        let modes_chip = Self::humanize_modes_chip(&s.modes);
+        let modes_chip = s.modes_label.as_deref().unwrap_or(s.modes.as_str());
         let show_modes = !modes_chip.is_empty() && !modes_chip.eq_ignore_ascii_case(s.affects.trim());
         let grey_w = self.grey_in_words(s);
         let dial = self.schema.camera.dial();
         let mem_chip = if s.in_sets {
-            if dial.is_empty() {
-                Some(("In memories".to_string(), self.memories_hover()))
+            let lbl = if dial.is_empty() {
+                "In memories".to_string()
             } else if dial.len() == 1 {
-                Some((format!("M{}", dial[0]), self.memories_hover()))
+                format!("M{}", dial[0])
             } else {
-                Some((format!("M{}–{}", dial[0], dial[dial.len() - 1]), self.memories_hover()))
-            }
+                format!("M{}–{}", dial[0], dial[dial.len() - 1])
+            };
+            Some((lbl, self.memories_hover()))
         } else if s.area == "global" {
             Some(("Live only".to_string(), "The memories don't keep it".to_string()))
         } else {
@@ -1055,7 +1014,7 @@ impl App {
         compact_header: bool,
         extra_chips: impl FnOnce(&mut egui::Ui),
     ) -> Option<AiHelpMode> {
-        let title_str = Self::humanize_flat_name(&self.full_name(s));
+        let title_str = self.def_of(s).display_title();
         let clicked_mode = if compact_header {
             self.detail_header_top_row_ui(ui, &title_str, ui.visuals().strong_text_color(), true)
         } else {
@@ -1268,7 +1227,7 @@ impl App {
         let sys = self.system_in(section);
         let shown = |v: i64| Some(v) == cur || (s.offerable(v) && (s.established(v) || self.allow_unobserved) && s.other_system(v, sys.as_deref()).is_none());
         let shown_vals: Vec<(i64, String)> = s.values.iter().filter(|(v, _)| shown(*v)).cloned().collect();
-        Self::is_categorized_picker(s, shown_vals.len()) && self.option_categories(&shown_vals).len() >= 2
+        Self::is_categorized_picker(s, shown_vals.len()) && self.option_categories_for(s, &shown_vals).len() >= 2
     }
 }
 

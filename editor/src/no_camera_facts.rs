@@ -12,10 +12,118 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("camset.rs", "0x8000", "the bit that marks a field's byte offset in a slot's index, not a record"),
     ("files.rs", "0x0001", "a Windows API flag (SEM_FAILCRITICALERRORS), not a record"),
     ("files.rs", "0x8000", "a Windows API flag (SEM_NOOPENFILEERRORBOX), not a record"),
+    ("job.rs", "Server Setting", "substring of camset_probe's stdout line \"FTP server settings accepted.\", not a menu row"),
 ];
 
 /// Camera models as people and Sony write them: none may stand in the editor's code or texts.
 const MODELS: &[&str] = &["ILCE", "ILME", "ZV-E", "DSC-RX", "a1 II", "a7 IV", "a7 V", "a7R", "a7S", "a7C", "a9 III"];
+
+/// Camera-specific strings that belong in definitions (`data/` -> `kit/` -> `editor/definitions/`), not in editor code or UI literals.
+const CAMERA_FACTS: &[&str] = &[
+    "100MSDCF",
+    "DSC00001",
+    ".ARW",
+    "PRIVATE/SONY",
+    "XAVC",
+    "S-Log3",
+    "S-Cinetone",
+    "Recall Custom hold",
+    "Switch V/H AF Area",
+    "Reg. Custom Shoot Set",
+    "Reg. Flash Shooting Set",
+    "Cinematic Vlog",
+    "Sort Recording",
+    "Focus Area Limit",
+    "Drive Mode Limit",
+    "Recog Trgt",
+    "Playback Filter Condition",
+    "Time Code Preset",
+    "User Bit Preset",
+    "Touch Pad Operation Area",
+    "Custom Button 6",
+    "Shooting Mode Dial",
+    "Memory slot filled",
+    "Brightness Setup",
+    "raiting",
+    "CAMSET01–04",
+    "card M1–M4",
+    "100YMMDD",
+    "YYMMDD_0000",
+    "640×480",
+    "Exposure Std. Adjust",
+    "Camera Set. Memory",
+    "Recall Camera Setting",
+    "PP1..PP11",
+    "Zebra Level",
+    "Interval Shoot Func.",
+    "BULB Timer Settings",
+    "Preset Focus/Zoom",
+    "Rating Set(Custom Key)",
+    "Target Img (Rating)",
+    "DISP (Screen",
+    "histgram",
+    "JPEG/HEIF Switch",
+    "Rec. Media Settings",
+    "Image Quality Settings",
+    "Fn Menu Settings",
+    "My Dial Settings",
+    "WB fine-tune",
+    "270 Degrees",
+    "Registration Autofocus Area",
+    "Intelligent Auto",
+    "Flexible Exp. Mode",
+    "Fluorescent Minus 1",
+    "Lossless Comp (",
+    "Flexible Spot",
+    "Expanded Flexible Spot",
+    "Center Fix",
+    "Exposure mode stored in the memory",
+    "Exposure mode last registered",
+    "Finder Frame Rate (memory sets)",
+    "IS Valid Copy Target Image",
+    "Focus Area remembered",
+    "Custom area remembered",
+    "NTSC/PAL Selector",
+    "ntscpalselector",
+    "AF Area Registration",
+    "ISO AUTO Min",
+    "Smartphone Trans",
+    "Voice Memo",
+    "Shot Mark",
+    "No Disp. Info.",
+    "Display All Info.",
+    "Separate M mode",
+    "Shooting Start Time",
+    "Shooting Interval",
+    "Aperture (F-number)",
+    "(HW)",
+    "C.Temp./Filter",
+    "Color Temp Color Filter",
+    "Access Authen.",
+    "PC Remote",
+    "MR1–MR3",
+    "Contrast AF",
+    "Custom Key Rating Set",
+    "Follow Custom",
+    "Mode Iris",
+    "Mode Program",
+    "Spd Priority",
+    "LPF Bracket",
+    "Remote Commander",
+    "Server Setting",
+    "Select on Cam & Send",
+    ", movie)",
+];
+
+/// Camera-specific fact literals found case-insensitively inside a string literal.
+fn camera_facts_in(text: &str) -> Vec<String> {
+    let low = text.to_ascii_lowercase();
+    CAMERA_FACTS
+        .iter()
+        .filter(|fact| low.contains(&fact.to_ascii_lowercase()))
+        .map(|fact| (*fact).to_string())
+        .collect()
+}
 
 /// One line of a source: its number, its code with every string literal emptied and comments left out, and the
 /// contents of its string literals. The test that every program the editor starts has no console window on Windows
@@ -426,7 +534,7 @@ fn the_editor_names_no_camera() {
         for l in lines {
             let mut hits: Vec<String> = keys_in(&l.code).into_iter().chain(ids_in(&l.code)).chain(camera_names_in(&l.code, &files)).collect();
             for s in &l.strings {
-                hits.extend(keys_in(s).into_iter().chain(camera_names_in(s, &files)));
+                hits.extend(keys_in(s).into_iter().chain(camera_names_in(s, &files)).chain(camera_facts_in(s)));
             }
             for h in hits {
                 match ALLOWED.iter().position(|(f, text, _)| *f == name && *text == h) {
@@ -478,6 +586,14 @@ fn the_guard_reads_code_strings_and_comments_apart() {
     assert_eq!(rkeys, vec!["global:0x0df4"]);
     assert_eq!(ids_in("a == 0X02cf || b == 0x02cfu16 || c == 0x02cf_u16"), vec!["0X02cf", "0x02cf", "0x02cf"]);
     assert!(ids_in("a == 0x02cf00 || b == 0x02cf_foo").is_empty());
+
+    let facts_src = "// 100MSDCF in a comment is allowed\nlet p = \"100MSDCF\";\nlet c = \"xavc\";\nlet d = \"Shooting Mode Dial\";\n#[cfg(test)]\nmod t {\n    const F: &str = \"100MSDCF\";\n}\n";
+    let fact_lines = outside_tests(rust_lines(facts_src));
+    let facts: Vec<String> = fact_lines.iter().flat_map(|l| l.strings.iter().flat_map(|s| camera_facts_in(s))).collect();
+    assert_eq!(facts, vec!["100MSDCF", "XAVC", "Shooting Mode Dial"]);
+    let web_facts = web_lines("// XAVC comment\nconst f = \"100MSDCF\"; const g = \"xavc\";");
+    let wf: Vec<String> = web_facts.iter().flat_map(|l| l.strings.iter().flat_map(|s| camera_facts_in(s))).collect();
+    assert_eq!(wf, vec!["100MSDCF", "XAVC"]);
 }
 
 /// Guard against reentrant `egui::Context` RwLock deadlocks (e.g. calling `pointer_over_floating_window`,

@@ -26,7 +26,7 @@ impl App {
             })
             .cloned()
             .collect();
-        Self::is_categorized_picker(s, shown_vals.len()) && self.option_categories(&shown_vals).len() >= 2
+        Self::is_categorized_picker(s, shown_vals.len()) && self.option_categories_for(s, &shown_vals).len() >= 2
     }
 
     pub(crate) fn option_choice_ui_for(&self, ui: &mut egui::Ui, src: Src, section: usize, s: &Setting, opts: ChoiceOpts) -> Option<(i64, bool)> {
@@ -55,7 +55,7 @@ impl App {
         let in_edit_detail = self.mode == Mode::Edit && !ui.ctx().memory(|m| m.any_popup_open());
         let in_cmp_popup = self.cmp_mem.cmp_picker_id.get().is_some_and(|id| ui.ctx().memory(|m| m.is_popup_open(id)));
         let use_categorized = (in_edit_detail || in_cmp_popup) && Self::is_categorized_picker(s, offered_total);
-        let cats = if use_categorized { self.option_categories(&shown_vals) } else { Vec::new() };
+        let cats = if use_categorized { self.option_categories_for(s, &shown_vals) } else { Vec::new() };
         let use_categorized = use_categorized && cats.len() >= 2;
         let cat_id = egui::Id::new(("detail_opt_cat", s.key.as_str()));
         let mut cat_sel: Option<String> = if use_categorized {
@@ -615,11 +615,11 @@ impl App {
                     && !self.expert_tech_details()
                     && self.sub_focus.as_ref() != Some(&x.key)
                     && x.area == "global"
-                    && wb_fine_tune_axis(&x.name) == Some("G-M")
+                    && grid_2d_axis(x) == Some("y")
                     && subs.iter().any(|(set_gm, o2)| {
                         o2 == o
                             && set_gm.area == "set"
-                            && wb_fine_tune_axis(&set_gm.name) == Some("G-M")
+                            && set_gm.grid_2d.as_ref().is_some_and(|g| g.sync_global_key.as_deref() == Some(x.key.as_str()))
                             && doc.value(self.target, x.slot()) == doc.value(self.target, set_gm.slot())
                             && self.changed(x) == self.changed(set_gm)
                     });
@@ -694,10 +694,10 @@ impl App {
                             actions.push(Action::Set(self.target, sub.slot(), next_v));
                         }
                     }
-                } else if sub.scalar && sub.values.len() >= 12 {
+                } else if sub.scalar && sub.bracket_grid.is_some() {
                     let sub_can = editable && linked.iter().all(|l| self.shape_ok(l)) && self.locked_why(sub, self.target).is_none();
                     let offered = self.offered_values(sub, self.target);
-                    if let Some(next_v) = crate::pages::camera_panels::bracket_2d_matrix_ui(ui, &format!("sub_{}", sub.key), &offered, sv, sub_can) {
+                    if let Some(next_v) = crate::pages::camera_panels::bracket_2d_matrix_ui(ui, &format!("sub_{}", sub.key), sub.bracket_grid.as_ref(), &offered, sv, sub_can) {
                         actions.push(Action::Set(self.target, sub.slot(), next_v));
                     }
                 }
@@ -712,7 +712,7 @@ impl App {
                         }
                     });
                 }
-                if let Some(comp) = companion_global_wb_gm(self.target, sub, option, &group)
+                if let Some(comp) = companion_global_sync(self.target, sub, &group)
                     .filter(|c| c.slot() != sub.slot() && self.locked_why(c, self.target).is_none() && self.shape_ok(c))
                 {
                     let extra_sets: Vec<Action> = (act_start..act_mid)
@@ -747,26 +747,29 @@ impl App {
         let Some(sec) = doc.edited.sections.get(target) else {
             return Vec::new();
         };
-        let siblings: Vec<&Setting> = self.schema.settings.iter()
-            .filter(|x| x.row.first().map(String::as_str) == Some("Preset Focus/Zoom") && kept_in(x, target))
-            .collect();
-        let tail_of = |name: &str| -> String {
-            name.rsplit(": ").next().unwrap_or(name).trim().to_ascii_lowercase()
+        let Some(panel) = self.schema.camera.ui.as_ref()
+            .and_then(|u| u.panels.iter().find(|p| p.kind == "preset_focus_zoom"))
+        else {
+            return Vec::new();
         };
-        let find_sib = |pred: &dyn Fn(&str) -> bool| -> Option<&camset::Record> {
-            siblings.iter()
-                .find(|x| pred(&tail_of(&x.name)))
-                .and_then(|x| sec.get(x.id))
+        let find_tag = |tag: &str| -> Option<&camset::Record> {
+            let sl = panel.slots.iter().find(|sl| sl.tag.as_deref() == Some(tag))?;
+            let idx = self.index_of_key(&sl.key)?;
+            let x = &self.schema.settings[idx];
+            if !kept_in(x, target) {
+                return None;
+            }
+            sec.get(x.id)
         };
-        let reg_rec = find_sib(&|t| t == "slot registered" || t == "preset focus zoom enable");
-        let name_rec = find_sib(&|t| t.ends_with("lens name"));
-        let ser_rec = find_sib(&|t| t.ends_with("lens serial number") || t.ends_with("lens serial"));
-        let fl_mm_rec = find_sib(&|t| t == "focal length (mm)" || t == "preset zoom focal length");
-        let fl_num_rec = find_sib(&|t| t.ends_with("focal length x 10") || t.ends_with("focal length numerator"));
-        let fl_den_rec = find_sib(&|t| t.ends_with("focal length divisor") || t.ends_with("focal length denominator"));
-        let focus_rec = find_sib(&|t| t.ends_with("focus position") && !t.contains("normalized"));
-        let nfocus_rec = find_sib(&|t| t.ends_with("normalized focus position") || t.ends_with("focus normalized position"));
-        let nzoom_rec = find_sib(&|t| t.ends_with("normalized zoom position") || t.ends_with("zoom normalized position"));
+        let reg_rec = find_tag("registered");
+        let name_rec = find_tag("lens_name");
+        let ser_rec = find_tag("serial");
+        let fl_mm_rec = find_tag("focal_mm");
+        let fl_num_rec = find_tag("focal_num");
+        let fl_den_rec = find_tag("focal_den");
+        let focus_rec = find_tag("focus_pos");
+        let nfocus_rec = find_tag("norm_focus");
+        let nzoom_rec = find_tag("norm_zoom");
         let count = [reg_rec, name_rec, ser_rec, fl_mm_rec, fl_num_rec, fl_den_rec, focus_rec, nfocus_rec, nzoom_rec]
             .into_iter()
             .flatten()
@@ -901,9 +904,8 @@ impl App {
     pub(super) fn array_slots_ui(&self, ui: &mut egui::Ui, doc: &Doc, s: &Setting, rec: &camset::Record, opts: (bool, Option<&str>), actions: &mut Vec<Action>) {
         let (can_edit, prefix) = opts;
         let count = rec.count as usize;
-        let is_hold4 = count == 4 && s.name.starts_with("Recall Custom hold");
-        let slot_indices: Vec<usize> = if is_hold4 {
-            if self.expert_tech_details() { (0..4).collect() } else { (0..3).collect() }
+        let slot_indices: Vec<usize> = if !s.expert_indices.is_empty() && !self.expert_tech_details() {
+            (0..count).filter(|i| !s.expert_indices.contains(i)).collect()
         } else if count > 12 {
             let exp_id = egui::Id::new(("array_slots_all", s.key.as_str(), self.target));
             let show_all = ui.ctx().data(|d| d.get_temp::<bool>(exp_id).unwrap_or(false));
@@ -950,11 +952,14 @@ impl App {
                     let cur_i = doc.value(self.target, (s.id, Some(i as u16)));
                     let orig_i = doc.original_value(self.target, (s.id, Some(i as u16)));
                     let slot_changed = cur_i != orig_i;
-                    let slot_label = if is_hold4 {
-                        match i {
-                            0..=2 => format!("Custom hold {}", i + 1),
-                            _ => "Registration working copy".to_string(),
-                        }
+                    let slot_label = if let Some(lbl) = s.slot_labels.get(i).filter(|l| !l.is_empty()) {
+                        lbl.clone()
+                    } else if !s.expert_indices.is_empty() && s.expert_indices.contains(&i) {
+                        self.schema.camera.ui.as_ref()
+                            .and_then(|u| u.custom_holds.as_ref())
+                            .and_then(|ch| ch.working_copy_label.as_deref())
+                            .unwrap_or("Working slot")
+                            .to_string()
                     } else if let Some(p) = prefix {
                         format!("{p} {}", i + 1)
                     } else {
@@ -1049,124 +1054,71 @@ impl App {
 
     pub(crate) fn collect_orientation_rows(&self, row_label: &str, target: usize, include_expert: bool) -> Vec<(String, [Option<&Setting>; 3])> {
         let mut rows: Vec<(String, [Option<&Setting>; 3])> = Vec::new();
-        for x in &self.schema.settings {
-            if x.row.first().map(String::as_str) != Some(row_label) || !kept_in(x, target) {
-                continue;
-            }
-            if !include_expert && (x.expert || x.values.len() < 2) {
-                continue;
-            }
-            if !include_expert && row_label == "Focus Area" && (x.name.contains("Contrast-detect") || x.name.contains("Contrast Detect")) {
-                continue;
-            }
-            if !include_expert
-                && row_label == "AF Area Registration"
-                && x.name.ends_with(" SET")
-                && (x.name.contains("Flexible Spot") || x.name.contains("Custom") || x.name.contains("Tracking AF"))
-            {
-                continue;
-            }
-            let Some((base, col)) = focus_orientation_slot(&x.name) else { continue };
-            if let Some(entry) = rows.iter_mut().find(|(b, _)| b == &base) {
-                if entry.1[col].is_none() {
-                    entry.1[col] = Some(x);
-                }
-            } else {
-                let mut cols = [None, None, None];
-                cols[col] = Some(x);
-                rows.push((base, cols));
-            }
-        }
-        if row_label == "Focus Area" && !rows.iter().any(|(b, _)| b == "Focus Area") {
-            let mut cands: Vec<&Setting> = self.schema.settings.iter()
-                .filter(|x| {
-                    x.row.first().map(String::as_str) == Some("Focus Area")
-                        && kept_in(x, target)
-                        && !x.expert
-                        && x.copy_of.is_none()
-                        && x.copies.len() == 2
-                        && x.values.len() >= 14
-                        && x.name.starts_with("Focus Area")
-                })
-                .collect();
-            cands.sort_by_key(|x| x.id);
-            for w in cands.windows(3) {
-                if w[1].id.saturating_sub(w[0].id) == w[2].id.saturating_sub(w[1].id)
-                    && w[0].values.len() == w[1].values.len()
-                    && w[1].values.len() == w[2].values.len()
-                {
-                    rows.insert(0, ("Focus Area".to_string(), [Some(w[0]), Some(w[2]), Some(w[1])]));
-                    break;
-                }
-            }
-        }
-        if row_label == "AF Area Registration" && rows.is_empty() {
-            let mut cands: Vec<&Setting> = self.schema.settings.iter()
-                .filter(|x| {
-                    x.row.is_empty()
-                        && kept_in(x, target)
-                        && x.name.starts_with("AF Area Registration")
-                        && x.values.len() >= 3
-                })
-                .collect();
-            cands.sort_by_key(|x| x.id);
-            let mut i = 0;
-            while i + 2 < cands.len() {
-                let (s0, s1, s2) = (cands[i], cands[i + 1], cands[i + 2]);
-                let nv = s0.values.len();
-                if s1.id.saturating_sub(s0.id) == s2.id.saturating_sub(s1.id)
-                    && nv == s1.values.len()
-                    && nv == s2.values.len()
-                {
-                    let first_lbl = s0.values.first().map(|(_, l)| l.as_str()).unwrap_or("");
-                    let lbl = if first_lbl.starts_with("Tracking") {
-                        "Registered AF area: Tracking start area"
-                    } else if nv <= 10 {
-                        "Registered AF area: Kind"
-                    } else {
-                        "Registered AF area: Area"
+        if let Some(ui) = &self.schema.camera.ui {
+            for og in &ui.orientation_groups {
+                let mut cols: [Option<&Setting>; 3] = [None, None, None];
+                let mut matches_row = false;
+                for ent in &og.entries {
+                    let col_i = match ent.orientation.as_str() {
+                        "horizontal" => 0,
+                        "vertical_up" => 1,
+                        "vertical_down" | "vertical" => 2,
+                        _ => continue,
                     };
-                    if !rows.iter().any(|(b, _)| b == lbl) {
-                        rows.push((lbl.to_string(), [Some(s0), Some(s2), Some(s1)]));
+                    for k in &ent.keys {
+                        let Some(i) = self.index_of_key(k) else { continue };
+                        let s = &self.schema.settings[i];
+                        if !kept_in(s, target) {
+                            continue;
+                        }
+                        let is_unplaced_reg = s.row.is_empty() && og.owner_row.as_deref() == Some(row_label);
+                        if s.row.first().map(String::as_str) != Some(row_label) && !is_unplaced_reg {
+                            continue;
+                        }
+                        if !include_expert && ((!is_unplaced_reg && s.expert) || s.values.len() < 2) {
+                            continue;
+                        }
+                        matches_row = true;
+                        if cols[col_i].is_none() {
+                            cols[col_i] = Some(s);
+                        }
                     }
-                    i += 3;
-                } else {
-                    i += 1;
+                }
+                if matches_row && cols.iter().filter(|c| c.is_some()).count() >= 2 {
+                    rows.push((og.label.clone(), cols));
                 }
             }
         }
         rows.retain(|(_, cols)| cols.iter().filter(|c| c.is_some()).count() >= 2);
-        if row_label == "AF Area Registration" {
-            let rank = |b: &str| match b {
-                "Registered AF area: Kind" => 0,
-                "Registered AF area: Area" => 1,
-                "Registered AF area: Spot Size" => 2,
-                "Registered AF area: Custom Area" => 3,
-                "Registered AF area: Zone Position" => 4,
-                "Registered AF area: Tracking start area" => 5,
-                _ => 6,
-            };
-            rows.sort_by_key(|(b, _)| rank(b.as_str()));
-        }
         rows
     }
 
     fn switch_vh_af_setting(&self, target: usize) -> Option<&Setting> {
-        self.schema.settings.iter().find(|x| {
-            crate::menu_rows::norm(&x.name) == "switchvhafarea" && kept_in(x, target)
-        })
+        let sw_key = self.schema.camera.ui.as_ref()
+            .and_then(|u| u.orientation_groups.iter().find_map(|g| g.switch_key.as_deref()))?;
+        let idx = self.index_of_key(sw_key)?;
+        let s = &self.schema.settings[idx];
+        kept_in(s, target).then_some(s)
     }
 
-    /// `(label, is_off, switches_area)` for `Switch V/H AF Area`:
-    /// `Off` shares point and mode; `AF Point Only` switches point only (NOT Focus Area mode);
-    /// `AF Point + AF Area` switches both point and Focus Area mode columns.
+    /// `(label, is_off, switches_area)` for the camera's orientation switch (`camera.ui.orientation_groups`).
     pub(crate) fn switch_vh_af_status(&self, doc: &Doc, target: usize) -> Option<(String, bool, bool)> {
-        let sw = self.switch_vh_af_setting(target)?;
-        let val = doc.value(target, sw.slot());
-        let label = Self::describe(sw, val);
-        let low = label.trim().to_ascii_lowercase();
-        let is_off = low == "off";
-        let switches_area = !is_off && !low.contains("point only");
+        let og = self.schema.camera.ui.as_ref()?
+            .orientation_groups.iter().find(|g| g.switch_key.is_some())?;
+        let sw_key = og.switch_key.as_deref()?;
+        let idx = self.index_of_key(sw_key)?;
+        let sw = &self.schema.settings[idx];
+        if !kept_in(sw, target) {
+            return None;
+        }
+        let val = doc.value(target, sw.slot())?;
+        let label = Self::describe(sw, Some(val));
+        let is_off = og.off_values.contains(&val);
+        let switches_area = if !og.area_switch_values.is_empty() {
+            og.area_switch_values.contains(&val)
+        } else {
+            !is_off
+        };
         Some((label, is_off, switches_area))
     }
 
@@ -1182,16 +1134,17 @@ impl App {
         if rows.is_empty() {
             return;
         }
+        let sw_name = self.switch_vh_af_setting(self.target).map_or("Orientation switch", |s| s.name.as_str());
         let vh_status = self.switch_vh_af_status(doc, self.target);
         let switches_area = vh_status.as_ref().is_none_or(|(_, _, sa)| *sa);
         if show_vh_note {
             if let Some((ref sw_label, is_off, sa)) = vh_status {
                 let note = if is_off {
-                    format!("Switch V/H AF Area is {sw_label} — camera uses Horizontal for all orientations (Vertical values stay stored in the file).")
+                    format!("{sw_name} is {sw_label} — camera uses Horizontal for all orientations (Vertical values stay stored in the file).")
                 } else if !sa {
-                    format!("Switch V/H AF Area is {sw_label} — camera switches AF point position vertically, but uses Horizontal's Focus Area mode for all orientations.")
+                    format!("{sw_name} is {sw_label} — camera switches AF point position vertically, but uses Horizontal's Focus Area mode for all orientations.")
                 } else {
-                    format!("Switch V/H AF Area is {sw_label} — camera switches Horizontal, Grip Up (shutter on top), and Grip Down (shutter on bottom) automatically.")
+                    format!("{sw_name} is {sw_label} — camera switches Horizontal, Grip Up (shutter on top), and Grip Down (shutter on bottom) automatically.")
                 };
                 ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
             } else {
@@ -1313,7 +1266,7 @@ impl App {
                 let mut next_sw = sw_cur;
                 let si = stop_idx_of(OrientStopKind::SwitchVh);
                 let is_active = si.is_some() && active_stop == si;
-                ui.label(RichText::new("Switch V/H AF Area:").small().color(tone::weak(ui.visuals())));
+                ui.label(RichText::new(format!("{sw_name}:")).small().color(tone::weak(ui.visuals())));
                 let cb_resp = egui::ComboBox::from_id_salt(("orient_sw_vh", salt.0, salt.1, self.target))
                     .width(155.0)
                     .selected_text(Self::describe(sw, sw_cur))
@@ -1380,7 +1333,7 @@ impl App {
                 }
             }
         });
-        let vert_unused_tip = "Stored in file, but unused on the camera until Switch V/H AF Area is set to AF Point + AF Area";
+        let vert_unused_tip = format!("Stored in file, but unused on the camera until {sw_name} enables separate AF areas");
         let avail = ui.available_width().max(300.0);
         let label_w = 108.0_f32.min((avail * 0.24).max(84.0));
         let cb_w = ((avail - label_w - 24.0) / 3.0).clamp(92.0, 140.0);
@@ -1391,7 +1344,7 @@ impl App {
                 .show(ui, |ui| {
                     for (hi, h) in ["Setting", "Horizontal", "Vertical (Grip Up)", "Vertical (Grip Down)"].into_iter().enumerate() {
                         if hi >= 2 && !switches_area {
-                            ui.label(RichText::new(h).strong().color(tone::weak(ui.visuals()))).on_hover_text(vert_unused_tip);
+                            ui.label(RichText::new(h).strong().color(tone::weak(ui.visuals()))).on_hover_text(&vert_unused_tip);
                         } else {
                             ui.strong(h);
                         }
@@ -1399,11 +1352,11 @@ impl App {
                     ui.end_row();
                     for (row_idx, (base, cols)) in rows.iter().enumerate() {
                         let is_cur_row = focus_key.is_some_and(|fk| cols.iter().flatten().any(|x| x.key == fk));
-                        let short_base = base
-                            .strip_prefix("Registered AF area: ")
-                            .unwrap_or(base.as_str())
-                            .strip_suffix(" start area")
-                            .unwrap_or_else(|| base.strip_prefix("Registered AF area: ").unwrap_or(base.as_str()));
+                        let short_base = self.schema.camera.ui.as_ref()
+                            .and_then(|u| u.orientation_groups.iter().find(|og| og.label == *base))
+                            .and_then(|og| og.short_label.as_deref())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(base.as_str());
                         let lbl_rt = if is_cur_row { RichText::new(short_base).strong() } else { RichText::new(short_base) };
                         ui.add_sized([label_w, ui.spacing().interact_size.y], egui::Label::new(lbl_rt).wrap())
                             .on_hover_text(base);
@@ -1530,12 +1483,16 @@ impl App {
         if rows.is_empty() {
             return;
         }
-        let default_open = focus_orientation_slot(&s.name).is_some() || row_lbl == "AF Area Registration";
-        let hdr = if row_lbl == "AF Area Registration" {
-            "Registered AF area by camera orientation"
-        } else {
-            "Focus Area by camera orientation"
-        };
+        let in_orient = self.schema.camera.ui.as_ref().is_some_and(|u| {
+            u.orientation_groups.iter().any(|og| og.entries.iter().any(|e| e.keys.contains(&s.key)))
+        });
+        let og_match = self.schema.camera.ui.as_ref().and_then(|u| {
+            u.orientation_groups.iter().find(|og| og.owner_row.as_deref() == Some(row_lbl))
+        });
+        let default_open = in_orient || og_match.is_some_and(|og| og.default_open);
+        let hdr = og_match
+            .and_then(|og| og.heading.as_deref())
+            .unwrap_or("Settings by camera orientation");
         let mut ignored_pick = None;
         let open_override = if self.focus == Focus::Detail || self.view == View::All {
             if self.mode == Mode::Edit
@@ -1563,7 +1520,7 @@ impl App {
                         rows: &rows,
                         focus_key: Some(s.key.as_str()),
                         editable,
-                        show_vh_note: matches!(row_lbl, "Focus Area" | "AF Area Registration"),
+                        show_vh_note: og_match.is_some(),
                     },
                     actions,
                     &mut ignored_pick,
@@ -1572,68 +1529,62 @@ impl App {
     }
 
     pub(super) fn hold_companion_detail_ui(&self, ui: &mut egui::Ui, doc: &Doc, s: &Setting, editable: bool, actions: &mut Vec<Action>) {
-        if s.row.len() < 2 {
-            return;
-        }
-        let def_name = self.def_of(s).name.as_str();
-        if crate::pages::menu_view::classify_hold_companion(def_name).is_some() {
-            return;
-        }
-        let parent_param = def_name.strip_suffix(": registered").unwrap_or(def_name);
-        if !matches!(parent_param, "ISO" | "Metering Mode" | "Drive Mode" | "Exposure Comp.") {
-            return;
-        }
-        let Some(top_row) = s.row.first() else {
+        let Some(ch) = self.schema.camera.ui.as_ref().and_then(|u| u.custom_holds.as_ref()) else {
             return;
         };
-        let has_reg_siblings = self.schema.settings.iter().any(|x| {
-            x.row.first() == Some(top_row) && x.name.ends_with(": registered")
-        });
-        if !has_reg_siblings {
+        let def_key = self.def_of(s).key.as_str();
+        let Some(parent_row) = ch.rows.iter().find(|r| {
+            !r.subs.is_empty()
+                && r.cells.iter().any(|c| c.reg_key == def_key || c.val_key.as_deref() == Some(def_key))
+        }) else {
             return;
-        }
+        };
         let show_expert = self.expert_tech_details();
-        let companions: Vec<(&Setting, &'static str)> = self.schema.settings.iter().filter_map(|x| {
-            if x.row.first() != Some(top_row) || !kept_in(x, self.target) {
-                return None;
-            }
-            let (p, sub_label, _) = crate::pages::menu_view::classify_hold_companion(&x.name)?;
-            if p != parent_param {
-                return None;
-            }
-            let is_array = !x.scalar && x.index.is_none();
-            let edited = if is_array {
-                doc.edited.sections.get(self.target).and_then(|sec| sec.get(x.id)).is_some_and(|rec| {
-                    (0..rec.count as usize).any(|i| {
-                        doc.value(self.target, (x.id, Some(i as u16))) != doc.original_value(self.target, (x.id, Some(i as u16)))
+        let mut companions: Vec<(&Setting, &str)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for sub in &parent_row.subs {
+            for sl in &sub.slots {
+                if !seen.insert(sl.key.as_str()) {
+                    continue;
+                }
+                let Some(idx) = self.index_of_key(&sl.key) else { continue };
+                let x = &self.schema.settings[idx];
+                if !kept_in(x, self.target) {
+                    continue;
+                }
+                let is_array = !x.scalar && x.index.is_none();
+                let edited = if is_array {
+                    doc.edited.sections.get(self.target).and_then(|sec| sec.get(x.id)).is_some_and(|rec| {
+                        (0..rec.count as usize).any(|i| {
+                            doc.value(self.target, (x.id, Some(i as u16))) != doc.original_value(self.target, (x.id, Some(i as u16)))
+                        })
                     })
-                })
-            } else {
-                doc.value(self.target, x.slot()) != doc.original_value(self.target, x.slot())
-            };
-            if x.expert && !show_expert && !edited {
-                return None;
+                } else {
+                    doc.value(self.target, x.slot()) != doc.original_value(self.target, x.slot())
+                };
+                if x.expert && !show_expert && !edited {
+                    continue;
+                }
+                let max_vis = ch.max_visible_slot.unwrap_or(usize::MAX);
+                let beyond_visible = x.index.is_some_and(|idx| usize::from(idx) >= max_vis)
+                    || parent_row.subs.iter().any(|sub| sub.slots.iter().any(|sl| sl.key == x.key && sl.slot > max_vis));
+                if !is_array && !show_expert && beyond_visible && !edited {
+                    continue;
+                }
+                companions.push((x, sub.label.as_str()));
             }
-            if !is_array && !show_expert && (x.index == Some(3) || x.row.get(1).is_some_and(|h| h.ends_with('4'))) && !edited {
-                return None;
-            }
-            Some((x, sub_label))
-        }).collect();
+        }
         if companions.is_empty() {
             return;
         }
-        let (heading, subtitle) = match parent_param {
-            "ISO" => ("ISO AUTO range saved per Custom Hold", "Used when a Custom Hold's ISO is set to AUTO."),
-            "Metering Mode" => ("Spot Metering size saved per Custom Hold", "Used when a Custom Hold's Metering Mode is set to Spot."),
-            "Drive Mode" => ("Bracket settings saved per Custom Hold", "Used when a Custom Hold's Drive Mode is set to a Bracket mode."),
-            _ => ("Exposure step saved per Custom Hold", "Stored with each Custom Hold registration."),
-        };
+        let heading = parent_row.companion_heading.as_deref().unwrap_or("Companion settings saved per hold");
+        let subtitle = parent_row.companion_subtitle.as_deref().unwrap_or("Stored with each registration.");
         ui.add_space(10.0);
         ui.label(RichText::new(heading).strong());
         ui.label(RichText::new(subtitle).small().color(tone::weak(ui.visuals())));
         ui.add_space(4.0);
 
-        let mut indexed_groups: Vec<(&'static str, Vec<&Setting>)> = Vec::new();
+        let mut indexed_groups: Vec<(&str, Vec<&Setting>)> = Vec::new();
         for &(x, sub_label) in &companions {
             let is_array = !x.scalar && x.index.is_none();
             if is_array {
@@ -1660,9 +1611,11 @@ impl App {
                 .show(ui, |ui| {
                     for x in items {
                         let slot_label = if let Some(idx) = x.index {
-                            match idx {
-                                0..=2 => format!("Custom hold {}", idx + 1),
-                                _ => "Registration working copy".to_string(),
+                            let max_vis = ch.max_visible_slot.unwrap_or(usize::MAX);
+                            if usize::from(idx) < max_vis {
+                                format!("Custom hold {}", idx + 1)
+                            } else {
+                                ch.working_copy_label.as_deref().unwrap_or("Working slot").to_string()
                             }
                         } else if let Some(h) = x.row.get(1) {
                             h.clone()
@@ -1737,20 +1690,20 @@ impl App {
         let mut drawn_pairs: std::collections::HashSet<String> = Default::default();
         let mut paired_opts: std::collections::HashSet<&str> = Default::default();
         for (ab_sub, option) in visible {
-            if wb_fine_tune_axis(&ab_sub.name) != Some("A-B") {
+            if grid_2d_axis(ab_sub) != Some("x") {
                 continue;
             }
-            let gm_exact = ab_sub.name.replacen("A-B", "G-M", 1);
+            let partner_key = ab_sub.grid_2d.as_ref().map(|g| g.with.as_str()).unwrap_or("");
             let gm_match = visible
                 .iter()
-                .find(|(g, opt)| opt == option && g.name == gm_exact)
+                .find(|(g, opt)| opt == option && g.key == partner_key)
                 .or_else(|| {
                     visible.iter().find(|(g, opt)| {
-                        opt == option && g.area == ab_sub.area && wb_fine_tune_axis(&g.name) == Some("G-M")
+                        opt == option && g.area == ab_sub.area && grid_2d_axis(g) == Some("y")
                     })
                 })
                 .or_else(|| {
-                    visible.iter().find(|(g, opt)| opt == option && wb_fine_tune_axis(&g.name) == Some("G-M"))
+                    visible.iter().find(|(g, opt)| opt == option && grid_2d_axis(g) == Some("y"))
                 });
             let Some((gm_sub, _)) = gm_match else {
                 continue;
@@ -1763,7 +1716,7 @@ impl App {
             pads.push((Some(ab_sub), gm_sub, option.as_str()));
         }
         for (gm_sub, option) in visible {
-            if wb_fine_tune_axis(&gm_sub.name) != Some("G-M") {
+            if grid_2d_axis(gm_sub) != Some("y") {
                 continue;
             }
             if !paired_opts.insert(option.as_str()) {
@@ -1774,19 +1727,21 @@ impl App {
 
         for (ab_opt, gm_sub, option) in pads {
             let gm_val = doc.value(self.target, gm_sub.slot()).unwrap_or(0);
-            let (gm_lo, gm_hi) = wb_pad_bounds(gm_sub.range, gm_val);
+            let gm_pad = gm_sub.grid_2d.as_ref().and_then(|g| g.pad_bounds);
+            let (gm_lo, gm_hi) = wb_pad_bounds(gm_sub.range, gm_pad, gm_val);
             if gm_hi <= gm_lo {
                 continue;
             }
             let gm_step = gm_sub.step.unwrap_or(250).max(1);
             let gm_linked: Vec<Setting> = group.iter().filter(|o| o.links_with(gm_sub)).cloned().collect();
-            let comp_gm = companion_global_wb_gm(self.target, gm_sub, option, group)
+            let comp_gm = companion_global_sync(self.target, gm_sub, group)
                 .filter(|c| c.slot() != gm_sub.slot() && self.locked_why(c, self.target).is_none() && self.shape_ok(c));
 
             let has_ab = ab_opt.is_some();
             let (ab_lo, ab_hi, ab_step, ab_val, ab_can_edit) = if let Some(ab_sub) = ab_opt {
                 let ab_val = doc.value(self.target, ab_sub.slot()).unwrap_or(0);
-                let (ab_lo, ab_hi) = wb_pad_bounds(ab_sub.range, ab_val);
+                let ab_pad = ab_sub.grid_2d.as_ref().and_then(|g| g.pad_bounds);
+                let (ab_lo, ab_hi) = wb_pad_bounds(ab_sub.range, ab_pad, ab_val);
                 if ab_hi <= ab_lo {
                     continue;
                 }
@@ -1803,9 +1758,11 @@ impl App {
                 && self.locked_why(gm_sub, self.target).is_none()
                 && gm_linked.iter().all(|l| self.shape_ok(l));
 
-            let kelvin_sub = visible
-                .iter()
-                .find(|(k, opt)| opt == option && is_wb_kelvin_sub(k))
+            let kelvin_sub = gm_sub.grid_2d.as_ref()
+                .and_then(|g| g.kelvin_key.as_deref())
+                .or_else(|| ab_opt.and_then(|ab| ab.grid_2d.as_ref()).and_then(|g| g.kelvin_key.as_deref()))
+                .and_then(|kk| visible.iter().find(|(k, opt)| opt == option && k.key == kk))
+                .or_else(|| visible.iter().find(|(k, opt)| opt == option && self.is_wb_kelvin_key(&k.key)))
                 .map(|(k, _)| k);
             let k_cur = kelvin_sub.and_then(|k| doc.value(self.target, k.slot()));
             let k_offered = kelvin_sub.map(|k| self.offered_values(k, self.target)).unwrap_or_default();
@@ -1984,8 +1941,9 @@ impl App {
                             mesh.add_triangle(2, 0, 4);
                             painter.add(egui::Shape::mesh(mesh));
                             let grid_col = egui::Color32::from_rgba_unmultiplied(0, 0, 0, 48);
-                            for k in 1..14 {
-                                let t = (k as f32) / 14.0;
+                            let divs = gm_sub.grid_2d.as_ref().and_then(|g| g.grid_divisions).unwrap_or(14).max(1);
+                            for k in 1..divs {
+                                let t = (k as f32) / (divs as f32);
                                 let x = rect.left() + t * rect.width();
                                 let y = rect.top() + t * rect.height();
                                 painter.line_segment([egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())], egui::Stroke::new(1.0_f32, grid_col));
@@ -2041,77 +1999,54 @@ impl App {
                     });
                 });
                 if !has_ab {
-                    ui.add_space(2.0);
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new("For Custom WB 1–3, Live settings in a settings file store only the G–M shift (the A–B shift stays with the custom WB reading on the camera body; Memory slots store both axes). Base Kelvin (K) is captured optically via [Custom Setup] — choose C.Temp./Filter to dial a K value.")
-                                .small()
-                                .color(tone::weak(ui.visuals())),
-                        )
-                        .wrap(),
-                    );
+                    if let Some(note) = gm_sub.grid_2d.as_ref().and_then(|g| g.live_only_note.as_deref()) {
+                        ui.add_space(2.0);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(note)
+                                    .small()
+                                    .color(tone::weak(ui.visuals())),
+                            )
+                            .wrap(),
+                        );
+                    }
                 }
             });
             ui.add_space(4.0);
         }
     }
-}
 
-pub(crate) fn is_wb_kelvin_sub(s: &Setting) -> bool {
-    if !s.scalar || s.values.len() < 50 {
-        return false;
-    }
-    let is_kelvin_lbl = |lbl: &str| -> bool {
-        let t = lbl.trim();
-        t.len() >= 5
-            && (t.ends_with('K') || t.ends_with('k'))
-            && t[..t.len() - 1].trim().len() == 4
-            && t[..t.len() - 1].trim().bytes().all(|b| b.is_ascii_digit())
-    };
-    is_kelvin_lbl(&s.values[0].1) && is_kelvin_lbl(&s.values[s.values.len() - 1].1)
-}
-
-pub(crate) fn wb_fine_tune_axis(name: &str) -> Option<&'static str> {
-    let low = name.to_ascii_lowercase();
-    if !low.contains("wb fine-tune")
-        && !low.contains("white balance adjustment")
-        && !low.contains("white balance:")
-    {
-        return None;
-    }
-    if name.contains("A-B") {
-        Some("A-B")
-    } else if name.contains("G-M") {
-        Some("G-M")
-    } else {
-        None
+    pub(crate) fn is_wb_kelvin_key(&self, key: &str) -> bool {
+        self.schema.camera.ui.as_ref()
+            .and_then(|u| u.wb_ctemp.as_ref())
+            .is_some_and(|wb| wb.kelvin_keys.iter().any(|k| k == key))
     }
 }
 
-pub(super) fn wb_pad_bounds(range: Option<(i64, i64)>, cur_val: i64) -> (i64, i64) {
+pub(crate) fn grid_2d_axis(s: &Setting) -> Option<&str> {
+    s.grid_2d.as_ref().map(|g| g.axis.as_str())
+}
+
+pub(super) fn wb_pad_bounds(range: Option<(i64, i64)>, pad_bounds: Option<(i64, i64)>, cur_val: i64) -> (i64, i64) {
     let (lo, hi) = range.unwrap_or((-7000, 7000));
-    if (lo, hi) == (-14000, 14000) && cur_val.abs() <= 7000 {
-        (-7000, 7000)
-    } else {
-        (lo, hi)
+    if let Some((plo, phi)) = pad_bounds {
+        if cur_val >= plo && cur_val <= phi {
+            return (plo, phi);
+        }
     }
+    (lo, hi)
 }
 
-pub(crate) fn companion_global_wb_gm<'a>(
+pub(crate) fn companion_global_sync<'a>(
     target: usize,
-    set_gm: &Setting,
-    option: &str,
+    set_s: &Setting,
     group: &'a [Setting],
 ) -> Option<&'a Setting> {
-    if target == 0 || set_gm.area != "set" || wb_fine_tune_axis(&set_gm.name) != Some("G-M") {
+    if target == 0 || set_s.area != "set" {
         return None;
     }
-    group.iter().find(|o| {
-        o.area == "global"
-            && o.in_sets
-            && o.under_option.as_deref() == Some(option)
-            && wb_fine_tune_axis(&o.name) == Some("G-M")
-    })
+    let sync_k = set_s.grid_2d.as_ref()?.sync_global_key.as_deref()?;
+    group.iter().find(|o| o.key == sync_k)
 }
 
 pub(super) fn stepper_height(ui: &egui::Ui) -> f32 {
@@ -2149,63 +2084,6 @@ pub(crate) struct PresetFocusZoomSlot {
     pub(crate) focal_length: String,
     pub(crate) focus_pos: String,
     pub(crate) zoom_pos: String,
-}
-
-pub(crate) fn focus_orientation_slot(name: &str) -> Option<(String, usize)> {
-    for (pat, rep, col) in [
-        (" (vertical, grip up, grid index)", " (grid index)", 1usize),
-        (" (vertical, grip down, grid index)", " (grid index)", 2usize),
-        (" (horizontal, grid index)", " (grid index)", 0usize),
-        (" (AF Area Reg., vertical, grip up)", " (AF Area Reg.)", 1usize),
-        (" (AF Area Reg., vertical, grip down)", " (AF Area Reg.)", 2usize),
-        (" (AF Area Reg., horizontal)", " (AF Area Reg.)", 0usize),
-        (" (vertical, grip up)", "", 1usize),
-        (" (vertical, grip down)", "", 2usize),
-        (" (vertical, orientation 1)", "", 1usize),
-        (" (vertical, orientation 2)", "", 2usize),
-        (" (horizontal)", "", 0usize),
-        (" 270 Degrees SET", " SET", 1usize),
-        (" 90 Degrees SET", " SET", 2usize),
-        (" 0 Degrees SET", " SET", 0usize),
-        (" 270 Degrees (stills)", " (stills)", 1usize),
-        (" 90 Degrees (stills)", " (stills)", 2usize),
-        (" 0 Degrees (stills)", " (stills)", 0usize),
-        (" 270 Degrees (movie)", " (movie)", 1usize),
-        (" 90 Degrees (movie)", " (movie)", 2usize),
-        (" 0 Degrees (movie)", " (movie)", 0usize),
-        (" 270 Degrees", "", 1usize),
-        (" 90 Degrees", "", 2usize),
-        (" 0 Degrees", "", 0usize),
-    ] {
-        if let Some(stem) = name.strip_suffix(pat) {
-            let clean_stem = match format!("{stem}{rep}").as_str() {
-                "Focus Area memory" => "Focus Area".to_string(),
-                "Spot size memory" => "Spot Size".to_string(),
-                "Tracking start area memory" | "Tracking focus area" => "Tracking Start Area".to_string(),
-                "Autofocus Area Zone" => "Zone Position".to_string(),
-                "Registered AF area: kind" | "Registration Autofocus Area Contrast Detect AF" => {
-                    "Registered AF area: Kind".to_string()
-                }
-                "Registered AF area: area" | "Registration Autofocus Area Contrast Detect AF SET" => {
-                    "Registered AF area: Area".to_string()
-                }
-                "Registration Autofocus Area Contrast Detect AF Flexible Spot" => {
-                    "Registered AF area: Spot Size".to_string()
-                }
-                "Registration Autofocus Area Contrast Detect AF Custom" => {
-                    "Registered AF area: Custom Area".to_string()
-                }
-                "Registered AF area: Tracking start area"
-                | "Registration Autofocus Area Contrast Detect AF Tracking AF" => {
-                    "Registered AF area: Tracking start area".to_string()
-                }
-                "Registration Autofocus Area Zone" => "Registered AF area: Zone Position".to_string(),
-                other => other.to_string(),
-            };
-            return Some((clean_stem, col));
-        }
-    }
-    None
 }
 
 /// What a row of a view of one menu shows of the greys the file does not decide alone (`App::grey`): whether it is

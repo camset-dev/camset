@@ -989,7 +989,7 @@ fn memory_sets_words_and_columns() {
     assert_eq!((c.bank_range_label("Stills", &[1, 2, 3]), c.bank_range_label("Time-lapse", &[10, 11, 12])),
         ("Stills (1–3)".to_string(), "Time-lapse (1–3)".to_string()));
     assert_eq!(c.start_columns(false), [0, 1, 2, 3]);
-    assert_eq!(c.start_columns(true), [0, 1, 2, 3, 4, 5, 6]);
+    assert_eq!(c.start_columns(true), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     assert_eq!(c.more_columns_modes(), Some(("Stills".into(), "Movie".into())));
     assert_eq!(c.text.memories_title.as_deref(), Some("Memories {list}"));
     // a definition that names short labels of its own, and none of the rest
