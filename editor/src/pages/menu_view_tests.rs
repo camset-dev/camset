@@ -9101,7 +9101,8 @@ mod menus_window_tests {
                 assert!(!matches!(sn.as_str(), "M1" | "M2" | "M3"), "{tag}: short_name({sec})={sn:?} collides with SD card");
             }
 
-            // 2. Dial-less bodies carry non-dial metadata and Compare presets.
+            // 2. Dial-less & dial bodies carry matching metadata and deduplicated Compare presets.
+            let multi_bank = app.schema.camera.modes().len() >= 2;
             if dial_less.contains(&model.as_str()) {
                 assert!(app.schema.camera.dial().is_empty(), "{tag}: expected empty dial[]");
                 let hint = app.schema.camera.text.memory_dial_hint.as_deref().unwrap_or("");
@@ -9109,14 +9110,33 @@ mod menus_window_tests {
                 assert!(!app.memories_intro().contains("mode-dial"), "{tag}: stale intro {}", app.memories_intro());
                 app.mode = Mode::Compare;
                 let (drawn, _) = w.settle(&mut app);
-                assert!(drawn.iter().any(|t| t == "Live vs 1–3"), "{tag}: expected 'Live vs 1–3' preset: {drawn:?}");
+                assert!(drawn.iter().any(|t| t == "Memories 1–3"), "{tag}: expected 'Memories 1–3' preset: {drawn:?}");
                 assert!(!drawn.iter().any(|t| t == "Live vs Dial" || t == "Dial 1–3"), "{tag}: unexpected Dial preset");
+                if multi_bank {
+                    assert!(drawn.iter().any(|t| t == "Stills all"), "{tag}: expected 'Stills all' preset: {drawn:?}");
+                    assert!(!drawn.iter().any(|t| t == "Live vs 1–3"), "{tag}: redundant 'Live vs 1–3' on multi-bank body");
+                } else {
+                    assert!(drawn.iter().any(|t| t == "Live vs 1–3"), "{tag}: expected 'Live vs 1–3' preset: {drawn:?}");
+                    assert!(!drawn.iter().any(|t| t == "Stills all"), "{tag}: unexpected 'Stills all' on single-bank body");
+                }
                 app.mode = Mode::Edit;
-            } else if matches!(model.as_str(), "ILCE-1M2" | "ILCE-1") {
+            } else {
                 assert!(!app.schema.camera.dial().is_empty(), "{tag}: expected non-empty dial[]");
                 app.mode = Mode::Compare;
-                let (drawn, _) = w.settle(&mut app);
-                assert!(drawn.iter().any(|t| t == "Live vs Dial"), "{tag}: expected 'Live vs Dial' preset");
+                if multi_bank {
+                    app.set_menu("Still");
+                    app.cols = vec![Col::a(0), Col::a(1), Col::a(2), Col::a(3)];
+                }
+                let (drawn, said) = w.settle(&mut app);
+                assert!(drawn.iter().any(|t| t == "Dial 1–3"), "{tag}: expected 'Dial 1–3' preset: {drawn:?}");
+                if multi_bank {
+                    assert!(drawn.iter().any(|t| t == "Stills all"), "{tag}: expected 'Stills all' preset: {drawn:?}");
+                    assert!(!drawn.iter().any(|t| t == "Live vs Dial" || t == "Live vs 1–3"), "{tag}: redundant 'Live vs Dial' on multi-bank body");
+                    assert_eq!(buttons(&said, "Stills all"), vec![Some(Toggled::True)], "{tag}: 'Stills all' should highlight on initial unpinned Still [Live, 1, 2, 3]");
+                } else {
+                    assert!(drawn.iter().any(|t| t == "Live vs Dial"), "{tag}: expected 'Live vs Dial' preset");
+                    assert!(!drawn.iter().any(|t| t == "Stills all"), "{tag}: unexpected 'Stills all' on single-bank body");
+                }
                 app.mode = Mode::Edit;
             }
         }

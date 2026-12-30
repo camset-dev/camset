@@ -932,7 +932,19 @@ function cmpPresetsBar(j) {
   const { id: activeScope, sources: scopeSources } = cmpEffectiveScope(j);
   const { standaloneLive, groups: modeGroups } = cmpModeGroups(j, allSecs, true);
   const groupsWithSecs = modeGroups.filter((g) => (g.sections || []).length > 0).length;
-  const isOn = (target) => target.length > 0 && (cmp.cols || []).length === target.length && target.every((t, k) => cmpColEq(t, cmp.cols[k]));
+  const hasPerModeAll = !standaloneLive && groupsWithSecs >= 2;
+  const defLiveMenu = cmpDefaultLiveMenu(j);
+  const hasExplicitMode = (cmp.cols || []).some((c) => !!cmpColTuple(c)[2]);
+  const colsEq = (t, cur) => {
+    if (cmpColEq(t, cur)) return true;
+    if (!hasExplicitMode && defLiveMenu) {
+      const tt = cmpColTuple(t);
+      const ct = cmpColTuple(cur);
+      return tt[0] === ct[0] && tt[1] === 0 && ct[1] === 0 && !ct[2] && tt[2] === defLiveMenu;
+    }
+    return false;
+  };
+  const isOn = (target) => target.length > 0 && (cmp.cols || []).length === target.length && target.every((t, k) => colsEq(t, cmp.cols[k]));
   const applyPreset = (target) => {
     cmpHideMenu();
     cmpPickClose();
@@ -986,9 +998,11 @@ function cmpPresetsBar(j) {
     const hasModeDial = j.has_dial !== false;
     const dialSlots = dial.map(([sec]) => [sec, null]);
     const is123 = dial.length === 3 && dial[0][0] === 1 && dial[1][0] === 2 && dial[2][0] === 3;
-    const lvdLbl = hasModeDial ? "Live vs Dial" : (is123 ? "Live vs 1–3" : "Live vs Memories");
-    const lvdTip = hasModeDial ? "Compare Live settings against the Dial memories" : "Compare Live settings against the saved memory slots";
-    presets.push([lvdLbl, lvdTip, cmpExpandSlots(j, scopeSources, [[0, null], ...dialSlots], cmp.pairBySlot, true)]);
+    if (!hasPerModeAll) {
+      const lvdLbl = hasModeDial ? "Live vs Dial" : (is123 ? "Live vs 1–3" : "Live vs Memories");
+      const lvdTip = hasModeDial ? "Compare Live settings against the Dial memories" : "Compare Live settings against the saved memory slots";
+      presets.push([lvdLbl, lvdTip, cmpExpandSlots(j, scopeSources, [[0, null], ...dialSlots], cmp.pairBySlot, true)]);
+    }
     const dialTarget = cmpExpandSlots(j, scopeSources, dialSlots, cmp.pairBySlot, true);
     if (dialTarget.length >= 2) {
       const dialLbl = hasModeDial ? (is123 ? "Dial 1–3" : "Dial only") : (is123 ? "Memories 1–3" : "Memories only");
@@ -999,7 +1013,7 @@ function cmpPresetsBar(j) {
   if (hasModes) {
     presets.push([`Live modes (${menus.join(" · ")})`, "Compare live non-memory settings across shooting modes side by side", cmpExpandSlots(j, scopeSources, menus.map((m) => [0, m]), cmp.pairBySlot, true)]);
   }
-  if (!standaloneLive && groupsWithSecs >= 2) {
+  if (hasPerModeAll) {
     for (const g of modeGroups) {
       if (!g.mode || !g.liveMenu || !(g.sections || []).length) continue;
       const gSlots = [[0, g.liveMenu], ...g.sections.map(([sec]) => [sec, null])];

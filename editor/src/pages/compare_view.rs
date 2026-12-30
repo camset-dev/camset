@@ -1141,6 +1141,23 @@ impl App {
         let (active_scope, scope_sources) = self.effective_cmp_scope();
         let (standalone_live, mode_groups) = self.schema.camera.compare_mode_groups(&all_secs, self.menus(), per_mode_live);
         let groups_with_secs = mode_groups.iter().filter(|g| !g.sections.is_empty()).count();
+        let has_per_mode_all = !standalone_live && groups_with_secs >= 2;
+        let cur_cols = self.cols.clone();
+        let has_explicit_mode = cur_cols.iter().any(|c| c.section == 0 && c.mode.is_some());
+        let def_umi = if per_mode_live && !has_explicit_mode { self.unpinned_live_menu_idx() } else { None };
+        let cols_match = |target: &[Col]| -> bool {
+            if cur_cols == target {
+                return true;
+            }
+            if let Some(umi) = def_umi {
+                return cur_cols.len() == target.len()
+                    && cur_cols.iter().zip(target.iter()).all(|(&c, &t)| {
+                        let norm = if c.section == 0 && c.mode.is_none() { Col::with_mode(c.src, 0, Some(umi)) } else { c };
+                        norm == t
+                    });
+            }
+            false
+        };
 
         let mut next_row = 0usize;
         if open_sources.len() >= 2 {
@@ -1199,7 +1216,7 @@ impl App {
             ui.label(RichText::new("Presets:").strong());
             if scope_sources.len() >= 2 {
                 let target = self.expand_slots_for_sources(&scope_sources, &[(0, None)], &all_secs, per_mode_live);
-                let r = ui.selectable_label(self.cols == target, "Live")
+                let r = ui.selectable_label(cols_match(&target), "Live")
                     .on_hover_text("Compare Live settings across the scoped files");
                 let act = self.register_cmp_bar_slot(ui, presets_row, &r);
                 if r.clicked() || act {
@@ -1208,22 +1225,24 @@ impl App {
             }
             if !dial_secs.is_empty() {
                 let has_mode_dial = !self.schema.camera.dial().is_empty();
-                let slots: Vec<(usize, Option<usize>)> = std::iter::once((0, None))
-                    .chain(dial_secs.iter().map(|&s| (s, None)))
-                    .collect();
-                let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
-                let (lvd_lbl, lvd_tip) = if has_mode_dial {
-                    ("Live vs Dial", "Compare Live settings against the Dial memories")
-                } else if dial_secs == [1, 2, 3] {
-                    ("Live vs 1–3", "Compare Live settings against the saved memory slots")
-                } else {
-                    ("Live vs Memories", "Compare Live settings against the saved memory slots")
-                };
-                let r = ui.selectable_label(self.cols == target, lvd_lbl)
-                    .on_hover_text(lvd_tip);
-                let act = self.register_cmp_bar_slot(ui, presets_row, &r);
-                if r.clicked() || act {
-                    self.apply_compare_cols(target);
+                if !has_per_mode_all {
+                    let slots: Vec<(usize, Option<usize>)> = std::iter::once((0, None))
+                        .chain(dial_secs.iter().map(|&s| (s, None)))
+                        .collect();
+                    let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
+                    let (lvd_lbl, lvd_tip) = if has_mode_dial {
+                        ("Live vs Dial", "Compare Live settings against the Dial memories")
+                    } else if dial_secs == [1, 2, 3] {
+                        ("Live vs 1–3", "Compare Live settings against the saved memory slots")
+                    } else {
+                        ("Live vs Memories", "Compare Live settings against the saved memory slots")
+                    };
+                    let r = ui.selectable_label(cols_match(&target), lvd_lbl)
+                        .on_hover_text(lvd_tip);
+                    let act = self.register_cmp_bar_slot(ui, presets_row, &r);
+                    if r.clicked() || act {
+                        self.apply_compare_cols(target);
+                    }
                 }
                 let dial_slots: Vec<(usize, Option<usize>)> = dial_secs.iter().map(|&s| (s, None)).collect();
                 let dial_target = self.expand_slots_for_sources(&scope_sources, &dial_slots, &all_secs, per_mode_live);
@@ -1233,7 +1252,7 @@ impl App {
                     } else {
                         (if dial_secs == [1, 2, 3] { "Memories 1–3" } else { "Memories only" }, "Compare the saved memory slots without Live")
                     };
-                    let r = ui.selectable_label(self.cols == dial_target, dial_lbl)
+                    let r = ui.selectable_label(cols_match(&dial_target), dial_lbl)
                         .on_hover_text(dial_tip);
                     let act = self.register_cmp_bar_slot(ui, presets_row, &r);
                     if r.clicked() || act {
@@ -1245,14 +1264,14 @@ impl App {
                 let label = menus.join(" · ");
                 let slots: Vec<(usize, Option<usize>)> = (0..menus.len()).map(|mi| (0, Some(mi))).collect();
                 let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
-                let r = ui.selectable_label(self.cols == target, format!("Live modes ({label})"))
+                let r = ui.selectable_label(cols_match(&target), format!("Live modes ({label})"))
                     .on_hover_text("Compare live non-memory settings across shooting modes side by side");
                 let act = self.register_cmp_bar_slot(ui, presets_row, &r);
                 if r.clicked() || act {
                     self.apply_compare_cols(target);
                 }
             }
-            if !standalone_live && groups_with_secs >= 2 {
+            if has_per_mode_all {
                 for g in &mode_groups {
                     if let (Some(mode_lbl), Some((mi, _))) = (&g.label, &g.live_menu) {
                         if g.sections.is_empty() { continue; }
@@ -1262,7 +1281,7 @@ impl App {
                         }
                         let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
                         if target.len() >= 2 {
-                            let r = ui.selectable_label(self.cols == target, format!("{mode_lbl} all"))
+                            let r = ui.selectable_label(cols_match(&target), format!("{mode_lbl} all"))
                                 .on_hover_text(format!("Compare all {mode_lbl} Live and memory columns"));
                             let act = self.register_cmp_bar_slot(ui, presets_row, &r);
                             if r.clicked() || act {
@@ -1279,7 +1298,7 @@ impl App {
                     ("All memories", "Compare Live settings and every memory bank")
                 };
                 let target = self.all_modes_and_memories_cols(&all_secs, &scope_sources);
-                let r = ui.selectable_label(self.cols == target, label)
+                let r = ui.selectable_label(cols_match(&target), label)
                     .on_hover_text(tip);
                 let act = self.register_cmp_bar_slot(ui, presets_row, &r);
                 if r.clicked() || act {

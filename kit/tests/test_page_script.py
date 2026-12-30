@@ -3587,6 +3587,7 @@ replies.recall = () => ({ ok: true, n: 2, left: 0, message: "" });
 (async () => {
   await drawContent(contentKey());
   const presetTabs = $("content").querySelectorAll(".cmp-presets button").map((b) => b.textContent);
+  const stillsAllOnInit = $("content").querySelectorAll(".cmp-presets button").find((b) => b.textContent === "Stills all")?.classList.contains("on") || false;
   const hasOldSessionBar = !!$("content").querySelector(".cmp-session-bar");
   const inlineWholeSets = $("content").textContent.includes("Whole sets:");
   const headChevCount = $("content").querySelectorAll(".cmp-head-chev").length;
@@ -3634,8 +3635,8 @@ replies.recall = () => ({ ok: true, n: 2, left: 0, message: "" });
   const allModesAndMemCols = cmp.cols.slice();
   const extraAfterAll = $("content").querySelectorAll(".cmp-extra-col").length;
 
-  // Start from Live vs Dial (unpinned Live) and toggle Movie Live -> upgrades unpinned Live into Still Live + adds Movie Live
-  $("content").querySelectorAll(".cmp-presets button").find((b) => b.textContent === "Live vs Dial").click();
+  // Start from unpinned Live + M1 and toggle Movie Live -> upgrades unpinned Live into Still Live + adds Movie Live
+  cmpApplyCols([["a", 0], ["a", 1]]);
   await settle();
   $("content").querySelector('button[data-col="a:0:Movie"]').click();
   await settle();
@@ -3687,7 +3688,7 @@ replies.recall = () => ({ ok: true, n: 2, left: 0, message: "" });
   cmpSetMode = origSetMode;
 
   console.log(JSON.stringify({
-    presetTabs, hasOldSessionBar, inlineWholeSets, headChevCount, inlineMoveBtns, copyMenuItems,
+    presetTabs, stillsAllOnInit, hasOldSessionBar, inlineWholeSets, headChevCount, inlineMoveBtns, copyMenuItems,
     copyReqs: sentTo("copy"), copyRowsReqs: sentTo("copy_rows"), groupCopyItems,
     sideHasMenuSel, hasModeFilter, extraInit, stillLiveInitPressed, movieLiveInitPressed,
     extraAfterLiveModes, modeCols, arrowsCount, colsWithS4, extraAfterS4, reorderedCols,
@@ -3699,7 +3700,6 @@ replies.recall = () => ({ ok: true, n: 2, left: 0, message: "" });
 })();
 """)
     assert got["presetTabs"] == [
-        "Live vs Dial",
         "Live modes (Still · Movie · S&Q)",
         "Stills all",
         "S&Q all",
@@ -3708,6 +3708,7 @@ replies.recall = () => ({ ok: true, n: 2, left: 0, message: "" });
         "Solo",
         "Clear",
     ]
+    assert got["stillsAllOnInit"] is True
     assert not got["hasOldSessionBar"]
     assert not got["inlineWholeSets"]
     assert got["headChevCount"] == 2
