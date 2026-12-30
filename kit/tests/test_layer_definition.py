@@ -945,3 +945,136 @@ def test_firmware_base_grey_rules_preserved_across_mixed_transition(tmp_path, mo
     assert by["global:0x0502"]["inactive_when"] == blocker_rule
     assert by["global:0x0502"]["grey_in"] == ["S&Q"]
     assert "grey_in" not in by["global:0x0503"]
+
+
+def test_layer_and_from_data_preserve_base_menu_when_raw_ocr_menu_tree_exists(tmp_path, monkeypatch):
+    from writer import fromdata
+
+    cam = "ILCE-TEST_fw1.00"
+    cam_path = tmp_path / f"camera_{cam}.json"
+    cam_path.write_text(
+        json.dumps({
+            "model": "ILCE-TEST",
+            "section_counts": [100, 50],
+            "tab_colors": {"Shooting": [214, 69, 80]},
+            "live_mode": {"key": "global:0x13bf", "modes": {"0": "Stills", "1": "Movie"}},
+        }),
+        encoding="utf-8",
+    )
+    tree_path = tmp_path / f"menu_tree_{cam}.json"
+    tree_path.write_text(
+        json.dumps({
+            "model": "ILCE-TEST",
+            "firmware": "1.00",
+            "source": "raw ocr",
+            "tabs": [{
+                "tab": "Shooting",
+                "pages": [{
+                    "page": "1/1",
+                    "group": "Image Quality/Rec",
+                    "rows": [
+                        {"label": "RAW+J Save lmage", "state": "walked", "why": "", "kind": "dialog"},
+                        {"label": "FTP Transter", "state": "walked", "why": "", "kind": "dialog"},
+                        {"label": "A Language", "state": "walked", "why": "", "kind": "dialog"},
+                    ],
+                }],
+            }],
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(definitions, "camera_file", lambda _k: cam_path)
+    monkeypatch.setattr(definitions, "menu_tree_file", lambda _k: tree_path)
+    monkeypatch.setattr(definitions, "SHIPPED", tmp_path / "shipped_none")
+    monkeypatch.setattr(
+        hand_tables,
+        "load",
+        lambda _k, evidence=True: hand_tables.Tables(**hand_tables.empty(), HAND_EVIDENCE=None),
+    )
+
+    clean_menu = [
+        {"tab": "Shooting", "group": "Image Quality/Rec", "label": "RAW+J Save Image", "order": 1},
+        {"tab": "Shooting", "group": "Image Quality/Rec", "label": "File Format", "order": 2},
+    ]
+    base = _doc(
+        [
+            _setting(
+                "global:0x0010",
+                "RAW+J Save Image",
+                [[0, "Off"], [1, "On"]],
+                {"values": [0, 1], "evidence_tier": "unverified"},
+                order=1,
+                row=["RAW+J Save Image"],
+                row_at=[0],
+            ),
+            _setting(
+                "global:0x0011",
+                "File Format",
+                [[0, "JPEG"], [1, "RAW"]],
+                {"values": [0, 1], "evidence_tier": "unverified"},
+                order=2,
+                row=["File Format"],
+                row_at=[1],
+            ),
+        ],
+        provenance={"evidence_tier": "unverified"},
+    )
+    base["menu"] = copy.deepcopy(clean_menu)
+    overlay = _doc([
+        _setting(
+            "global:0x0010",
+            "RAW+J Save Image",
+            [[0, "Off"], [1, "On"]],
+            {"values": [0, 1]},
+            order=1,
+            row=["RAW+J Save Image"],
+            row_at=[0],
+        ),
+    ])
+
+    base_p = tmp_path / f"{cam}.json"
+    ov_p = tmp_path / "ov.json"
+    base_p.write_text(json.dumps(base), encoding="utf-8")
+    ov_p.write_text(json.dumps(overlay), encoding="utf-8")
+    ev_p = definitions.evidence_path(base_p)
+    ev_p.write_text(
+        json.dumps({
+            "$comment": "test private evidence",
+            "evidence_format": definitions.EVIDENCE_FORMAT,
+            "model": "ILCE-TEST",
+            "firmware": "1.00",
+            "layouts": {},
+            "settings": {
+                "global:0x0010": {
+                    "proved": {
+                        "values": [0, 1],
+                        "menu": ["Shooting > Image Quality/Rec > RAW+J Save Image"],
+                    }
+                }
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    assert L.main(["--base", str(base_p), "--overlay", str(ov_p), "--write"]) == 0
+    written_pub = json.loads(base_p.read_text(encoding="utf-8"))
+    assert written_pub["menu"] == clean_menu
+
+    whole = definitions.load(base_p)
+    whole_by = {s["key"]: s for s in whole["settings"]}
+    assert "menu" in whole_by["global:0x0010"]["proved"]
+    assert fromdata.places_rebuilt(whole) is False
+    assert fromdata.places_as_read(whole) == fromdata.DRAFT_MENU
+
+    rebuilt = fromdata.from_data(copy.deepcopy(whole))
+    assert rebuilt["menu"] == clean_menu
+    rebuilt_by = {s["key"]: s for s in rebuilt["settings"]}
+    for key, row, row_at, order in (
+        ("global:0x0010", ["RAW+J Save Image"], [0], 1),
+        ("global:0x0011", ["File Format"], [1], 2),
+    ):
+        assert rebuilt_by[key]["row"] == row
+        assert rebuilt_by[key]["row_at"] == row_at
+        assert rebuilt_by[key]["order"] == order
+    dumped = json.dumps(rebuilt)
+    for bad in ("lmage", "Transter", "A Language"):
+        assert bad not in dumped

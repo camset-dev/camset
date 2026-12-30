@@ -1529,7 +1529,7 @@ def _finalize_and_write(a, target: Path, doc: dict, by_key: dict, report: list,
     had = help_files.taken(doc)
     help_files.put(doc, help_files.read(private, doc) or had)
     n_help, n_opt = attach_help(doc, report, [r for i, r in enumerate(all_proofs) if i not in cut_short], frame_proofs)
-    with_menu(doc)                       # the menu list from the camera's menu tree, before the groups are named by it
+    with_menu(doc, rebuild)              # the menu list from the camera's menu tree, before the groups are named by it
     print(f"groups: {camera_group_names(doc)} settings put under the camera's own group name; "
           f"{mirror_names(doc)} of the memories' live copy renamed")
     sony = help_files.taken(doc)

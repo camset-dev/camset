@@ -297,28 +297,37 @@ MENU_FIELDS = ("name", "label", "modes", "main_tiles", "hover")          # a cam
 
 def places_rebuilt(doc: dict) -> bool:
     """Whether a write may rebuild the places of the definition `doc` as it was read, before a pass adds any proof: it
-    holds proof paths (proved.menu, evidence: camkit.definitions), or no place at all (a new camera's first pass). A
-    definition read without its evidence holds places and no path, and a write from it keeps every place and the
+    holds proof paths (proved.menu, evidence: camkit.definitions), or no place at all (a new camera's first pass),
+    and is not a firmware-seeded draft/mixed definition whose unverified settings still sit on the draft's menu list.
+    A definition read without its evidence holds places and no path, and a write from it keeps every place and the
     camera's menus as it has them, whatever proof paths the pass then gives a few settings (from_data's `rebuild`): the
     writer never takes a place from a setting for want of evidence it cannot see (a made-up pass of three
     rows on a computer with the menu tree took the row off 1,676 settings)."""
     settings = doc.get("settings") or []
-    return any("menu" in (s.get("proved") or {}) for s in settings) or not any("row" in s for s in settings)
+    if not any("row" in s for s in settings):
+        return True
+    if definitions.doc_evidence_tier(doc) in ("unverified", "mixed") and doc.get("menu"):
+        return False
+    return any("menu" in (s.get("proved") or {}) for s in settings)
 
 
 # why a write keeps the places of a definition read without proof paths (places_as_read), then what that keeps
 NO_EVIDENCE = "its evidence is not on this computer"
 NO_PATHS = "its evidence is here but holds no proof path"
+DRAFT_MENU = "unverified settings still use the draft's menu layout"
 KEPT_PLACES = ("the definition was read without its proof paths ({}), so each setting's place on the camera and the "
                "camera's menus stay as it has them, though this pass proves a few")
 
 
 def places_as_read(doc: dict) -> bool | str:
     """True where a write may rebuild the places of the definition `doc` as it was read (places_rebuilt), else why it
-    keeps them, in words: its evidence is not on this computer (no setting holds any: camkit.definitions.split), or it
-    is and holds no proof path (NO_EVIDENCE, NO_PATHS)."""
+    keeps them, in words: unverified settings still use the draft's menu layout (DRAFT_MENU), its evidence is not on
+    this computer (no setting holds any: camkit.definitions.split), or it is and holds no proof path (NO_EVIDENCE,
+    NO_PATHS)."""
     if places_rebuilt(doc):
         return True
+    if definitions.doc_evidence_tier(doc) in ("unverified", "mixed") and doc.get("menu"):
+        return DRAFT_MENU
     return NO_PATHS if definitions.split(doc)[1]["settings"] else NO_EVIDENCE
 
 
@@ -571,8 +580,12 @@ def menu_list(doc: dict) -> list | None:
     return out or None
 
 
-def with_menu(doc: dict) -> dict:
-    """The definition with its "menu" rebuilt from the camera's menu tree (menu_list), in place; as it was without one."""
+def with_menu(doc: dict, rebuild: bool | str = True) -> dict:
+    """The definition with its "menu" rebuilt from the camera's menu tree (menu_list), in place; kept as it was when no
+    tree is here or when `doc` already holds a menu list that this write preserves (`rebuild` other than True, or an
+    unverified/mixed definition whose unverified settings still use the draft's menu layout)."""
+    if doc.get("menu") and (rebuild is not True or definitions.doc_evidence_tier(doc) in ("unverified", "mixed")):
+        return doc
     got = menu_list(doc)
     if got is not None:
         doc["menu"] = got
@@ -3465,7 +3478,7 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     had_row = {s["key"] for s in doc["settings"] if "row" in s}          # the rows the definition holds as read
     was = {"settings": [{k: s[k] for k in ("key", "name", "row_menus") if k in s} for s in doc["settings"]]}
     kept = (doc.get("camera") or {}).get("menus")          # the definition's own, for a write that cannot rebuild them
-    doc = with_menu(with_camera(doc))
+    doc = with_menu(with_camera(doc), rebuild)
     for _s in doc.get("settings") or ():
         if _s.get("group"):
             _s["group"] = placement._clean_group_label(_s["group"])

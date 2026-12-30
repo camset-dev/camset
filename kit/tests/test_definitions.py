@@ -4083,6 +4083,8 @@ def test_the_altered_pass_keeps_the_committed_places_with_a_menu_tree_here_or_no
     _, by, _ = altered_pass(tmp_path, monkeypatch)
     assert {k: {f: s.get(f) for f in PLACE_KEYS} for k, s in by.items()} == \
            {k: {f: s.get(f) for f in PLACE_KEYS} for k, s in PUB_BY.items()}
+    written = json.loads(next(tmp_path.rglob(f"{A1}.json")).read_text(encoding="utf-8"))
+    assert written["menu"] == PUB["menu"]
 
 
 def test_a_reason_whose_day_the_hand_evidence_does_not_give_is_written_without_one(altered_a1_run):
