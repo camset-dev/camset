@@ -4947,7 +4947,11 @@ fn web_wave2_ftp_peer_gate_throttling_col_cap_and_stale_request_skip() {
 fn web_wave3_three_tier_samples_describe_support_and_mixed_unlock() {
     let mut app = App::new(vec![], Prefs::default());
     let (verified, mixed, draft) = app.sample_groups_by_tier();
-    assert_eq!((verified.len(), mixed.len(), draft.len()), (2, 1, 13));
+    // Keep the fleet size check while allowing a camera to gain proofs.
+    let counts = (verified.len(), mixed.len(), draft.len());
+    assert_eq!(counts, app.defs.support_tier_counts());
+    assert_eq!(counts.0 + counts.1 + counts.2, 16);
+    let draft_sample = draft.first().expect("a draft sample");
 
     // Verified definition: describe_support is false
     app.open_sample_by_camera_now("ILCE-1M2", "4.00");
@@ -4962,7 +4966,7 @@ fn web_wave3_three_tier_samples_describe_support_and_mixed_unlock() {
     assert_eq!(info_m["mixed"], json!(true));
 
     // Unverified Draft definition: describe_support is false (known layout) and web_unlock_info sets mixed = false
-    app.open_sample_by_camera_now("ILCE-1", "4.00");
+    app.open_sample_by_camera_now(&draft_sample.model, &draft_sample.firmware);
     let st_d = ask(&mut app, "state", json!({}));
     assert_eq!(st_d["file"]["badge"]["describe_support"], json!(false));
     let info_d = app.web_unlock_info(app.doc.as_ref().unwrap()).expect("draft unlock info present");

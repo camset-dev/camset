@@ -457,7 +457,7 @@ impl Definitions {
         self.list.iter().find(|s| s.origin.is_shipped() && s.model == model && s.firmware() == firmware)
     }
 
-    fn collect_samples(list: &[Schema]) -> Vec<(usize, PathBuf)> {
+    pub(super) fn collect_samples(list: &[Schema]) -> Vec<(usize, PathBuf)> {
         let mut out: Vec<(usize, PathBuf)> = list.iter().enumerate().filter_map(|(i, s)| {
             let name = s.camera.sample.as_deref().filter(|n| safe_file_part(n))?;
             let p = s.origin.path()?.parent()?.join(name);
@@ -465,13 +465,13 @@ impl Definitions {
         }).collect();
         out.sort_by_key(|(i, _)| {
             let s = &list[*i];
-            (!s.origin.is_shipped(), s.is_unverified_draft(), s.model.clone(), s.firmware().to_string())
+            (!s.origin.is_shipped(), s.is_unverified_draft(), s.is_mixed_draft(), s.model.clone(), s.firmware().to_string())
         });
         out
     }
 
     /// The samples the definitions name (`camera.sample`, a file beside the definition) that are there: each
-    /// definition's place in `list` and the file. The shipped ones first, Verified before Draft, then by model and
+    /// definition's place in `list` and the file. The shipped ones first, Verified before mixed before Draft, then by model and
     /// firmware. Precomputed on `reload` so UI frames incur zero filesystem stat calls.
     pub fn samples(&self) -> Vec<(usize, PathBuf)> {
         self.cached_samples.clone()
