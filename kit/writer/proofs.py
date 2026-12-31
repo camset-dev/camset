@@ -15,7 +15,7 @@ from pathlib import Path
 
 from camkit import jsonl, option_tree, row_names
 from proof_report import (box_number, carried_over, element_changes, linear, num, proof_runs, row_name, rows_of,
-                          sampled_from_start, scale_number, stood_on)
+                          sampled_from_start, scale_number, settled, stood_on)
 
 from .labels import clean, squashed, value_order
 from .notes import add_evidence
@@ -77,7 +77,8 @@ def picker_groups(run: Path) -> dict:
     """Record of a slot proved in full -> the records of the slots sampled against it (prove_run --picker-sample)."""
     import prove_run as P
     jobs = [j for j in P.sample_pickers(P.table_jobs(None)) if j.get("opens") == "picker"]
-    lines = [r for part in proof_runs(Path(run)) for r in jsonl.read(part / "proofs.jsonl")
+    lines = [r for part in proof_runs(Path(run))
+             for r in (settled(x, part.parent.name) for x in jsonl.read(part / "proofs.jsonl"))
              if r.get("kind") == "table" and r.get("opens") == "picker" and r["changes"]]
     firsts = collections.defaultdict(collections.Counter)
     for r, job in zip(lines, plan_keys(lines, {P.job_key(j) for j in jobs}), strict=True):

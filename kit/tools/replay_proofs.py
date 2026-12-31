@@ -40,7 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import camset, jsonl, paths  # noqa: E402
-from proof_report import proof_runs  # noqa: E402
+from proof_report import proof_runs, settled  # noqa: E402
 
 
 def norm(v):
@@ -77,7 +77,8 @@ def replay(run: Path, limit: int = None):
         return bases[path]
 
     differing, shared, missing, unfiled, checked = [], [], [], 0, 0
-    lines = jsonl.read(run / "proofs.jsonl")
+    # a line kept from before a record was declared volatile stores its change; today's diff leaves it out
+    lines = [settled(p, run.parent.name) for p in jsonl.read(run / "proofs.jsonl")]
     lines = lines[:limit] if limit else lines
     # what the proofs of one download stored between them (its run, its base, its file): the records a proof of one
     # field left to the proofs of the others
