@@ -715,7 +715,7 @@ def push_range_check(push_range: str, python_exe: str, root: Path = ROOT) -> int
         return res.returncode
 
     log = subprocess.run(
-        ["git", "log", "--no-merges", "--format=%H%x00%an%x00%ae%x00%s%x00%B%x1e", push_range],
+        ["git", "log", "--no-merges", "--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%s%x00%B%x1e", push_range],
         cwd=root,
         capture_output=True,
         text=True,
@@ -733,17 +733,22 @@ def push_range_check(push_range: str, python_exe: str, root: Path = ROOT) -> int
         rec = rec.strip("\r\n")
         if not rec:
             continue
-        parts = rec.split("\x00", 4)
-        if len(parts) < 5:
+        parts = rec.split("\x00", 6)
+        if len(parts) < 7:
             continue
-        sha, author_name, author_email, subj, body = parts
+        sha, author_name, author_email, committer_name, committer_email, subj, body = parts
         signoffs = DCO_RE.findall(body)
         if not signoffs:
             unsigned.append(f"{sha[:12]} {subj}")
             continue
         want_email = author_email.strip().lower()
         want_name = author_name.strip()
-        if not any(name.strip() == want_name and email.strip().lower() == want_email for name, email in signoffs):
+        gh_web_commit = committer_name.strip() == "GitHub" and committer_email.strip().lower() == "noreply@github.com"
+        if gh_web_commit:
+            ok = any(bool(name.strip()) and email.strip().lower() == want_email for name, email in signoffs)
+        else:
+            ok = any(name.strip() == want_name and email.strip().lower() == want_email for name, email in signoffs)
+        if not ok:
             mismatched.append(f"{sha[:12]} {subj} (author: {want_name} <{author_email.strip()}>)")
     if unsigned:
         print("DCO sign-off missing (commit with git commit -s):", file=sys.stderr)

@@ -242,6 +242,52 @@ def test_push_range_check_enforces_dco_and_forwards_range_from_pre_push_hook(tmp
     mismatch_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
     assert verify_ci.push_range_check(f"{unsigned_head}..{mismatch_head}", sys.executable, root=repo) != 0
 
+    # Non-GitHub local commit with matching email but differing author name must be rejected.
+    import os
+    base_env = os.environ.copy()
+    local_diff_env = {
+        **base_env,
+        "GIT_AUTHOR_NAME": "taggie313",
+        "GIT_AUTHOR_EMAIL": "contrib@example.com",
+        "GIT_COMMITTER_NAME": "Maintainer",
+        "GIT_COMMITTER_EMAIL": "maintainer@example.com",
+    }
+    (repo / "README.md").write_text("# Doc 4\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "local diff name\n\nSigned-off-by: Real Name <contrib@example.com>"],
+        cwd=repo, env=local_diff_env, check=True, capture_output=True,
+    )
+    local_diff_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    assert verify_ci.push_range_check(f"{mismatch_head}..{local_diff_head}", sys.executable, root=repo) != 0
+
+    # GitHub web squash-merge commit with matching email and different display name must pass.
+    gh_env = {
+        **base_env,
+        "GIT_AUTHOR_NAME": "taggie313",
+        "GIT_AUTHOR_EMAIL": "contrib@example.com",
+        "GIT_COMMITTER_NAME": "GitHub",
+        "GIT_COMMITTER_EMAIL": "noreply@github.com",
+    }
+    (repo / "README.md").write_text("# Doc 5\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "github squash ok\n\nSigned-off-by: Real Name <contrib@example.com>"],
+        cwd=repo, env=gh_env, check=True, capture_output=True,
+    )
+    gh_ok_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    assert verify_ci.push_range_check(f"{local_diff_head}..{gh_ok_head}", sys.executable, root=repo) == 0
+
+    # GitHub web squash-merge commit with mismatched email must still be rejected.
+    (repo / "README.md").write_text("# Doc 6\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "github squash bad email\n\nSigned-off-by: Real Name <wrong@example.com>"],
+        cwd=repo, env=gh_env, check=True, capture_output=True,
+    )
+    gh_bad_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    assert verify_ci.push_range_check(f"{gh_ok_head}..{gh_bad_head}", sys.executable, root=repo) != 0
+
     sh_exe = shutil.which("sh")
     assert sh_exe
     argv_log = repo / "argv.txt"
