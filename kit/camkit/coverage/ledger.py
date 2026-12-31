@@ -207,12 +207,17 @@ def _universe(led: Ledger, defn: dict, settings: list, src: Sources) -> None:
     Help Guide's rows no scan has seen (a tab the menu lacks, or another mode's), and every deeper row a setting's row
     path, a look or a crawl names below a top row."""
     tabs = _order(defn)
-    tops, seen = [], {}
+    tops, seen, menu_subs = [], {}, []
     for i, m in enumerate(defn.get("menu") or []):
-        k = (MENU_MODE, m["tab"], _pkg().plain(m["label"]))
+        mpath = m.get("path")
+        if isinstance(mpath, list) and len(mpath) > 1:
+            menu_subs.append((m["tab"], m["group"], mpath))
+            continue
+        label = mpath[0] if isinstance(mpath, list) and mpath else m["label"]
+        k = (MENU_MODE, m["tab"], _pkg().plain(label))
         nth = seen.get(k, 0)
         seen[k] = nth + 1
-        tops.append(_entry(MENU_MODE, m["tab"], m["group"], [m["label"]], "menu", (tabs.get(m["tab"], 99), 0, i), nth))
+        tops.append(_entry(MENU_MODE, m["tab"], m["group"], [label], "menu", (tabs.get(m["tab"], 99), 0, i), nth))
     menu_tabs = {m["tab"] for m in defn.get("menu") or []}
     known = {(e["tab"], _pkg().plain(e["path"][0])) for e in tops}
     extra = {}
@@ -271,6 +276,19 @@ def _universe(led: Ledger, defn: dict, settings: list, src: Sources) -> None:
     placed = {}
     for (top_id, labels), e in subs.items():
         placed.setdefault((top_id, labels[:-1]), []).append(e)
+    for tab, _group, mpath in menu_subs:
+        top = (index.get((MENU_MODE, tab, _pkg().plain(mpath[0])))
+               or next((e for e in tops if e["tab"] == tab and same_label(e["path"][0], mpath[0])
+                        and e["mode"] == MENU_MODE), None))
+        if top is None:
+            continue
+        for k in range(2, len(mpath) + 1):
+            key = (id(top), tuple(_pkg().plain(x) for x in mpath[:k]))
+            if key not in subs:
+                subs[key] = _entry(top["mode"], top["tab"], top["group"], [top["path"][0], *mpath[1:k]], "menu",
+                                   top["order"])
+                subs[key]["top"] = top
+                placed.setdefault((id(top), key[1][:-1]), []).append(subs[key])
     # the deeper rows a look or a crawl names (a submenu's rows holding no setting)
     for path, mode, tab in _seen_paths(src, led):
         top = index.get((mode or MENU_MODE, tab, _pkg().plain(path[0]))) if tab else None

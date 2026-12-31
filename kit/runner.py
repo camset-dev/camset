@@ -2128,7 +2128,7 @@ def known_places(model=None) -> list:
             doc = {}
         for m in doc.get("menu") or []:
             if isinstance(m, dict):
-                out.append((m.get("tab"), m.get("group"), m.get("label")))
+                out.append((m.get("tab"), m.get("group"), *(m.get("path") or [m.get("label")])))
         for s in doc.get("settings") or []:
             if isinstance(s, dict) and isinstance(s.get("row"), list):
                 out.append((s.get("tab"), s.get("group"), *s["row"]))

@@ -606,8 +606,14 @@ def test_the_a1_ii_public_form_agrees_with_its_definition():
         assert set(st.get("not offered", [])) == marks, s["key"]
     tops = {(r["tab"], r["path"][0], r.get("nth", 0)) for r in doc["rows"] if len(r["path"]) == 1 and r["mode"] ==
             coverage.MENU_MODE}
+    deeper = {(r["tab"], tuple(r["path"])) for r in doc["rows"] if len(r["path"]) > 1 and r["mode"] ==
+              coverage.MENU_MODE}
     seen = {}
     for m in defn["menu"]:
+        mpath = m.get("path")
+        if isinstance(mpath, list) and len(mpath) > 1:
+            assert (m["tab"], tuple(mpath)) in deeper, mpath
+            continue
         n = seen.get((m["tab"], m["label"]), 0)
         seen[(m["tab"], m["label"])] = n + 1
         assert (m["tab"], m["label"], n) in tops, m["label"]
@@ -2684,3 +2690,19 @@ def test_crawl_fact_handles_one_part_and_empty_crumbs():
     for crumb in (["Main"], [], [None]):
         facts._crawl_fact(f, led, "r1", 1, {"label": "Shoot Mode", "outcome": "menu"}, crumb, [], set())
     assert len(calls) == 3 and len(f.by_row) == 1 and len(f.of(entry)["looked"]) == 3
+
+
+def test_nested_menu_paths_become_deeper_rows_not_fake_top_rows(camera):
+    """Submenu entries carrying a multi-element `path` in definition['menu'] belong under their parent row as deeper
+    rows, never duplicated as top-level `not yet tried` rows."""
+    camera.doc["menu"].extend([
+        {"tab": "Shooting", "group": "G1", "label": "Inner", "path": ["Juliet", "Inner"], "order": 99},
+        {"tab": "Shooting", "group": "G1", "label": "Sensor Cleaning", "path": ["Echo", "Sensor Cleaning"], "order": 100},
+    ])
+    camera.defn.write_text(json.dumps(camera.doc), encoding="utf-8")
+    led = ledger()
+    tops = {tuple(r["path"]) for r in led.rows if len(r["path"]) == 1}
+    assert ("Inner",) not in tops and ("Sensor Cleaning",) not in tops
+    assert row(led, "Juliet", "Inner")["source"] == "menu"
+    sc = row(led, "Echo", "Sensor Cleaning")
+    assert sc["source"] == "menu" and sc["status"] == "action, nothing to map"

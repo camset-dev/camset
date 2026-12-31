@@ -457,7 +457,8 @@ def _value_set(camera: str) -> set:
 
 def _place(camera: str, path: list) -> tuple:
     """(tab, group) of a path's top row, where the definition's menu names its label once."""
-    hits = [m for m in _public(camera)["doc"].get("menu") or [] if path and same_label(m["label"], path[0])]
+    hits = [m for m in _public(camera)["doc"].get("menu") or []
+            if len(m.get("path") or ()) <= 1 and path and same_label(m["label"], path[0])]
     return (hits[0]["tab"], hits[0]["group"]) if len(hits) == 1 else (None, None)
 
 
