@@ -116,8 +116,13 @@ def test_fleet_wide_layout_and_ux_invariants(def_path: Path):
     - Verified & partly-verified Focus Area screens carry complete pane annotations."""
     doc = definitions.load_public(def_path.stem)
     settings = doc.get("settings") or []
+    doc_tier = definitions.doc_evidence_tier(doc)
+    is_partial_no_draft = doc_tier == "mixed" and not any(
+        definitions.is_unverified_setting(s, doc_tier) for s in settings
+    )
     assert not any(s.get("group") == "Manage Licenses" for s in settings), f"{def_path.stem}: Manage Licenses not rehomed"
-    assert any(s.get("group") == "Dial Customize" for s in settings), f"{def_path.stem}: empty Dial Customize group"
+    if not is_partial_no_draft:
+        assert any(s.get("group") == "Dial Customize" for s in settings), f"{def_path.stem}: empty Dial Customize group"
 
     by_tg: dict[tuple[str, str], list[str]] = {}
     for s in sorted(settings, key=lambda x: x.get("order", 9999)):
@@ -133,8 +138,10 @@ def test_fleet_wide_layout_and_ux_invariants(def_path: Path):
             seen.add(h)
             prev = h
 
-    fa_screens = [s for s in settings if s.get("row") == ["Focus Area"] and s.get("screen")]
-    assert len(fa_screens) == 1, f"{def_path.stem}: expected 1 Focus Area screen master, got {len(fa_screens)}"
+    has_fa_rows = any((s.get("row") or [])[:1] == ["Focus Area"] for s in settings)
+    if not is_partial_no_draft or has_fa_rows:
+        fa_screens = [s for s in settings if s.get("row") == ["Focus Area"] and s.get("screen")]
+        assert len(fa_screens) == 1, f"{def_path.stem}: expected 1 Focus Area screen master, got {len(fa_screens)}"
     if def_path.stem in {"ILCE-1M2_fw4.00", "ILCE-7M5_fw2.00", "ILCE-7RM5_fw4.00"}:
         panes = [s for s in settings if (s.get("row") or [])[:1] == ["Focus Area"] and "pane" in s]
         want_min = 40 if def_path.stem == "ILCE-7RM5_fw4.00" else 36

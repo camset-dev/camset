@@ -169,12 +169,14 @@ def status_md(doc, sample=None) -> str:
     total = collections.Counter(state(s, doc) for s in settings)
     has_draft = total["draft"] > 0
     doc_tier = definitions.doc_evidence_tier(doc)
-    is_mixed = has_draft and (doc_tier == "mixed" or total["proved"] > 0)
+    is_mixed = doc_tier == "mixed" or (has_draft and total["proved"] > 0)
     lay = (doc.get("layouts") or [{}])[0]
     L = [f"# Status: {lay.get('model', doc.get('model'))}, firmware {lay.get('firmware', '?')}", "",
          HEAD.format(src=f"`editor/definitions/{definitions.key(doc)}.json` and the layout's reference file"), ""]
-    if is_mixed:
+    if is_mixed and has_draft:
         L += ["> **Partly verified definition:** combines camera-proved settings with unverified Draft entries extracted from camera firmware.", ""]
+    elif is_mixed:
+        L += ["> **Partly verified definition:** covers the camera menus mapped and proved on hardware so far; remaining camera menus have not been mapped yet.", ""]
     elif has_draft:
         L += ["> **Draft definition:** extracted from camera firmware and not yet proved on a physical camera.", ""]
     L += ["What the schema knows and how much of it the camera has proved. A setting is proved when the camera showed "

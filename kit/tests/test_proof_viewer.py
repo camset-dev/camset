@@ -3279,7 +3279,7 @@ def test_public_viewer_renders_all_16_cameras_and_single_decompression(built_pub
     out_dir, out_single = built_public_viewer
 
     cameras = sorted(p.stem for p in (ROOT / "editor" / "definitions").glob("*.json"))
-    assert len(cameras) == 16
+    assert len(cameras) >= 16
     for key in cameras:
         assert (out_dir / "data" / f"{key}.js").is_file()
 
@@ -3311,12 +3311,15 @@ def test_public_viewer_renders_all_16_cameras_and_single_decompression(built_pub
         cam_scripts_all[key] = cam_js
         cam_data = data_scripts(cam_js)[key]
         assert len(cam_data.get("menus") or []) >= 2, f"{key}: expected >= 2 camera menus"
+        has_draft_recs = any(r.get("draft") for r in (cam_data.get("records") or {}).values())
         for b in cam_data["menus"]:
             screens = [x for x, _ in pv.menu_nodes(b["tabs"]) if x.get("screen") is not None]
-            assert any(
-                x["l"] == "Focus Area" and x.get("single") is True and x.get("kids")
-                for x in screens
-            ), (key, b["name"], screens)
+            has_fa_node = any(x["l"] == "Focus Area" for x, _ in pv.menu_nodes(b["tabs"]))
+            if has_draft_recs or b["name"] == "Still" or has_fa_node:
+                assert any(
+                    x["l"] == "Focus Area" and x.get("single") is True and x.get("kids")
+                    for x in screens
+                ), (key, b["name"], screens)
             assert "Focus Area memory (horizontal)" not in {x["l"] for x in screens}, (key, b["name"])
             for x, _ in pv.menu_nodes(b["tabs"]):
                 if x.get("recs") and x.get("kids"):
@@ -3756,7 +3759,7 @@ console.log(JSON.stringify({{
   stillHasFrom,
 }}));
 """
-    res = viewer_look(out_single, {}, data=False, look=look)
+    res = viewer_look(out_single, {}, data=False, look=look, camera=A1)
     assert "failed" not in res, res
     want_ids = []
     def collect(tabs):
@@ -3826,7 +3829,7 @@ console.log(JSON.stringify({
   fileText: $("file").textContent,
 }));
 """
-    res = viewer_look(out_single, {}, data=False, look=look)
+    res = viewer_look(out_single, {}, data=False, look=look, camera=A1)
     assert "failed" not in res, res
     assert res["iheadInsideIlist"] is False
     assert res["ilistBefore"] == res["ilistAfter"] and res["ilistBefore"] > 0
@@ -4857,6 +4860,111 @@ console.log(JSON.stringify({ fit: autoFitW, mw3, hasSplit: Boolean(sp) }));
     assert got["hasSplit"] is True
     assert 280 <= got["fit"] <= 560, got
     assert got["mw3"].endswith("px") and int(got["mw3"][:-2]) >= 220, got
+
+
+@needs_node
+def test_first_sorted_partial_camera_with_multi_record_first_row_keeps_viewer_and_docs_green(tmp_path, monkeypatch):
+    """A partial camera-only definition sorting before ILCE-1M2 (e.g. DSC-RX1RM3_fw1.00) with no Draft rows,
+    no main_tiles, and a 3-record first row keeps --single swaps, real Chromium checks, build_docs, and identify green."""
+    import copy
+    import build_docs
+    import identify
+    from writer import fromdata
+
+    defs_dir = tmp_path / "definitions"
+    defs_dir.mkdir()
+    a1_json = ROOT / "editor" / "definitions" / f"{A1}.json"
+    a1_dat = ROOT / "editor" / "definitions" / f"{A1}.DAT"
+    (defs_dir / a1_json.name).write_bytes(a1_json.read_bytes())
+    (defs_dir / a1_dat.name).write_bytes(a1_dat.read_bytes())
+
+    base = json.loads(a1_json.read_text(encoding="utf-8"))
+    partial = copy.deepcopy(base)
+    partial["model"] = "DSC-RX1RM3"
+    partial["layouts"] = [{
+        "signature": "1" * 16,
+        "model": "DSC-RX1RM3",
+        "firmware": "1.00",
+        "note": "DSC-RX1RM3 firmware 1.00",
+        "doc": "docs/models/DSC-RX1RM3_fw1.00.md",
+    }]
+    partial["camera"]["model"] = "DSC-RX1RM3"
+    partial["camera"]["display_name"] = "RX1R III"
+    partial["camera"]["sample"] = "DSC-RX1RM3_fw1.00.DAT"
+    partial["camera"].pop("main_tiles", None)
+    # Build a small partial camera-only definition whose very first menu row ("JPEG/HEIF Switch") holds 3 records,
+    # followed by a normal single-record row ("File Format").
+    partial["menu"] = [
+        {"tab": "Shooting", "group": "Image Quality/Rec", "label": "JPEG/HEIF Switch", "order": 1},
+        {"tab": "Shooting", "group": "Image Quality/Rec", "label": "File Format", "order": 2},
+    ]
+    partial["settings"] = [
+        {
+            "key": "global:0x01cf", "area": "global", "id": 0x01CF, "size": 1, "scalar": True, "in_sets": True,
+            "order": 1, "tab": "Shooting", "group": "Image Quality/Rec", "row": ["JPEG/HEIF Switch"], "row_at": [1],
+            "name": "JPEG/HEIF Switch", "values": [[0, "JPEG"], [1, "HEIF(4:2:0)"], [2, "HEIF(4:2:2)"]],
+            "proved": {"values": [0, 1, 2]}, "help": "Switches between JPEG and HEIF.",
+        },
+        {
+            "key": "global:0x01dd", "area": "global", "id": 0x01DD, "size": 1, "scalar": True, "in_sets": True,
+            "order": 2, "tab": "Shooting", "group": "Image Quality/Rec", "row": ["JPEG/HEIF Switch"], "row_at": [1],
+            "name": "JPEG/HEIF Switch", "values": [[1, "JPEG"], [2, "HEIF"]],
+            "proved": {"values": [1, 2]}, "help": "Companion format code A.",
+        },
+        {
+            "key": "global:0x01e9", "area": "global", "id": 0x01E9, "size": 1, "scalar": True, "in_sets": True,
+            "order": 3, "tab": "Shooting", "group": "Image Quality/Rec", "row": ["JPEG/HEIF Switch"], "row_at": [1],
+            "name": "JPEG/HEIF Switch", "values": [[1, "JPEG"], [2, "HEIF"]],
+            "proved": {"values": [1, 2]}, "help": "Companion format code B.",
+        },
+        {
+            "key": "global:0x01f7", "area": "global", "id": 0x01F7, "size": 1, "scalar": True, "in_sets": True,
+            "order": 4, "tab": "Shooting", "group": "Image Quality/Rec", "row": ["File Format"], "row_at": [2],
+            "name": "File Format", "values": [[6, "XAVC HS 4K"], [7, "XAVC S 4K"], [8, "XAVC S HD"]],
+            "proved": {"values": [6, 7, 8]}, "help": "Selects movie file format.",
+        },
+    ]
+
+    # Verify camera_<model>_fw<fw>.json `"partial": true` stamps provenance.evidence_tier = "mixed" and strips `partial`.
+    data_dir = tmp_path / "data" / "DSC-RX1RM3_fw1.00"
+    data_dir.mkdir(parents=True)
+    cam_file = data_dir / "camera_DSC-RX1RM3_fw1.00.json"
+    cam_payload = dict(partial["camera"], partial=True)
+    cam_file.write_text(json.dumps(cam_payload), encoding="utf-8")
+    monkeypatch.setattr(definitions, "camera_file", lambda key: cam_file if key == "DSC-RX1RM3_fw1.00" else ROOT / "data" / key / f"camera_{key}.json")
+    partial = fromdata.with_camera(partial)
+    assert partial.get("provenance") == {"evidence_tier": "mixed"}
+    assert "partial" not in partial["camera"]
+
+    rx_dat = BLOCK.sealed(BLOCK.with_text(a1_dat.read_bytes(), "model", "DSC-RX1RM3"))
+    (defs_dir / "DSC-RX1RM3_fw1.00.DAT").write_bytes(rx_dat)
+    (defs_dir / "DSC-RX1RM3_fw1.00.json").write_text(json.dumps(partial), encoding="utf-8")
+
+    monkeypatch.setattr(definitions, "DIR", defs_dir)
+    monkeypatch.setattr(vp, "RUN_ROOT", None, raising=False)
+    monkeypatch.setattr(pv, "RUN_ROOT", None)
+
+    # 1. Status markdown & identify report Partly verified without claiming unverified firmware Draft entries.
+    s_md = build_docs.status_md(partial, sample=defs_dir / "DSC-RX1RM3_fw1.00.DAT")
+    assert "**Partly verified definition:** covers the camera menus mapped and proved on hardware so far" in s_md
+    assert "unverified Draft entries" not in s_md
+    id_lines = identify.known("1" * 16, "DSC-RX1RM3")
+    assert any("Partly verified (partial camera-proved mapping" in ln for ln in id_lines), id_lines
+
+    # 2. Single-file public viewer boots DSC-RX1RM3 first, switches cleanly to A1 via camera=A1, and passes real Chromium audit.
+    out_single = tmp_path / "single.html"
+    public_build(out_single, single=True)
+    boot_first = viewer_look(out_single, {}, data=False, look="console.log(JSON.stringify({ cam: DATA.camera }));")
+    assert boot_first["cam"] == "DSC-RX1RM3_fw1.00"
+    boot_a1 = viewer_look(out_single, {}, data=False, camera=A1, look="console.log(JSON.stringify({ cam: DATA.camera }));")
+    assert boot_a1["cam"] == A1
+
+    res = subprocess.run(
+        ["node", str(ROOT / "kit" / "tests" / "proof_viewer_browser.mjs"), str(out_single)],
+        capture_output=True, text=True, check=False,
+    )
+    if res.returncode != 77:
+        assert res.returncode == 0, f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}"
 
 
 

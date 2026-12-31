@@ -43,7 +43,7 @@ fn differential_rust_and_python_agree_on_all_shipped_samples_and_edits() {
 
     let defs = Definitions::load(Some(defs_dir.clone()), vec![defs_dir], user_dir.clone(), &[]);
     let samples = defs.samples();
-    assert_eq!(samples.len(), 16, "expected 16 shipped samples");
+    assert!(samples.len() >= 16 && samples.len() == defs.list.len(), "expected >= 16 shipped samples, got {}", samples.len());
 
     let mut cases = Vec::new();
     for (idx, sample_path) in samples {

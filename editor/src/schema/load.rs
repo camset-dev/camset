@@ -1078,14 +1078,15 @@ impl Schema {
         self.proved() == 0 && self.unverified_count() > 0
     }
 
-    /// Whether this definition mixes empirical on-camera proofs with unverified draft settings.
+    /// Whether this definition is partly verified (either mixing camera proofs with unverified Draft settings,
+    /// or a partial camera-only mapping whose remaining camera menus are not yet mapped).
     pub fn is_mixed_draft(&self) -> bool {
         self.provenance.as_ref().is_some_and(|p| p.evidence_tier == "mixed")
     }
 
-    /// Whether this definition contains any unverified draft settings (pure Draft or Partly verified mixed).
+    /// Whether this definition contains any unverified draft settings unlockable via `"Edit draft anyway…"`.
     pub fn has_unverified_draft(&self) -> bool {
-        self.is_unverified_draft() || self.is_mixed_draft()
+        self.is_unverified_draft() || self.unverified_count() > 0
     }
 
     pub fn layout(&self, signature: &str) -> Option<&Layout> {

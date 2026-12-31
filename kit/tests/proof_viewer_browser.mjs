@@ -1177,29 +1177,35 @@ try {
       }
       // Also verify single-record .opts ArrowUp reaches .rtabs tab button and ArrowDown returns.
       let tabNavOk = false;
-      const leaf = [...document.querySelectorAll("#ilist .item:not(.foldable)")][0];
-      if (leaf) {
-        leaf.click();
+      const leaves = [...document.querySelectorAll("#ilist .item:not(.foldable)")];
+      let foundSingleRecLeaf = false;
+      for (const candidate of leaves) {
+        candidate.click();
         await new Promise((r) => requestAnimationFrame(r));
-        const cur = document.querySelector('#ilist .item[aria-current="true"]') || leaf;
+        if (document.querySelector("#dbody .reclist")) continue;
+        const rtabs = document.querySelector("#dbody .rtabs");
+        const opts = [...document.querySelectorAll("#dbody .opts li.has")];
+        if (!rtabs || !opts.length) continue;
+        foundSingleRecLeaf = true;
+        const cur = document.querySelector('#ilist .item[aria-current="true"]') || candidate;
         cur.focus();
         press(cur, "ArrowRight");
         await new Promise((r) => requestAnimationFrame(r));
-        const opts = [...document.querySelectorAll("#dbody .opts li.has")];
-        if (opts.length) {
-          opts[0].focus();
-          press(opts[0], "ArrowUp");
-          await new Promise((r) => requestAnimationFrame(r));
-          const onTab = !!(document.activeElement && document.activeElement.closest(".rtabs"));
-          press(document.activeElement, "ArrowDown");
-          await new Promise((r) => requestAnimationFrame(r));
-          const backOpt = !!(document.activeElement && document.activeElement.closest(".opts"));
-          tabNavOk = onTab && backOpt;
-          press(document.activeElement, "ArrowLeft");
-          await new Promise((r) => requestAnimationFrame(r));
-        } else {
-          tabNavOk = true;
-        }
+        const liveOpts = [...document.querySelectorAll("#dbody .opts li.has")];
+        liveOpts[0].focus();
+        press(liveOpts[0], "ArrowUp");
+        await new Promise((r) => requestAnimationFrame(r));
+        const onTab = !!(document.activeElement && document.activeElement.closest(".rtabs"));
+        press(document.activeElement, "ArrowDown");
+        await new Promise((r) => requestAnimationFrame(r));
+        const backOpt = !!(document.activeElement && document.activeElement.closest(".opts"));
+        tabNavOk = onTab && backOpt;
+        press(document.activeElement, "ArrowLeft");
+        await new Promise((r) => requestAnimationFrame(r));
+        break;
+      }
+      if (!foundSingleRecLeaf) {
+        tabNavOk = true;
       }
       return { iqFound, iqFirstIsReclist, iqMoved, iqEscBack, tabNavOk };
     })()`);

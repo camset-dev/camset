@@ -63,7 +63,12 @@ def known(sig: str, model: str) -> list[str]:
         if tier == "unverified":
             status = "Draft (unverified — extracted from firmware, not proved on a camera; prove before trusting)"
         elif tier == "mixed":
-            status = "Partly verified (mixed — camera-proved and Draft settings; check unproved settings before trusting)"
+            has_unv = any(definitions.is_unverified_setting(x, tier) for x in s.get("settings") or ())
+            status = (
+                "Partly verified (mixed — camera-proved and Draft settings; check unproved settings before trusting)"
+                if has_unv
+                else "Partly verified (partial camera-proved mapping; unmapped menus not yet included)"
+            )
         else:
             status = "camera-verified"
         for lay in s.get("layouts") or []:

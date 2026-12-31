@@ -1525,7 +1525,7 @@ fn mirror_stride_in_accepts_trailing_spare_slots_and_checks_all_shipped_samples(
     assert!(defs.rejected.is_empty(), "rejected definitions: {:?}", defs.rejected);
     assert!(defs.misnamed.is_empty(), "misnamed definitions: {:?}", defs.misnamed);
     let samples = defs.samples();
-    assert_eq!(samples.len(), 16);
+    assert!(samples.len() >= 16 && samples.len() == defs.list.len());
 
     let mut checked_trailing = false;
     for (idx, sample_path) in samples {
@@ -1561,7 +1561,7 @@ fn mirror_stride_in_accepts_trailing_spare_slots_and_checks_all_shipped_samples(
 fn parallel_load_shares_identical_value_tables_across_settings_and_definitions() {
     let user = scratch("w1_arc_values");
     let defs = Definitions::load(Some(shipped()), vec![shipped()], user.clone(), &[]);
-    assert_eq!(defs.list.len(), 16, "rejected={:?}", defs.rejected);
+    assert!(defs.list.len() >= 16, "rejected={:?}", defs.rejected);
     assert!(defs.rejected.is_empty());
     assert!(defs.misnamed.is_empty());
 
@@ -1644,7 +1644,7 @@ fn all_shipped_definitions_satisfy_row_menus_tab_and_verified_scalar_invariants(
         }
         checked += 1;
     }
-    assert_eq!(checked, 16);
+    assert!(checked >= 16);
     assert!(verified >= 2);
 }
 
@@ -1744,7 +1744,28 @@ fn all_shipped_definitions_main_tiles_span_and_page_invariants() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 16);
+    assert!(checked >= 16);
     assert!(saw_a1m2);
     assert!(saw_a7m5);
+}
+
+#[test]
+fn partial_camera_only_mixed_definition_is_partly_verified_without_draft_unlock() {
+    let user = scratch("partial_no_draft_tier");
+    let defs = Definitions::load(Some(shipped()), vec![shipped()], user.clone(), &[]);
+    let mut partial = defs.list.iter().find(|s| s.model == "ILCE-1M2").unwrap().clone();
+    partial.model = "DSC-RX1RM3".into();
+    partial.camera.main_tiles = None;
+    partial.provenance = Some(load::Provenance {
+        evidence_tier: "mixed".into(),
+        ..Default::default()
+    });
+    assert!(partial.is_mixed_draft(), "partial camera-only definition reports Partly verified (mixed)");
+    assert!(!partial.is_unverified_draft(), "partial camera-only definition is not an unverified Draft");
+    assert_eq!(partial.unverified_count(), 0);
+    assert!(
+        !partial.has_unverified_draft(),
+        "partial camera-only definition with 0 Draft rows must not advertise unverified Draft unlock"
+    );
+    let _ = std::fs::remove_dir_all(user);
 }

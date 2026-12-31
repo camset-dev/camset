@@ -198,7 +198,7 @@ def with_expert(s: dict, slots: frozenset = frozenset(), mirror: dict = None, ha
 
 # the camera file's keys never copied into the definition: words for whoever edits it, its schema, and what only the kit
 # reads (save_load_excluded and not_by_file)
-CAMERA_FILE_ONLY = ("_comment", "$schema", "save_load_excluded", "not_by_file", "proving", "blockers")
+CAMERA_FILE_ONLY = ("_comment", "$schema", "save_load_excluded", "not_by_file", "proving", "blockers", "partial")
 
 
 def strip_camera_only(camera: dict) -> dict:
@@ -214,8 +214,15 @@ def with_camera(doc: dict) -> dict:
     there is one, kit-only fields left out): the camera's own facts are edited there only."""
     cam = definitions.camera_file(definitions.key(doc))
     if cam.exists():
-        camera = strip_camera_only(read_json(cam))
+        raw_cam = read_json(cam)
+        camera = strip_camera_only(raw_cam)
         doc = dict(doc, camera=camera)
+        if raw_cam.get("partial") is True:
+            prov = dict(doc.get("provenance") or {})
+            prov["evidence_tier"] = "mixed"
+            prov.pop("bundle_sha256", None)
+            prov.pop("bundle_sri", None)
+            doc["provenance"] = prov
     # the file names its JSON Schema (schemas/), so editors and check-jsonschema validate it
     return {"$schema": definitions.SCHEMA_REF, "definition_format": definitions.FORMAT,
             **{k: v for k, v in doc.items() if k not in ("$schema", "definition_format")}}

@@ -67,7 +67,7 @@ def test_shipped_definitions_have_no_leaked_help_sentences():
 
 def test_shipped_definitions_invariants_across_all_16_models():
     def_paths = sorted((ROOT / "editor" / "definitions").glob("*.json"))
-    assert len(def_paths) == 16
+    assert len(def_paths) >= 16
 
     for def_path in def_paths:
         cam = def_path.stem

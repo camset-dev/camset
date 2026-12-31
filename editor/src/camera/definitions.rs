@@ -1225,7 +1225,7 @@ pub(crate) mod other_model_tests {
             let s = &check_app.defs.list[i];
             (s.model.clone(), s.firmware().to_string())
         }).collect();
-        assert_eq!(targets.len(), 16);
+        assert!(targets.len() >= 16);
         for (model, fw) in targets {
             check_app.open_sample_by_camera_now(&model, &fw);
             let bad: Vec<_> = check_app.acceptance_issues().into_iter().filter(|is| matches!(is.kind, IssueKind::Order | IssueKind::Copy)).collect();

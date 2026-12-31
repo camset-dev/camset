@@ -4950,7 +4950,8 @@ fn web_wave3_three_tier_samples_describe_support_and_mixed_unlock() {
     // Keep the fleet size check while allowing a camera to gain proofs.
     let counts = (verified.len(), mixed.len(), draft.len());
     assert_eq!(counts, app.defs.support_tier_counts());
-    assert_eq!(counts.0 + counts.1 + counts.2, 16);
+    assert!(app.defs.list.len() >= 16);
+    assert_eq!(counts.0 + counts.1 + counts.2, app.defs.list.len());
     let draft_sample = draft.first().expect("a draft sample");
 
     // Verified definition: describe_support is false
@@ -4958,12 +4959,23 @@ fn web_wave3_three_tier_samples_describe_support_and_mixed_unlock() {
     let st_v = ask(&mut app, "state", json!({}));
     assert_eq!(st_v["file"]["badge"]["describe_support"], json!(false));
 
-    // Partly verified (mixed) definition: describe_support is false (known layout) and web_unlock_info sets mixed = true
+    // Partly verified (mixed) definition with Draft rows: describe_support is false and web_unlock_info sets mixed = true
     app.open_sample_by_camera_now("ILCE-7RM5", "4.00");
+    let mixed_prov = app.schema.provenance.clone();
     let st_m = ask(&mut app, "state", json!({}));
     assert_eq!(st_m["file"]["badge"]["describe_support"], json!(false));
     let info_m = app.web_unlock_info(app.doc.as_ref().unwrap()).expect("mixed unlock info present");
     assert_eq!(info_m["mixed"], json!(true));
+
+    // Partial camera-only definition (`evidence_tier = "mixed"`, 0 unverified Draft rows):
+    // badge says `partly verified` without offering `"Edit draft anyway…"` (`web_unlock_info == None`).
+    app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+    app.schema.provenance = mixed_prov;
+    assert!(app.schema.is_mixed_draft() && !app.schema.has_unverified_draft());
+    assert!(app.web_unlock_info(app.doc.as_ref().unwrap()).is_none(), "partial no-Draft definition has no unverified rows to unlock");
+    let st_p = ask(&mut app, "state", json!({}));
+    assert!(st_p["file"]["badge"]["text"].as_str().unwrap().contains("partly verified"));
+    assert!(!st_p["file"]["badge"]["tip"].as_str().unwrap().contains("Edit draft anyway"));
 
     // Unverified Draft definition: describe_support is false (known layout) and web_unlock_info sets mixed = false
     app.open_sample_by_camera_now(&draft_sample.model, &draft_sample.firmware);
@@ -5096,7 +5108,8 @@ fn web_group3_revert_close_reload_ftp_lifecycle_and_camera_guards() {
     // 1. reload_schemas returns ok and loaded definition count.
     let reloaded = ask(&mut app, "reload_schemas", json!({}));
     assert_eq!(reloaded["ok"], json!(true));
-    assert_eq!(reloaded["n"], json!(16));
+    assert!(app.defs.list.len() >= 16);
+    assert_eq!(reloaded["n"], json!(app.defs.list.len()));
 
     // 2. revert_all on closed A/B returns 409; view-only foreign file returns 409; unlocked A and B reset edits to 0.
     assert_eq!(answer(&mut app, "revert_all", json!({ "src": "a" })).status, 409);
@@ -5267,7 +5280,7 @@ fn all_16_definitions_web_panels_and_memories_parity() {
             (d.model.clone(), d.firmware().to_string())
         })
         .collect();
-    assert_eq!(samples.len(), 16, "expected 16 shipped samples");
+    assert!(samples.len() >= 16 && samples.len() == app.defs.list.len(), "expected >= 16 shipped samples, got {}", samples.len());
 
     for (model, fw) in &samples {
         app.open_sample_by_camera_now(model, fw);
@@ -5934,6 +5947,8 @@ fn web_rec_media_and_image_quality_links_across_all_16_definitions() {
             (d.model.clone(), d.firmware().to_string())
         })
         .collect();
+    let total_samples = samples.len();
+    assert!(total_samples >= 16);
     let mut dual_count = 0usize;
     let mut single_count = 0usize;
     for (model, fw) in samples {
@@ -5970,6 +5985,7 @@ fn web_rec_media_and_image_quality_links_across_all_16_definitions() {
             }
         }
     }
-    assert_eq!(dual_count, 11);
-    assert_eq!(single_count, 5);
+    assert!(dual_count >= 11, "expected >= 11 dual-slot definitions, got {dual_count}");
+    assert!(single_count >= 5, "expected >= 5 single-slot definitions, got {single_count}");
+    assert_eq!(dual_count + single_count, total_samples);
 }

@@ -27,6 +27,10 @@
    "minLength": 1,
    "description": "The name photographers know the camera by (\"\u03b11 II\"), which the editor shows beside the model code wherever it names the camera (\"ILCE-1M2 \u00b7 \u03b11 II\"). Without it the model code stands alone."
   },
+  "partial": {
+   "type": "boolean",
+   "description": "True when this camera's mapping is still partial (with no firmware Draft underneath), so the definition carries provenance.evidence_tier = \"mixed\" (\"Partly verified\") until the remaining camera menus are mapped."
+  },
   "section_counts": {
    "type": "array",
    "items": {

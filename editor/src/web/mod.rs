@@ -1335,8 +1335,22 @@ impl App {
                 "tip": format!("{} · saved {saved}\nThis settings file appears corrupted or incomplete, so it is open as view-only.", c.model()) }),
             Some(l) if self.schema.is_unverified_draft() => json!({ "kind": "warn", "text": format!("⚠ draft firmware {}{video}", l.firmware),
                 "tip": format!("{} · saved {saved}{video_tip}\nThis firmware is covered by an unverified draft definition{layout}: settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}", c.model(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
-            Some(l) if self.schema.is_mixed_draft() => json!({ "kind": "warn", "text": format!("⚠ partly verified firmware {}{video}", l.firmware),
-                "tip": format!("{} · saved {saved}{video_tip}\nThis firmware is covered by a partly verified definition ({} of {} settings verified on camera{layout}): camera-verified settings can be edited; unverified settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}", c.model(), self.schema.proved(), self.schema.settings.len(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
+            Some(l) if self.schema.is_mixed_draft() => {
+                let detail = if self.schema.has_unverified_draft() {
+                    format!(
+                        "This firmware is covered by a partly verified definition ({} of {} settings verified on camera{layout}): camera-verified settings can be edited; unverified settings stay view-only unless unlocked with \"Edit draft anyway…\".",
+                        self.schema.proved(),
+                        self.schema.settings.len()
+                    )
+                } else {
+                    format!(
+                        "This firmware is covered by a partly verified definition ({} settings verified on camera{layout}): mapped settings can be edited; remaining camera menus have not been mapped yet.",
+                        self.schema.proved()
+                    )
+                };
+                json!({ "kind": "warn", "text": format!("⚠ partly verified firmware {}{video}", l.firmware),
+                    "tip": format!("{} · saved {saved}{video_tip}\n{detail}\n{}", c.model(), l.note_shown(self.expert_tech_details())).trim_end().to_string() })
+            }
             Some(l) => json!({ "kind": "ok", "text": format!("✔ firmware {}{video}", l.firmware),
                 "tip": format!("{} · saved {saved}{video_tip}\nThis file's firmware has been checked: every setting is known{layout}.\n{}", c.model(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
             None if unchecked_ok => json!({ "kind": "warn", "text": format!("⚠ firmware {} not checked: editing on{video}", c.firmware()),

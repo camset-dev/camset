@@ -800,7 +800,7 @@ def test_all_16_definitions_and_single_section_draft_render_status_and_memory_ma
     from camkit import camset, definitions
 
     def_files = sorted((ROOT / "editor" / "definitions").glob("*.json"))
-    assert len(def_files) == 16
+    assert len(def_files) >= 16
     for def_path in def_files:
         doc = definitions.load(def_path)
         s_md = build_docs.status_md(doc)

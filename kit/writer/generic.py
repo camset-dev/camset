@@ -56,11 +56,14 @@ def seed(camera: str, run: Path) -> dict:
     facts = read_json(cam)
     cs = camset.read(newest_download(run))
     model, firmware = paths.split(camera)
-    return {"model": model, "tabs": list(facts.get("tab_colors") or {}),
-            "layouts": [{"signature": cs.signature(), "model": model, "firmware": firmware,
-                         "note": f"{model} firmware {firmware}",
-                         "doc": f"docs/models/{camera}.md"}],
-            "settings": [], "menu": [], "camera": {}}
+    out = {"model": model, "tabs": list(facts.get("tab_colors") or {}),
+           "layouts": [{"signature": cs.signature(), "model": model, "firmware": firmware,
+                        "note": f"{model} firmware {firmware}",
+                        "doc": f"docs/models/{camera}.md"}],
+           "settings": [], "menu": [], "camera": {}}
+    if facts.get("partial") is True:
+        out["provenance"] = {"evidence_tier": "mixed"}
+    return out
 
 
 GENERIC_KEY = re.compile(r"global:0x([0-9a-f]{4})(?:\[(\d+)\]|@(\d+))?")
@@ -752,13 +755,15 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
         print("  shoot mode help  SHOOT_MODE_RECORDS: kit2_help/carousel_help.jsonl is not here, not applied")
     has_proved_now = any(definitions.is_camera_proved_setting(s, None) for s in doc["settings"])
     has_unv_now = any((s.get("proved") or {}).get("evidence_tier") == "unverified" for s in doc["settings"])
-    if has_proved_now and has_unv_now:
+    cam_file = definitions.camera_file(camera)
+    is_partial = bool(read_json(cam_file).get("partial")) if cam_file.exists() else False
+    if (has_proved_now and has_unv_now) or is_partial:
         prov = doc.setdefault("provenance", {})
         if isinstance(prov, dict):
             prov["evidence_tier"] = "mixed"
             prov.pop("bundle_sha256", None)
             prov.pop("bundle_sri", None)
-    elif has_proved_now and not has_unv_now and orig_tier in ("unverified", "mixed"):
+    elif has_proved_now and not has_unv_now and not is_partial and orig_tier in ("unverified", "mixed"):
         doc.pop("provenance", None)
     doc = from_data(doc, rebuild)
     mm_records, _ = hand_facts.my_menu_meta(doc)

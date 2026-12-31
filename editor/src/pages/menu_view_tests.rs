@@ -5267,7 +5267,7 @@ mod menus_window_tests {
                 (d.model.clone(), d.firmware().to_string())
             })
             .collect();
-        assert_eq!(samples.len(), 16, "expected 16 shipped samples");
+        assert!(samples.len() >= 16 && samples.len() == app.defs.list.len(), "expected >= 16 shipped samples");
 
         let mut single_slot_iq_count = 0usize;
         let mut dual_slot_iq_count = 0usize;
@@ -5277,6 +5277,7 @@ mod menus_window_tests {
             app.open_sample_by_camera_now(model, fw);
             app.prefs.expert = false;
             app.sync_expert_state();
+            let is_partial_no_draft = app.schema.is_mixed_draft() && !app.schema.has_unverified_draft();
             let doc = app.doc.as_ref().expect("sample doc");
 
             assert!(app.has_memories(), "{model}: expected has_memories");
@@ -5328,8 +5329,10 @@ mod menus_window_tests {
                     }
                 }
             }
-            assert!(found_codec, "{model}: expected at least one codec_settings_block");
-            assert!(found_iq, "{model}: expected image_quality_block or single_slot_image_quality_block");
+            if !is_partial_no_draft {
+                assert!(found_codec, "{model}: expected at least one codec_settings_block");
+            }
+            assert!(found_iq || is_partial_no_draft, "{model}: expected image_quality_block or single_slot_image_quality_block");
 
             let mut fn_count = 0usize;
             let mut ck_count = 0usize;
@@ -5348,20 +5351,26 @@ mod menus_window_tests {
                     }
                 }
             }
-            assert!(fn_count >= 1, "{model}: expected fn_menu_grid (got {fn_count})");
-            assert!(ck_count >= 2, "{model}: expected >= 2 custom_key_panel sections (got {ck_count})");
-            assert!(dw_count >= 1, "{model}: expected >= 1 dial_wheel_panel section (got {dw_count})");
+            if !is_partial_no_draft {
+                assert!(fn_count >= 1, "{model}: expected fn_menu_grid (got {fn_count})");
+                assert!(ck_count >= 2, "{model}: expected >= 2 custom_key_panel sections (got {ck_count})");
+                assert!(dw_count >= 1, "{model}: expected >= 1 dial_wheel_panel section (got {dw_count})");
+            }
 
             let fa_orient = app.collect_orientation_rows("Focus Area", 0, false);
-            assert!(
-                !fa_orient.is_empty() && fa_orient.iter().all(|(_, cols)| cols.iter().all(Option::is_some)),
-                "{model}: incomplete Focus Area orientation table"
-            );
+            if !is_partial_no_draft || !fa_orient.is_empty() {
+                assert!(
+                    !fa_orient.is_empty() && fa_orient.iter().all(|(_, cols)| cols.iter().all(Option::is_some)),
+                    "{model}: incomplete Focus Area orientation table"
+                );
+            }
             let reg_orient = app.collect_orientation_rows("AF Area Registration", 0, false);
-            assert!(
-                !reg_orient.is_empty() && reg_orient.iter().all(|(_, cols)| cols.iter().all(Option::is_some)),
-                "{model}: incomplete AF Area Registration orientation table"
-            );
+            if !is_partial_no_draft || !reg_orient.is_empty() {
+                assert!(
+                    !reg_orient.is_empty() && reg_orient.iter().all(|(_, cols)| cols.iter().all(Option::is_some)),
+                    "{model}: incomplete AF Area Registration orientation table"
+                );
+            }
 
             if app.schema.settings.iter().any(|s| app.resolve_af_frame_pair(doc, 1, s).is_some()) {
                 af_canvas_bodies += 1;
@@ -5381,9 +5390,9 @@ mod menus_window_tests {
                 }
             }
         }
-        assert_eq!(dual_slot_iq_count, 11, "expected 11 dual-slot IQ definitions");
-        assert_eq!(single_slot_iq_count, 5, "expected 5 single-slot IQ definitions");
-        assert_eq!(af_canvas_bodies, 16, "expected all 16 definitions to resolve 2D AF frame pairs");
+        assert!(dual_slot_iq_count >= 11, "expected >= 11 dual-slot IQ definitions, got {dual_slot_iq_count}");
+        assert!(single_slot_iq_count >= 5, "expected >= 5 single-slot IQ definitions, got {single_slot_iq_count}");
+        assert!(af_canvas_bodies >= 16, "expected >= 16 definitions to resolve 2D AF frame pairs, got {af_canvas_bodies}");
     }
 
     #[test]
@@ -6225,7 +6234,7 @@ mod menus_window_tests {
                 (d.model.clone(), d.firmware().to_string())
             })
             .collect();
-        assert_eq!(samples.len(), 16, "expected 16 shipped samples");
+        assert!(samples.len() >= 16 && samples.len() == app.defs.list.len(), "expected >= 16 shipped samples");
 
         let mut three_tab_bodies = 0usize;
         let mut two_tab_bodies = 0usize;
@@ -6234,10 +6243,14 @@ mod menus_window_tests {
             app.open_sample_by_camera_now(model, fw);
             app.prefs.expert = false;
             app.sync_expert_state();
+            let is_partial_no_draft = app.schema.is_mixed_draft() && !app.schema.has_unverified_draft();
 
-            let (_, _, op_rows) = app.tab_groups("Setup").into_iter()
-                .find(|(g, fam, _)| !*fam && g == "Operation Customize")
-                .unwrap_or_else(|| panic!("{model}: missing Setup > Operation Customize"));
+            let found_op = app.tab_groups("Setup").into_iter()
+                .find(|(g, fam, _)| !*fam && g == "Operation Customize");
+            let Some((_, _, op_rows)) = found_op else {
+                assert!(is_partial_no_draft, "{model}: missing Setup > Operation Customize");
+                continue;
+            };
             let op_lines = app.group_lines(&op_rows);
 
             let mut fn_grids = Vec::new();
@@ -6251,6 +6264,9 @@ mod menus_window_tests {
                     }
                 }
                 li += 1;
+            }
+            if is_partial_no_draft && fn_grids.is_empty() {
+                continue;
             }
             assert_eq!(fn_grids.len(), 1, "{model}: expected 1 coalesced Fn Menu Settings grid, got {}", fn_grids.len());
             let tabs: Vec<&str> = fn_grids[0].groups.iter().map(|g| g.short_label.as_str()).collect();
@@ -7880,22 +7896,26 @@ mod menus_window_tests {
             let d = &app.defs.list[i];
             (d.model.clone(), d.firmware().to_string())
         }).collect();
-        assert_eq!(samples.len(), 16);
+        assert!(samples.len() >= 16 && samples.len() == app.defs.list.len());
         for (model, fw) in samples {
             let tag = format!("{model} fw {fw}");
             app.open_sample_by_camera_now(&model, &fw);
+            let is_partial_no_draft = app.schema.is_mixed_draft() && !app.schema.has_unverified_draft();
             let menu_names: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
             for m in &menu_names {
                 app.set_menu(m);
                 let groups = app.tab_groups("Shooting");
-                let (_, _, sm_rows) = groups
-                    .iter()
-                    .find(|(n, _, _)| n == "Shooting Mode")
-                    .unwrap_or_else(|| panic!("{tag} ({m}): missing Shooting Mode group"));
+                let Some((_, _, sm_rows)) = groups.iter().find(|(n, _, _)| n == "Shooting Mode") else {
+                    assert!(is_partial_no_draft && m != "Still", "{tag} ({m}): missing Shooting Mode group");
+                    continue;
+                };
                 let has_visible_shoot_mode = sm_rows
                     .iter()
                     .any(|r| r[0].row == ["Shoot Mode"] && !app.is_internal_mode_row(&r[0], 0));
-                assert!(has_visible_shoot_mode, "{tag} ({m}): Shoot Mode missing or marked internal in Shooting > Shooting Mode");
+                assert!(
+                    has_visible_shoot_mode || (is_partial_no_draft && m != "Still"),
+                    "{tag} ({m}): Shoot Mode missing or marked internal in Shooting > Shooting Mode"
+                );
             }
 
             app.set_menu("Still");
@@ -8695,7 +8715,7 @@ mod menus_window_tests {
                 (d.model.clone(), d.firmware().to_string())
             })
             .collect();
-        assert_eq!(samples.len(), 16);
+        assert!(samples.len() >= 16 && samples.len() == app.defs.list.len());
 
         let mut total_panels = 0usize;
         let mut total_picks = 0usize;
@@ -8815,7 +8835,7 @@ mod menus_window_tests {
                 (d.model.clone(), d.firmware().to_string())
             })
             .collect();
-        assert_eq!(samples.len(), 16);
+        assert!(samples.len() >= 16 && samples.len() == app.defs.list.len());
 
         let mut dual_slot_iq_checked = 0usize;
         let mut codec_sets_checked = 0usize;
@@ -9030,7 +9050,7 @@ mod menus_window_tests {
                 (d.model.clone(), d.firmware().to_string())
             })
             .collect();
-        assert_eq!(samples.len(), 16);
+        assert!(samples.len() >= 16 && samples.len() == app.defs.list.len());
 
         // 1. tile_text_in_set returns "—" (never Live's section 0) for !s.in_sets tiles in memory targets >= 1.
         app.open_sample_by_camera_now("ILCE-1M2", "4.00");
@@ -9208,7 +9228,7 @@ mod menus_window_tests {
         let samples: Vec<(String, String)> = app.defs.samples().iter()
             .map(|(i, _)| (app.defs.list[*i].model.clone(), app.defs.list[*i].firmware().to_string()))
             .collect();
-        assert_eq!(samples.len(), 16, "expected 16 shipped sample definitions");
+        assert!(samples.len() >= 16 && samples.len() == app.defs.list.len(), "expected >= 16 shipped sample definitions");
 
         let dial_less = ["ILME-FX3", "ILME-FX3A", "ILME-FX30", "ILME-FX2", "ZV-E1", "ZV-E10M2"];
         let mut w = Window::new();
@@ -10059,6 +10079,8 @@ mod menus_window_tests {
                 (d.model.clone(), d.firmware().to_string())
             })
             .collect();
+        let total_samples = samples.len();
+        assert!(total_samples >= 16);
         let mut w = Window::new();
         let mut dual_count = 0usize;
         let mut single_count = 0usize;
@@ -10215,8 +10237,9 @@ mod menus_window_tests {
             }
         }
 
-        assert_eq!(dual_count, 11, "expected 11 dual-slot cameras");
-        assert_eq!(single_count, 5, "expected 5 single-slot cameras");
+        assert!(dual_count >= 11, "expected >= 11 dual-slot cameras, got {dual_count}");
+        assert!(single_count >= 5, "expected >= 5 single-slot cameras, got {single_count}");
+        assert_eq!(dual_count + single_count, total_samples);
         done(&dir, &user);
     }
 
@@ -10232,7 +10255,7 @@ mod menus_window_tests {
                 (d.model.clone(), d.firmware().to_string())
             })
             .collect();
-        assert_eq!(samples.len(), 16, "expected 16 shipped definitions");
+        assert!(samples.len() >= 16 && samples.len() == app.defs.list.len(), "expected >= 16 shipped definitions");
         let mut checked_heads = 0usize;
         let mut checked_customs = 0usize;
         let mut checked_norecs = 0usize;
@@ -10693,7 +10716,7 @@ mod menus_window_tests {
                 (d.model.clone(), d.firmware().to_string())
             })
             .collect();
-        assert_eq!(samples.len(), 16);
+        assert!(samples.len() >= 16 && samples.len() == app.defs.list.len());
         let mut checked = 0usize;
         let mut clicked_close = 0usize;
         for (model, fw) in &samples {
@@ -10859,7 +10882,7 @@ mod menus_window_tests {
                 (d.model.clone(), d.firmware().to_string())
             })
             .collect();
-        assert_eq!(samples.len(), 16);
+        assert!(samples.len() >= 16 && samples.len() == app.defs.list.len());
         for (model, fw) in &samples {
             app.open_sample_by_camera_now(model, fw);
             app.show_draft_unlock = false;

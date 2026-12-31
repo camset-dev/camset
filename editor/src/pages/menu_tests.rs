@@ -2250,16 +2250,22 @@ mod tests {
         let user = scratch("all_16_focus_area_screens");
         let mut app = app_with(&user);
         let cameras: Vec<(String, String)> = app.defs.list.iter().map(|s| (s.model.clone(), s.firmware().to_string())).collect();
-        assert_eq!(cameras.len(), 16, "expected 16 shipped definitions");
+        assert!(cameras.len() >= 16, "expected >= 16 shipped definitions, got {}", cameras.len());
         for (model, fw) in cameras {
             app.open_sample_by_camera_now(&model, &fw);
+            let is_partial_no_draft = app.schema.is_mixed_draft() && !app.schema.has_unverified_draft();
             let menu_names: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
             assert!(menu_names.len() >= 2, "{model} fw {fw}: expected >= 2 camera menus");
             for menu_name in menu_names {
                 let groups = app.tab_groups_in(0, Some(&menu_name), "Focus", "", false);
-                let (_, _, rows) = groups.into_iter()
-                    .find(|(gname, fam, _)| !*fam && gname == "Focus Area")
-                    .unwrap_or_else(|| panic!("{model} fw {fw} ({menu_name}): missing Focus > Focus Area group"));
+                let found_grp = groups.into_iter().find(|(gname, fam, _)| !*fam && gname == "Focus Area");
+                let Some((_, _, rows)) = found_grp else {
+                    assert!(
+                        is_partial_no_draft && menu_name != "Still",
+                        "{model} fw {fw} ({menu_name}): missing Focus > Focus Area group"
+                    );
+                    continue;
+                };
                 let lines = app.view_lines("Focus", "Focus Area", &rows);
                 assert!(
                     lines.iter().any(|l| matches!(l, Line::Screen { index, .. } if rows[*index][0].row.last().map(String::as_str) == Some("Focus Area"))),

@@ -4402,7 +4402,7 @@ def test_generic_populates_new_body_sampled_scales_without_leaking_owner_values(
 def test_all_definitions_wb_fine_tune_steps_and_options():
     """Every WB fine-tune setting in every shipped definition has under_option linked and 500/250 steps."""
     defs = sorted((ROOT / "editor" / "definitions").glob("*.json"))
-    assert len(defs) == 16
+    assert len(defs) >= 16
     for path in defs:
         doc = json.loads(path.read_text(encoding="utf-8"))
         wb_rows = [
@@ -4421,7 +4421,7 @@ def test_all_definitions_wb_fine_tune_steps_and_options():
 def test_wave_a_ctemp_kelvin_wb_under_option_and_subject_recog_across_all_definitions():
     """All 16 definitions have clean C.Temp./Filter Kelvin labels, fixed a7 V Movie WB links, and no Subject Recog rows under Manage Licenses."""
     defs = sorted((ROOT / "editor" / "definitions").glob("*.json"))
-    assert len(defs) == 16
+    assert len(defs) >= 16
     bad_ml_rows = {"Recognition Priority Set.", "Recognition Part", "Tracking Shift Range", "Tracking Persistence Lvl", "Recognition Sensitivity"}
     for path in defs:
         doc = json.loads(path.read_text(encoding="utf-8"))
@@ -4443,7 +4443,7 @@ def test_wave_a_ctemp_kelvin_wb_under_option_and_subject_recog_across_all_defini
 def test_wave_b_picture_profile_knee_units_and_steps_across_all_definitions():
     """Picture Profile Knee Slope (-5..5) has no bogus % scaling, and Knee Points use 2.5% steps (step 250, divide 100) across all 16 definitions."""
     defs = sorted((ROOT / "editor" / "definitions").glob("*.json"))
-    assert len(defs) == 16
+    assert len(defs) >= 16
     for path in defs:
         doc = json.loads(path.read_text(encoding="utf-8"))
         for s in doc["settings"]:
@@ -4465,7 +4465,7 @@ def test_wave_b_picture_profile_knee_units_and_steps_across_all_definitions():
 def test_wave_c_tcub_interval_bulb_and_reel_across_definitions():
     """Wave C definition normalizations: distinct 4-part TC/UB names, placed Interval & BULB timers, and Cinema Line Reel Number."""
     defs = sorted((ROOT / "editor" / "definitions").glob("*.json"))
-    assert len(defs) == 16
+    assert len(defs) >= 16
     cinema_stems = {"ILME-FX2_fw1.00.json", "ILME-FX3_fw5.00.json", "ILME-FX30_fw4.00.json", "ILME-FX3A_fw1.00.json"}
     for path in defs:
         doc = json.loads(path.read_text(encoding="utf-8"))

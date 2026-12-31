@@ -254,9 +254,21 @@ impl App {
             }
             Some(l) if self.schema.is_mixed_draft() => {
                 let layout = if self.expert_tech_details() { format!(" (layout {signature})") } else { String::new() };
+                let detail = if self.schema.has_unverified_draft() {
+                    format!(
+                        "This firmware is covered by a partly verified definition ({} of {} settings verified on camera{layout}): camera-verified settings can be edited; unverified settings stay view-only unless unlocked with \"Edit draft anyway…\".",
+                        self.schema.proved(),
+                        self.schema.settings.len()
+                    )
+                } else {
+                    format!(
+                        "This firmware is covered by a partly verified definition ({} settings verified on camera{layout}): mapped settings can be edited; remaining camera menus have not been mapped yet.",
+                        self.schema.proved()
+                    )
+                };
                 let info = format!(
-                    "{} · saved {}{video_tip}\nThis firmware is covered by a partly verified definition ({} of {} settings verified on camera{layout}): camera-verified settings can be edited; unverified settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}",
-                    c.model(), self.stamp_words(&c.timestamp()), self.schema.proved(), self.schema.settings.len(), l.note_shown(self.expert_tech_details())
+                    "{} · saved {}{video_tip}\n{detail}\n{}",
+                    c.model(), self.stamp_words(&c.timestamp()), l.note_shown(self.expert_tech_details())
                 ).trim_end().to_string();
                 ui.label(RichText::new(format!("⚠ partly verified firmware {}{video}", l.firmware)).color(tone::caution(ui.visuals())).strong())
                     .on_hover_text(info);

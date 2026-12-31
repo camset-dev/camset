@@ -1833,7 +1833,7 @@ pub(crate) mod memory_settings_tests {
                 (d.model.clone(), d.firmware().to_string())
             })
             .collect();
-        assert_eq!(samples.len(), 16);
+        assert!(samples.len() >= 16 && samples.len() == app.defs.list.len());
 
         let mut mode_banks_checked = 0usize;
         let mut dual_slot_iq_checked = 0usize;

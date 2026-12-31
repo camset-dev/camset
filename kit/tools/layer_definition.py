@@ -803,9 +803,16 @@ def layer(
                 added_keys.add(key)
                 stats["added"] += 1
 
+    cam_f = definitions.camera_file(camera_key)
+    cam_is_partial = bool(json.loads(cam_f.read_text(encoding="utf-8")).get("partial")) if cam_f.exists() else False
+    base_is_partial_no_draft = cam_is_partial or (
+        base_tier == "mixed"
+        and not any(((s.get("proved") or {}).get("evidence_tier") or base_tier) == "unverified" for s in (base_pub.get("settings") or ()))
+        and not cam_f.exists()
+    )
     has_proved = any(is_camera_proved(s, None) for s in merged_settings)
     has_unverified = any((s.get("proved") or {}).get("evidence_tier") == "unverified" for s in merged_settings)
-    if has_proved and has_unverified:
+    if (has_proved and has_unverified) or base_is_partial_no_draft:
         final_tier: str | None = "mixed"
     elif has_proved:
         final_tier = None
@@ -859,7 +866,7 @@ def layer(
     if stats["skipped_one_short"]:
         has_proved = any(is_camera_proved(s, None) for s in merged["settings"])
         has_unverified = any((s.get("proved") or {}).get("evidence_tier") == "unverified" for s in merged["settings"])
-        if has_proved and has_unverified:
+        if (has_proved and has_unverified) or base_is_partial_no_draft:
             final_tier = "mixed"
         elif has_proved:
             final_tier = None
