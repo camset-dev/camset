@@ -487,6 +487,7 @@ pub(crate) enum CustomBlock {
     ZebraCustom(usize, crate::pages::camera_panels::ZebraCustomBlock),
     FilePreview(usize, Box<crate::pages::camera_panels::FilePreviewBlock>),
     Brightness(usize, crate::pages::camera_panels::BrightnessBlock),
+    Submenu(usize, Box<crate::pages::camera_panels::SubmenuBlock>),
 }
 
 impl CustomBlock {
@@ -512,7 +513,8 @@ impl CustomBlock {
             | Self::RegFlash(e, _)
             | Self::ZebraCustom(e, _)
             | Self::FilePreview(e, _)
-            | Self::Brightness(e, _) => e,
+            | Self::Brightness(e, _)
+            | Self::Submenu(e, _) => e,
         }
     }
 
@@ -538,6 +540,7 @@ impl CustomBlock {
             Self::CopyForm(_, cf) => cf.contains_row(row_idx),
             Self::Brightness(_, br) => br.setup_idx == row_idx || br.manual_idx == row_idx,
             Self::RecMedia(_, rm) => rm.row_indices.contains(&row_idx),
+            Self::Submenu(_, sm) => sm.all_row_indices.contains(&row_idx),
             _ => false,
         }
     }
@@ -560,16 +563,30 @@ pub(crate) fn detect_custom_entry(
     ui_spec: Option<&camset_editor::schema::CameraUi>,
 ) -> Option<CustomEntry> {
     if let Some(Line::Row { index, depth: 0 }) = lines.get(li) {
-        let (end_li, iq) = crate::pages::image_quality::single_slot_image_quality_block(lines, active_rows, li, ui_spec)?;
-        let at = active_rows[*index][0].row_at.clone();
-        let iq_lbl = ui_spec.and_then(|u| u.image_quality.as_ref()).and_then(|q| q.heading.as_deref()).unwrap_or("Image Quality").to_string();
-        return Some(CustomEntry {
-            block: CustomBlock::ImageQuality(end_li, Box::new(iq)),
-            label: iq_lbl.clone(),
-            depth: 0,
-            path: vec![iq_lbl],
-            at,
-        });
+        if let Some((end_li, iq)) = crate::pages::image_quality::single_slot_image_quality_block(lines, active_rows, li, ui_spec) {
+            let at = active_rows[*index][0].row_at.clone();
+            let iq_lbl = ui_spec.and_then(|u| u.image_quality.as_ref()).and_then(|q| q.heading.as_deref()).unwrap_or("Image Quality").to_string();
+            return Some(CustomEntry {
+                block: CustomBlock::ImageQuality(end_li, Box::new(iq)),
+                label: iq_lbl.clone(),
+                depth: 0,
+                path: vec![iq_lbl],
+                at,
+            });
+        }
+        if let Some((end_li, sm)) = crate::pages::camera_panels::submenu_block(lines, active_rows, def_names, li, ui_spec) {
+            let s0 = &active_rows[*index][0];
+            let lbl = s0.row.first().cloned().unwrap_or_else(|| s0.name.clone());
+            let path: Vec<String> = s0.row_mode.iter().chain(s0.row.iter()).cloned().collect();
+            return Some(CustomEntry {
+                block: CustomBlock::Submenu(end_li, Box::new(sm)),
+                label: lbl,
+                depth: 0,
+                path,
+                at: s0.row_at.clone(),
+            });
+        }
+        return None;
     }
     let Line::Heading { label, depth, path, at } = lines.get(li)? else { return None };
     let mut heading_label = label.clone();
@@ -618,6 +635,8 @@ pub(crate) fn detect_custom_entry(
         CustomBlock::FilePreview(end_li, Box::new(fp))
     } else if let Some((end_li, br)) = crate::pages::camera_panels::brightness_block(lines, active_rows, li, ui_spec) {
         CustomBlock::Brightness(end_li, br)
+    } else if let Some((end_li, sm)) = crate::pages::camera_panels::submenu_block(lines, active_rows, def_names, li, ui_spec) {
+        CustomBlock::Submenu(end_li, Box::new(sm))
     } else {
         return None;
     };

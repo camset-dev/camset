@@ -3056,8 +3056,19 @@ def _build_panels(settings: list[dict]) -> list[dict]:
     # Brightness (Monitor / Viewfinder)
     for h_lbl in ("Monitor Brightness", "Viewfinder Bright."):
         bs = [s for s in settings if not _is_expert_only(s) and (s.get("row") or [None])[0] == h_lbl]
-        setup_s = next((s for s in bs if 2 <= len(s.get("values") or []) <= 3 and any("manual" in str(l).lower() for _, l in s["values"])), None)
-        manual_s = next((s for s in bs if s["key"] != (setup_s["key"] if setup_s else "") and (s.get("range") or any(str(l).strip() in ("±0", "+1", "+2", "-1") for _, l in (s.get("values") or [])))), None)
+        setup_s = next((s for s in bs if 2 <= len(s.get("values") or []) <= 6 and any("manual" in str(l).lower() for _, l in s["values"])), None)
+        manual_s = next(
+            (
+                s for s in bs
+                if s["key"] != (setup_s["key"] if setup_s else "")
+                and (
+                    s.get("range")
+                    or (s.get("row") or [""])[-1].strip().lower() == "manual brightness"
+                    or any(str(l).strip().lower() in ("±0", "0", "+1", "+2", "-1", "plus 1", "minus 1") for _, l in (s.get("values") or []))
+                )
+            ),
+            None,
+        )
         if setup_s and manual_s:
             auto_vals = [int(c) for c, l in setup_s["values"] if "manual" not in str(l).lower()]
             p = {
@@ -3153,6 +3164,201 @@ def _build_panels(settings: list[dict]) -> list[dict]:
             })
 
     return panels
+
+
+def _binary_on_off_pair(s: dict) -> tuple[int, int] | None:
+    cp = _checkbox_pair(s)
+    if cp is not None:
+        return cp
+    vals = s.get("values") or []
+    if len(vals) == 2:
+        (v0, l0), (v1, l1) = vals[0], vals[1]
+        a_l, b_l = str(l0).strip().lower(), str(l1).strip().lower()
+        off_words = ("off", "disable", "disabled")
+        if a_l in off_words and b_l not in off_words:
+            return (int(v1), int(v0))
+        if b_l in off_words and a_l not in off_words:
+            return (int(v0), int(v1))
+    return None
+
+
+def _norm_heading_word(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", text.lower())
+
+
+def _build_submenu_panels(
+    settings: list[dict],
+    cam: dict,
+    ui: dict,
+    existing_panels: list[dict],
+) -> list[dict]:
+    claimed_d0: set[str] = set()
+    ch = ui.get("custom_holds") or {}
+    if len(ch.get("heading") or []) == 1:
+        claimed_d0.add(ch["heading"][0])
+    iq = ui.get("image_quality") or {}
+    if iq.get("heading"):
+        claimed_d0.add(iq["heading"])
+    if iq.get("rec_media_heading"):
+        claimed_d0.add(iq["rec_media_heading"])
+    for cg in ui.get("codec_groups") or []:
+        if len(cg.get("heading") or []) == 1:
+            claimed_d0.add(cg["heading"][0])
+    for p in existing_panels:
+        if len(p.get("heading") or []) == 1 and p.get("kind") not in ("touch_pad_zones", "bracket_2d"):
+            claimed_d0.add(p["heading"][0])
+
+    excluded_tops: set[str] = set(ui.get("memory_menu_rows") or []) | {
+        "Camera Set. Memory",
+        "Add Item",
+        "AF Area Registration",
+    }
+    for fam in cam.get("families") or []:
+        ow = fam.get("owner_row") or []
+        if len(ow) == 1:
+            excluded_tops.add(ow[0])
+
+    internal_keys = set(ui.get("internal_mode_keys") or [])
+    menu_names = [m["name"] for m in (cam.get("menus") or []) if m.get("name")] or [None]
+
+    top_order: list[str] = []
+    by_top: dict[str, list[tuple[dict, list[str], str | None]]] = {}
+    top_menu_names: dict[tuple[str, str | None], set[str]] = {}
+
+    for s in settings:
+        if (
+            s.get("area") != "global"
+            or _is_expert_only(s)
+            or s.get("not_on_camera")
+            or s.get("copy_of")
+            or s["key"] in internal_keys
+        ):
+            continue
+        rm = s.get("row_menus")
+        rps = s.get("row_places") or {}
+        seen_top_for_s: set[str] = set()
+        for m in menu_names:
+            if m and (not rm or m not in rm):
+                continue
+            rp = rps.get(m) if m else None
+            r = list((rp.get("row") if isinstance(rp, dict) and rp.get("row") else s.get("row")) or [])
+            uopt = rp.get("under_option") if isinstance(rp, dict) and "under_option" in rp else s.get("under_option")
+            if not r:
+                continue
+            top = r[0]
+            if top in claimed_d0 or top in excluded_tops:
+                continue
+            if len(r) == 1 and uopt:
+                continue
+            if len(r) == 2 and uopt and uopt == r[1]:
+                continue
+            if len(r) == 1 and not uopt:
+                top_menu_names.setdefault((top, m), set()).add(s.get("name") or s["key"])
+            if top not in seen_top_for_s:
+                seen_top_for_s.add(top)
+                if top not in by_top:
+                    top_order.append(top)
+                    by_top[top] = []
+                by_top[top].append((s, r, uopt))
+
+    out: list[dict] = []
+    for top in top_order:
+        entries = by_top[top]
+        has_deeper = any(len(r) >= 2 for _, r, _ in entries)
+        has_screen = any(s.get("screen") for s, _, _ in entries)
+        has_multi_top = (not has_screen) and any(
+            len(top_menu_names.get((top, m), ())) >= 2 for m in menu_names
+        )
+        if not has_deeper and not has_multi_top:
+            continue
+
+        norm_top = _norm_heading_word(top)
+        mode_s = next(
+            (
+                s for s, r, uopt in entries
+                if len(r) == 1 and not uopt and _norm_heading_word(s.get("name") or "") == norm_top
+            ),
+            None,
+        )
+
+        slots: list[dict] = []
+        panel_keys: list[str] = []
+        for s, r, uopt in entries:
+            panel_keys.append(s["key"])
+            # Sub-choices attached via under_option to a child row (e.g. Bracket Type's companions)
+            # render under their owner setting rather than as standalone top-level slots.
+            if len(r) >= 2 and uopt:
+                continue
+            role = "item"
+            grp_lbl: str | None = None
+            if mode_s is not None and s["key"] == mode_s["key"]:
+                lbl = top
+                role = "master"
+            elif len(r) >= 2:
+                lbl = r[-1]
+                if len(r) >= 3:
+                    grp_lbl = " › ".join(r[1:-1])
+            else:
+                nm = (s.get("name") or "").strip()
+                low_nm = nm.lower()
+                if low_nm.startswith(top.lower() + ":"):
+                    lbl = nm[len(top) + 1:].strip()
+                elif top == "ISO Range Limit" and ("(lower)" in low_nm or " min" in low_nm):
+                    lbl = "Minimum"
+                    role = "min"
+                elif top == "ISO Range Limit" and ("(upper)" in low_nm or " max" in low_nm):
+                    lbl = "Maximum"
+                    role = "max"
+                else:
+                    lbl = nm or top
+
+            slot: dict = {"label": lbl, "key": s["key"], "role": role}
+            if grp_lbl:
+                slot["group"] = grp_lbl
+
+            if role == "master":
+                tpair = _binary_on_off_pair(s)
+                if tpair is not None:
+                    slot["on_value"], slot["off_value"] = tpair[0], tpair[1]
+            elif mode_s is None and not slots and len(entries) >= 2 and not grp_lbl:
+                tpair = _binary_on_off_pair(s)
+                if tpair is not None:
+                    top_w0 = re.split(r"[\s/.-]+", top.strip().lower())[0]
+                    lbl_w0 = re.split(r"[\s/.-]+", lbl.strip().lower())[0]
+                    if (top_w0 and top_w0 == lbl_w0) or top.strip().lower().startswith(lbl.strip().lower()):
+                        slot["role"] = "toggle"
+                        slot["on_value"], slot["off_value"] = tpair[0], tpair[1]
+
+            slots.append(slot)
+
+        if not slots:
+            continue
+
+        p: dict = {
+            "kind": "submenu",
+            "heading": [top],
+            "keys": panel_keys,
+            "slots": slots,
+        }
+        if mode_s is not None:
+            p["mode_key"] = mode_s["key"]
+
+        roles = {sl.get("role") for sl in slots}
+        if {"min", "max"} <= roles:
+            p["sub_kind"] = "range_pair"
+        elif len(slots) >= 2:
+            slot_settings = [next((s for s, _, _ in entries if s["key"] == sl["key"]), None) for sl in slots]
+            if all(
+                st is not None
+                and len(st.get("values") or []) >= 2
+                and sum(1 for _, l in st["values"] if str(l).strip().lower().endswith(" fps")) >= len(st["values"]) * 0.8
+                for st in slot_settings
+            ):
+                p["sub_kind"] = "fps_list"
+
+        out.append(p)
+
+    return out
 
 
 def _build_parent_gates(settings: list[dict], orientation_groups: list[dict], custom_holds: dict | None) -> list[dict]:
@@ -3393,6 +3599,7 @@ def attach_ui_facts(doc: dict) -> dict:
         if dt:
             ui["dedup_twins"] = dt
         panels = _build_panels(settings)
+        panels.extend(_build_submenu_panels(settings, cam, ui, panels))
         if panels:
             ui["panels"] = panels
         if ui:

@@ -2781,7 +2781,8 @@
       "brightness",
       "file_preview",
       "touch_pad_zones",
-      "bracket_2d"
+      "bracket_2d",
+      "submenu"
      ]
     },
     "heading": {

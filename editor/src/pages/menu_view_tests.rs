@@ -5805,7 +5805,8 @@ mod menus_window_tests {
         assert_eq!(App::describe(&iso_min, Some(3)), "ISO 100");
         assert_eq!(App::describe(&iso_min, Some(5)), "ISO 100");
 
-        // Open ISO AUTO Minimum in Edit view (Exposure/Color > Exposure).
+        // Open ISO AUTO Minimum directly in Flat list mode so its own Detail stepper floor is checked.
+        app.set_flat_list(true);
         app.select(Some(View::Tab("Exposure/Color".into())), Some("Exposure".into()), Some((&iso_min.name, &iso_min.key)));
         app.focus = Focus::Detail;
         let mut w = Window::new();
@@ -5826,17 +5827,19 @@ mod menus_window_tests {
         // Raw .DAT byte stays untouched until the user edits the setting.
         assert_eq!(app.doc.as_ref().unwrap().value(0, iso_min.slot()), Some(3));
 
-        // Also check ISO with AUTO sub-choice (compact_editor_nav).
+        // Also check "As on the camera" ISO with AUTO sub-choice in the right pane (no separate middle-pane ISO AUTO Minimum row).
+        app.set_flat_list(false);
         let iso = app.schema.settings.iter()
             .find(|s| s.key == "global:0x0334")
             .cloned()
             .expect("ISO");
         let auto_v = iso.values.iter().find(|(_, l)| l == "AUTO").unwrap().0;
         let _ = app.apply(vec![Action::Set(0, iso.slot(), auto_v)]);
-        app.select(Some(View::Tab("Exposure/Color".into())), Some("Exposure".into()), Some((&iso.name, &iso.key)));
+        app.open_in_menu(&iso_min);
         let out2 = settle_check_clashes(&mut w, &mut app, egui::vec2(1280.0, 900.0), "ISO AUTO sub-choice floor");
         let ClippedShapes { txts: txts2, .. } = walk_clipped_shapes(&out2.shapes);
-        assert!(!txts2.iter().any(|t| t.text == "ISO 64"), "For AUTO: ISO AUTO Minimum must not display ISO 64");
+        assert!(txts2.iter().any(|t| t.text.contains("For AUTO: ISO AUTO Minimum")), "expected For AUTO: ISO AUTO Minimum in right pane: {:?}", txts2.iter().map(|t| &t.text).collect::<Vec<_>>());
+        assert!(!txts2.iter().any(|t| t.text == "ISO AUTO Minimum"), "ISO AUTO Minimum must not render as a separate middle-pane row");
         assert_eq!(app.doc.as_ref().unwrap().value(0, iso_min.slot()), Some(3));
 
         done(&dir, &user);
@@ -7927,7 +7930,32 @@ mod menus_window_tests {
 
     #[test]
     fn subject_recognition_expanded_arrow_down_continues_through_animal_without_wrapping_up() {
+        // 1. With declarative `camera.ui`, `Recognition Target` is a single Master–Detail row in the middle pane
+        //    and renders its multi-target sections in the right Detail pane without leaking `Animal`/`Bird` into Items.
+        let (mut md_app, md_dir, md_user) = sample_app("mv_subj_recog_md", None);
+        md_app.set_menu("Still");
+        md_app.select(Some(View::Tab("Focus".into())), Some("Subject Recognition".into()), None);
+        let md_groups = md_app.tab_groups("Focus");
+        let (_, _, md_rows) = md_groups.iter().find(|(n, _, _)| n == "Subject Recognition").unwrap();
+        let md_lines = md_app.view_lines("Focus", "Subject Recognition", md_rows);
+        let rt_fid = md_lines.iter().enumerate().find_map(|(li, l)| {
+            menu_rows::own_row_fold_id(&md_lines, md_rows, li)
+                .filter(|fid| fid.first().map(String::as_str) == Some("Recognition Target") || matches!(l, Line::Row { index, .. } if md_rows[*index][0].row == ["Recognition Target"]))
+        }).expect("Recognition Target fold_id");
+        md_app.item = None;
+        md_app.item_key = None;
+        md_app.item_head = Some(rt_fid);
+        md_app.focus = crate::window::keys::Focus::Items;
+        let mut md_w = Window::new();
+        let md_out = settle_check_clashes(&mut md_w, &mut md_app, egui::vec2(1280.0, 900.0), "Recognition Target right pane");
+        let ClippedShapes { txts: md_txts, .. } = walk_clipped_shapes(&md_out.shapes);
+        assert!(md_txts.iter().any(|t| t.text == "Tracking Shift Range"), "right Detail pane must render Tracking Shift Range");
+        assert!(!md_txts.iter().any(|t| t.text.starts_with("⏷ ") || t.text.starts_with("⏵ ")), "middle pane must have zero inline folding carets: {:?}", md_txts.iter().map(|t| &t.text).collect::<Vec<_>>());
+        done(&md_dir, &md_user);
+
+        // 2. Fallback inline tree-folding mode (`camera.ui = None`) preserves monotonic ArrowDown across `also_rows` branches.
         let (mut app, dir, user) = sample_app("mv_subj_recog_also_rows", None);
+        app.schema.camera.ui = None;
         app.set_menu("Still");
         app.select(Some(View::Tab("Focus".into())), Some("Subject Recognition".into()), None);
         app.fold_all(false);
@@ -8037,6 +8065,52 @@ mod menus_window_tests {
             back_li > animal_li && back_li < bird_li,
             "ArrowUp from Bird must land inside Animal ({animal_li}..{bird_li}), got {back_li}"
         );
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn camera_submenus_render_single_middle_row_and_open_controls_in_right_detail_pane() {
+        let (mut app, dir, user) = sample_app("mv_submenu_right_pane", None);
+        app.set_menu("Still");
+        app.prefs.flat_list = false;
+        let mut w = Window::new();
+
+        // Cont. Shooting Speed in Shooting > Drive Mode: single summary row in middle pane, 4 speed rows in right Detail pane.
+        app.select(Some(View::Tab("Shooting".into())), Some("Drive Mode".into()), None);
+        let dm_groups = app.tab_groups("Shooting");
+        let (_, _, dm_rows) = dm_groups.iter().find(|(g, _, _)| g == "Drive Mode").unwrap();
+        let dm_lines = app.view_lines("Shooting", "Drive Mode", dm_rows);
+        let css_head = dm_lines.iter().find_map(|l| match l {
+            Line::Heading { label, path, at, depth: 0 } if label == "Cont. Shooting Speed" => Some(menu_rows::fold_id(path, at)),
+            _ => None,
+        }).expect("Cont. Shooting Speed heading");
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(css_head);
+        app.focus = crate::window::keys::Focus::Items;
+        let out = settle_check_clashes(&mut w, &mut app, egui::vec2(1280.0, 900.0), "Cont. Shooting Speed right pane");
+        let ClippedShapes { txts, .. } = walk_clipped_shapes(&out.shapes);
+        assert!(txts.iter().any(|t| t.text.contains("Hi+")), "right Detail pane must render Hi+ speed row");
+        assert!(txts.iter().any(|t| t.text.contains("Lo")), "right Detail pane must render Lo speed row");
+        assert!(!txts.iter().any(|t| t.text == "Collapse all" || t.text == "Expand all"), "clean camera layout must not need Collapse/Expand all buttons in Drive Mode");
+
+        // DISP (Screen Disp) Set in Setup > Operation Customize: single summary row in middle pane, Monitor & Finder cycles in right Detail pane.
+        app.select(Some(View::Tab("Setup".into())), Some("Operation Customize".into()), None);
+        let fm_groups = app.tab_groups("Setup");
+        let (_, _, fm_rows) = fm_groups.iter().find(|(g, _, _)| g == "Operation Customize").unwrap();
+        let fm_lines = app.view_lines("Setup", "Operation Customize", fm_rows);
+        let disp_head = fm_lines.iter().find_map(|l| match l {
+            Line::Heading { label, path, at, depth: 0 } if label == "DISP (Screen Disp) Set" => Some(menu_rows::fold_id(path, at)),
+            _ => None,
+        }).expect("DISP (Screen Disp) Set heading");
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(disp_head);
+        let out_disp = settle_check_clashes(&mut w, &mut app, egui::vec2(1280.0, 900.0), "DISP (Screen Disp) Set right pane");
+        let ClippedShapes { txts: disp_txts, .. } = walk_clipped_shapes(&out_disp.shapes);
+        assert!(disp_txts.iter().any(|t| t.text == "Monitor"), "right Detail pane must render Monitor section");
+        assert!(disp_txts.iter().any(|t| t.text == "Finder"), "right Detail pane must render Finder section");
 
         done(&dir, &user);
     }

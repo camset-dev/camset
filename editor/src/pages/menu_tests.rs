@@ -1178,6 +1178,7 @@ pub(crate) mod facts_tests {
     fn collapse_and_expand_all_by_the_keys_and_the_buttons() {
         use egui::accesskit::Role;
         let (mut app, dir, user) = sample_app("fold_keys", Some(crate::test_support::strip_menus));
+        app.schema.camera.ui = None;
         let mut w = Win::new();
         let cs = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
         let (tab, group) = ("Shooting", "Drive Mode");
@@ -1423,6 +1424,7 @@ pub(crate) mod facts_tests {
     fn the_arrows_move_the_choice_with_a_control_focused() {
         use egui::accesskit::Role;
         let (mut app, dir, user) = sample_app("arrows_focus", Some(crate::test_support::strip_menus));
+        app.schema.camera.ui = None;
         let mut w = Win::new();
         let (tab, group) = ("Shooting", "Drive Mode");
         let rows = app.tab_groups(tab).into_iter().find(|(g, _, _)| g == group).unwrap().2;
@@ -1550,6 +1552,7 @@ pub(crate) mod facts_tests {
     #[test]
     fn the_fold_keys_work_from_every_pane() {
         let (mut app, dir, user) = sample_app("fold_panes", Some(crate::test_support::strip_menus));
+        app.schema.camera.ui = None;
         let mut w = Win::new();
         let cs = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
         let (tab, group) = ("Shooting", "Drive Mode");
@@ -1652,6 +1655,7 @@ pub(crate) mod facts_tests {
     #[test]
     fn a_heading_folds_by_the_keyboard() {
         let (mut app, dir, user) = sample_app("fold_head_keys", Some(crate::test_support::strip_menus));
+        app.schema.camera.ui = None;
         let mut w = Win::new();
         let (tab, group, lines, rows, h) = app.schema.tabs.iter().find_map(|t| {
             app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {

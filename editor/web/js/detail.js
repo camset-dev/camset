@@ -1279,6 +1279,15 @@ function drawRow(r) {
     name.classList.add("dt");
     name.title = "Click for more about this setting";
     pressable(name, () => {
+      if (row.closest && row.closest("#detail .d-custom-panel")) {
+        const pane = $("detail");
+        const pinnedHead = pane && pane.querySelector(".d-pinned-head");
+        if (pinnedHead && lastCustomDetailPanelMeta) {
+          pinnedHead.replaceWith(buildCustomPanelPinnedHead(lastCustomDetailPanelMeta, r));
+          if (typeof syncHelpTabs === "function") syncHelpTabs();
+        }
+        return;
+      }
       if (typeof isWebDetailActive === "function" && isWebDetailActive() && !r.col) {
         if (typeof selectWebDetailRow === "function") selectWebDetailRow(row, r);
         return;
@@ -1293,6 +1302,15 @@ function drawRow(r) {
   }
   if (!r.col) {
     const highlightRow = () => {
+      if (row.closest && row.closest("#detail .d-custom-panel")) {
+        const pane = $("detail");
+        const pinnedHead = pane && pane.querySelector(".d-pinned-head");
+        if (pinnedHead && lastCustomDetailPanelMeta) {
+          pinnedHead.replaceWith(buildCustomPanelPinnedHead(lastCustomDetailPanelMeta, r));
+          if (typeof syncHelpTabs === "function") syncHelpTabs();
+        }
+        return;
+      }
       if (typeof clearWebRowFocus === "function") clearWebRowFocus();
       row.classList.add("kbd-focus");
       if (typeof isWebDetailActive === "function" && isWebDetailActive() && typeof selectWebDetailRow === "function") {

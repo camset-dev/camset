@@ -52,3 +52,28 @@ test("panels.js and customize.rs rely on declarative camera.ui surface metadata 
   const a7m4 = customKeySurfaceMap("ILCE-7M4_fw6.02.json");
   assert.equal(a7m4.get("Custom Key (Still): Custom Button 1"), "rear");
 });
+
+test("declarative submenu and brightness panels route middle-pane submenus into right #detail pane", () => {
+  const panelsSrc = fs.readFileSync(path.join(WEB_JS, "panels.js"), "utf8");
+  const detailSrc = fs.readFileSync(path.join(WEB_JS, "detail.js"), "utf8");
+  const menuSrc = fs.readFileSync(path.join(WEB_JS, "menu.js"), "utf8");
+
+  assert.match(panelsSrc, /const drawSubmenuBlock = \(startIdx\) =>/);
+  assert.match(panelsSrc, /drawBrightnessBlock\(i\) \|\| drawSubmenuBlock\(i\)/);
+  assert.match(detailSrc, /row\.closest\("#detail \.d-custom-panel"\)/);
+  assert.match(menuSrc, /n\._customPanel\.keys\.includes\(view\.selKey\)/);
+
+  const a1m2 = JSON.parse(fs.readFileSync(path.join(DEFS_DIR, "ILCE-1M2_fw4.00.json"), "utf8"));
+  const a1m2Submenus = new Set(
+    a1m2.camera.ui.panels.filter((p) => p.kind === "submenu").map((p) => p.heading[0]),
+  );
+  for (const expected of ["Cont. Shooting Speed", "Bracket Settings", "Lens Compensation", "HDMI Output Settings", "DISP (Screen Disp) Set", "Recognition Target", "ISO Range Limit"]) {
+    assert.ok(a1m2Submenus.has(expected), `ILCE-1M2_fw4.00 must declare submenu panel for ${expected}`);
+  }
+
+  const a1 = JSON.parse(fs.readFileSync(path.join(DEFS_DIR, "ILCE-1_fw4.00.json"), "utf8"));
+  const a1Kinds = new Map(a1.camera.ui.panels.map((p) => [`${p.kind}:${p.heading.join("/")}`, p]));
+  assert.ok(a1Kinds.has("submenu:Cont. Shooting Speed"), "ILCE-1_fw4.00 must declare submenu panel for Cont. Shooting Speed");
+  assert.ok(a1Kinds.has("brightness:Monitor Brightness"), "ILCE-1_fw4.00 must declare brightness panel for Monitor Brightness");
+  assert.ok(a1Kinds.has("brightness:Viewfinder Bright."), "ILCE-1_fw4.00 must declare brightness panel for Viewfinder Bright.");
+});

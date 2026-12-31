@@ -620,6 +620,19 @@ function syncWebDetailAfterDraw() {
   if (view.selKey) {
     targetRow = content.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`);
     if (targetRow && targetRow.hidden) targetRow = null;
+    if (!targetRow) {
+      const mdOwner = [...content.querySelectorAll(".grid > .row.custom-md-row")].find((n) =>
+        !n.hidden && n._customPanel && Array.isArray(n._customPanel.keys) && n._customPanel.keys.includes(view.selKey)
+      );
+      if (mdOwner && mdOwner._customPanel) {
+        view.selMdKey = mdOwner._customPanel.key;
+        view.selKey = null;
+        if (typeof clearWebRowFocus === "function") clearWebRowFocus();
+        mdOwner.classList.add("kbd-focus");
+        if (typeof drawCustomPanelDetailPane === "function") drawCustomPanelDetailPane(mdOwner._customPanel);
+        return;
+      }
+    }
     if (!targetRow && webTabState && Array.isArray(webTabState.groups)) {
       const ag = webTabState.groups.find((x) => x && x.name === view.group);
       if (ag && ag.recording_media && ag.recording_media.key === view.selKey && content.querySelector(`.iq-rm [data-key="${CSS.escape(view.selKey)}"]`)) {

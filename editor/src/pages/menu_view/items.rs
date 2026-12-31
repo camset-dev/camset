@@ -1316,6 +1316,10 @@ impl App {
                 self.menu_brightness_ui(ui, heading, &br, ctx);
                 end_li
             }
+            CustomBlock::Submenu(end_li, sm) => {
+                self.menu_submenu_ui(ui, heading, &sm, lines, ctx);
+                end_li
+            }
         }
     }
 

@@ -1299,3 +1299,677 @@ pub(crate) fn af_frame_canvas_ui(
             }
         });
 }
+
+// ---------------------------------------------------------------------------
+// 9. Declarative Submenu Right-Pane Panel (`"kind": "submenu"`)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub(crate) struct SubmenuRow {
+    pub(crate) row_idx: usize,
+    pub(crate) label: String,
+    pub(crate) depth: usize,
+    pub(crate) subs: Vec<(usize, String)>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum SubmenuItem {
+    Section { label: String, depth: usize },
+    Row(SubmenuRow),
+    NoRecord { label: String, depth: usize, at: i64 },
+    Nested { start_li: usize, label: String, depth: usize },
+}
+
+pub(crate) struct SubmenuBlock {
+    pub(crate) master_idx: Option<usize>,
+    pub(crate) master_toggle: Option<(i64, i64)>,
+    pub(crate) sub_kind: Option<String>,
+    pub(crate) lead_toggle: Option<(usize, i64, i64)>,
+    pub(crate) min_max: Option<(usize, usize)>,
+    pub(crate) items: Vec<SubmenuItem>,
+    pub(crate) all_row_indices: Vec<usize>,
+    pub(crate) expert_rows: Vec<usize>,
+}
+
+pub(crate) fn submenu_block(
+    lines: &[Line],
+    rows: &[Vec<Setting>],
+    def_names: &[String],
+    start_li: usize,
+    ui_spec: Option<&camset_editor::schema::CameraUi>,
+) -> Option<(usize, SubmenuBlock)> {
+    let ui = ui_spec?;
+    let (top_label, end_li, master_idx) = match lines.get(start_li)? {
+        Line::Heading { label, depth: 0, .. } => {
+            (label.as_str(), heading_span(lines, start_li)?, None)
+        }
+        Line::Row { index, depth: 0 } => {
+            let _ = menu_rows::own_row_fold_id(lines, rows, start_li)?;
+            let s0 = rows.get(*index)?.first()?;
+            if s0.row.len() != 1 {
+                return None;
+            }
+            let mut end = start_li + 1;
+            while end < lines.len() {
+                match &lines[end] {
+                    Line::More | Line::Mode(_) => break,
+                    l if l.depth() == 0 => break,
+                    _ => end += 1,
+                }
+            }
+            if end <= start_li + 1 {
+                return None;
+            }
+            (s0.row[0].as_str(), end, Some(*index))
+        }
+        _ => return None,
+    };
+
+    let panel = ui.panels.iter().find(|p| {
+        p.kind == "submenu" && p.heading.len() == 1 && p.heading[0] == top_label
+    })?;
+
+    let internal_keys: std::collections::HashSet<&str> =
+        ui.screen_hidden_keys.iter().map(String::as_str).collect();
+    let af_stored: std::collections::HashSet<&str> = ui
+        .af_registration
+        .as_ref()
+        .map(|a| a.stored_data_keys.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+
+    let mut row_idx_by_key: std::collections::HashMap<&str, usize> = Default::default();
+    for (ri, r) in rows.iter().enumerate() {
+        if let Some(s) = r.first() {
+            row_idx_by_key.insert(s.key.as_str(), ri);
+        }
+    }
+
+    let mut items: Vec<SubmenuItem> = Vec::new();
+    let mut all_row_indices: Vec<usize> = Vec::new();
+    let mut expert_rows: Vec<usize> = Vec::new();
+    let mut has_visible_child = false;
+
+    if let Some(mi) = master_idx {
+        all_row_indices.push(mi);
+    }
+
+    let mut li = start_li + 1;
+    while li < end_li {
+        if lines[li].depth() >= 1 {
+            if let Some(nested) = crate::pages::menu_view::detect_custom_entry(
+                lines, rows, def_names, None, li, ui_spec,
+            ) {
+                let n_end = nested.block.end_li().max(li + 1);
+                for sub_l in &lines[li..n_end.min(end_li)] {
+                    if let Line::Row { index, .. } | Line::Screen { index, .. } = sub_l {
+                        if !all_row_indices.contains(index) {
+                            all_row_indices.push(*index);
+                        }
+                    }
+                }
+                for ri in 0..rows.len() {
+                    if nested.block.contains_row(ri) && !all_row_indices.contains(&ri) {
+                        all_row_indices.push(ri);
+                    }
+                }
+                items.push(SubmenuItem::Nested {
+                    start_li: li,
+                    label: nested.label,
+                    depth: nested.depth,
+                });
+                has_visible_child = true;
+                li = n_end;
+                continue;
+            }
+        }
+        match &lines[li] {
+            Line::Heading { label, depth, .. } => {
+                items.push(SubmenuItem::Section {
+                    label: label.clone(),
+                    depth: *depth,
+                });
+            }
+            Line::Row { index, depth } | Line::Screen { index, depth } => {
+                let s = &rows[*index][0];
+                if App::expert_only(s)
+                    || internal_keys.contains(s.key.as_str())
+                    || af_stored.contains(s.key.as_str())
+                {
+                    expert_rows.push(*index);
+                } else {
+                    let slot = panel.slots.iter().find(|sl| sl.key == s.key);
+                    let lbl = slot
+                        .map(|sl| sl.label.as_str())
+                        .filter(|l| !l.is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| {
+                            s.row
+                                .last()
+                                .cloned()
+                                .unwrap_or_else(|| s.name.clone())
+                        });
+                    let mut subs: Vec<(usize, String)> = Vec::new();
+                    for (sub_s, opt) in menu_rows::sub_choices(s, rows.iter().map(|r| &r[0])) {
+                        if let Some(&sri) = row_idx_by_key.get(sub_s.key.as_str()) {
+                            subs.push((sri, opt));
+                            if !all_row_indices.contains(&sri) {
+                                all_row_indices.push(sri);
+                            }
+                        }
+                    }
+                    if !all_row_indices.contains(index) {
+                        all_row_indices.push(*index);
+                    }
+                    items.push(SubmenuItem::Row(SubmenuRow {
+                        row_idx: *index,
+                        label: lbl,
+                        depth: *depth,
+                        subs,
+                    }));
+                    has_visible_child = true;
+                }
+            }
+            Line::NoRecord { label, depth, at } => {
+                items.push(SubmenuItem::NoRecord {
+                    label: label.clone(),
+                    depth: *depth,
+                    at: *at,
+                });
+                has_visible_child = true;
+            }
+            Line::More | Line::Mode(_) => break,
+        }
+        li += 1;
+    }
+
+    if !has_visible_child {
+        return None;
+    }
+
+    let master_toggle = master_idx.and_then(|mi| {
+        let ms = &rows[mi][0];
+        let sl = panel.slots.iter().find(|sl| sl.key == ms.key)?;
+        Some((sl.on_value?, sl.off_value?))
+    });
+
+    let mut lead_toggle = None;
+    let mut min_idx = None;
+    let mut max_idx = None;
+    for sl in &panel.slots {
+        let Some(&ri) = row_idx_by_key.get(sl.key.as_str()) else { continue };
+        if !all_row_indices.contains(&ri) {
+            continue;
+        }
+        match sl.role.as_deref() {
+            Some("toggle") if lead_toggle.is_none() => {
+                if let (Some(on_v), Some(off_v)) = (sl.on_value, sl.off_value) {
+                    lead_toggle = Some((ri, on_v, off_v));
+                }
+            }
+            Some("min") if min_idx.is_none() => min_idx = Some(ri),
+            Some("max") if max_idx.is_none() => max_idx = Some(ri),
+            _ => {}
+        }
+    }
+    let min_max = min_idx.zip(max_idx);
+
+    Some((
+        end_li,
+        SubmenuBlock {
+            master_idx,
+            master_toggle,
+            sub_kind: panel.sub_kind.clone(),
+            lead_toggle,
+            min_max,
+            items,
+            all_row_indices,
+            expert_rows,
+        },
+    ))
+}
+
+impl SubmenuBlock {
+    pub(crate) fn collapsed_summary(
+        &self,
+        app: &App,
+        active_rows: &[Vec<Setting>],
+        lines: &[Line],
+        def_names: &[String],
+    ) -> (String, bool) {
+        let val_of = |ri: usize| -> Option<i64> {
+            let s = &active_rows[ri][0];
+            app.doc.as_ref().and_then(|d| d.value(app.target, s.slot()))
+        };
+        let lbl_of = |ri: usize| -> String {
+            let s = &active_rows[ri][0];
+            if s.text.is_some() {
+                return app
+                    .doc
+                    .as_ref()
+                    .and_then(|d| d.edited.sections.get(app.target)?.get(s.id)?.text())
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or_else(|| "—".to_string());
+            }
+            App::describe(s, val_of(ri))
+        };
+
+        let child_row_indices: Vec<usize> = self
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                SubmenuItem::Row(sr) => Some(sr.row_idx),
+                _ => None,
+            })
+            .collect();
+
+        if let Some(mi) = self.master_idx {
+            let mlbl = lbl_of(mi);
+            if let Some((on_v, off_v)) = self.master_toggle {
+                let mv = val_of(mi);
+                if mv == Some(off_v) {
+                    return (mlbl, false);
+                }
+                let mut parts = vec![mlbl];
+                for &cri in child_row_indices.iter().take(2) {
+                    parts.push(lbl_of(cri));
+                }
+                return (parts.join(" · "), mv == Some(on_v));
+            }
+            return (mlbl, false);
+        }
+
+        if let Some((min_i, max_i)) = self.min_max {
+            return (format!("{} – {}", lbl_of(min_i), lbl_of(max_i)), false);
+        }
+
+        if let Some((ti, on_v, off_v)) = self.lead_toggle {
+            let tv = val_of(ti);
+            let tlbl = lbl_of(ti);
+            if tv == Some(off_v) {
+                return (tlbl, false);
+            }
+            if let Some(&second) = child_row_indices.iter().find(|&&ri| ri != ti) {
+                return (format!("{tlbl} · {}", lbl_of(second)), tv == Some(on_v));
+            }
+            return (tlbl, tv == Some(on_v));
+        }
+
+        if self.sub_kind.as_deref() == Some("fps_list") && child_row_indices.len() >= 2 {
+            let vals: Vec<String> = child_row_indices.iter().map(|&ri| lbl_of(ri)).collect();
+            if vals.iter().all(|v| v.to_ascii_lowercase().ends_with(" fps")) {
+                let nums: Vec<&str> = vals
+                    .iter()
+                    .map(|v| v[..v.len().saturating_sub(4)].trim())
+                    .collect();
+                return (format!("{} fps", nums.join(" / ")), false);
+            }
+        }
+
+        if child_row_indices.is_empty() {
+            let ui_spec = app.schema.camera.ui.as_ref();
+            let mut nested_parts: Vec<String> = Vec::new();
+            for it in &self.items {
+                if let SubmenuItem::Nested { start_li, label, .. } = it {
+                    if let Some(entry) = crate::pages::menu_view::detect_custom_entry(
+                        lines, active_rows, def_names, None, *start_li, ui_spec,
+                    ) {
+                        if let crate::pages::menu_view::CustomBlock::Disp(_, disp) = entry.block {
+                            let on_cnt = disp.entries.iter().filter(|e| val_of(e.row_idx) == Some(e.on_val)).count();
+                            nested_parts.push(format!("{label}: {on_cnt}/{}", disp.entries.len()));
+                        } else {
+                            nested_parts.push(label.clone());
+                        }
+                    }
+                }
+            }
+            if !nested_parts.is_empty() {
+                return (nested_parts.join(" · "), false);
+            }
+        }
+
+        if child_row_indices.len() == 1 {
+            return (lbl_of(child_row_indices[0]), false);
+        }
+        if child_row_indices.len() >= 2 {
+            let vals: Vec<String> = child_row_indices.iter().map(|&ri| lbl_of(ri)).collect();
+            if vals[0].chars().count() <= 16 && vals.iter().all(|v| v == &vals[0]) {
+                return (format!("All {}", vals[0]), false);
+            }
+            if vals.len() == 2 {
+                return (format!("{} · {}", vals[0], vals[1]), false);
+            }
+            return (format!("{} · {} …", vals[0], vals[1]), false);
+        }
+
+        ("Configure".to_string(), false)
+    }
+}
+
+impl App {
+    pub(crate) fn menu_submenu_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        heading: HeadingSpec<'_>,
+        block: &SubmenuBlock,
+        lines: &[Line],
+        ctx: &mut MenuPanelCtx<'_>,
+    ) {
+        let HeadingSpec { depth, path, at, label: top_label } = heading;
+        let def_names: Vec<String> = if ctx.active_rows.iter().all(|r| r.is_empty()) {
+            Vec::new()
+        } else {
+            ctx.active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect()
+        };
+        let (summary, active) = block.collapsed_summary(self, ctx.active_rows, lines, &def_names);
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some((&summary, active)), ctx) {
+            return;
+        }
+        let in_detail = ctx.tab.starts_with("__detail");
+        let fold_id = menu_rows::fold_id(path, at);
+        let indent = if in_detail { 0.0 } else { INDENT * (depth + 1) as f32 };
+        let v = ui.visuals().clone();
+        let ui_spec_clone = self.schema.camera.ui.clone();
+
+        let section_has_items = |from_idx: usize, sec_depth: usize| -> bool {
+            for next in &block.items[(from_idx + 1)..] {
+                match next {
+                    SubmenuItem::Section { depth: d, .. } if *d <= sec_depth => return false,
+                    SubmenuItem::Row(_) | SubmenuItem::NoRecord { .. } | SubmenuItem::Nested { .. } => return true,
+                    SubmenuItem::Section { .. } => {}
+                }
+            }
+            false
+        };
+
+        egui::Frame::new()
+            .outer_margin(egui::Margin {
+                left: indent.round().clamp(0.0, 127.0) as i8,
+                right: 0,
+                top: 2,
+                bottom: 4,
+            })
+            .show(ui, |ui| {
+                if let Some(mi) = block.master_idx {
+                    egui::Grid::new(("submenu_master", ctx.tab, ctx.gname, &fold_id, self.target))
+                        .num_columns(2)
+                        .spacing([14.0, 4.0])
+                        .show(ui, |ui| {
+                            let s = &ctx.active_rows[mi][0];
+                            let edited = ctx.active_rows[mi].iter().any(|l| self.changed(l));
+                            let mut rt = RichText::new(if edited {
+                                format!("{EDIT_MARK} {top_label}")
+                            } else {
+                                top_label.to_string()
+                            })
+                            .strong();
+                            if edited {
+                                rt = rt.color(tone::edit(&v));
+                            }
+                            let lr = ui
+                                .selectable_label(ctx.current == Some(mi), rt)
+                                .on_hover_text(&s.name);
+                            if lr.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, lr.id) {
+                                *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
+                                if !in_detail {
+                                    self.focus = Focus::Items;
+                                }
+                            }
+                            let enabled = self.draw_panel_choice_cell(ui, ("subm_m", mi, 0), mi, ctx.foreign, ctx);
+                            if !enabled {
+                                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &lr);
+                            }
+                            ui.end_row();
+                        });
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.add_space(2.0);
+                }
+
+                let base_depth = depth + 1;
+                let mut idx = 0usize;
+                while idx < block.items.len() {
+                    match &block.items[idx] {
+                        SubmenuItem::Section { label, depth: sdepth } => {
+                            if section_has_items(idx, *sdepth) {
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.add_space(12.0 * sdepth.saturating_sub(base_depth) as f32);
+                                    ui.label(RichText::new(label).small().strong().color(tone::weak(&v)));
+                                });
+                                ui.add_space(2.0);
+                            }
+                            idx += 1;
+                        }
+                        SubmenuItem::Nested { start_li, label, depth: ndepth } => {
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(12.0 * ndepth.saturating_sub(base_depth) as f32);
+                                ui.label(RichText::new(label).small().strong().color(tone::weak(&v)));
+                            });
+                            if let Some(nested) = crate::pages::menu_view::detect_custom_entry(
+                                lines,
+                                ctx.active_rows,
+                                &def_names,
+                                None,
+                                *start_li,
+                                ui_spec_clone.as_ref(),
+                            ) {
+                                ui.push_id(("subm_nest", *start_li), |ui| {
+                                    let _ = self.render_custom_entry_ui(ui, nested, lines, ctx);
+                                });
+                            }
+                            idx += 1;
+                        }
+                        SubmenuItem::Row(_) | SubmenuItem::NoRecord { .. } => {
+                            let run_start = idx;
+                            while idx < block.items.len()
+                                && matches!(block.items[idx], SubmenuItem::Row(_) | SubmenuItem::NoRecord { .. })
+                            {
+                                idx += 1;
+                            }
+                            let mut tpad_cards: Vec<usize> = Vec::new();
+                            egui::Grid::new(("submenu_grid", ctx.tab, ctx.gname, &fold_id, self.target, run_start))
+                                .striped(true)
+                                .num_columns(2)
+                                .spacing([14.0, 4.0])
+                                .show(ui, |ui| {
+                                    for (rel_off, item) in block.items[run_start..idx].iter().enumerate() {
+                                        let item_pos = run_start + rel_off;
+                                        match item {
+                                            SubmenuItem::Row(sr) => {
+                                                let ri = sr.row_idx;
+                                                let row = &ctx.active_rows[ri];
+                                                let s = &row[0];
+                                                let edited = row.iter().any(|l| self.changed(l));
+                                                let sel = ctx.current == Some(ri);
+                                                let rel_pad = 12.0 * sr.depth.saturating_sub(base_depth) as f32;
+                                                let mut rt = RichText::new(if edited {
+                                                    format!("{EDIT_MARK} {}", sr.label)
+                                                } else {
+                                                    sr.label.clone()
+                                                })
+                                                .small();
+                                                if edited {
+                                                    rt = rt.color(tone::edit(&v)).strong();
+                                                }
+                                                let lr = ui
+                                                    .push_id(("subm_lbl", item_pos), |ui| {
+                                                        ui.horizontal(|ui| {
+                                                            if rel_pad > 0.0 {
+                                                                ui.add_space(rel_pad);
+                                                            }
+                                                            ui.selectable_label(sel, rt).on_hover_text(&s.name)
+                                                        })
+                                                        .inner
+                                                    })
+                                                    .inner;
+                                                if lr.clicked()
+                                                    || crate::window::widgets::take_detail_custom_activate(ui, in_detail, lr.id)
+                                                {
+                                                    *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
+                                                    if !in_detail {
+                                                        self.focus = Focus::Items;
+                                                    }
+                                                }
+                                                if sel && ctx.moved {
+                                                    lr.scroll_to_me(None);
+                                                }
+                                                let enabled = self.draw_panel_choice_cell(
+                                                    ui,
+                                                    ("subm_c", ri, item_pos),
+                                                    ri,
+                                                    ctx.foreign,
+                                                    ctx,
+                                                );
+                                                if !enabled {
+                                                    crate::window::widgets::record_detail_custom_widget(ui, in_detail, &lr);
+                                                }
+                                                ui.end_row();
+
+                                                if ui_spec_clone.as_ref().is_some_and(|u| {
+                                                    u.panels.iter().any(|p| p.kind == "touch_pad_zones" && p.keys.contains(&s.key))
+                                                }) {
+                                                    tpad_cards.push(ri);
+                                                }
+
+                                                if !sr.subs.is_empty() {
+                                                    let cur_opt_lbl = self
+                                                        .doc
+                                                        .as_ref()
+                                                        .and_then(|d| d.value(self.target, s.slot()))
+                                                        .and_then(|val| s.label_for(val))
+                                                        .map(str::to_string);
+                                                    for (sub_k, (sri, opt_name)) in sr.subs.iter().enumerate() {
+                                                        let srow = &ctx.active_rows[*sri];
+                                                        let ss = &srow[0];
+                                                        let sub_ed = srow.iter().any(|l| self.changed(l));
+                                                        let active_opt = cur_opt_lbl.as_deref() == Some(opt_name.as_str());
+                                                        if !active_opt && !sub_ed && ctx.current != Some(*sri) {
+                                                            continue;
+                                                        }
+                                                        let sub_lbl = self.setting_title(ss);
+                                                        let mut srt = RichText::new(if sub_ed {
+                                                            format!("↳ {EDIT_MARK} {sub_lbl}")
+                                                        } else {
+                                                            format!("↳ {sub_lbl}")
+                                                        })
+                                                        .small();
+                                                        if sub_ed {
+                                                            srt = srt.color(tone::edit(&v)).strong();
+                                                        } else if !active_opt {
+                                                            srt = srt.weak();
+                                                        }
+                                                        let sub_salt = item_pos * 64 + sub_k + 1;
+                                                        let slr = ui
+                                                            .push_id(("subm_slbl", sub_salt), |ui| {
+                                                                ui.horizontal(|ui| {
+                                                                    ui.add_space(rel_pad + 10.0);
+                                                                    ui.selectable_label(ctx.current == Some(*sri), srt)
+                                                                        .on_hover_text(&ss.name)
+                                                                })
+                                                                .inner
+                                                            })
+                                                            .inner;
+                                                        if slr.clicked()
+                                                            || crate::window::widgets::take_detail_custom_activate(
+                                                                ui, in_detail, slr.id,
+                                                            )
+                                                        {
+                                                            *ctx.pick_item = Some((ss.name.clone(), ss.key.clone()));
+                                                            if !in_detail {
+                                                                self.focus = Focus::Items;
+                                                            }
+                                                        }
+                                                        let sub_en = self.draw_panel_choice_cell(
+                                                            ui,
+                                                            ("subm_sc", *sri, sub_salt),
+                                                            *sri,
+                                                            ctx.foreign,
+                                                            ctx,
+                                                        );
+                                                        if !sub_en {
+                                                            crate::window::widgets::record_detail_custom_widget(
+                                                                ui, in_detail, &slr,
+                                                            );
+                                                        }
+                                                        ui.end_row();
+                                                    }
+                                                }
+                                            }
+                                            SubmenuItem::NoRecord { label, depth: nd, at: na } => {
+                                                let rel_pad = 12.0 * nd.saturating_sub(base_depth) as f32;
+                                                let nr = ui.horizontal(|ui| {
+                                                    if rel_pad > 0.0 {
+                                                        ui.add_space(rel_pad);
+                                                    }
+                                                    ui.selectable_label(
+                                                        false,
+                                                        RichText::new(label).small().color(tone::weak(&v)),
+                                                    )
+                                                    .on_hover_text(menu_rows::NO_RECORD_HOVER)
+                                                });
+                                                crate::window::widgets::record_detail_custom_widget(ui, in_detail, &nr.inner);
+                                                if nr.inner.clicked()
+                                                    || crate::window::widgets::take_detail_custom_activate(
+                                                        ui,
+                                                        in_detail,
+                                                        nr.inner.id,
+                                                    )
+                                                {
+                                                    *ctx.pick_norec = Some((label.clone(), *nd, *na));
+                                                }
+                                                ui.label(
+                                                    RichText::new(menu_rows::CAMERA_ONLY)
+                                                        .small()
+                                                        .color(tone::weak(&v)),
+                                                );
+                                                ui.end_row();
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                });
+                            for tri in tpad_cards {
+                                let ts = &ctx.active_rows[tri][0];
+                                let opts = self.offered_values(ts, self.target);
+                                let cur = self.doc.as_ref().and_then(|d| d.value(self.target, ts.slot()));
+                                let can_edit = ctx.editable
+                                    && !ctx.foreign
+                                    && ts.scalar
+                                    && self.shape_ok(ts)
+                                    && self.locked_why(ts, self.target).is_none();
+                                if let Some(picked) = touch_pad_area_ui(
+                                    ui,
+                                    ts,
+                                    &opts,
+                                    cur,
+                                    can_edit,
+                                    ui_spec_clone.as_ref(),
+                                ) {
+                                    ctx.actions.push(Action::Set(self.target, ts.slot(), picked));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if self.expert_hidden_settings() && !block.expert_rows.is_empty() {
+                    ui.add_space(4.0);
+                    for &ri in &block.expert_rows {
+                        let s = &ctx.active_rows[ri][0];
+                        let r = ui.selectable_label(
+                            ctx.current == Some(ri),
+                            RichText::new(&s.name).small().weak(),
+                        );
+                        crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
+                        if r.clicked() || crate::window::widgets::take_detail_custom_activate(ui, in_detail, r.id) {
+                            *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
+                            if !in_detail {
+                                self.focus = Focus::Items;
+                            }
+                        }
+                    }
+                }
+            });
+    }
+}

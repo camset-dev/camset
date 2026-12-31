@@ -2144,6 +2144,192 @@ function groupRows(g, where) {
       }
     }
   }
+  const drawSubmenuBlock = (startIdx) => {
+    const headLine = lines[startIdx];
+    if (!headLine || (headLine.depth || 0) !== 0) return null;
+    let topLabel = "";
+    let endIdx = startIdx + 1;
+    let masterRow = null;
+    if ("head" in headLine) {
+      topLabel = String(headLine.head || "").trim();
+      endIdx = endOfHeading(startIdx);
+    } else if ("key" in headLine && headLine.fold_id && !hiddenInternal(headLine.key)) {
+      masterRow = byKey.get(headLine.key) || null;
+      if (!masterRow) return null;
+      topLabel = String(masterRow.row_leaf || masterRow.display_name || masterRow.name || "").trim();
+      while (endIdx < lines.length && !("more" in lines[endIdx]) && !("mode" in lines[endIdx]) && (lines[endIdx].depth || 0) > 0) {
+        endIdx += 1;
+      }
+      if (endIdx <= startIdx + 1) return null;
+    } else {
+      return null;
+    }
+    const panel = uiPanels.find((p) => p.kind === "submenu" && Array.isArray(p.heading) && p.heading.length === 1 && p.heading[0] === topLabel);
+    if (!panel) return null;
+
+    const slotByKey = new Map((panel.slots || []).map((sl) => [sl.key, sl]));
+    const items = [];
+    const childRows = [];
+    const ownedKeys = new Set();
+    if (masterRow) ownedKeys.add(masterRow.key);
+
+    let k = startIdx + 1;
+    while (k < endIdx) {
+      const m = lines[k];
+      if ("head" in m && (m.depth || 0) >= 1) {
+        const sub = drawDispScreenBlock(k) || drawChecklistBlock(k) || drawStarRatingBlock(k) || drawZebraCustomBlock(k);
+        if (sub) {
+          for (const sl of lines.slice(k, sub.endIdx)) {
+            if ("key" in sl) ownedKeys.add(sl.key);
+          }
+          items.push({ kind: "nested", label: m.head, depth: m.depth || 1, summary: sub.summary, nodes: sub.nodes });
+          k = Math.max(k + 1, sub.endIdx);
+          continue;
+        }
+        items.push({ kind: "section", label: m.head, depth: m.depth || 1 });
+        k += 1;
+        continue;
+      }
+      if ("key" in m) {
+        if (!hiddenInternal(m.key)) {
+          const r = byKey.get(m.key);
+          if (r) {
+            ownedKeys.add(r.key);
+            const sl = slotByKey.get(r.key);
+            const lbl = (sl && sl.label) || r.row_leaf || r.display_name || r.name;
+            const childDepth = Math.max(0, (m.depth || 1) - 1);
+            items.push({ kind: "row", row: r, label: lbl, depth: childDepth });
+            childRows.push(r);
+            if (r.subs && Array.isArray(r.subs.rows)) {
+              for (const subR of r.subs.rows) {
+                if (subR.family) continue;
+                ownedKeys.add(subR.key);
+                if (subR.option === r.subs.now || subR.changed || subR.key === xp.subFocus) {
+                  items.push({
+                    kind: "row",
+                    row: subR,
+                    label: `↳ ${subR.display_name || subR.name}`,
+                    depth: childDepth + 1,
+                    isSub: true,
+                  });
+                }
+              }
+            }
+          }
+        }
+      } else if ("no_record" in m) {
+        items.push({ kind: "no_record", line: m });
+      } else if ("screen" in m) {
+        if (m.key) ownedKeys.add(m.key);
+        items.push({ kind: "screen", line: m });
+      }
+      k += 1;
+    }
+
+    const hasContent = items.some((it) => it.kind !== "section");
+    if (!hasContent) return null;
+
+    const sectionHasItems = (fromIdx, secDepth) => {
+      for (let j = fromIdx + 1; j < items.length; j += 1) {
+        const nxt = items[j];
+        if (nxt.kind === "section" && nxt.depth <= secDepth) return false;
+        if (nxt.kind !== "section") return true;
+      }
+      return false;
+    };
+
+    const nodes = [];
+    if (masterRow) {
+      nodes.push(drawRow({ ...masterRow, display_name: topLabel, depth: 0 }));
+    }
+    for (let idx = 0; idx < items.length; idx += 1) {
+      const it = items[idx];
+      if (it.kind === "section") {
+        if (sectionHasItems(idx, it.depth)) {
+          nodes.push(el("div", {
+            class: "small strong weak submenu-sec-head",
+            style: { marginTop: "8px", marginBottom: "2px", paddingLeft: `${Math.max(0, it.depth - 1) * 12}px` },
+          }, it.label));
+        }
+      } else if (it.kind === "nested") {
+        nodes.push(el("div", {
+          class: "small strong weak submenu-sec-head",
+          style: { marginTop: "8px", marginBottom: "2px", paddingLeft: `${Math.max(0, it.depth - 1) * 12}px` },
+        }, it.label));
+        nodes.push(...it.nodes);
+      } else if (it.kind === "row") {
+        nodes.push(drawRow({ ...it.row, display_name: it.label, depth: it.depth }));
+      } else if (it.kind === "no_record") {
+        nodes.push(noRecordRow({ ...it.line, depth: Math.max(0, (it.line.depth || 1) - 1) }));
+      } else if (it.kind === "screen") {
+        nodes.push(...screenBlock(it.line, g, where, byKey, cleanMode, showHidden));
+      }
+    }
+
+    const rowTxt = (r) => stripRawLabel(r.label || "") || "—";
+    let sumText = "Configure";
+    let sumActive = false;
+
+    if (masterRow) {
+      const mSlot = slotByKey.get(masterRow.key);
+      const mTxt = rowTxt(masterRow);
+      if (mSlot && typeof mSlot.on_value === "number" && typeof mSlot.off_value === "number") {
+        if (masterRow.value === mSlot.off_value) {
+          sumText = mTxt;
+        } else {
+          const parts = [mTxt, ...childRows.slice(0, 2).map(rowTxt)];
+          sumText = parts.join(" · ");
+          sumActive = masterRow.value === mSlot.on_value;
+        }
+      } else {
+        sumText = mTxt;
+      }
+    } else {
+      const minSl = (panel.slots || []).find((sl) => sl.role === "min" && byKey.has(sl.key));
+      const maxSl = (panel.slots || []).find((sl) => sl.role === "max" && byKey.has(sl.key));
+      const togSl = (panel.slots || []).find((sl) => sl.role === "toggle" && typeof sl.on_value === "number" && typeof sl.off_value === "number" && childRows.some((r) => r.key === sl.key));
+      if (minSl && maxSl) {
+        sumText = `${rowTxt(byKey.get(minSl.key))} – ${rowTxt(byKey.get(maxSl.key))}`;
+      } else if (togSl) {
+        const tr = byKey.get(togSl.key);
+        const tTxt = rowTxt(tr);
+        if (tr.value === togSl.off_value) {
+          sumText = tTxt;
+        } else {
+          const second = childRows.find((r) => r.key !== tr.key);
+          sumText = second ? `${tTxt} · ${rowTxt(second)}` : tTxt;
+          sumActive = tr.value === togSl.on_value;
+        }
+      } else if (panel.sub_kind === "fps_list" && childRows.length >= 2 && childRows.every((r) => rowTxt(r).toLowerCase().endsWith(" fps"))) {
+        sumText = `${childRows.map((r) => rowTxt(r).slice(0, -4).trim()).join(" / ")} fps`;
+      } else if (!childRows.length) {
+        const nestedParts = items
+          .filter((it) => it.kind === "nested")
+          .map((it) => (it.summary && it.summary.text) ? `${it.label}: ${it.summary.text}` : it.label);
+        if (nestedParts.length) sumText = nestedParts.join(" · ");
+      } else if (childRows.length === 1) {
+        sumText = rowTxt(childRows[0]);
+      } else if (childRows.length >= 2) {
+        const vals = childRows.map(rowTxt);
+        if (vals[0].length <= 16 && vals.every((v) => v === vals[0])) {
+          sumText = `All ${vals[0]}`;
+        } else if (vals.length === 2) {
+          sumText = `${vals[0]} · ${vals[1]}`;
+        } else {
+          sumText = `${vals[0]} · ${vals[1]} …`;
+        }
+      }
+    }
+
+    return {
+      endIdx,
+      headLabel: topLabel,
+      summary: { text: sumText, active: sumActive },
+      nodes,
+      keys: [...ownedKeys],
+      guide: headLine.guide || (masterRow ? { affects: masterRow.affects || "", brief: masterRow.ai_brief || masterRow.help || "", detailed: masterRow.guide || "" } : null),
+    };
+  };
   let skipUntil = 0;
   let emittedCross = false;
   lines.forEach((l, i) => {
@@ -2163,6 +2349,33 @@ function groupRows(g, where) {
           out.push(...flatIq.nodes);
           skipUntil = flatIq.endIdx;
           return;
+        }
+        if (l.fold_id && typeof isWebDetailActive === "function" && isWebDetailActive()) {
+          const sm = drawSubmenuBlock(i);
+          if (sm) {
+            const mdLabel = sm.headLabel;
+            const fk = JSON.stringify([where, g.name, l.fold_id]);
+            const blockChanged = sm.keys.some((k) => byKey.get(k)?.changed);
+            const sumText = (sm.summary && sm.summary.text) ? sm.summary.text : "Configure";
+            const mdRow = el("div", {
+              class: "row custom-md-row" + (blockChanged ? " changed" : ""),
+              "data-depth": String(l.depth || 0),
+              "data-md-key": fk,
+              tabindex: "-1",
+              style: { "--depth": String(l.depth || 0) },
+              title: `${mdLabel}: ${sumText} (select or press → to edit in the right pane)`,
+            },
+            el("div", { class: "name" }, el("strong", {}, (blockChanged ? "✏ " : "") + mdLabel)),
+            el("div", { class: "ctl head-summary" + (sm.summary && sm.summary.active ? " active" : "") + (blockChanged ? " changed" : "") }, `${sumText}  ›`));
+            mdRow._customPanel = { key: fk, label: mdLabel, tab: where, group: g.name, guide: sm.guide, summary: sm.summary, nodes: sm.nodes, changed: blockChanged, keys: sm.keys };
+            mdRow.addEventListener("click", () => {
+              if (typeof selectWebCustomPanelRow === "function") selectWebCustomPanelRow(mdRow, mdRow._customPanel);
+              if (typeof setWebPaneFocus === "function") setWebPaneFocus("central");
+            });
+            out.push(mdRow);
+            skipUntil = sm.endIdx;
+            return;
+          }
         }
       }
       if (hiddenInternal(l.key)) {
@@ -2386,12 +2599,15 @@ function groupRows(g, where) {
       return { endIdx, summary: { text: sumText, active: isSort }, nodes: [wrap] };
     };
     const m = (cleanMode && !view.only)
-        ? (drawHoldMatrix(i) || drawFnMenuGrid(i) || drawMyDialGrid(i) || drawDialWheelPanel(i) || drawImageQualityBlock(i) || drawRecMediaBlock(i) || drawCodecSettingsBlock(i) || drawCustomKeyPanel(i) || drawPresetFocusZoom(i) || drawFocusAreaLimit(i) || drawCopyBlock(i) || drawStarRatingBlock(i) || drawChecklistBlock(i) || drawDispScreenBlock(i) || drawPlaybackFilterBlock(i) || drawTimeCodeUserBitBlock(i) || drawIntervalBulbBlock(i) || drawRegFlashBlock(i) || drawZebraCustomBlock(i) || drawFilePreviewBlock(i) || drawBrightnessBlock(i))
+        ? (drawHoldMatrix(i) || drawFnMenuGrid(i) || drawMyDialGrid(i) || drawDialWheelPanel(i) || drawImageQualityBlock(i) || drawRecMediaBlock(i) || drawCodecSettingsBlock(i) || drawCustomKeyPanel(i) || drawPresetFocusZoom(i) || drawFocusAreaLimit(i) || drawCopyBlock(i) || drawStarRatingBlock(i) || drawChecklistBlock(i) || drawDispScreenBlock(i) || drawPlaybackFilterBlock(i) || drawTimeCodeUserBitBlock(i) || drawIntervalBulbBlock(i) || drawRegFlashBlock(i) || drawZebraCustomBlock(i) || drawFilePreviewBlock(i) || drawBrightnessBlock(i) || drawSubmenuBlock(i))
         : null;
       if (m && typeof isWebDetailActive === "function" && isWebDetailActive()) {
         const mdLabel = (m.headLabel || l.head);
         const fk = rowFoldKey(where, g.name, l);
-        const blockChanged = lines.slice(i, m.endIdx).some((x) => "key" in x && byKey.get(x.key)?.changed)
+        const ownedKeys = Array.isArray(m.keys) && m.keys.length
+          ? m.keys
+          : lines.slice(i, m.endIdx).filter((x) => "key" in x).map((x) => x.key);
+        const blockChanged = ownedKeys.some((k) => byKey.get(k)?.changed)
           || (!!iqHeading && String(mdLabel).trim() === iqHeading && !!(g.recording_media && g.recording_media.changed));
         const sumText = (m.summary && m.summary.text) ? m.summary.text : "Configure";
         const mdRow = el("div", {
@@ -2404,7 +2620,7 @@ function groupRows(g, where) {
         },
         el("div", { class: "name" }, el("strong", {}, (blockChanged ? "✏ " : "") + mdLabel)),
         el("div", { class: "ctl head-summary" + (m.summary && m.summary.active ? " active" : "") + (blockChanged ? " changed" : "") }, `${sumText}  ›`));
-        mdRow._customPanel = { key: fk, label: mdLabel, tab: where, group: g.name, guide: l.guide || null, summary: m.summary, nodes: m.nodes, changed: blockChanged };
+        mdRow._customPanel = { key: fk, label: mdLabel, tab: where, group: g.name, guide: m.guide || l.guide || null, summary: m.summary, nodes: m.nodes, changed: blockChanged, keys: ownedKeys };
         mdRow.addEventListener("click", () => {
           if (typeof selectWebCustomPanelRow === "function") selectWebCustomPanelRow(mdRow, mdRow._customPanel);
           if (typeof setWebPaneFocus === "function") setWebPaneFocus("central");

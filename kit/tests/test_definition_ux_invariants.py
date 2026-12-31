@@ -167,3 +167,50 @@ def test_no_off_menu_or_internal_leaks_outside_expert_mode(def_path: Path):
         ):
             bad.append((s.get("key"), nm))
     assert not bad, f"{def_path.stem}: internal settings leaked outside Expert mode: {bad}"
+
+
+@pytest.mark.parametrize("def_path", ALL_DEFS, ids=[p.stem for p in ALL_DEFS])
+def test_every_top_level_submenu_has_declarative_right_pane_panel(def_path: Path):
+    """Every multi-item top-level submenu across all 16 definitions must carry a declarative camera.ui panel so items render in the right Detail pane."""
+    doc = definitions.load_public(def_path.stem)
+    cam = doc.get("camera") or {}
+    ui = cam.get("ui") or {}
+
+    covered: set[str] = set()
+    ch = ui.get("custom_holds") or {}
+    if len(ch.get("heading") or []) == 1:
+        covered.add(ch["heading"][0])
+    iq = ui.get("image_quality") or {}
+    if iq.get("heading"):
+        covered.add(iq["heading"])
+    if iq.get("rec_media_heading"):
+        covered.add(iq["rec_media_heading"])
+    for cg in ui.get("codec_groups") or []:
+        if len(cg.get("heading") or []) == 1:
+            covered.add(cg["heading"][0])
+    for p in ui.get("panels") or []:
+        if len(p.get("heading") or []) == 1 and p.get("kind") not in ("touch_pad_zones", "bracket_2d"):
+            covered.add(p["heading"][0])
+
+    excluded = set(ui.get("memory_menu_rows") or []) | {"Camera Set. Memory", "Add Item", "AF Area Registration"}
+    for fam in cam.get("families") or []:
+        ow = fam.get("owner_row") or []
+        if len(ow) == 1:
+            excluded.add(ow[0])
+    internal = set(ui.get("internal_mode_keys") or [])
+
+    uncovered: set[str] = set()
+    for s in doc.get("settings") or []:
+        if s.get("area") != "global" or s.get("expert") or s.get("not_on_camera") or s.get("copy_of") or s["key"] in internal:
+            continue
+        r = s.get("row") or []
+        uopt = s.get("under_option")
+        if (
+            len(r) >= 2
+            and not (len(r) == 2 and uopt and uopt == r[1])
+            and r[0] not in covered
+            and r[0] not in excluded
+        ):
+            uncovered.add(r[0])
+
+    assert not uncovered, f"{def_path.stem}: depth-0 submenus missing camera.ui right-pane panel: {sorted(uncovered)}"

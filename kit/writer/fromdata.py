@@ -3236,7 +3236,7 @@ def _normalize_cross_body_fidelity(
     dm_opt_low = {opt.strip().lower(): opt for opt in dm_opts}
 
     dm_companion_map = {
-        "Drive Mode Cont. Shooting": (("continuous shooting", "cont. shooting"), False),
+        "Drive Mode Cont. Shooting": (("continuous shooting", "cont. shooting", "cont. shooting hi+", "continuous shooting: hi+"), False),
         "Drive Mode Single Burst Shooting": (("single burst shooting", "single burst"), True),
         "Drive Mode Self Timer": (("self-timer(single)", "self-timer", "self timer"), False),
         "Drive Mode Self Portrait": (("self-portrait", "self portrait"), True),
@@ -3265,10 +3265,61 @@ def _normalize_cross_body_fidelity(
         1174: ("Record Setting", "Time-lapse Record Setting"),
     }
 
+    # Link ISO AUTO Minimum / Maximum under ISO's AUTO / ISO AUTO option so ISO stays a single middle-pane row.
+    iso_owners = [
+        s for s in settings
+        if s.get("area") == "global" and s.get("row") == ["ISO"] and (s.get("name") or "") == "ISO" and s.get("values")
+    ]
+    iso_auto_opt = next(
+        (
+            str(v[1])
+            for o in iso_owners
+            for v in (o.get("values") or ())
+            if isinstance(v, list) and len(v) > 1 and str(v[1]).strip().lower() in ("auto", "iso auto")
+        ),
+        None,
+    )
+    if iso_auto_opt is not None:
+        for s in settings:
+            if (
+                s.get("area") == "global"
+                and s.get("row") == ["ISO"]
+                and not s.get("under_option")
+                and (s.get("name") or "").lower().startswith(("iso auto minimum", "iso auto maximum"))
+            ):
+                _set_place_field(s, "under_option", iso_auto_opt)
+                if isinstance(s.get("row_places"), dict):
+                    for rp in s["row_places"].values():
+                        if isinstance(rp, dict) and rp.get("row") == ["ISO"]:
+                            rp["under_option"] = iso_auto_opt
+
+    # Attach Zebra Level Custom 1 / Custom 2 under_option on Draft / mixed bodies where missing.
+    zebra_opts = {
+        str(v[1])
+        for o in settings
+        if o.get("area") == "global" and o.get("row") == ["Zebra Level"] and (o.get("name") or "") == "Zebra Level"
+        for v in (o.get("values") or ())
+        if isinstance(v, list) and len(v) > 1
+    }
+
     for s in settings:
         nm = s.get("name") or ""
         unv = _is_unverified(s)
         vals = s.get("values") or []
+
+        if (
+            doc_tier in ("unverified", "mixed")
+            and unv
+            and (s.get("row") or [])[:2] in (["Zebra Level", "Custom 1"], ["Zebra Level", "Custom 2"])
+            and not s.get("under_option")
+            and s["row"][1] in zebra_opts
+        ):
+            z_opt = s["row"][1]
+            _set_place_field(s, "under_option", z_opt)
+            if isinstance(s.get("row_places"), dict):
+                for rp in s["row_places"].values():
+                    if isinstance(rp, dict) and (rp.get("row") or [])[:2] == ["Zebra Level", z_opt]:
+                        rp["under_option"] = z_opt
 
         # Strip bogus [0, 32767] range + step on Aperture (F-number) dropdowns.
         if nm == "Aperture (F-number)" and len(vals) >= 15 and s.get("range"):
