@@ -1563,6 +1563,26 @@ def test_the_tool_prints_the_shared_lists(camera, monkeypatch, capsys):
 
 # ---------------------------------------------------------------- 8: a valid proof
 
+def test_table_picker_indices_are_local_to_each_cell(camera):
+    def proof(cell, after):
+        return {"path": ["Alpha"], "kind": "table", "cell": cell, "index": 1,
+                "label": "On", "shown": "On", "vlm": "On",
+                "changes": [{"key": "global:0x0100", "before": [0, 0], "after": after}]}
+
+    rows = [proof([0, 0], [1, 0]), proof([0, 1], [0, 1])]
+    write_proofs(camera, "kit2_pass2", rows)
+    write_proofs(camera, "kit2_retry", rows[:1])
+    led = ledger(validity=True)
+    assert led.proof_summary["valid"] == 3
+    assert led.proof_summary["repeats_of_a_valid_proof"] == 1
+    assert sorted(b["cell"] for b in led.bundles) == [[0, 0], [0, 1]]
+
+    # A conflicting write at the same index still invalidates that cell in this run.
+    write_proofs(camera, "kit2_pass2", rows + [proof([0, 1], [0, 2])])
+    checks = ledger(validity=True).proof_checks
+    assert [c["missing"] for c in checks if c["run"] == "kit2_pass2"] == [[], ["c"], ["c"]]
+
+
 def test_the_proofs_validity_repeats_and_bundles(camera):
     p2 = write_proofs(camera, "kit2_pass2", [])
     (p2 / "dat").mkdir()
