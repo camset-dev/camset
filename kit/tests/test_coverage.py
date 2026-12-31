@@ -1618,6 +1618,94 @@ def test_table_slots_sharing_cell_coordinates_stay_distinct_across_sections_and_
     ]
 
 
+def test_multicontrol_proof_kinds_and_closing_proofs_stay_scoped(camera):
+    # 1. fields: two fields sharing step index with per-field map_all counts
+    f_map = {
+        "rows": [{
+            "path": ["Alpha"],
+            "kind": "fields",
+            "wrapped": True,
+            "options": [
+                {"index": [0, 0], "label": "A0"},
+                {"index": [0, 1], "label": "A1"},
+                {"index": [1, 0], "label": "B0"},
+                {"index": [1, 1], "label": "B1"},
+            ],
+        }]
+    }
+    p2 = write_proofs(camera, "kit2_pass2", [
+        {"path": ["Alpha"], "kind": "fields", "index": [0, 0], "label": "A0", "shown": "A0", "vlm": "A0",
+         "changes": [{"key": "global:0x0100", "before": [0, 0], "after": [1, 0]}]},
+        {"path": ["Alpha"], "kind": "fields", "index": [0, 1], "label": "A1", "shown": "A1", "vlm": "A1",
+         "changes": [{"key": "global:0x0100", "before": [0, 0], "after": [2, 0]}]},
+        {"path": ["Alpha"], "kind": "fields", "index": [1, 0], "label": "B0", "shown": "B0", "vlm": "B0",
+         "changes": [{"key": "global:0x0100", "before": [0, 0], "after": [0, 1]}]},
+        {"path": ["Alpha"], "kind": "fields", "index": [1, 1], "label": "B1", "shown": "B1", "vlm": "B1",
+         "changes": [{"key": "global:0x0100", "before": [0, 0], "after": [0, 2]}]},
+    ])
+    (p2 / "map_all.json").write_text(json.dumps(f_map), encoding="utf-8")
+
+    # 2. axis + dialog sharing index 1 on Bravo; untick + list sharing index 0 on Charlie
+    write_proofs(camera, "kit2_axis", [
+        {"path": ["Bravo"], "kind": "dialog", "index": 1, "label": "Spot", "shown": "Spot", "vlm": "Spot",
+         "changes": [{"key": "global:0x0101", "before": 0, "after": 1}]},
+        {"path": ["Bravo"], "kind": "axis", "option": "Spot", "index": 1, "label": "Spot: L", "shown": "Spot: L", "vlm": "Spot: L",
+         "changes": [{"key": "global:0x0101", "before": 0, "after": 2}]},
+        {"path": ["Bravo"], "kind": "axis", "option": "Spot", "index": 0, "label": "Spot: Std", "shown": "Spot: Std", "vlm": "Spot: Std",
+         "changes": []},
+        {"path": ["Charlie"], "kind": "list", "index": 0, "label": "Off", "shown": "Off", "vlm": "Off",
+         "changes": [{"key": "global:0x0102", "before": 1, "after": 0}]},
+        {"path": ["Charlie"], "kind": "list", "untick": True, "index": 0, "label": "Not ticked", "shown": "Not ticked", "vlm": "Not ticked",
+         "changes": [{"key": "global:0x0102", "before": 1, "after": 2}]},
+    ])
+
+    # 3. look + lookbase + wbgrid (with "back" closing proofs) on Foxtrot (global:0x0103)
+    write_proofs(camera, "kit2_looks", [
+        {"path": ["Foxtrot"], "kind": "look", "option": "panel 0", "param": "Contrast", "index": [0, 1, -9],
+         "label": "Contrast -9", "shown": "Contrast -9", "vlm": "Contrast -9",
+         "changes": [{"key": "global:0x0103", "before": 0, "after": -9}]},
+        {"path": ["Foxtrot"], "kind": "look", "option": "panel 0", "param": "Contrast", "index": [0, 1, "back"],
+         "label": "Contrast 0", "shown": "Contrast 0", "vlm": "Contrast 0", "changes": []},
+        {"path": ["Foxtrot"], "kind": "look", "option": "panel 0", "param": "Fade", "index": [0, 1, -9],
+         "label": "Fade -9", "shown": "Fade -9", "vlm": "Fade -9",
+         "changes": [{"key": "global:0x0103", "before": 0, "after": 9}]},
+        {"path": ["Foxtrot"], "kind": "lookbase", "option": "base 1", "index": 1, "label": "PT", "shown": "PT", "vlm": "PT",
+         "changes": [{"key": "global:0x0103", "before": 0, "after": 2}]},
+        {"path": ["Foxtrot"], "kind": "wbgrid", "option": "grid 0", "index": [0, "A-B", -7000],
+         "label": "A-B -7000", "shown": "A-B -7000", "vlm": "A-B -7000",
+         "changes": [{"key": "global:0x0103", "before": 0, "after": 7000}]},
+        {"path": ["Foxtrot"], "kind": "wbgrid", "option": "grid 0", "index": [0, "A-B", "back"],
+         "label": "A-B 0", "shown": "A-B 0", "vlm": "A-B 0", "changes": []},
+        {"path": ["Foxtrot"], "kind": "wbgrid", "option": "grid 0", "index": [0, "G-M", -7000],
+         "label": "G-M -7000", "shown": "G-M -7000", "vlm": "G-M -7000",
+         "changes": [{"key": "global:0x0103", "before": 0, "after": 7001}]},
+        {"path": ["Foxtrot"], "kind": "wbgrid", "option": "grid 0", "index": [0, "G-M", "back"],
+         "label": "G-M 0", "shown": "G-M 0", "vlm": "G-M 0", "changes": []},
+    ])
+
+    led = ledger(validity=True)
+    by_rl = {(c["run"], c["line"]): c for c in led.proof_checks}
+    # fields: all 4 valid with per-field walked == 2
+    assert all(by_rl[("kit2_pass2", i)]["valid"] and by_rl[("kit2_pass2", i)]["walked"] == 2 for i in (1, 2, 3, 4))
+    # axis + dialog + untick + list
+    assert by_rl[("kit2_axis", 1)]["valid"] and by_rl[("kit2_axis", 2)]["valid"]
+    assert by_rl[("kit2_axis", 3)]["state"] == "inferred"
+    assert by_rl[("kit2_axis", 4)]["valid"] and by_rl[("kit2_axis", 5)]["valid"]
+    # look, lookbase, wbgrid + "back" closing proofs
+    for ln in (1, 3, 4, 5, 7):
+        assert by_rl[("kit2_looks", ln)]["valid"], by_rl[("kit2_looks", ln)]
+    for ln in (2, 6, 8):
+        assert by_rl[("kit2_looks", ln)]["state"] == "inferred", by_rl[("kit2_looks", ln)]
+    assert all("sub" not in c for c in led.proof_checks)
+    b_fields = sorted(b["field"] for b in led.bundles if b["run"] == "kit2_pass2")
+    assert b_fields == [0, 0, 1, 1]
+    assert any(b.get("untick") is True and b["path"] == ["Charlie"] for b in led.bundles)
+    assert any(b.get("param") == "Contrast" and b.get("slot") == "panel 0" for b in led.bundles)
+    assert sorted(b["axis"] for b in led.bundles if "axis" in b) == ["A-B", "G-M"]
+    assert any(b.get("slot") == "base 1" for b in led.bundles)
+    assert any(b.get("slot") == "Spot" for b in led.bundles)
+
+
 def test_the_proofs_validity_repeats_and_bundles(camera):
     p2 = write_proofs(camera, "kit2_pass2", [])
     (p2 / "dat").mkdir()

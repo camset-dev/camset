@@ -525,6 +525,15 @@ def _closing_proofs(src: Sources) -> set:
         if a and p.get("applied") is not False:         # the put-back is a choice the camera applied, never a refusal
             last[a] = (run, line, p)
     out = {(run, line) for run, line, p in last.values() if unchanged(p)}
+    for run, line, p in src.proofs:
+        if p.get("applied") is False:
+            continue
+        idx = p.get("index")
+        if unchanged(p) and (
+            (p.get("kind") in ("look", "wbgrid") and isinstance(idx, list) and idx and idx[-1] == "back")
+            or p.get("planned") is False
+        ):
+            out.add((run, line))
     group, at = None, None
     for run, line, p in src.proofs:
         idx = p.get("index")
@@ -535,6 +544,21 @@ def _closing_proofs(src: Sources) -> set:
         group, at = key, ((run, line, p) if key is not None else None)
     if at is not None and unchanged(at[2]):
         out.add(at[:2])
+    sgroup, sat, slen = None, None, 0
+    for run, line, p in src.proofs:
+        if p.get("applied") is False:
+            continue
+        key = (run, json.dumps(p.get("path")), p.get("context"), json.dumps(_pkg().proof_subscope(p), sort_keys=True)) \
+            if not p.get("attempt") and p.get("kind") in ("axis", "lookbase", "table") else None
+        if key != sgroup:
+            if sat is not None and slen >= 2 and sat[2].get("index") == 0 and unchanged(sat[2]):
+                out.add(sat[:2])
+            sgroup, sat, slen = key, ((run, line, p) if key is not None else None), (1 if key is not None else 0)
+        elif key is not None:
+            sat = (run, line, p)
+            slen += 1
+    if sat is not None and slen >= 2 and sat[2].get("index") == 0 and unchanged(sat[2]):
+        out.add(sat[:2])
     return out
 
 

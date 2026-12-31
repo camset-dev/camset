@@ -52,6 +52,7 @@ class Sources:
         self.accepted_new = set()
         self.downloads = []         # downloads.jsonl entries
         self.maps = {}              # (path tuple) -> number of options pass 1's map walked
+        self.field_maps = {}        # (path tuple, field idx) -> number of options pass 1's map walked for that field
         self.records = {}           # "global:0x...." / "set:0x...." -> (size, count) of the file the records come from
         self.records_from = ""
         self.latest = None          # the latest camera download's path
@@ -220,6 +221,15 @@ def _load_runs(src: Sources, root: Path) -> None:
                     n = len({json.dumps(o.get("index")) for o in r.get("options") or [] if isinstance(o, dict)})   # a panel's index is a list
                     if n and r.get("wrapped", True) is not False:
                         src.maps[tuple(r["path"])] = n
+                    if r.get("kind") == "fields" and r.get("wrapped", True) is not False:
+                        by_field = {}
+                        for o in r.get("options") or []:
+                            idx = o.get("index") if isinstance(o, dict) else None
+                            if isinstance(idx, list) and idx:
+                                by_field.setdefault(idx[0], set()).add(json.dumps(idx))
+                        for f_idx, idxs in by_field.items():
+                            if idxs:
+                                src.field_maps[(tuple(r["path"]), f_idx)] = len(idxs)
     src.downloads = _jsonl(root / "downloads.jsonl")
     for e in reversed(src.downloads):
         p = root / str(e.get("path", ""))
@@ -235,6 +245,27 @@ def record_base(key) -> str | None:
     and "global:0x018c"; "set3:0x0180" gives "set:0x0180"."""
     m = re.match(r"^(global|set)\d*:(0x[0-9a-f]{4})", str(key or ""))
     return f"{m.group(1)}:{m.group(2)}" if m else None
+
+
+def proof_subscope(p: dict) -> tuple | None:
+    """Sub-row identifier for multi-control proofs that reuse option indices within one menu path."""
+    kind = p.get("kind")
+    idx = p.get("index")
+    sub = None
+    if kind == "table":
+        sub = ("table", p.get("nth") or 0, p.get("option"), p.get("cell"))
+    elif kind == "fields":
+        sub = ("fields", idx[0] if isinstance(idx, list) and idx else None)
+    elif kind == "look":
+        sub = ("look", p.get("option"), p.get("param"))
+    elif kind == "wbgrid":
+        sub = ("wbgrid", p.get("option"), idx[1] if isinstance(idx, list) and len(idx) >= 2 else None)
+    elif kind in ("axis", "lookbase"):
+        sub = (kind, p.get("option"))
+    untick = True if p.get("untick") else None
+    if sub is None and untick is None:
+        return None
+    return (sub, untick)
 
 
 # the labels' folds and comparisons memoised while a build runs (build: {function: {arguments: result}}, else None):

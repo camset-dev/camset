@@ -1205,15 +1205,16 @@ def _validity(led: Ledger, by_key: dict, src: Sources) -> None:
         # makes two options look distinct
         own = sorted((c.get("key"), json.dumps(c.get("after"))) for c in changes if record_base(c.get("key")) in attributed)
         sig = "start" if not own else json.dumps(own)
-        # A table reuses picker indices across cells/sections/repeated rows, each writing its own slot.
-        tscope = (p.get("nth") or 0, p.get("option"), p.get("cell")) if p.get("kind") == "table" else None
-        scope = (tuple(path), p.get("context"), json.dumps(tscope, sort_keys=True))
+        # Sub-controls (table slots, fields, Creative Look, WB grid, axis, untick) reuse indices within one path.
+        sub = _pkg().proof_subscope(p)
+        scope = (tuple(path), p.get("context"), json.dumps(sub, sort_keys=True))
         g = (scope, run)
         idx = json.dumps(p.get("index"))
         groups.setdefault(g, []).append((idx, sig))
         checked.append({"run": run, "line": line, "path": path, "context": p.get("context"), "index": idx,
                         "option": p.get("label"), "a": a, "b": agree, "one_reading": n < 2, "inferred": inferred,
-                        "d": p.get("attempt") in src.attempts if p.get("attempt") else None, "group": g, "p": p})
+                        "d": p.get("attempt") in src.attempts if p.get("attempt") else None, "group": g, "sub": sub,
+                        "p": p})
     for c in checked:
         entries = groups[c["group"]]
         by_idx = {}
@@ -1226,7 +1227,13 @@ def _validity(led: Ledger, by_key: dict, src: Sources) -> None:
                     sigs.append(sig)
                 by_idx.setdefault(idx, set()).add(sig)
         distinct = all(len(s) == 1 for s in by_idx.values()) and len(set(sigs)) == len(sigs)
-        walked = src.maps.get(tuple(c["path"]))
+        sub = c["sub"]
+        if sub is None:
+            walked = src.maps.get(tuple(c["path"]))
+        elif sub[0] is not None and sub[0][0] == "fields" and sub[1] is None:
+            walked = getattr(src, "field_maps", {}).get((tuple(c["path"]), sub[0][1]))
+        else:
+            walked = None
         c["c"] = distinct and (walked is None or len(sigs) == walked)
         c["walked"] = walked
         c["missing"] = [k for k in REQUIRED if not c[k]]
@@ -1249,15 +1256,34 @@ def _validity(led: Ledger, by_key: dict, src: Sources) -> None:
             repeats += len(cs) - 1
             c = valid[0]
             p = c["p"]
-            table_meta = {}
-            if p.get("kind") == "table":
+            kind = p.get("kind")
+            idx_val = p.get("index")
+            sub_meta = {}
+            if kind == "table":
                 if p.get("nth"):
-                    table_meta["nth"] = p["nth"]
+                    sub_meta["nth"] = p["nth"]
                 if p.get("option") is not None:
-                    table_meta["slot"] = p["option"]
+                    sub_meta["slot"] = p["option"]
                 if p.get("cell") is not None:
-                    table_meta["cell"] = p["cell"]
-            bundles.append({"path": list(k[0]), "context": k[1], **table_meta, "option": c["option"], "run": c["run"],
+                    sub_meta["cell"] = p["cell"]
+            elif kind == "fields":
+                if isinstance(idx_val, list) and idx_val:
+                    sub_meta["field"] = idx_val[0]
+            elif kind == "look":
+                if p.get("option") is not None:
+                    sub_meta["slot"] = p["option"]
+                if p.get("param") is not None:
+                    sub_meta["param"] = p["param"]
+            elif kind == "wbgrid":
+                if p.get("option") is not None:
+                    sub_meta["slot"] = p["option"]
+                if isinstance(idx_val, list) and len(idx_val) >= 2:
+                    sub_meta["axis"] = idx_val[1]
+            elif kind in ("axis", "lookbase") and p.get("option") is not None:
+                sub_meta["slot"] = p["option"]
+            if p.get("untick"):
+                sub_meta["untick"] = True
+            bundles.append({"path": list(k[0]), "context": k[1], **sub_meta, "option": c["option"], "run": c["run"],
                             "line": c["line"],
                             "before": {"file": p.get("base"), "sha256": shas.get(f"{c['run']}/dat/{p.get('base')}")
                                        or shas.get(str(p.get("base")))},
@@ -1275,7 +1301,7 @@ def _validity(led: Ledger, by_key: dict, src: Sources) -> None:
                          "one_reading": sum(c["one_reading"] for c in checked),
                          "options_with_a_valid_proof": len(bundles), "repeats_of_a_valid_proof": repeats}
     led.bundles = bundles
-    led.proof_checks = [{k: v for k, v in c.items() if k not in ("p", "group")} for c in checked]
+    led.proof_checks = [{k: v for k, v in c.items() if k not in ("p", "group", "sub")} for c in checked]
     # each proved value: valid when one proof of the option naming it is, else what its proofs miss; a value only a
     # closing proof chose is inferred
     for c in checked:
