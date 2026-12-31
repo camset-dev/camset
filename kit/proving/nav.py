@@ -120,15 +120,15 @@ def step_option(
                     cam.refresh(f"{key}-step-late", frame=f_late)
                     if _moved(cam.read()):
                         if run is not None and hasattr(run, "log"):
-                            run.log("step_late", key=key, kind=getattr(before, "kind", None), attempt=attempt)
+                            run.log("step_late", key=key, screen_kind=getattr(before, "kind", None), attempt=attempt)
                         return True
                 elif _moved(s_late, check_label=False):
                     cam.refresh(f"{key}-step-late", frame=f_late)
                     if run is not None and hasattr(run, "log"):
-                        run.log("step_late", key=key, kind=getattr(before, "kind", None), attempt=attempt)
+                        run.log("step_late", key=key, screen_kind=getattr(before, "kind", None), attempt=attempt)
                     return True
         if run is not None and hasattr(run, "log"):
-            run.log("step_retry", key=key, kind=getattr(before, "kind", None), attempt=attempt)
+            run.log("step_retry", key=key, screen_kind=getattr(before, "kind", None), attempt=attempt)
         cam.press(key)
         after = cam.read()
         if _moved(after):
