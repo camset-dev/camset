@@ -299,15 +299,70 @@ def _adapt_option_tree(out: dict) -> None:
         out.pop("screen", None)
 
 
+def _apply_menu_scope(s: dict, menus: list[str], base_s: dict | None = None) -> None:
+    """Constrain `s`'s `row_menus` to `menus`, filtering/copying `row_places` and preserving `row_mode`."""
+    s["row_menus"] = copy.deepcopy(menus)
+    want_menus = set(menus)
+    if base_s and isinstance(base_s.get("row_places"), dict):
+        rp = {m: copy.deepcopy(v) for m, v in base_s["row_places"].items() if m in want_menus}
+        if rp:
+            s["row_places"] = rp
+        else:
+            s.pop("row_places", None)
+    elif isinstance(s.get("row_places"), dict):
+        rp = {m: v for m, v in s["row_places"].items() if m in want_menus}
+        if rp:
+            s["row_places"] = rp
+        else:
+            s.pop("row_places", None)
+    if "Still" not in want_menus and base_s and base_s.get("row_mode") and not s.get("row_mode"):
+        s["row_mode"] = base_s["row_mode"]
+
+
+def _reconcile_split_mode_siblings(settings: list[dict], base_by_key: dict[str, dict]) -> None:
+    """Prevent split-mode sibling records sharing one row from tripping linked_refusal with overlapping row_menus."""
+    groups: dict[tuple, list[dict]] = {}
+    for s in settings:
+        if s.get("row") and "row_menus" in s and not s.get("copy_of"):
+            k = (s.get("name"), tuple(s["row"]), tuple(s.get("row_at") or ()), s.get("under_option"))
+            groups.setdefault(k, []).append(s)
+    for ss in groups.values():
+        for i, a in enumerate(ss):
+            for b in ss[i + 1:]:
+                ma = list(a.get("row_menus") or ())
+                mb = list(b.get("row_menus") or ())
+                if ma == mb or not (set(ma) & set(mb)):
+                    continue
+                ba = base_by_key.get(a.get("key")) or {}
+                bb = base_by_key.get(b.get("key")) or {}
+                b_ma = list(ba.get("row_menus") or ())
+                b_mb = list(bb.get("row_menus") or ())
+                if b_ma and b_mb and not (set(b_ma) & set(b_mb)):
+                    _apply_menu_scope(a, b_ma, ba)
+                    _apply_menu_scope(b, b_mb, bb)
+                elif set(ma) < set(mb) and (set(mb) - set(ma)):
+                    _apply_menu_scope(b, [m for m in mb if m not in ma], bb)
+                elif set(mb) < set(ma) and (set(ma) - set(mb)):
+                    _apply_menu_scope(a, [m for m in ma if m not in mb], ba)
+
+
 def _promote_setting(base_s: dict, ov_s: dict, base_tabs: list[str], stats: dict) -> dict:
     """Promote unverified `base_s` with camera-proved `ov_s`, keeping base placement, tab/group, and clean names."""
     out = _strip_camera_tier(ov_s)
     for f in (*grey_rules.FIELDS, "inactive_when"):
         out.pop(f, None)
+    valid_tabs = set(base_tabs)
+    cross_tab = bool(
+        valid_tabs
+        and base_s.get("tab") in valid_tabs
+        and out.get("tab") in valid_tabs
+        and base_s.get("tab") != out.get("tab")
+    )
     if _copy_placement(out, base_s):
         stats["preserved_placement"] += 1
     elif (
-        base_s.get("row") and out.get("row")
+        not cross_tab
+        and base_s.get("row") and out.get("row")
         and isinstance(base_s.get("row_at"), list) and base_s["row_at"]
         and isinstance(out.get("row_at"), list) and out["row_at"]
         and menu_rows.norm(menu_rows.drawn(base_s["row"][0])) == menu_rows.norm(menu_rows.drawn(out["row"][0]))
@@ -316,8 +371,24 @@ def _promote_setting(base_s: dict, ov_s: dict, base_tabs: list[str], stats: dict
         out["row_at"] = [base_s["row_at"][0], *out["row_at"][1:]]
         if "row_icons" not in out and "row_icons" in base_s:
             out["row_icons"] = copy.deepcopy(base_s["row_icons"])
+        base_menus = base_s.get("row_menus")
+        if base_menus and ("row_menus" not in out or set(base_menus) < set(out.get("row_menus") or ())):
+            out["row_menus"] = copy.deepcopy(base_menus)
+        if isinstance(base_s.get("row_places"), dict):
+            want_menus = set(out.get("row_menus") or ())
+            rp = (
+                {m: copy.deepcopy(v) for m, v in base_s["row_places"].items() if m in want_menus}
+                if want_menus else copy.deepcopy(base_s["row_places"])
+            )
+            if rp:
+                out["row_places"] = rp
+            else:
+                out.pop("row_places", None)
+        elif "row_places" in out and ov_s.get("row_at") != base_s.get("row_at"):
+            out.pop("row_places", None)
+        if "Still" not in (out.get("row_menus") or ()) and base_s.get("row_mode") and not out.get("row_mode"):
+            out["row_mode"] = base_s["row_mode"]
 
-    valid_tabs = set(base_tabs)
     ov_tab = out.get("tab") or ""
     base_tab = base_s.get("tab") or ""
     if (not ov_tab or (valid_tabs and ov_tab not in valid_tabs)) and base_tab and (not valid_tabs or base_tab in valid_tabs):
@@ -329,7 +400,10 @@ def _promote_setting(base_s: dict, ov_s: dict, base_tabs: list[str], stats: dict
 
     ov_name = out.get("name") or ""
     base_name = base_s.get("name") or ""
-    if _is_raw_overlay_name(ov_name) and _is_clean_base_name(base_name):
+    if (
+        (_is_raw_overlay_name(ov_name) and _is_clean_base_name(base_name))
+        or (ov_name and base_name in (f"{ov_name} (Movie)", f"{ov_name} (S&Q)", f"{ov_name} (Stills)"))
+    ):
         if out.get("group") == ov_name and base_s.get("group"):
             out["group"] = base_s["group"]
         out["name"] = base_name
@@ -337,7 +411,7 @@ def _promote_setting(base_s: dict, ov_s: dict, base_tabs: list[str], stats: dict
 
     for meta_f in (
         "option_tree", "range", "step", "unit", "shown_as", "frame",
-        "copies", "copy_of", "copy_for", "at_most", "at_least", "screen", "pane", "video_system_values",
+        "copies", "copy_of", "copy_for", "at_most", "at_least", "screen", "pane",
         "menu_code",
     ):
         if meta_f not in out and meta_f in base_s:
@@ -813,7 +887,9 @@ def layer(
             if gaps:
                 raise ValueError(hand_facts.grey_look_stop(camera_key, gaps))
 
-    all_input_keys = {s["key"] for s in base_pub.get("settings") or () if "key" in s} | set(ov_by_key)
+    base_by_key = {s["key"]: s for s in base_pub.get("settings") or () if "key" in s}
+    all_input_keys = set(base_by_key) | set(ov_by_key)
+    _reconcile_split_mode_siblings(merged.get("settings") or [], base_by_key)
     fromdata._reconcile_mixed_places(merged.get("settings") or [], merged.get("menu") or [], final_tier)
     merged_keys = {s.get("key") for s in merged.get("settings") or () if isinstance(s, dict)}
     active_screens = {mk: pk for mk, pk in screen_panes_tbl.items() if mk in merged_keys}

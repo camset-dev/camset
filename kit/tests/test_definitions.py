@@ -950,7 +950,34 @@ def test_the_video_system_values_are_checked_against_the_cameras_downloads(tmp_p
             check_video_systems(setting(vsv), root)
         said = str(stop.value)
         assert "global:0x0202" in said and file in said and not re.search(rf"(?<![\w.]){held}(?![\w.])", said)
+    # An unverified Draft setting's contradicted video_system_values is dropped with a warning rather than aborting.
+    draft = {"provenance": {"evidence_tier": "mixed"}, "settings": [
+        {"key": "global:0x0202", "name": "Rate", "proved": {"values": [held], "evidence_tier": "unverified"},
+         "video_system_values": {"NTSC": [], "PAL": [held]}},
+    ]}
+    assert check_video_systems(draft, root) == (2, 1)
+    assert "video_system_values" not in draft["settings"][0]
+    assert "unverified video_system_values contradicted" in capsys.readouterr().out
     assert check_video_systems(setting({"NTSC": [held], "PAL": []}), tmp_path / "none") is None
+
+
+def test_shipped_definitions_have_no_video_system_values_contradicted_by_sample():
+    from camkit import camset, definitions
+    from writer.copies import value_of
+    for df in sorted((definitions.ROOT / "editor" / "definitions").glob("*.json")):
+        dat = df.with_suffix(".DAT")
+        if not dat.exists():
+            continue
+        doc = json.loads(df.read_text(encoding="utf-8"))
+        cs = camset.read(dat)
+        if cs.video_system not in ("NTSC", "PAL"):
+            continue
+        for s in doc.get("settings") or ():
+            vsv = s.get("video_system_values")
+            if not vsv or not s.get("key", "").startswith("global:"):
+                continue
+            other = [v for sys_name, vals in vsv.items() if sys_name != cs.video_system for v in vals]
+            assert value_of(cs, s["key"], 0) not in other, (df.name, s["key"], cs.video_system, vsv)
 
 
 def test_copy_for_is_the_hand_tables_and_every_section_is_checked(tmp_path, capsys):

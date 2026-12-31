@@ -1763,10 +1763,6 @@ def _unify_movie_row_modes(settings: list[dict]) -> None:
         gk = (tab, s.get("row_group") or s.get("group"))
         if "Still" not in (s.get("row_menus") or ()) and ((tab, top, icons) in movie_rows or gk in movie_groups):
             _set_place_field(s, "row_mode", "Movie")
-            if isinstance(s.get("row_places"), dict):
-                for rp in s["row_places"].values():
-                    if isinstance(rp, dict):
-                        rp["row_mode"] = "Movie"
 
 
 def _fix_mixed_submenu_collisions(settings: list[dict]) -> None:
@@ -3458,6 +3454,42 @@ def _normalize_cross_body_fidelity(
                         rebuilt["not_offered"] = existing_no
                     s.clear()
                     s.update(rebuilt)
+
+    if doc_tier in ("unverified", "mixed"):
+        unv_vsv = [s for s in settings if definitions.is_unverified_setting(s, doc_tier) and s.get("video_system_values")]
+        if unv_vsv:
+            sample_cs = None
+            sample_path = None
+            cam_key = definitions.key(doc) if doc.get("model") else ""
+            if cam_key:
+                try:
+                    sample_path = definitions.sample(doc, definitions.path(cam_key))
+                except (OSError, ValueError):
+                    sample_path = None
+            if sample_path and sample_path.exists():
+                from camkit import camset
+                from . import copies as _copies
+                try:
+                    sample_cs = camset.read(sample_path)
+                except (OSError, ValueError):
+                    sample_cs = None
+            for s in unv_vsv:
+                if menu_rows.norm(s.get("name") or "") == "4koutputsethdmionly":
+                    s.pop("video_system_values", None)
+                elif (
+                    sample_cs is not None
+                    and sample_cs.video_system in ("NTSC", "PAL")
+                    and str(s.get("key") or "").startswith("global:")
+                ):
+                    other = [
+                        v
+                        for vs, vals in s["video_system_values"].items()
+                        if vs != sample_cs.video_system
+                        for v in vals
+                    ]
+                    val = _copies.value_of(sample_cs, s["key"], 0)
+                    if val is not None and val in other:
+                        s.pop("video_system_values", None)
 
 
 def _from_data(doc: dict, rebuild: bool | str = None) -> dict:

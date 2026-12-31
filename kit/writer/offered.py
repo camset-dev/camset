@@ -905,9 +905,11 @@ def check_video_systems(doc: dict, run_root: Path, most: int = SYSTEM_SAMPLE) ->
     """Every setting's video_system_values against the camera's own downloads (downloads_by_system): a value listed as
     one system's only must not be held in the live settings of a download whose header says the other system, for the
     camera wrote that file and an editor would flag it. A contradiction stops the write (exit 1, the setting and the
-    file named, never a value); a download that cannot be read is skipped and counted. Returns (downloads read, could
-    not be read), None with no downloads."""
-    from camkit import camset
+    file named, never a value) for camera-proved settings; an unverified Draft setting's contradicted
+    video_system_values is dropped with a warning. A download that cannot be read is skipped and counted. Returns
+    (downloads read, could not be read), None with no downloads."""
+    from camkit import camset, definitions
+    doc_tier = definitions.doc_evidence_tier(doc)
     marked = [s for s in doc["settings"] if s.get("video_system_values")]
     by, unread = downloads_by_system(run_root, most)
     if not by:
@@ -922,13 +924,19 @@ def check_video_systems(doc: dict, run_root: Path, most: int = SYSTEM_SAMPLE) ->
                 continue
             read += 1
             from .copies import value_of
-            for s in marked:
+            for s in list(marked):
                 other = [v for vs, vals in s["video_system_values"].items() if vs != system for v in vals]
                 val = value_of(cs, s["key"], 0) if LIVE_KEY.fullmatch(s["key"]) else None
                 if val is not None and val in other:
-                    sys.exit(f"video systems: {s['key']} ({s['name']}) lists a value as another system's only, but "
-                             f"{f.relative_to(run_root)}, a {system} download, holds it: the proofs or the hand table "
-                             "(VIDEO_SYSTEM_VALUES) are wrong for this camera; nothing written")
+                    if definitions.is_unverified_setting(s, doc_tier):
+                        s.pop("video_system_values", None)
+                        marked.remove(s)
+                        print(f"  video system  {s['key']} ({s['name']}): unverified video_system_values contradicted "
+                              f"by {f.relative_to(run_root)} ({system}); dropped")
+                    else:
+                        sys.exit(f"video systems: {s['key']} ({s['name']}) lists a value as another system's only, but "
+                                 f"{f.relative_to(run_root)}, a {system} download, holds it: the proofs or the hand table "
+                                 "(VIDEO_SYSTEM_VALUES) are wrong for this camera; nothing written")
     print(f"video systems: {len(marked)} settings' values checked against {read} of the camera's downloads "
           f"({', '.join(f'{len(fs)} {vs}' for vs, fs in sorted(by.items()))})"
           + (f", {unread} that could not be read skipped" if unread else ""))

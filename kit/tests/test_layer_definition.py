@@ -1078,3 +1078,58 @@ def test_layer_and_from_data_preserve_base_menu_when_raw_ocr_menu_tree_exists(tm
     dumped = json.dumps(rebuilt)
     for bad in ("lmage", "Transter", "A Language"):
         assert bad not in dumped
+
+
+def test_layer_preserves_ilce1_split_mode_rows_names_and_skips_draft_vsv():
+    base_path = definitions.ROOT / "editor" / "definitions" / "ILCE-1_fw4.00.json"
+    base = json.loads(base_path.read_text(encoding="utf-8"))
+    ov_settings = []
+    for key, name, tab, group, rpath, vals in (
+        ("global:0x0328", "Aspect Marker", "Shooting", "Marker Display", ["Aspect Marker"], [[0, "Off"], [1, "4:3"], [2, "16:9"]]),
+        ("global:0x02fb", "SteadyShot", "Shooting", "Image Stabilization", ["SteadyShot"], [[0, "Off"], [1, "Active"], [2, "Standard"]]),
+        ("global:0x03bb", "Initial Focus Mag.", "Focus", "Focus Assistant", ["Initial Focus Mag."], [[0, "x1.0"], [1, "x4.0"]]),
+        ("global:0x02ae", "Exposure Mode", "Shooting", "Shooting Mode", ["Exposure Mode"], [[0, "Program Auto"], [1, "Manual Exposure"]]),
+        ("global:0x0496", "4K Output Set.(HDMI Only)", "Setup", "External Output", ["HDMI Output Settings", "4K Output Set.(HDMI Only)"],
+         [[0, "60p 10bit"], [1, "50p 10bit"], [2, "30p 10bit"], [3, "25p 10bit"], [4, "24p 10bit"]]),
+    ):
+        ov_settings.append({
+            "key": key,
+            "area": "global",
+            "id": int(key.split(":")[1], 16),
+            "name": name,
+            "tab": tab,
+            "group": group,
+            "order": 1,
+            "row": rpath,
+            "row_at": [10],
+            "row_menus": ["Still", "Movie", "S&Q"],
+            "values": vals,
+            "proved": {"values": [v for v, _ in vals]},
+            "in_sets": key != "global:0x0496",
+            "scalar": True,
+            "size": 1,
+            "count": 1,
+            "modes": "",
+        })
+    # Pretend base still carries an unverified video_system_values on 0x0496 to ensure it is not promoted.
+    for s in base["settings"]:
+        if s["key"] == "global:0x0496":
+            s["video_system_values"] = {"NTSC": [0, 2, 4], "PAL": [1, 3]}
+    overlay = copy.deepcopy(base)
+    overlay.pop("provenance", None)
+    overlay["settings"] = ov_settings
+
+    pub, _stats = L.layer(base, overlay, quiet=True)
+    by = {s["key"]: s for s in pub["settings"]}
+
+    assert by["global:0x1472"]["row_menus"] == ["Still"]
+    assert by["global:0x0328"]["row_menus"] == ["Movie", "S&Q"]
+    assert by["global:0x0328"]["row_places"] == {
+        "Movie": {"row": ["Aspect Marker"], "row_at": [68]},
+        "S&Q": {"row": ["Aspect Marker"], "row_at": [68]},
+    }
+    assert by["global:0x02f9"]["row_menus"] == ["Still"]
+    assert by["global:0x02fb"]["row_menus"] == ["Movie", "S&Q"]
+    assert by["global:0x03bb"]["name"] == "Initial Focus Mag. (Movie)"
+    assert by["global:0x02ae"]["name"] == "Exposure Mode (Movie)"
+    assert "video_system_values" not in by["global:0x0496"]
