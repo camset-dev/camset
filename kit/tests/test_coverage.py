@@ -1583,6 +1583,35 @@ def test_table_picker_indices_are_local_to_each_cell(camera):
     assert [c["missing"] for c in checks if c["run"] == "kit2_pass2"] == [[], ["c"], ["c"]]
 
 
+def test_table_slots_sharing_cell_coordinates_stay_distinct_across_sections_and_nth(camera):
+    def proof(after, *, slot=None, nth=0, cell=None):
+        rec = {"path": ["Alpha"], "kind": "table", "cell": cell or [0, 0], "index": 1,
+               "label": "On", "shown": "On", "vlm": "On",
+               "changes": [{"key": "global:0x0100", "before": [0, 0, 0], "after": after}]}
+        if slot is not None:
+            rec["option"] = slot
+        if nth:
+            rec["nth"] = nth
+        return rec
+
+    rows = [
+        proof([1, 0, 0], slot="Still Upper / 1", cell=[0, 0]),
+        proof([0, 1, 0], slot="Playback Upper / 1", cell=[0, 0]),
+        proof([0, 0, 1], slot="AEL Button @0.key.0", nth=1, cell=[0, "key", 0]),
+    ]
+    write_proofs(camera, "kit2_pass2", rows)
+    write_proofs(camera, "kit2_retry", [rows[1]])
+    led = ledger(validity=True)
+    assert led.proof_summary["valid"] == 4
+    assert led.proof_summary["repeats_of_a_valid_proof"] == 1
+    got = sorted((b.get("nth", 0), b.get("slot"), b.get("cell")) for b in led.bundles)
+    assert got == [
+        (0, "Playback Upper / 1", [0, 0]),
+        (0, "Still Upper / 1", [0, 0]),
+        (1, "AEL Button @0.key.0", [0, "key", 0]),
+    ]
+
+
 def test_the_proofs_validity_repeats_and_bundles(camera):
     p2 = write_proofs(camera, "kit2_pass2", [])
     (p2 / "dat").mkdir()

@@ -1166,7 +1166,7 @@ def _attributed_now(led: Ledger, path: list, by_key: dict) -> set:
 def _validity(led: Ledger, by_key: dict, src: Sources) -> None:
     """Each proof checked by PROOF_VALIDITY from what proofs.jsonl holds: "valid", "inferred" (the saved option chosen
     again, an attempt's last, changing nothing: its value is the start file's) or "unchecked" naming the conditions
-    missing; per (row, context, cell, option) the first valid proof is its evidence bundle, and every proof beside it a
+    missing; per (row, context, table slot/cell, option) the first valid proof is its evidence bundle, and every proof beside it a
     repeat. A line the camera did not apply ("applied": false: refused, or an option drawn grey never tried) is no
     proof, whatever it carries (an older refused line's diff is another option's)."""
     volatile = _pkg()._volatile(src)
@@ -1187,9 +1187,9 @@ def _validity(led: Ledger, by_key: dict, src: Sources) -> None:
         # makes two options look distinct
         own = sorted((c.get("key"), json.dumps(c.get("after"))) for c in changes if record_base(c.get("key")) in attributed)
         sig = "start" if not own else json.dumps(own)
-        # A table reuses picker indices across cells, each writing its own slot.
-        cell = p.get("cell") if p.get("kind") == "table" else None
-        scope = (tuple(path), p.get("context"), json.dumps(cell, sort_keys=True))
+        # A table reuses picker indices across cells/sections/repeated rows, each writing its own slot.
+        tscope = (p.get("nth") or 0, p.get("option"), p.get("cell")) if p.get("kind") == "table" else None
+        scope = (tuple(path), p.get("context"), json.dumps(tscope, sort_keys=True))
         g = (scope, run)
         idx = json.dumps(p.get("index"))
         groups.setdefault(g, []).append((idx, sig))
@@ -1231,8 +1231,15 @@ def _validity(led: Ledger, by_key: dict, src: Sources) -> None:
             repeats += len(cs) - 1
             c = valid[0]
             p = c["p"]
-            cell = {"cell": p["cell"]} if p.get("kind") == "table" and p.get("cell") is not None else {}
-            bundles.append({"path": list(k[0]), "context": k[1], **cell, "option": c["option"], "run": c["run"],
+            table_meta = {}
+            if p.get("kind") == "table":
+                if p.get("nth"):
+                    table_meta["nth"] = p["nth"]
+                if p.get("option") is not None:
+                    table_meta["slot"] = p["option"]
+                if p.get("cell") is not None:
+                    table_meta["cell"] = p["cell"]
+            bundles.append({"path": list(k[0]), "context": k[1], **table_meta, "option": c["option"], "run": c["run"],
                             "line": c["line"],
                             "before": {"file": p.get("base"), "sha256": shas.get(f"{c['run']}/dat/{p.get('base')}")
                                        or shas.get(str(p.get("base")))},
