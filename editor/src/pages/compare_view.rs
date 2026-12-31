@@ -1629,7 +1629,7 @@ impl App {
     }
 
     /// Format a Compare cell's value string across fraction, text, enum/scalar, and raw-number display.
-    fn format_compare_cell(
+    pub(crate) fn format_compare_cell(
         &self,
         cols: &[Col],
         c: Col,
@@ -2060,8 +2060,6 @@ impl App {
         });
         if self.cmp_mem.diff_step != 0 { ui.ctx().request_repaint(); }
         let matrix_focused = self.workspace_pane_focused(ui.ctx(), Focus::Items) && self.cmp_mem.cmp_bar_focus.is_none();
-        let cursor_color = if matrix_focused { tone::cmp_cursor(ui.visuals()) } else { tone::weak(ui.visuals()) };
-        let sel_fg = tone::chosen_text(ui.visuals());
         let head_stroke = egui::Stroke::new(1.5_f32, if matrix_focused { tone::focus(ui.visuals()) } else { tone::weak(ui.visuals()) });
         let soft_scroll = self.cmp_mem.cmp_scroll_soft;
         if let Some(i) = self.cmp_mem.scroll_to_row {
@@ -2116,6 +2114,10 @@ impl App {
         egui::ScrollArea::both().id_salt("cmp_matrix_scroll").auto_shrink([false, false]).show(ui, |ui| {
         let clip = ui.clip_rect();
         ui.scope(|ui| {
+            let row_wash = tone::row_wash(ui.visuals(), matrix_focused);
+            let normal_ink = ui.visuals().text_color();
+            ui.visuals_mut().selection.bg_fill = row_wash;
+            ui.visuals_mut().selection.stroke.color = normal_ink;
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
             let mut t = TableBuilder::new(ui)
                 .id_salt("matrix")
@@ -2436,19 +2438,22 @@ impl App {
                         let on_cursor = cursor == Some(ri) && self.cmp_mem.cmp_head.is_none();
                         let title = self.compare_title(shown[ri]);
                         let mode_chip = (!any_mode).then(|| self.compare_mode_label(s, cmp_menu.as_deref())).flatten();
-                        let name = if on_cursor { RichText::new(title).strong().color(sel_fg) } else { RichText::new(title) };
+                        let name = if on_cursor { RichText::new(title).strong().color(body.ui_mut().visuals().strong_text_color()) } else { RichText::new(title) };
                         // the name is a link, underlined under the pointer: a click opens the setting in Edit, in the first
                         // column of file A that keeps it (else the live settings)
                         let first_a = cols.iter().find(|c| c.src == Src::A && self.col_present(&cols, **c, s)).copied()
                             .or_else(|| cols.iter().find(|c| c.editable() && self.col_present(&cols, **c, s)).copied());
                         let a_sec = first_a.map_or(0, |c| c.section);
                         let a_mode = first_a.and_then(|c| self.col_effective_menu(c).map(str::to_string));
-                        let mut name_rect: Option<egui::Rect> = None;
                         body.row(full_h, |mut tr| {
                             tr.set_selected(on_cursor);
                             tr.col(|ui| {
+                                if on_cursor {
+                                    tone::paint_row_left_bar(ui, ui.clip_rect(), matrix_focused);
+                                }
                                 let name_r = ui.horizontal(|ui| {
                                     ui.set_width(ui.max_rect().width());
+                                    ui.add_space(5.0);
                                     if let Some(ref m) = mode_chip {
                                         ui.label(RichText::new(format!("[{m}]")).small().color(tone::weak(ui.visuals())))
                                             .on_hover_text("Which shooting mode's copy this row shows");
@@ -2468,7 +2473,6 @@ impl App {
                                         .on_hover_text(tip)
                                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 }).inner;
-                                name_rect = Some(name_r.rect);
                                 if name_r.clicked() {
                                     let open_rec = first_a.map(|fc| self.col_record(&cols, fc, s)).unwrap_or(s);
                                     open_edit = Some((open_rec.clone(), a_mode.clone(), a_sec));
@@ -2514,11 +2518,9 @@ impl App {
                                     let is_inactive = inactive_why.is_some();
                                     let differs_here = x.differs_at(i) && !is_inactive;
                                     let text = if !stored {
-                                        RichText::new("—").color(if on_cursor { tone::chosen_text(ui.visuals()) } else { tone::weak(ui.visuals()) })
+                                        RichText::new("—").color(tone::weak(ui.visuals()))
                                     } else if is_inactive {
-                                        RichText::new(shown_text).color(if on_cursor { tone::chosen_text(ui.visuals()) } else { tone::weak(ui.visuals()) })
-                                    } else if on_cursor && !differs_here && !edited {
-                                        RichText::new(shown_text).color(tone::chosen_text(ui.visuals()))
+                                        RichText::new(shown_text).color(tone::weak(ui.visuals()))
                                     } else {
                                         RichText::new(shown_text)
                                     };
@@ -2527,17 +2529,23 @@ impl App {
                                     let r = Self::value_cell_w(ui, text, differs_here, edited, Some(w)).interact(egui::Sense::click());
                                     if r.clicked() {
                                         self.focus = Focus::Items;
+                                        self.cmp_mem.cmp_bar_focus = None;
+                                        self.cmp_mem.cmp_bar_focus_id = None;
+                                        self.cmp_mem.cmp_saved_bar = None;
                                         self.cmp_mem.cmp_head = None;
                                         self.cmp_mem.diff_cursor = Some(ri);
                                         self.cmp_mem.cmp_col = i;
                                     }
                                     if on_cursor && i == self.cmp_mem.cmp_col {
                                         let cell_stroke = if matrix_focused {
-                                            egui::Stroke::new(2.0_f32, tone::focus(ui.visuals()))
+                                            egui::Stroke::new(1.5_f32, tone::focus(ui.visuals()))
                                         } else {
                                             egui::Stroke::new(1.0_f32, tone::weak(ui.visuals()))
                                         };
-                                        ui.painter().rect_stroke(r.rect.shrink(0.5), 2.0, cell_stroke, egui::StrokeKind::Inside);
+                                        let ring = r.rect.intersect(ui.clip_rect().shrink(0.5));
+                                        if ring.width() > 1.0 && ring.height() > 1.0 {
+                                            ui.painter().rect_stroke(ring, 2.0, cell_stroke, egui::StrokeKind::Inside);
+                                        }
                                     }
                                     drawn_h = drawn_h.max(r.rect.height());
                                     if !stored {
@@ -2690,20 +2698,6 @@ impl App {
                                 });
                             }
                         });
-                        // the row under the difference cursor, framed
-                        if on_cursor && matrix_focused {
-                            if let Some(nr) = name_rect {
-                                let ui = body.ui_mut();
-                                let clip = ui.clip_rect().shrink(0.5);
-                                let row = egui::Rect::from_min_max(
-                                    egui::pos2((nr.left() - 4.0).max(clip.left()), (nr.top() - 2.0).max(clip.top())),
-                                    egui::pos2(ui.max_rect().right().min(clip.right()), (nr.bottom() + 2.0).min(clip.bottom())),
-                                );
-                                if row.width() > 2.0 && row.height() > 2.0 {
-                                    ui.painter().rect_stroke(row, 2.0, egui::Stroke::new(1.5_f32, cursor_color), egui::StrokeKind::Inside);
-                                }
-                            }
-                        }
                     }
                 });
         });

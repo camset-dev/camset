@@ -2614,7 +2614,11 @@ impl App {
         let link = |list: Vec<Setting>| -> Vec<Vec<Setting>> {
             let mut rows: Vec<Vec<Setting>> = Vec::new();
             for s in list {
-                match rows.iter_mut().find(|r| r[0].links_with(&s)) {
+                let s_canon = self.main_of(&s).unwrap_or(&s);
+                match rows.iter_mut().find(|r| {
+                    let r_canon = self.main_of(&r[0]).unwrap_or(&r[0]);
+                    r_canon.links_with(s_canon)
+                }) {
                     Some(r) => r.push(s),
                     None => rows.push(vec![s]),
                 }
@@ -2622,7 +2626,16 @@ impl App {
             rows
         };
         match entry {
-            BarKey::All => self.bar_keys(true, 0, menu, "", false).iter().filter(|k| matches!(k, BarKey::Tab(_) | BarKey::MyMenu)).flat_map(|k| self.entry_rows_in(menu, k, &q, mem)).collect(),
+            BarKey::All => {
+                let mut tabs = Vec::new();
+                if self.has_mymenu_page() {
+                    tabs.push(BarKey::MyMenu);
+                }
+                for t in self.menu_tabs() {
+                    tabs.push(BarKey::Tab(t));
+                }
+                tabs.iter().flat_map(|k| self.entry_rows_in(menu, k, &q, mem)).collect()
+            }
             BarKey::Main => {
                 let Some(sets) = self.schema.camera.main_tiles.as_ref() else { return Vec::new() };
                 let at = menu.and_then(|m| self.menu_tile_set(m)).unwrap_or(0);
@@ -2793,7 +2806,11 @@ impl App {
         let link = |list: Vec<Setting>| -> Vec<Vec<Setting>> {
             let mut rows: Vec<Vec<Setting>> = Vec::new();
             for s in list {
-                match rows.iter_mut().find(|r| r[0].links_with(&s)) {
+                let s_canon = self.main_of(&s).unwrap_or(&s);
+                match rows.iter_mut().find(|r| {
+                    let r_canon = self.main_of(&r[0]).unwrap_or(&r[0]);
+                    r_canon.links_with(s_canon)
+                }) {
                     Some(r) => r.push(s),
                     None => rows.push(vec![s]),
                 }

@@ -305,6 +305,8 @@ function resetPageDisplayDefaults() {
   memView.closed.clear();
   memView.all = null;
   memView.only = null;
+  memView.selected = null;
+  memView.slots = null;
   drawn = null;
   xp.keys = {};
 }
@@ -1444,7 +1446,23 @@ function focusWebRow(row) {
   }
 }
 
+let webLastCentralTarget = null;
+let webLastCentralCtx = "";
+
+function webCentralCtxKey() {
+  return `${view.mode}:${view.page}:${view.tab || ""}:${view.group || ""}`;
+}
+
+function webRememberCentralTarget(node) {
+  const central = $("central");
+  if (central && node && node !== central && central.contains(node)) {
+    webLastCentralTarget = node;
+    webLastCentralCtx = webCentralCtxKey();
+  }
+}
+
 function webFocusSideCurrent(fromKbd = true) {
+  webRememberCentralTarget(document.activeElement);
   setWebPaneFocus("side");
   if (fromKbd && webRailIsCompact()) webRailSetKbdOpen(true);
   const side = $("side");
@@ -1456,6 +1474,7 @@ function webFocusSideCurrent(fromKbd = true) {
 }
 
 function webFocusGroupsCurrent(fromKbd = true) {
+  webRememberCentralTarget(document.activeElement);
   clearTimeout(webRailHoverIn);
   clearTimeout(webRailHoverOut);
   webRailSetKbdOpen(false);
@@ -1819,20 +1838,69 @@ function webFocusCentralStart() {
   setWebPaneFocus("central");
   const central = $("central");
   if (!central) return;
+  const saved = (webLastCentralCtx === webCentralCtxKey()
+    && webLastCentralTarget
+    && central.contains(webLastCentralTarget)
+    && webNodeVisibleIn(webLastCentralTarget, central))
+    ? webLastCentralTarget
+    : null;
   if (view.mode === "compare") {
+    if (saved && saved.closest && saved.closest(".cmp-setup-row")) {
+      saved.focus({ preventScroll: false });
+      if (saved.scrollIntoView) saved.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const cmpTable = central.querySelector("table.egrid.cmp");
     const cmpRows = cmpNavRows(cmpTable);
     if (cmpRows.length) {
       const cur = cmpRows.find((tr) => tr.classList.contains("cmp-cursor") || tr.classList.contains("cursor")) || cmpRows[0];
-      cmpFocusNavRow(cur, 0);
+      const colIdx = (typeof cmp !== "undefined" && typeof cmp.col === "number") ? cmp.col : 0;
+      cmpFocusNavRow(cur, colIdx);
       return;
     }
     if (cmpFocusSetupStart(central, false)) return;
   }
   if (view.mode === "edit" && view.page === "memories") {
+    if (saved) {
+      const tr = saved.closest && saved.closest("table.egrid tbody tr");
+      if (tr) {
+        const allTrs = [...central.querySelectorAll("table.egrid tbody tr")];
+        for (const t of allTrs) t.classList.toggle("kbd-focus", t === tr);
+        if (!saved.hasAttribute("tabindex")) saved.setAttribute("tabindex", "-1");
+        saved.focus({ preventScroll: false });
+        if (saved.scrollIntoView) saved.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (memSetupRows(central).some((ctls) => ctls.includes(saved))) {
+        saved.focus({ preventScroll: false });
+        if (saved.scrollIntoView) saved.scrollIntoView({ block: "nearest" });
+        return;
+      }
+    }
+    const kbdTr = central.querySelector("table.egrid tbody tr.kbd-focus");
+    if (kbdTr && webNodeVisibleIn(kbdTr, central)) {
+      if (!kbdTr.hasAttribute("tabindex")) kbdTr.setAttribute("tabindex", "-1");
+      kbdTr.focus({ preventScroll: false });
+      if (kbdTr.scrollIntoView) kbdTr.scrollIntoView({ block: "nearest" });
+      return;
+    }
     if (memFocusSetupStart(central, false)) return;
   }
   if (view.mode === "edit" && view.page === "main") {
+    if (saved && saved.closest && saved.closest(".grid > .row, .mr-recall-strip")) {
+      const row = saved.closest(".grid > .row");
+      if (row) focusWebRow(row);
+      else {
+        saved.focus({ preventScroll: false });
+        if (saved.scrollIntoView) saved.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
+    const bottomKbd = central.querySelector(".grid > .row.kbd-focus");
+    if (bottomKbd && webNodeVisibleIn(bottomKbd, central)) {
+      focusWebRow(bottomKbd);
+      return;
+    }
     const tiles = [...central.querySelectorAll(".tiles .tile")];
     if (tiles.length) {
       const cur = tiles.find((t) => t.classList.contains("focus")) || tiles[0];
@@ -1843,9 +1911,22 @@ function webFocusCentralStart() {
       return;
     }
   }
+  if (view.mode === "edit" && view.page === "edits") {
+    const kbdTr = (saved && saved.closest && saved.closest("table.egrid tbody tr")) || central.querySelector("table.egrid tbody tr.kbd-focus");
+    if (kbdTr && webNodeVisibleIn(kbdTr, central)) {
+      const allTrs = [...central.querySelectorAll("table.egrid tbody tr")];
+      for (const t of allTrs) t.classList.toggle("kbd-focus", t === kbdTr);
+      if (!kbdTr.hasAttribute("tabindex")) kbdTr.setAttribute("tabindex", "-1");
+      kbdTr.focus({ preventScroll: false });
+      if (kbdTr.scrollIntoView) kbdTr.scrollIntoView({ block: "nearest" });
+      return;
+    }
+  }
   const stops = webCentralStops();
   if (stops.length) {
-    const first = stops.find((s) => s.classList.contains("kbd-focus")) || stops[0];
+    const first = stops.find((s) => s.classList.contains("kbd-focus"))
+      || (saved && stops.find((s) => s === saved || s.contains(saved)))
+      || stops[0];
     if (first.tagName === "SUMMARY") {
       clearWebRowFocus();
       first.focus({ preventScroll: false });
@@ -2953,6 +3034,7 @@ function initWebRail() {
   }
   if (central) {
     const enterCentral = (e) => {
+      if (e && e.target && e.target !== central) webRememberCentralTarget(e.target);
       setWebPaneFocus("central");
       webHideRailPill();
       webRailSetKbdOpen(false);
@@ -3341,7 +3423,7 @@ function settingHoverHelp(r) {
  *  (its folds and cursor are drawn from the last answer). */
 function extraKey() {
   if (view.mode === "compare") return JSON.stringify([cmp.cols, cmp.q, cmp.entry, cmpFilter(), cmpRaw(), cmp.three]);
-  if (pageName() === "memories") return JSON.stringify([memView.bank, memView.selected, memView.tab, memView.all, memView.only, memView.q]);
+  if (pageName() === "memories") return JSON.stringify([memView.bank, memView.selected, memView.slots, memView.tab, memView.all, memView.only, memView.q]);
   if (pageName() === "ftp") return JSON.stringify([ftpView.slot, ftpView.revealAll, [...ftpView.revealed].sort()]);
   return "";
 }
@@ -3435,7 +3517,7 @@ const pages = {
   edits: { load: () => api("changes"), draw: (j) => drawChanges(j.changes) },
   memories: { load: () => api("memories", { q: memView.q, ...(memView.all === null ? {} : { all: memView.all }), ...(memView.only === null ? {} : { only_diff: memView.only }),
     ...(memView.bank === null ? {} : { bank: memView.bank }),
-    ...(memView.selected === null ? {} : { selected: memView.selected }), ...(memView.tab === null ? {} : { tab: memView.tab }),
+    ...(Array.isArray(memView.slots) ? { slots: memView.slots } : (memView.selected === null ? {} : { selected: memView.selected })), ...(memView.tab === null ? {} : { tab: memView.tab }),
     ...(memView.kept ? { keep: memView.kept } : {}) }),
     draw: (j) => drawMemories(j) },
   mymenu: { load: () => api("mymenu_page", { target: view.target }), draw: (j) => drawMyMenu(j) },

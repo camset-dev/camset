@@ -248,8 +248,6 @@ select option { background: var(--panel); color: var(--text); }
   outline-offset: 1px;
 }
 /* Dim unselected-pane & background-popup selections to neutral grey so only the active pane/popup glows bright accent. */
-#central:not(.pane-focused) .row.kbd-focus,
-#app.popup-open :is(#side, #groups, #central, #detail) .row.kbd-focus,
 #app.popup-open :is(#side, #groups, #central, #detail) button.on,
 #app.popup-open :is(#side, #groups, #central, #detail) .dopt.on {
   background: var(--sel-muted-bg);
@@ -649,12 +647,21 @@ select option { background: var(--panel); color: var(--text); }
 .ai-guide-tip { font-size: 0.857rem; color: var(--text); line-height: 1.35; }
 .grid > .row > .ctl > :is(.combo:not(.narrow), .drag, .range-gauge, .textset) { width: var(--grid-ctl-w, 15.7rem); max-width: 100%; }
 .grid > .row > .ctl > .combo.sub { width: calc(var(--grid-ctl-w, 15.7rem) - 1rem); max-width: calc(100% - 1rem); }
-.row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; padding: 2px 2px; min-height: 28px; }
+.row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; padding: 2px 2px 2px 7px; min-height: 28px; }
 .grid > .row:nth-child(even) { background: var(--stripe); }
-.grid > .row.kbd-focus, .row.kbd-focus { background: var(--sel-bg); color: var(--sel-fg); border-radius: 2px; }
-#central:not(.pane-focused) .grid > .row.kbd-focus, #central:not(.pane-focused) .row.kbd-focus { background: var(--sel-muted-bg); color: var(--sel-muted-fg); border-radius: 2px; }
-.row.kbd-focus > .name, .row.kbd-focus > .name *, .row.kbd-focus .shown, .row.kbd-focus > .more .weak, .row.kbd-focus .norec-chip { color: inherit; }
-.row.changed.kbd-focus > .name, .row.changed.kbd-focus .shown, .row.inactive.kbd-focus > .name, .row.inactive.kbd-focus .shown, .row.focus.kbd-focus > .name { color: inherit; }
+.grid > .row.kbd-focus, .row.kbd-focus {
+  background: color-mix(in srgb, var(--focus) 13%, var(--panel));
+  box-shadow: inset 3px 0 0 var(--focus);
+  border-radius: 2px;
+}
+#central:not(.pane-focused) .grid > .row.kbd-focus,
+#central:not(.pane-focused) .row.kbd-focus,
+#app.popup-open :is(#side, #groups, #central, #detail) .row.kbd-focus {
+  background: color-mix(in srgb, var(--sel-muted-bg) 65%, var(--panel));
+  box-shadow: inset 3px 0 0 var(--weak);
+  border-radius: 2px;
+}
+.row.kbd-focus:not(.changed):not(.inactive) > .name { color: var(--strong); font-weight: 600; }
 [data-nav-stop].kbd-focus,
 .fn-tile.kbd-focus,
 .ck-list-row.kbd-focus,
@@ -797,7 +804,6 @@ table.hold-matrix th, table.hold-matrix td { padding: 3px 10px 3px 4px; vertical
 .row.custom-md-row > .ctl { font-size: 0.929rem; color: var(--weak); }
 .row.custom-md-row > .ctl.active { color: var(--strong); font-weight: 600; }
 .row.custom-md-row.changed > .name, .row.custom-md-row > .ctl.changed { color: var(--edit); font-weight: 600; }
-.row.custom-md-row.kbd-focus > .ctl { color: inherit; }
 #detail .d-custom-panel .hold-matrix-wrap, #detail .d-custom-panel .fn-grid-wrap, #detail .d-custom-panel .ck-panel, #detail .d-custom-panel .mydial-wrap, #detail .d-custom-panel .dial-wheel-wrap, #detail .d-custom-panel .pfz-wrap, #detail .d-custom-panel .fal-wrap, #detail .d-custom-panel .disp-wrap, #detail .d-custom-panel .pfc-wrap, #detail .d-custom-panel .star-wrap, #detail .d-custom-panel .iq-wrap, #detail .d-custom-panel .rm-wrap, #detail .d-custom-panel .codec-wrap, #detail .d-custom-panel .tcub-wrap, #detail .d-custom-panel .iv-wrap, #detail .d-custom-panel .rflash-wrap, #detail .d-custom-panel .zebra-band-wrap, #detail .d-custom-panel .fileprev-wrap { padding-left: 0; }
 #detail.has-inline-picker .d-custom-panel { max-height: 44vh; overflow: auto; }
 #detail .d-custom-panel .picking { outline: 2px solid var(--focus); outline-offset: -1px; background: var(--sel-muted-bg); color: var(--sel-muted-fg); }
@@ -907,8 +913,9 @@ button.cmp-arrow.to-b:hover:not(:disabled) { background: color-mix(in srgb, var(
 tr.cmp-tabhead .cmp-fold { font-size: 1.071rem; }
 tr.cmp-grouphead .cmp-fold { padding-left: 1.4em; }
 tr.cmp-subhead .cmp-fold { padding-left: 2.8em; font-weight: 600; }
-tr.cmp-cursor { outline: 1.5px solid var(--focus); outline-offset: -1px; }
+.row:focus, .row:focus-visible, table.egrid tbody tr:focus, table.egrid tbody tr:focus-visible { outline: none; }
 td.cmp-v:focus-visible, td.cmp-name:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+td.mem-td:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .cmp-tag.a { color: var(--cmp-tag-a); } .cmp-tag.b { color: var(--file-b); } .cmp-tag.both { color: var(--cmp-tag-both); } .cmp-tag.conflict { color: var(--cmp-tag-conflict); }
 .cmp-mono { font-family: "egui Hack", ui-monospace, Menlo, Consolas, monospace; font-size: 0.929rem; }
 .cmp-amber { color: var(--unmapped); }
@@ -952,43 +959,45 @@ button.card .weak { max-width: 100%; overflow-wrap: anywhere; }   /* a card path
 .welcome-recent-item { margin: 4px 0; overflow-wrap: anywhere; }
 /* memories */
 .mem-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0 10px; }
-.mem-banks, .mem-tabs, .mem-slot-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 6px; margin: 6px 0 8px; }
+.mem-banks, .mem-tabs, .mem-slot-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 6px; margin: 6px 0 8px; max-width: 96rem; }
+#content:has(.mem-banks) > p, .mem-actions { max-width: 96rem; }
 .mem-tab-btn { display: inline-flex; align-items: center; gap: 5px; }
 .mem-tab-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c, var(--weak)); }
-.mem-overview { margin: 6px 0 10px; }
-.mem-overview > summary { cursor: pointer; color: var(--weak); margin-bottom: 4px; }
-.mem-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
-.mem-card { min-width: 215px; max-width: 300px; flex: 1 1 225px; padding: 7px 10px; border-radius: 2px; background: var(--card); border: 1px solid var(--sep); display: flex; flex-direction: column; gap: 4px; }
-.mem-card.live-ref { border-style: dashed; background: color-mix(in srgb, var(--panel) 65%, var(--card)); max-width: 270px; }
+.mem-overview { margin: 5px 0 9px; max-width: 96rem; }
+.mem-overview > summary { cursor: pointer; color: var(--weak); margin-bottom: 3px; }
+.mem-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21.5rem), 25rem)); gap: 0.571rem; margin: 4px 0 6px; justify-content: start; }
+.mem-card { min-width: 0; padding: 7px 10px; border-radius: 2px; background: var(--card); border: 1px solid var(--sep); display: flex; flex-direction: column; gap: 4px; }
+.mem-card.live-ref { border-style: dashed; background: color-mix(in srgb, var(--panel) 65%, var(--card)); }
+.mem-card.dim-off { opacity: 0.55; }
 .mem-card.slot { cursor: pointer; }
 .mem-card.slot:hover { border-color: color-mix(in srgb, var(--strong) 55%, var(--sep)); }
 .mem-card.slot:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.mem-card.selected { border: 2px solid var(--focus); background: color-mix(in srgb, var(--focus) 11%, var(--card)); }
+.mem-card.selected { border: 1.5px solid var(--focus); background: color-mix(in srgb, var(--focus) 11%, var(--card)); }
 .mem-card.edited:not(.selected) { border-color: var(--edit); }
-.mem-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 2px; font-weight: 600; }
-.mem-card-badges { display: inline-flex; align-items: center; gap: 5px; font-size: 0.786rem; font-weight: 500; }
+.mem-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 6px; margin-bottom: 1px; font-weight: 600; }
+.mem-card-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; font-size: 0.786rem; font-weight: 500; }
 .mem-card-sel { color: var(--focus); font-weight: 600; }
 .mem-card-diff, .mem-card-ref { color: var(--weak); }
 .mem-card-ed { color: var(--edit); font-size: 0.857rem; font-weight: 600; }
-.mem-hud-hero { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 2px; background: color-mix(in srgb, var(--panel) 78%, var(--card)); border: 1px solid color-mix(in srgb, var(--sep) 75%, transparent); }
-.mem-mode-box { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; padding: 1px 6px; border-radius: 2px; font-weight: 700; font-size: 0.929rem; background: var(--card); border: 1px solid var(--sep); color: var(--strong); flex: none; }
+.mem-hud-hero { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 2px; background: color-mix(in srgb, var(--panel) 78%, var(--card)); border: 1px solid color-mix(in srgb, var(--sep) 75%, transparent); }
+.mem-mode-box { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; padding: 1px 6px; border-radius: 2px; font-weight: 700; font-size: 0.929rem; background: var(--card); border: 1px solid var(--sep); color: var(--strong); flex: none; }
 .mem-mode-box.diff { border-color: var(--strong); background: var(--cmp-diff); color: var(--differs-ink); }
 .mem-mode-box.edited { border-color: var(--edit); color: var(--edit); }
-.mem-exp-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 0.857rem; font-weight: 600; min-width: 0; }
+.mem-exp-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; font-size: 0.857rem; font-weight: 600; min-width: 0; }
 .mem-exp-cell { padding: 0 3px; border-radius: 2px; white-space: nowrap; }
 .mem-exp-cell.weak { color: var(--weak); font-weight: 400; }
 .mem-exp-cell.diff { background: var(--cmp-diff); color: var(--differs-ink); }
 .mem-exp-cell.edited { color: var(--edit); }
 .mem-hud-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 8px; }
-.mem-hud-cell { display: flex; flex-direction: column; min-width: 0; font-size: 0.857rem; line-height: 1.25; }
-.mem-hud-cell .mem-card-cap { font-size: 0.75rem; }
-.mem-hud-cell .mem-card-val { text-align: left; }
-.mem-card-row { display: flex; justify-content: space-between; gap: 8px; font-size: 0.857rem; line-height: 1.35; }
+.mem-hud-cell { display: flex; flex-direction: column; min-width: 0; font-size: 0.857rem; line-height: 1.22; }
+.mem-hud-cell .mem-card-cap { font-size: 0.75rem; white-space: normal; overflow-wrap: anywhere; }
+.mem-hud-cell .mem-card-val { text-align: left; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.mem-card-row { display: flex; justify-content: space-between; gap: 8px; font-size: 0.857rem; line-height: 1.3; }
 .mem-card-cap { color: var(--weak); white-space: nowrap; }
 .mem-card-val { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 3px; border-radius: 2px; }
 .mem-card-val.diff { background: var(--cmp-diff); color: var(--differs-ink); font-weight: 600; }
 .mem-card-val.edited { color: var(--edit); font-weight: 600; }
-.mem-card-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; padding-top: 5px; border-top: 1px solid color-mix(in srgb, var(--sep) 65%, transparent); }
+.mem-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: auto; padding-top: 4px; border-top: 1px solid color-mix(in srgb, var(--sep) 65%, transparent); min-height: 24px; }
 table.egrid.mem td, table.egrid.mem th { padding: 2px 10px 2px 0; vertical-align: middle; white-space: nowrap; }
 table.egrid.mem td.cmp-gap, table.egrid.mem th.cmp-gap { padding: 0 3px; width: 48px; min-width: 48px; text-align: center; background: color-mix(in srgb, var(--text) 3.5%, transparent); }
 table.egrid.mem tbody td:first-child:not([colspan]) { white-space: normal; min-width: 10rem; max-width: 22rem; overflow-wrap: anywhere; }
@@ -1183,25 +1192,29 @@ table.egrid.sized .cmp-v > span { max-width: none; }
 /* the found cameras' "Use this one", first, stays in place while a narrow screen scrolls the table sideways */
 .conn-found :is(td, th):first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); white-space: nowrap; }
 .conn-found tr:nth-child(even) > td:first-child { background: var(--stripe); }
-/* Selected rows in every striped/sticky table override even-row striping and sticky first-column fills. */
+/* Selected rows in every striped/sticky table use Option 1: 3 px left accent bar + subtle surface wash so semantic cell fills (.diff, .edited) stay legible. */
+table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) > :is(td, th):first-child {
+  padding-left: 7px;
+  box-shadow: inset 3px 0 0 var(--focus);
+}
+table.egrid tbody tr > :is(td, th):first-child { padding-left: 7px; }
 table.egrid tbody tr:is(.kbd-focus, .cmp-cursor),
 table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) > :is(td, th),
 :is(.cmp-scroll, .mem-scroll, .fam .scrollx) table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) > :is(td, th):first-child {
-  background: var(--sel-bg);
-  color: var(--sel-fg);
+  background: color-mix(in srgb, var(--focus) 13%, var(--panel));
 }
 #central:not(.pane-focused) table.egrid tbody tr:is(.kbd-focus, .cmp-cursor),
 #central:not(.pane-focused) table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) > :is(td, th),
-#central:not(.pane-focused) :is(.cmp-scroll, .mem-scroll, .fam .scrollx) table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) > :is(td, th):first-child {
-  background: var(--sel-muted-bg);
-  color: var(--sel-muted-fg);
+#central:not(.pane-focused) :is(.cmp-scroll, .mem-scroll, .fam .scrollx) table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) > :is(td, th):first-child,
+#app.popup-open table.egrid tbody tr:is(.kbd-focus, .cmp-cursor),
+#app.popup-open table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) > :is(td, th) {
+  background: color-mix(in srgb, var(--sel-muted-bg) 65%, var(--panel));
 }
-table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) :is(a, .cmp-name, .cmp-link, td.now, .weak:not(button *)) { color: inherit; }
-table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) .cmp-v.diff > span,
-table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) .mem-v.diff { background: var(--cmp-diff); color: var(--differs-ink); }
-table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) .cmp-v.edited > span,
-table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) .mem-v.edited { background: var(--cmp-edited); color: var(--text); }
-table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) :is(.cmp-mode-chip, .cmp-sys-chip, .cmp-empty-chip, .mem-empty-badge) { background: var(--card); color: var(--text); }
+#central:not(.pane-focused) table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) > :is(td, th):first-child,
+#app.popup-open table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) > :is(td, th):first-child {
+  box-shadow: inset 3px 0 0 var(--weak);
+}
+table.egrid tbody tr:is(.kbd-focus, .cmp-cursor) :is(.cmp-name, .cmp-link, td:first-child:not(.weak)) { font-weight: 600; }
 .net-health { margin: 6px 0 4px; padding: 6px 10px; border-radius: 2px; background: var(--card); border: 1px solid var(--sep); }
 .net-health-sum { font-weight: 600; }
 .net-health.good { border-color: var(--ok); }

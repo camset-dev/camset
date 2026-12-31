@@ -2166,11 +2166,14 @@ mod menus_window_tests {
             assert!(said_cmp.iter().any(|(_, _, lbl, _)| lbl == a11y), "missing AccessKit picker label {a11y:?}");
         }
 
-        // Memories page shows clean mode bank labels without repeating M/S prefixes inside ranges.
+        // Memories page shows Compare-style grouped mode & slot toggles (`Stills: | Live | 1 | 2 | 3`, …).
         (app.mode, app.view) = (Mode::Edit, View::Memories);
-        let (drawn_mem, _) = w.settle(&mut app);
-        for bank in ["Stills (1–3)", "Movie (1–3)", "S&Q (1–3)", "Time-lapse (1–3)"] {
-            assert!(drawn_mem.iter().any(|t| t == bank), "missing bank range label {bank:?}: {drawn_mem:?}");
+        let (drawn_mem, said_mem) = w.settle(&mut app);
+        for hdr in ["Stills:", "Movie:", "S&Q:", "Time-lapse:", "Live", "1", "2", "3"] {
+            assert!(drawn_mem.iter().any(|t| t == hdr), "missing Compare-style Memories toggle {hdr:?}: {drawn_mem:?}");
+        }
+        for a11y in ["Stills group", "Stills Live", "Stills Still 1", "Movie Movie 1"] {
+            assert!(said_mem.iter().any(|(_, _, lbl, _)| lbl == a11y), "missing Memories AccessKit toggle label {a11y:?}");
         }
 
         // Turning Expert technical details on appends `(section N)` in section tooltips, plus `(Empty)` on unregistered slots.
@@ -10526,16 +10529,57 @@ mod menus_window_tests {
         let trigger_id = w.ctx.memory(|m| m.focused());
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
         assert!(app.any_popup_or_menu_open(&w.ctx), "ArrowDown on menu trigger must open the dropdown");
+        let _ = sized_step(&mut w, &mut app, vec![]);
         let open_focus = w.ctx.memory(|m| m.focused());
-        assert!(open_focus.is_some() && open_focus != trigger_id, "opening dropdown must focus a menu item, got {open_focus:?} (trigger {trigger_id:?})");
+        assert!(open_focus.is_some() && open_focus != trigger_id, "opening dropdown must focus first menu item, got {open_focus:?} (trigger {trigger_id:?})");
         for pane in [Focus::Tabs, Focus::Groups, Focus::Items, Focus::Detail] {
             assert!(!app.workspace_pane_focused(&w.ctx, pane), "pane {pane:?} must dim while dropdown is open");
         }
+
+        // Step ArrowDown all the way through File ⏷ (across disabled Save / Edit history / Revert gaps and past bottom wrap):
+        // every step must advance to a valid popup widget on a non-background layer and wrap cleanly back to open_focus!
+        let mut seen_popup_ids = vec![open_focus.unwrap()];
+        let mut saw_wrap_to_first = false;
+        for step_idx in 0..14 {
+            let prev_f = w.ctx.memory(|m| m.focused());
+            let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+            let cur_f = w.ctx.memory(|m| m.focused());
+            assert!(cur_f.is_some(), "step {step_idx}: dropdown focus disappeared on ArrowDown");
+            assert_ne!(cur_f, prev_f, "step {step_idx}: dropdown focus got stuck on {cur_f:?}");
+            let on_popup_layer = w.ctx.viewport(|vp| {
+                vp.prev_pass
+                    .widgets
+                    .get(cur_f.unwrap())
+                    .is_some_and(|wr| wr.enabled && wr.layer_id.order != egui::Order::Background)
+            });
+            assert!(on_popup_layer, "step {step_idx}: dropdown focus escaped to background layer ({cur_f:?})");
+            if cur_f == open_focus {
+                saw_wrap_to_first = true;
+            } else if !seen_popup_ids.contains(&cur_f.unwrap()) {
+                seen_popup_ids.push(cur_f.unwrap());
+            }
+        }
+        assert!(seen_popup_ids.len() >= 4, "expected at least 4 distinct enabled items in File ⏷, saw {}", seen_popup_ids.len());
+        assert!(saw_wrap_to_first, "expected ArrowDown past last File ⏷ item to wrap cleanly to first item");
 
         // Escape closes the dropdown and restores focus to the trigger.
         let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
         assert!(!app.any_popup_or_menu_open(&w.ctx), "Escape must close top-bar dropdown");
         assert_eq!(w.ctx.memory(|m| m.focused()), trigger_id, "Escape must restore focus to the menu trigger");
+
+        // Even when File ⏷ was opened while a far-away background widget held focus (e.g. mouse-opened with top_bar_focus = None),
+        // pressing Escape must keep focus right on File ⏷ rather than jumping back to the stale far-away widget.
+        app.exit_top_bar(&w.ctx);
+        let stale_far_id = egui::Id::new(SEARCH_ID);
+        w.ctx.memory_mut(|m| m.request_focus(stale_far_id));
+        crate::window::widgets::request_open_menu_trigger(&w.ctx, trigger_id.unwrap());
+        let _ = sized_settle(&mut w, &mut app);
+        assert!(app.any_popup_or_menu_open(&w.ctx), "programmatic/mouse File ⏷ open");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
+        assert!(!app.any_popup_or_menu_open(&w.ctx), "Escape closes File ⏷");
+        assert_eq!(w.ctx.memory(|m| m.focused()), trigger_id, "Escape must stay on File ⏷ trigger rather than jumping to stale far widget");
+        assert_eq!(app.top_bar_focus.and_then(|t| t.active_id), trigger_id, "top_bar_focus must anchor onto File ⏷ after Escape");
         done(&dir, &user);
     }
 
@@ -12209,17 +12253,32 @@ mod menus_window_tests {
         assert_eq!(app.focus, Focus::Items);
         assert_eq!(app.cmp_mem.mem_bar_focus.map(|(r, _)| r), Some(0), "ArrowRight must land on Shooting Mode bar (row 0)");
 
-        // Step right across Shooting Mode banks and activate Movie with Space.
+        // Step right across Stills' Compare-style pills ([Stills:] [Live] [1] [2] [3]):
+        // 1) Toggle Live off (leaving [1, 2, 3]), then toggle 3 off (leaving [1, 2] selected individually).
+        assert_eq!(app.active_memory_columns(&[1, 2, 3]), vec![0, 1, 2, 3]);
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]); // col 1: Stills Live
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(app.active_memory_columns(&[1, 2, 3]), vec![1, 2, 3], "Space on Live pill toggles Live off");
+        for _ in 0..3 {
+            let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]); // cols 2, 3, 4: 1, 2, 3
+        }
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(app.active_memory_columns(&[1, 2, 3]), vec![1, 2], "Space on 3 pill leaves 1 and 2 selected individually");
+
+        // 2) Step right to Movie: (col 5) and activate Movie bank with Space.
         let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]);
         let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]);
         let _ = step(&mut w, &mut app, vec![]);
         assert!(matches!(app.cmp_mem.mem_bank, crate::pages::memories::MemBank::Mode(_)), "Space must switch Shooting Mode bank: {:?}", app.cmp_mem.mem_bank);
 
-        // Return to Stills bank (row 0, col 0) and press Space.
+        // Return to Stills: (row 0, col 0) and press Space to select all Stills columns ([0, 1, 2, 3]).
         let _ = step(&mut w, &mut app, vec![key(egui::Key::Home)]);
         let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]);
         let _ = step(&mut w, &mut app, vec![]);
         assert!(matches!(app.cmp_mem.mem_bank, crate::pages::memories::MemBank::Dial), "Home+Space must return to Dial (M1–M3)");
+        assert_eq!(app.active_memory_columns(&[1, 2, 3]), vec![0, 1, 2, 3], "Activating Stills: selects Live, 1, 2, 3 together");
 
         // ArrowDown enters slot cards row (row 1 = M1), ArrowRight + Space selects M2, then M3!
         let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
@@ -12244,6 +12303,40 @@ mod menus_window_tests {
             let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
         }
         assert!(app.cmp_mem.mem_bar_focus.is_none(), "Downward traversal must reach Memories table (focus={:?})", app.cmp_mem.mem_bar_focus);
+
+        // Step down several more stops in the Memories table, arrow Left to Focus::Tabs, and arrow Right back:
+        // focus must resume at the exact table row where it left, never resetting to the top Shooting Mode bar or row 0.
+        for _ in 0..4 {
+            let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
+        }
+        let cursor_key = egui::Id::new(("mem_row_cursor", app.active_memory_columns(&[1, 2, 3])));
+        let saved_cursor = w.ctx.data(|d| d.get_temp::<usize>(cursor_key)).unwrap_or(0);
+        assert!(saved_cursor >= 4, "expected Memories table cursor >= 4, got {saved_cursor}");
+
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowLeft)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(app.focus, Focus::Tabs, "ArrowLeft at col 0 must move focus to Focus::Tabs");
+
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(app.focus, Focus::Items, "ArrowRight from Focus::Tabs must re-enter Memories");
+        assert!(
+            app.cmp_mem.mem_bar_focus.is_none(),
+            "Re-entering Memories after leaving from table must return to the table, not top bars: {:?}",
+            app.cmp_mem.mem_bar_focus
+        );
+        let resumed_cursor = w.ctx.data(|d| d.get_temp::<usize>(cursor_key)).unwrap_or(0);
+        assert_eq!(resumed_cursor, saved_cursor, "Memories table row cursor must stay where it left off");
+
+        // Tab -> Focus::Tabs -> Tab -> Focus::Items also preserves the exact table row.
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Tab)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(app.focus, Focus::Tabs);
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Tab)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(app.focus, Focus::Items);
+        assert!(app.cmp_mem.mem_bar_focus.is_none());
+        assert_eq!(w.ctx.data(|d| d.get_temp::<usize>(cursor_key)).unwrap_or(0), saved_cursor);
         assert_eq!(app.view, View::Memories);
     }
 }

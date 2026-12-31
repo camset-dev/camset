@@ -86,7 +86,12 @@ impl App {
         // (`egui_extras` keeps them in ui.data temp storage, as this file keeps `rm_expanded`); the page's own
         // scroll area scrolls it (`vscroll(false)`), as it scrolled the grid
         let row_h = table_control_row_height(ui);
+        let table_focused = self.workspace_pane_focused(ui.ctx(), Focus::Items);
         ui.scope(|ui| {
+            let row_wash = tone::row_wash(ui.visuals(), table_focused);
+            let normal_ink = ui.visuals().text_color();
+            ui.visuals_mut().selection.bg_fill = row_wash;
+            ui.visuals_mut().selection.stroke.color = normal_ink;
             ui.spacing_mut().item_spacing = egui::vec2(18.0, 6.0);
             TableBuilder::new(ui)
                 .id_salt("changes")
@@ -120,20 +125,26 @@ impl App {
                             row.set_selected(is_cur);
                             // a cell is as wide as its column: the texts stay on one line, cut short with an ellipsis when it is dragged narrow
                             row.col(|ui| {
-                                let txt = if is_cur {
-                                    RichText::new(self.schema.camera.target_name(l.si)).color(tone::chosen_text(ui.visuals()))
-                                } else {
-                                    RichText::new(self.schema.camera.target_name(l.si))
-                                };
-                                if ui.add(egui::Label::new(txt).truncate().sense(egui::Sense::click())).clicked() {
-                                    cursor = idx;
-                                    ui.ctx().data_mut(|d| d.insert_temp(cursor_id, cursor));
+                                if is_cur {
+                                    tone::paint_row_left_bar(ui, ui.clip_rect(), table_focused);
                                 }
+                                ui.horizontal(|ui| {
+                                    ui.add_space(5.0);
+                                    let txt = if is_cur {
+                                        RichText::new(self.schema.camera.target_name(l.si)).strong().color(ui.visuals().strong_text_color())
+                                    } else {
+                                        RichText::new(self.schema.camera.target_name(l.si))
+                                    };
+                                    if ui.add(egui::Label::new(txt).truncate().sense(egui::Sense::click())).clicked() {
+                                        cursor = idx;
+                                        ui.ctx().data_mut(|d| d.insert_temp(cursor_id, cursor));
+                                    }
+                                });
                             });
                             row.col(|ui| {
                                 if let Some(s) = &target_setting {
                                     let tip = format!("{} > {} — click to open in menu", s.tab, s.group);
-                                    let name_col = if is_cur { tone::chosen_text(ui.visuals()) } else { ui.visuals().hyperlink_color };
+                                    let name_col = ui.visuals().hyperlink_color;
                                     let resp = ui.add(egui::Button::new(RichText::new(&l.name).color(name_col)).frame(false).truncate())
                                         .on_hover_text(tip)
                                         .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -144,7 +155,7 @@ impl App {
                                     }
                                 } else {
                                     let txt = if is_cur {
-                                        RichText::new(&l.name).color(tone::chosen_text(ui.visuals()))
+                                        RichText::new(&l.name).strong().color(ui.visuals().strong_text_color())
                                     } else {
                                         RichText::new(&l.name)
                                     };
@@ -155,18 +166,14 @@ impl App {
                                 }
                             });
                             row.col(|ui| {
-                                let txt = if is_cur {
-                                    RichText::new(&l.before).color(tone::chosen_text(ui.visuals()))
-                                } else {
-                                    RichText::new(&l.before)
-                                };
+                                let txt = RichText::new(&l.before);
                                 if ui.add(egui::Label::new(txt).truncate().sense(egui::Sense::click())).clicked() {
                                     cursor = idx;
                                     ui.ctx().data_mut(|d| d.insert_temp(cursor_id, cursor));
                                 }
                             });
                             row.col(|ui| {
-                                let after_col = if is_cur { tone::chosen_text(ui.visuals()) } else { tone::edit(ui.visuals()) };
+                                let after_col = tone::edit(ui.visuals());
                                 if ui.add(egui::Label::new(RichText::new(&l.after).color(after_col)).truncate().sense(egui::Sense::click())).clicked() {
                                     cursor = idx;
                                     ui.ctx().data_mut(|d| d.insert_temp(cursor_id, cursor));

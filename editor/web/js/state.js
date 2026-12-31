@@ -278,7 +278,7 @@ let searchTimer = null;    // the search box's wait for the typing to stop
 /** The Memories page's own view: the search it was opened with (the window's Memories page lists the
  *  rows its search box matches) and whether the file's other memory sets are columns too (null: as
  *  the editor's "all memory columns" preference has it). */
-const memView = { q: "", all: null, only: null, bank: null, selected: null, tab: null, kept: null, closed: new Set(), seenQ: "" };    // closed: the groups folded, by "tab > group"; seenQ: the search whose hits' groups were opened
+const memView = { q: "", all: null, only: null, bank: null, selected: null, slots: null, tab: null, kept: null, closed: new Set(), seenQ: "" };    // closed: the groups folded, by "tab > group"; seenQ: the search whose hits' groups were opened
 /** The FTP Settings page's own selection & mask-reveal state (none kept across page reloads). */
 const ftpView = { slot: 0, revealAll: false, revealed: new Set() };
 

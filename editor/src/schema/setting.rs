@@ -938,7 +938,12 @@ impl Setting {
     /// camera keeps of a setting's value (`copy_of`) is never one of them, though it may share the setting's name and
     /// place (ISO AUTO Max and its stills copy): it is a row of its own, view only, and says whose copy it is.
     pub fn links_with(&self, o: &Setting) -> bool {
-        self.key == o.key || (self.name == o.name && self.same_place(o) && self.copy_of.is_none() && o.copy_of.is_none())
+        self.key == o.key
+            || (self.name == o.name
+                && self.same_place(o)
+                && self.copy_of.is_none()
+                && o.copy_of.is_none()
+                && (self.area == o.area || (self.in_sets && o.in_sets)))
     }
 
     /// Another record of the same row of linked records (`links_with`), in the same tab and group in both layouts (its

@@ -96,6 +96,7 @@ enum MemTableCol {
 struct MemoriesLayout {
     table_cols: Vec<MemTableCol>,
     data_sections: Vec<usize>,
+    #[cfg(test)]
     shown_pairs: Vec<(usize, usize)>,
 }
 
@@ -167,18 +168,6 @@ impl App {
         out
     }
 
-    /// Display text for setting `s` in column `c`, combining shutter-speed fraction records outside Expert mode.
-    pub(crate) fn memory_cell_text(&self, c: Col, s: &Setting) -> String {
-        if let Some((n, d, _)) = self.combined_fraction(s) {
-            return Self::format_fraction(self.col_value(c, &n), self.col_value(c, &d));
-        }
-        if s.text.is_some() {
-            self.col_text(c, s).unwrap_or_default()
-        } else {
-            Self::describe(s, self.col_value(c, s))
-        }
-    }
-
     /// Build compact top camera-HUD cards for `sections` against `baselines` (0 = Live when empty or shorter),
     /// combining `main_tiles` (when present) with `exposure` + `in_sets` rows so every camera works cleanly.
     pub(crate) fn memory_summary_cards(
@@ -218,27 +207,36 @@ impl App {
             return hit.clone();
         }
         let cam = &self.schema.camera;
+        let mut card_cols: Vec<Col> = Vec::with_capacity(1 + sections.len() + baselines.len());
+        card_cols.push(self.memory_col(0, mode_hint));
+        for &sec in sections.iter().chain(baselines.iter()) {
+            let c = self.memory_col(sec, mode_hint);
+            if !card_cols.contains(&c) {
+                card_cols.push(c);
+            }
+        }
         let find_tile_set = |hint: Option<&str>| {
             let mt = cam.main_tiles.as_ref()?;
             hint.and_then(|h| mt.0.iter().find(|ts| ts.name.eq_ignore_ascii_case(h)))
                 .or_else(|| mt.0.first())
         };
-        let setting_val = |sec: usize, s: &Setting| -> (String, bool) {
+        let setting_val_in = |sec: usize, hint: Option<&str>, s: &Setting| -> (String, bool) {
             if sec > 0 && !s.in_sets {
                 return ("—".into(), false);
             }
-            let c = Col::a(sec);
-            if s.text.is_some() {
-                let txt = self.col_text(c, s).unwrap_or_default();
-                let orig = doc.original.sections.get(sec).and_then(|x| x.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
+            let c = self.memory_col(sec, hint);
+            let rec = self.col_record(&card_cols, c, s);
+            if rec.text.is_some() {
+                let txt = self.col_text(c, rec).unwrap_or_default();
+                let orig = doc.original.sections.get(sec).and_then(|x| x.get(rec.id)).and_then(|r| r.text()).unwrap_or_default();
                 return (if txt.is_empty() { "—".into() } else { txt.clone() }, txt != orig);
             }
-            let cur = self.col_value(c, s);
-            let edited = doc.original_value(sec, s.slot()) != cur;
-            let txt = Self::describe(s, cur);
+            let cur = self.col_value(c, rec);
+            let edited = doc.original_value(sec, rec.slot()) != cur;
+            let txt = Self::describe(rec, cur);
             (txt, edited)
         };
-        let keys_val = |sec: usize, keys: &[&str]| -> (String, bool) {
+        let keys_val_in = |sec: usize, hint: Option<&str>, keys: &[&str]| -> (String, bool) {
             let mut parts = Vec::new();
             let mut edited = false;
             for &k in keys {
@@ -247,7 +245,7 @@ impl App {
                 if sec > 0 && !s.in_sets {
                     continue;
                 }
-                let (txt, ed) = setting_val(sec, s);
+                let (txt, ed) = setting_val_in(sec, hint, s);
                 if ed {
                     edited = true;
                 }
@@ -314,7 +312,11 @@ impl App {
         let built: Vec<MemorySummaryCard> = sections.iter().enumerate().map(|(idx, &m)| {
             let hint = mode_hint.or_else(|| cam.memory_mode(m));
             let base = baselines.get(idx).copied().unwrap_or(0);
-            let col = Col::a(m);
+            let col = self.memory_col(m, hint);
+            let base_col = self.memory_col(base, hint);
+            let pair_cols = [base_col, col];
+            let setting_val = |sec: usize, s: &Setting| setting_val_in(sec, hint, s);
+            let keys_val = |sec: usize, keys: &[&str]| keys_val_in(sec, hint, keys);
             let ts = find_tile_set(hint);
             let tile_by = |captions: &[&str]| -> Option<&Tile> {
                 let ts = ts?;
@@ -324,16 +326,20 @@ impl App {
             // 1. Shoot Mode badge (`short_labels` from definition when present)
             let shoot_mode = {
                 let mode_pair = |sec: usize| -> (String, String, bool) {
+                    let sec_col = self.memory_col(sec, hint);
+                    let short_code = |s: &Setting, txt: &str| {
+                        let rec = self.col_record(&card_cols, sec_col, s);
+                        self.col_value(sec_col, rec)
+                            .and_then(|v| rec.short_label_for(v))
+                            .map(str::to_string)
+                            .unwrap_or_else(|| short_mode_code(txt))
+                    };
                     if let Some(t) = ts.and_then(|s| s.tiles.iter().find(|t| t.role.as_deref() == Some("shoot_mode"))) {
                         for k in t.keys_for(sec) {
                             if let Some(s) = self.index_of_key(k).map(|i| &self.schema.settings[i]) {
                                 let (txt, edited) = setting_val(sec, s);
                                 if txt != "—" {
-                                    let sc = self.col_value(Col::a(sec), s)
-                                        .and_then(|v| s.short_label_for(v))
-                                        .map(str::to_string)
-                                        .unwrap_or_else(|| short_mode_code(&txt));
-                                    return (sc, txt, edited);
+                                    return (short_code(s, &txt), txt, edited);
                                 }
                             }
                         }
@@ -343,11 +349,7 @@ impl App {
                             if let Some(s) = self.index_of_key(k).map(|i| &self.schema.settings[i]) {
                                 let (txt, edited) = setting_val(sec, s);
                                 if txt != "—" {
-                                    let sc = self.col_value(Col::a(sec), s)
-                                        .and_then(|v| s.short_label_for(v))
-                                        .map(str::to_string)
-                                        .unwrap_or_else(|| short_mode_code(&txt));
-                                    return (sc, txt, edited);
+                                    return (short_code(s, &txt), txt, edited);
                                 }
                             }
                         }
@@ -357,21 +359,13 @@ impl App {
                         if !k.is_empty() {
                             if let Some(s) = self.index_of_key(k).map(|i| &self.schema.settings[i]) {
                                 let (txt, edited) = setting_val(sec, s);
-                                let sc = self.col_value(Col::a(sec), s)
-                                    .and_then(|v| s.short_label_for(v))
-                                    .map(str::to_string)
-                                    .unwrap_or_else(|| short_mode_code(&txt));
-                                return (sc, txt, edited);
+                                return (short_code(s, &txt), txt, edited);
                             }
                         }
                     }
                     if let Some(s) = find_named(sec, hint, &["Shoot Mode"]) {
                         let (txt, edited) = setting_val(sec, &s);
-                        let sc = self.col_value(Col::a(sec), &s)
-                            .and_then(|v| s.short_label_for(v))
-                            .map(str::to_string)
-                            .unwrap_or_else(|| short_mode_code(&txt));
-                        return (sc, txt, edited);
+                        return (short_code(&s, &txt), txt, edited);
                     }
                     ("—".into(), "—".into(), false)
                 };
@@ -449,6 +443,7 @@ impl App {
 
             let aperture_item = {
                 let ap_pair = |sec: usize| -> (String, bool, Option<String>) {
+                    let sec_col = self.memory_col(sec, hint);
                     if let Some(t) = tile_by(&["Aperture"]) {
                         for k in t.keys_for(sec) {
                             if let Some(si) = self.index_of_key(k) {
@@ -456,10 +451,11 @@ impl App {
                                 if sec > 0 && !s.in_sets {
                                     continue;
                                 }
-                                let v = self.col_value(Col::a(sec), s);
-                                let txt = format_aperture_val(s, v);
+                                let rec = self.col_record(&card_cols, sec_col, s);
+                                let v = self.col_value(sec_col, rec);
+                                let txt = format_aperture_val(rec, v);
                                 if txt != "—" {
-                                    return (txt, doc.original_value(sec, s.slot()) != v, Some(t.caption.clone()));
+                                    return (txt, doc.original_value(sec, rec.slot()) != v, Some(t.caption.clone()));
                                 }
                             }
                         }
@@ -484,8 +480,9 @@ impl App {
                             }).flatten()
                         });
                     if let Some(s) = s_opt {
-                        let v = self.col_value(Col::a(sec), s);
-                        return (format_aperture_val(s, v), doc.original_value(sec, s.slot()) != v, Some(s.display_title()));
+                        let rec = self.col_record(&card_cols, sec_col, s);
+                        let v = self.col_value(sec_col, rec);
+                        return (format_aperture_val(rec, v), doc.original_value(sec, rec.slot()) != v, Some(rec.display_title()));
                     }
                     ("—".into(), false, None)
                 };
@@ -650,19 +647,25 @@ impl App {
             hud.truncate(8);
 
             let is_empty = self.section_memory_empty(Src::A, m);
+            let single_col = [col];
             let edited_count = kept.iter().filter(|r| {
-                let s = &r.2[0];
-                if let Some((n, d, _)) = self.combined_fraction(s) {
-                    doc.original_value(m, n.slot()) != self.col_value(col, &n)
-                        || doc.original_value(m, d.slot()) != self.col_value(col, &d)
-                } else {
-                    doc.original_value(m, s.slot()) != self.col_value(col, s)
-                }
+                self.row_info(&single_col, None, &r.2[0]).edited.first().copied().unwrap_or(false)
             }).count();
+            let eff_menu = (!self.any_mode_col(&pair_cols))
+                .then(|| hint.and_then(|hm| cam.menu_of_mode(hm)).map(|md| md.name.as_str()))
+                .flatten();
             let diff_count = if m == base || (is_empty && edited_count == 0) {
                 0
             } else {
-                kept.iter().filter(|r| self.mem_cols_differ(base, m, &r.2[0])).count()
+                kept.iter().filter(|r| {
+                    let s = &r.2[0];
+                    let info = self.row_info(&pair_cols, None, s);
+                    if !info.differs_at(1) {
+                        return false;
+                    }
+                    let cell_s = self.col_record(&pair_cols, col, s);
+                    info.edited[1] || self.cell_inactive_why(&pair_cols, col, cell_s, eff_menu).is_none()
+                }).count()
             };
 
             MemorySummaryCard {
@@ -700,9 +703,55 @@ impl App {
         }
     }
 
-    /// Resolve the single memory slot currently inspected beside Live in the active bank.
+    /// Resolve any explicitly soloed memory slot in the active bank (`None` = multi-slot view).
     pub(crate) fn selected_bank_slot(&self, bank_secs: &[usize]) -> Option<usize> {
-        self.cmp_mem.mem_selected_slot.filter(|s| bank_secs.contains(s)).or_else(|| bank_secs.first().copied())
+        if let Some(ref slots) = self.cmp_mem.mem_selected_slots {
+            let mems: Vec<usize> = bank_secs.iter().copied().filter(|s| slots.contains(s)).collect();
+            return (mems.len() == 1).then(|| mems[0]);
+        }
+        self.cmp_mem.mem_selected_slot.filter(|s| bank_secs.contains(s))
+    }
+
+    /// Resolve the ordered columns (`0` = Live when selected, plus selected memory slots in `bank_secs`)
+    /// shown on the Memories page. Defaults to `[0, ...bank_secs]` (Live + all slots in the bank).
+    pub(crate) fn active_memory_columns(&self, bank_secs: &[usize]) -> Vec<usize> {
+        let mut all_cols = Vec::with_capacity(1 + bank_secs.len());
+        all_cols.push(0);
+        all_cols.extend_from_slice(bank_secs);
+        if let Some(ref slots) = self.cmp_mem.mem_selected_slots {
+            let kept: Vec<usize> = all_cols.iter().copied().filter(|s| slots.contains(s)).collect();
+            let has_mem = kept.iter().any(|&s| s > 0);
+            if has_mem {
+                return kept;
+            }
+        } else if let Some(solo) = self.cmp_mem.mem_selected_slot.filter(|s| bank_secs.contains(s)) {
+            return vec![0, solo];
+        }
+        all_cols
+    }
+
+    fn set_memory_columns(&mut self, bank_secs: &[usize], cols: Option<Vec<usize>>) {
+        let mut all_cols = Vec::with_capacity(1 + bank_secs.len());
+        all_cols.push(0);
+        all_cols.extend_from_slice(bank_secs);
+        match cols {
+            None => {
+                self.cmp_mem.mem_selected_slots = None;
+                self.cmp_mem.mem_selected_slot = None;
+            }
+            Some(list) => {
+                let norm: Vec<usize> = all_cols.iter().copied().filter(|s| list.contains(s)).collect();
+                let mems: Vec<usize> = norm.iter().copied().filter(|&s| s > 0).collect();
+                if mems.is_empty() || norm == all_cols {
+                    self.cmp_mem.mem_selected_slots = None;
+                    self.cmp_mem.mem_selected_slot = None;
+                } else {
+                    self.cmp_mem.mem_selected_slot = (mems.len() == 1 && norm.contains(&0)).then(|| mems[0]);
+                    self.cmp_mem.mem_selected_slots = Some(norm);
+                }
+            }
+        }
+        self.cmp_mem.mem_kept = None;
     }
 
     /// Open a setting from Memories in Edit, switching target and mode menu appropriately.
@@ -782,46 +831,124 @@ impl App {
         self.cmp_mem.mem_bar_focus_id = rows[best_r].get(best_c).copied();
     }
 
-    /// Top mode-bank selector (`Stills`, `Movie`, …) and handoff button into unified Compare for all bank slots.
+    /// Top Compare-style `Shooting Mode:` selector (`Stills: | Live | 1 | 2 | 3`, `Movie: | Live | 1 | 2 | 3`, …)
+    /// and handoff button into unified Compare.
     fn memories_bank_bar_ui(&mut self, ui: &mut egui::Ui, banks: &[(String, Vec<usize>, bool)], dial: &[usize]) {
-        let mut next_bank: Option<(MemBank, Option<usize>)> = None;
+        let mut next_state: Option<(MemBank, Vec<usize>, Option<Vec<usize>>)> = None;
         let view_w = (ui.clip_rect().width() - 12.0).max(220.0);
-        let show_modes = banks.len() >= 2 || !self.schema.camera.modes().is_empty();
+        let live_lbl = self.schema.camera.short_name(0);
+        let (cur_bank_secs, _) = self.active_bank_sections(banks, dial);
+        let cur_active_cols = self.active_memory_columns(&cur_bank_secs);
+        let alt_held = ui.input(|i| i.modifiers.alt);
+
         ui.horizontal_wrapped(|ui| {
             ui.set_max_width(view_w);
-            if show_modes {
-                ui.label(RichText::new("Shooting Mode:").strong());
-                for (mode, secs, is_dial) in banks {
-                    let on = (*is_dial && matches!(self.cmp_mem.mem_bank, MemBank::Dial))
-                        || matches!(&self.cmp_mem.mem_bank, MemBank::Mode(n) if n == mode);
-                    let lbl = self.schema.camera.bank_range_label(mode, secs);
-                    let tip = match (secs.first(), secs.last()) {
-                        (Some(&first), Some(&last)) if self.expert_tech_details() => {
-                            if first == last {
-                                format!("Show {mode} memory slots beside Live settings (section {first})")
+            ui.label(RichText::new("Shooting Mode:").strong());
+            for (b_idx, (mode, secs, is_dial)) in banks.iter().enumerate() {
+                let bank_val = if *is_dial { MemBank::Dial } else { MemBank::Mode(mode.clone()) };
+                let is_active_bank = (*is_dial && matches!(self.cmp_mem.mem_bank, MemBank::Dial))
+                    || matches!(&self.cmp_mem.mem_bank, MemBank::Mode(n) if n == mode);
+                let mut all_for_bank = Vec::with_capacity(1 + secs.len());
+                all_for_bank.push(0);
+                all_for_bank.extend_from_slice(secs);
+                let all_on = is_active_bank && cur_active_cols == all_for_bank;
+
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    if b_idx > 0 {
+                        ui.label(RichText::new("│").small().color(tone::weak(ui.visuals())));
+                    }
+                    let mut grp_on = all_on;
+                    let grp_tip = format!("Select all {mode} columns (Live and every {mode} memory slot)");
+                    let grp_resp = named(
+                        ui.toggle_value(&mut grp_on, RichText::new(format!("{mode}:")).small()),
+                        &format!("{mode} group"),
+                    )
+                    .on_hover_text(grp_tip);
+                    let grp_kbd = self.register_mem_bar_slot(ui, 0, &grp_resp, None);
+                    if grp_resp.changed() || grp_kbd {
+                        next_state = Some((bank_val.clone(), secs.clone(), None));
+                        if grp_resp.clicked() {
+                            self.focus = Focus::Items;
+                            self.cmp_mem.mem_bar_focus_id = Some(grp_resp.id);
+                            self.cmp_mem.mem_last_in_table = false;
+                        }
+                    }
+
+                    let mut live_on = is_active_bank && cur_active_cols.contains(&0);
+                    let live_resp = named(
+                        ui.toggle_value(&mut live_on, &live_lbl),
+                        &format!("{mode} {live_lbl}"),
+                    )
+                    .on_hover_text(format!("Toggle {live_lbl} column in {mode}"));
+                    let live_kbd = self.register_mem_bar_slot(ui, 0, &live_resp, None);
+                    if live_resp.changed() || live_kbd {
+                        let next_cols = if !is_active_bank {
+                            None
+                        } else if cur_active_cols.contains(&0) {
+                            let without: Vec<usize> = cur_active_cols.iter().copied().filter(|&s| s != 0).collect();
+                            if without.is_empty() { Some(cur_active_cols.clone()) } else { Some(without) }
+                        } else {
+                            let mut with_live = vec![0];
+                            with_live.extend(cur_active_cols.iter().copied().filter(|&s| s != 0));
+                            Some(with_live)
+                        };
+                        next_state = Some((bank_val.clone(), secs.clone(), next_cols));
+                        if live_resp.clicked() {
+                            self.focus = Focus::Items;
+                            self.cmp_mem.mem_bar_focus_id = Some(live_resp.id);
+                            self.cmp_mem.mem_last_in_table = false;
+                        }
+                    }
+
+                    for &sec in secs {
+                        let slot_lbl = self.schema.camera.slot_in_mode_label(mode, sec);
+                        let full_short = self.schema.camera.short_name(sec);
+                        let mut slot_on = is_active_bank && cur_active_cols.contains(&sec);
+                        let is_empty = self.section_memory_empty(Src::A, sec);
+                        let btn_rt = if is_empty && !slot_on {
+                            RichText::new(&slot_lbl).color(tone::weak(ui.visuals()))
+                        } else {
+                            RichText::new(&slot_lbl)
+                        };
+                        let mut tip = format!("Toggle {full_short} column (Alt-click: solo beside Live)");
+                        if is_empty {
+                            tip.push_str(&format!("\n\n{}", self.empty_memory_slot_tip()));
+                        }
+                        let s_resp = named(
+                            ui.toggle_value(&mut slot_on, btn_rt),
+                            &format!("{mode} {full_short}"),
+                        )
+                        .on_hover_text(tip);
+                        let s_kbd = self.register_mem_bar_slot(ui, 0, &s_resp, None);
+                        if s_resp.changed() || s_kbd {
+                            let next_cols = if alt_held || !is_active_bank {
+                                Some(vec![0, sec])
+                            } else if cur_active_cols.contains(&sec) {
+                                let without: Vec<usize> = cur_active_cols.iter().copied().filter(|&s| s != sec).collect();
+                                if without.iter().any(|&s| s > 0) {
+                                    Some(without)
+                                } else {
+                                    Some(cur_active_cols.clone())
+                                }
                             } else {
-                                format!("Show {mode} memory slots beside Live settings (sections {first}–{last})")
+                                let mut added = cur_active_cols.clone();
+                                added.push(sec);
+                                Some(added)
+                            };
+                            next_state = Some((bank_val.clone(), secs.clone(), next_cols));
+                            if s_resp.clicked() {
+                                self.focus = Focus::Items;
+                                self.cmp_mem.mem_bar_focus_id = Some(s_resp.id);
+                                self.cmp_mem.mem_last_in_table = false;
                             }
                         }
-                        _ => format!("Show {mode} memory slots beside Live settings"),
-                    };
-                    let resp = ui.selectable_label(on, lbl).on_hover_text(tip);
-                    let kbd_act = self.register_mem_bar_slot(ui, 0, &resp, None);
-                    if (resp.clicked() || kbd_act) && !on {
-                        let b = if *is_dial { MemBank::Dial } else { MemBank::Mode(mode.clone()) };
-                        next_bank = Some((b, secs.first().copied()));
                     }
-                    if resp.clicked() {
-                        self.focus = Focus::Items;
-                        self.cmp_mem.mem_bar_focus_id = Some(resp.id);
-                    }
-                }
+                });
             }
             let (bank_secs, bank_mode) = self.active_bank_sections(banks, dial);
             if !bank_secs.is_empty() {
-                if show_modes {
-                    ui.separator();
-                }
+                ui.separator();
                 let cmp_btn = ui.button("Compare all slots in Compare ↗")
                     .on_hover_text("Open Live and every slot in this bank side by side in Compare");
                 let kbd_act = self.register_mem_bar_slot(ui, 0, &cmp_btn, None);
@@ -841,33 +968,45 @@ impl App {
                 }
             }
         });
-        if let Some((b, first_slot)) = next_bank {
+        if let Some((b, b_secs, cols_opt)) = next_state {
             self.cmp_mem.mem_bank = b;
-            self.cmp_mem.mem_selected_slot = first_slot;
-            self.cmp_mem.mem_kept = None;
+            self.set_memory_columns(&b_secs, cols_opt);
         }
     }
 
     fn memories_live_vs_bank_layout(
         &self,
-        data_sections: Vec<usize>,
+        active_cols: Vec<usize>,
         editable: bool,
     ) -> MemoriesLayout {
-        let mut table_cols = vec![MemTableCol::Data(0)];
+        let first_sec = active_cols.first().copied().unwrap_or(0);
+        let mut table_cols = vec![MemTableCol::Data(first_sec)];
+        #[cfg(test)]
         let mut shown_pairs = Vec::new();
-        for &m in &data_sections {
+        for w in active_cols.windows(2) {
+            let (l, r) = (w[0], w[1]);
             if editable {
                 table_cols.push(MemTableCol::Gutter {
-                    left: 0,
-                    right: m,
+                    left: l,
+                    right: r,
                     label: "⇄".into(),
-                    hover: format!("Copy between Live settings and {}", self.schema.camera.target_name(m)),
+                    hover: format!(
+                        "Copy between {} and {}",
+                        self.schema.camera.target_name(l),
+                        self.schema.camera.target_name(r)
+                    ),
                 });
             }
-            table_cols.push(MemTableCol::Data(m));
-            shown_pairs.push((0, m));
+            table_cols.push(MemTableCol::Data(r));
+            #[cfg(test)]
+            shown_pairs.push((l, r));
         }
-        MemoriesLayout { table_cols, data_sections, shown_pairs }
+        MemoriesLayout {
+            table_cols,
+            data_sections: active_cols,
+            #[cfg(test)]
+            shown_pairs,
+        }
     }
 
     /// Compact `Live Settings (Baseline)` summary bar + responsive grid of preset slot cards
@@ -888,107 +1027,128 @@ impl App {
         let live_card = self.memory_summary_cards_refs(&[0], &[0], mode_hint, kept).into_iter().next();
         let baselines = vec![0; bank_sections.len()];
         let slot_cards = self.memory_summary_cards_refs(bank_sections, &baselines, mode_hint, kept);
+        let active_cols = self.active_memory_columns(bank_sections);
         let every = self.whole_set_note(!self.search.trim().is_empty());
         let mut clicked_slot: Option<usize> = None;
         let mut whole_copy: Option<(usize, usize, String)> = None;
 
         ui.add_space(4.0);
         let v = ui.visuals().clone();
+        let solo_note = if selected_slot.is_some() && bank_sections.len() > 1 {
+            "soloing selected slot (click card again to show all)"
+        } else if bank_sections.len() > 1 {
+            "all slots shown side by side below (click a card to solo one)"
+        } else {
+            "shown beside Live below"
+        };
         let slot_heading = match (&self.schema.camera.memory_sets, mode_hint) {
             (Some(m), _) if !m.dial.is_empty() && bank_sections == m.dial.as_slice() => {
-                "Mode-Dial Presets — click a slot to see or edit what it changes from Live".to_string()
+                format!("Mode-Dial Presets — {solo_note}")
             }
             (_, Some(mode)) if !mode.is_empty() => {
-                format!("{mode} Memory Slots — click a slot to see or edit what it changes from Live")
+                format!("{mode} Memory Slots — {solo_note}")
             }
-            _ => "Memory Slots — click a slot to see or edit what it changes from Live".to_string(),
+            _ => format!("Memory Slots — {solo_note}"),
         };
         let mut clicked_slot_focus: Option<egui::Id> = None;
         let collapsing = egui::CollapsingHeader::new(RichText::new(slot_heading).small().strong())
             .id_salt("mem_slot_overview")
             .default_open(true)
             .show(ui, |ui| {
-                // Clamp layout to the ScrollArea viewport width so cards and the baseline bar wrap instead of
-                // growing the ScrollArea content bounds rightward.
-                let view_w = (ui.clip_rect().width() - 32.0).max(220.0);
-                if let Some(live) = &live_card {
-                    let bar_w = (view_w - 24.0).max(180.0);
-                    egui::Frame::new()
-                        .fill(tone::mix(v.panel_fill, tone::raised(&v), 0.5))
-                        .stroke(v.widgets.noninteractive.bg_stroke)
-                        .corner_radius(2.0)
-                        .inner_margin(egui::Margin::symmetric(10, 6))
-                        .show(ui, |ui| {
-                            ui.vertical(|ui| {
-                                ui.set_width(bar_w);
-                                ui.set_max_width(bar_w);
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.label(RichText::new("Live Settings (Baseline)").strong());
-                                    if let Some(sm) = &live.shoot_mode {
-                                        egui::Frame::new()
-                                            .fill(tone::boxed(&v))
-                                            .stroke(v.widgets.noninteractive.bg_stroke)
-                                            .corner_radius(2.0)
-                                            .inner_margin(egui::Margin::symmetric(5, 1))
-                                            .show(ui, |ui| {
-                                                let col = if sm.edited { tone::edit(&v) } else { v.strong_text_color() };
-                                                ui.label(RichText::new(&sm.caption).small().strong().color(col))
-                                                    .on_hover_text(&sm.text);
-                                            });
-                                    }
-                                    if live.edited_count > 0 {
-                                        ui.label(RichText::new(format!("{EDIT_MARK} {}", live.edited_count)).small().color(tone::edit(&v)).strong());
-                                    }
-                                    let live_strip: Vec<&MemorySummaryItem> = live.exposure.iter()
-                                        .filter(|it| it.text.trim() != "—")
-                                        .chain(live.hud.iter().take(4))
-                                        .collect();
-                                    if !live_strip.is_empty() {
-                                        ui.separator();
-                                    }
-                                    let small = egui::TextStyle::Small.resolve(ui.style());
-                                    for (idx, item) in live_strip.iter().enumerate() {
-                                        if idx > 0 {
-                                            ui.label(RichText::new("·").small().color(tone::weak(&v)));
-                                        }
-                                        let val_txt = if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() };
-                                        let mut job = egui::text::LayoutJob::default();
-                                        job.append(&format!("{}: ", item.caption), 0.0, egui::TextFormat::simple(small.clone(), tone::weak(&v)));
-                                        let val_color = if item.edited { tone::edit(&v) } else { v.text_color() };
-                                        job.append(&val_txt, 0.0, egui::TextFormat::simple(small.clone(), val_color));
-                                        ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend))
-                                            .on_hover_text(format!("{}: {}", item.caption, item.text));
-                                    }
-                                });
-                            });
-                        });
-                    ui.add_space(6.0);
+                // Pattern 1 4-up scorecard strip: [Live Settings (Baseline)] on the left alongside [1], [2], [3],
+                // clamped to the ScrollArea viewport width so cards wrap cleanly on narrow viewports without overflow.
+                let mut all_cards: Vec<(bool, &MemorySummaryCard)> = Vec::with_capacity(1 + slot_cards.len());
+                if let Some(ref live) = live_card {
+                    all_cards.push((true, live));
                 }
+                for c in &slot_cards {
+                    all_cards.push((false, c));
+                }
+                if all_cards.is_empty() {
+                    return;
+                }
+                let view_w = (ui.clip_rect().width() - 32.0).max(220.0);
+                let gap = 8.0_f32;
+                let col_gap_hud = 8.0_f32;
+                let body_font = egui::TextStyle::Body.resolve(ui.style());
+                let small_font = egui::TextStyle::Small.resolve(ui.style());
+                let btn_pad_x = ui.spacing().button_padding.x;
+                let (needed_inner_w, max_inner_w) = ui.fonts(|f| {
+                    let mw_body = |s: &str| f.layout_no_wrap(s.to_string(), body_font.clone(), Color32::WHITE).size().x;
+                    let mw_small = |s: &str| f.layout_no_wrap(s.to_string(), small_font.clone(), Color32::WHITE).size().x;
+                    let mut max_cell_w = 0.0_f32;
+                    let mut max_hero_w = 0.0_f32;
+                    let mut max_head_w = 0.0_f32;
+                    for &(is_live, card) in &all_cards {
+                        let title = if is_live { "Live Settings (Baseline)" } else { card.name.as_str() };
+                        let badge_w = if is_live {
+                            mw_small("Baseline") + 16.0
+                        } else if card.empty && card.edited_count == 0 {
+                            mw_small("Not set up on camera") + 16.0
+                        } else {
+                            mw_small(&format!("{} differ", card.diff_count.max(10))) + 8.0
+                        };
+                        max_head_w = max_head_w.max(mw_body(title) + badge_w + 10.0);
 
-                let cols: usize = if view_w >= 760.0 { 3 } else if view_w >= 480.0 { 2 } else { 1 };
-                let gap = 10.0_f32;
-                let outer_w = ((view_w - gap * (cols - 1) as f32) / cols as f32).floor().max(180.0);
-                let inner_w = (outer_w - 24.0).max(150.0);
+                        let mut hero_line_w = 18.0_f32;
+                        if let Some(sm) = &card.shoot_mode {
+                            hero_line_w += mw_body(&sm.caption) + 16.0;
+                        }
+                        for (ei, exp) in card.exposure.iter().enumerate() {
+                            if ei > 0 {
+                                hero_line_w += mw_small("·") + 10.0;
+                            }
+                            let et = if exp.edited { format!("{EDIT_MARK} {}", exp.text) } else { exp.text.clone() };
+                            hero_line_w += mw_small(&et) + 5.0;
+                        }
+                        max_hero_w = max_hero_w.max(hero_line_w);
 
-                for (ri, chunk) in slot_cards.chunks(cols).enumerate() {
+                        for item in card.hud.iter().take(4) {
+                            let vt = if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() };
+                            max_cell_w = max_cell_w.max(mw_small(&item.caption)).max(mw_small(&vt));
+                        }
+                    }
+                    let two_col_hud_w = 2.0 * (max_cell_w + 4.0) + col_gap_hud;
+                    let btns_w = mw_small("Load into Live") + mw_small("Save Live Here") + 4.0 * btn_pad_x + 14.0;
+                    let min_in = two_col_hud_w.max(max_hero_w).max(btns_w).max(max_head_w).ceil() + 6.0;
+                    let max_in = (min_in + 36.0).max(275.0 * (body_font.size / 14.0).max(1.0));
+                    (min_in, max_in)
+                });
+                let min_outer_w = (needed_inner_w + 20.0).min(view_w);
+                let max_outer_w = (max_inner_w + 20.0).max(min_outer_w);
+                let fit_cols = ((view_w + gap) / (min_outer_w + gap)).floor() as usize;
+                let cols = fit_cols.clamp(1, all_cards.len().min(4));
+                let outer_w = ((view_w - gap * (cols - 1) as f32) / cols as f32).floor().clamp(min_outer_w, max_outer_w);
+                let inner_w = (outer_w - 20.0).max(128.0);
+
+                for (ri, chunk) in all_cards.chunks(cols).enumerate() {
                     if ri > 0 {
                         ui.add_space(6.0);
                     }
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
-                        for card in chunk {
-                            let is_selected = Some(card.section) == selected_slot;
+                        for &(is_live, card) in chunk {
+                            let col_shown = active_cols.contains(&card.section);
+                            let is_selected = !is_live && Some(card.section) == selected_slot;
                             let upper_id = ui.make_persistent_id(("mem_card_upper", card.section));
-                            let hovered = ui.ctx().read_response(upper_id).is_some_and(|r| r.hovered());
-                            let fill = if is_selected {
-                                tone::mix(tone::raised(&v), v.selection.bg_fill, 0.16)
+                            let hovered = !is_live && ui.ctx().read_response(upper_id).is_some_and(|r| r.hovered());
+                            let fill = if is_live {
+                                tone::mix(v.panel_fill, tone::raised(&v), 0.45)
+                            } else if is_selected {
+                                tone::mix(tone::raised(&v), v.selection.bg_fill, 0.14)
                             } else if hovered {
-                                tone::mix(tone::raised(&v), v.selection.bg_fill, 0.08)
+                                tone::mix(tone::raised(&v), v.selection.bg_fill, 0.07)
                             } else {
                                 tone::raised(&v)
                             };
-                            let stroke = if is_selected {
-                                v.widgets.hovered.bg_stroke
+                            let stroke = if is_live {
+                                if card.edited_count > 0 {
+                                    egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.65))
+                                } else {
+                                    v.widgets.noninteractive.bg_stroke
+                                }
+                            } else if is_selected {
+                                egui::Stroke::new(1.5_f32, tone::focus(&v))
                             } else if hovered {
                                 egui::Stroke::new(1.2_f32, tone::mix(v.widgets.hovered.bg_stroke.color, tone::focus(&v), 0.5))
                             } else if card.edited_count > 0 {
@@ -996,195 +1156,230 @@ impl App {
                             } else {
                                 v.widgets.noninteractive.bg_stroke
                             };
-                            let card_frame = egui::Frame::new()
-                                .fill(fill)
-                                .stroke(stroke)
-                                .corner_radius(2.0)
-                                .inner_margin(egui::Margin::symmetric(10, 8))
-                                .show(ui, |ui| {
-                                    ui.vertical(|ui| {
-                                        ui.set_width(inner_w);
-                                        ui.set_max_width(inner_w);
-                                        let upper_resp = ui.vertical(|ui| {
+                            ui.scope(|ui| {
+                                if !col_shown {
+                                    ui.multiply_opacity(0.55);
+                                }
+                                let card_frame = egui::Frame::new()
+                                    .fill(fill)
+                                    .stroke(stroke)
+                                    .corner_radius(2.0)
+                                    .inner_margin(egui::Margin::symmetric(9, 6))
+                                    .show(ui, |ui| {
+                                        ui.vertical(|ui| {
                                             ui.set_width(inner_w);
                                             ui.set_max_width(inner_w);
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.add(egui::Label::new(RichText::new(&card.name).strong()).selectable(false));
-                                                if is_selected {
-                                                    ui.label(RichText::new("● Selected").small().color(tone::focus(&v)).strong());
-                                                }
-                                                if card.empty {
-                                                    egui::Frame::new()
-                                                        .fill(tone::boxed(&v))
-                                                        .stroke(egui::Stroke::new(1.0_f32, v.widgets.noninteractive.bg_stroke.color))
-                                                        .corner_radius(2.0)
-                                                        .inner_margin(egui::Margin::symmetric(5, 1))
-                                                        .show(ui, |ui| {
-                                                            ui.label(RichText::new("Not set up on camera").small().color(tone::weak(&v)));
-                                                        })
-                                                        .response
-                                                        .on_hover_text(self.empty_memory_slot_tip());
-                                                }
-                                                let diff_lbl = if card.empty && card.edited_count == 0 {
-                                                    String::new()
-                                                } else {
-                                                    match card.diff_count {
-                                                        0 => "Matches Live".to_string(),
-                                                        1 => "1 change from Live".to_string(),
-                                                        n => format!("{n} changes from Live"),
+                                            ui.spacing_mut().item_spacing.y = 3.0;
+                                            let upper_resp = ui.vertical(|ui| {
+                                                ui.set_width(inner_w);
+                                                ui.set_max_width(inner_w);
+                                                ui.spacing_mut().item_spacing.y = 3.0;
+                                                ui.horizontal_wrapped(|ui| {
+                                                    let card_title = if is_live {
+                                                        "Live Settings (Baseline)"
+                                                    } else {
+                                                        card.name.as_str()
+                                                    };
+                                                    ui.add(egui::Label::new(RichText::new(card_title).strong()).selectable(false));
+                                                    if is_live {
+                                                        egui::Frame::new()
+                                                            .fill(tone::boxed(&v))
+                                                            .stroke(egui::Stroke::new(1.0_f32, v.widgets.noninteractive.bg_stroke.color))
+                                                            .corner_radius(2.0)
+                                                            .inner_margin(egui::Margin::symmetric(5, 1))
+                                                            .show(ui, |ui| {
+                                                                ui.label(RichText::new("Baseline").small().color(tone::weak(&v)));
+                                                            });
+                                                    } else if is_selected && bank_sections.len() > 1 {
+                                                        ui.label(RichText::new("● Selected (click to show all)").small().color(tone::focus(&v)).strong());
+                                                    } else if is_selected {
+                                                        ui.label(RichText::new("● Selected").small().color(tone::focus(&v)).strong());
                                                     }
-                                                };
-                                                if !diff_lbl.is_empty() {
-                                                    ui.label(RichText::new(diff_lbl).small().color(tone::weak(&v)));
-                                                }
-                                                if card.edited_count > 0 {
-                                                    ui.label(RichText::new(format!("{EDIT_MARK} {}", card.edited_count)).small().color(tone::edit(&v)).strong());
-                                                }
-                                            });
-                                            // Hero HUD bar: boxed Shoot Mode + 4 exposure tiles (capped cleanly to inner_w)
-                                            if card.shoot_mode.is_some() || !card.exposure.is_empty() {
-                                                let hero_fill = tone::mix(v.panel_fill, tone::boxed(&v), 0.55);
-                                                let hero_w = (inner_w - 14.0).max(120.0);
-                                                egui::Frame::new()
-                                                    .fill(hero_fill)
-                                                    .stroke(v.widgets.noninteractive.bg_stroke)
-                                                    .corner_radius(2.0)
-                                                    .inner_margin(egui::Margin::symmetric(6, 4))
-                                                    .show(ui, |ui| {
-                                                        ui.vertical(|ui| {
-                                                            ui.set_max_width(hero_w);
-                                                            ui.horizontal_wrapped(|ui| {
-                                                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 2.0);
-                                                                if let Some(sm) = &card.shoot_mode {
-                                                                    let box_stroke = if sm.edited {
-                                                                        egui::Stroke::new(1.0_f32, tone::edit(&v))
-                                                                    } else if sm.differs {
-                                                                        egui::Stroke::new(1.0_f32, tone::focus(&v))
-                                                                    } else {
-                                                                        v.widgets.noninteractive.bg_stroke
-                                                                    };
-                                                                    let code_col = if sm.edited {
-                                                                        tone::edit(&v)
-                                                                    } else if is_selected {
-                                                                        tone::focus(&v)
-                                                                    } else {
-                                                                        v.strong_text_color()
-                                                                    };
-                                                                    egui::Frame::new()
-                                                                        .fill(tone::boxed(&v))
-                                                                        .stroke(box_stroke)
-                                                                        .corner_radius(2.0)
-                                                                        .inner_margin(egui::Margin::symmetric(5, 1))
-                                                                        .show(ui, |ui| {
-                                                                            ui.add(egui::Label::new(RichText::new(&sm.caption).strong().color(code_col)).selectable(false))
-                                                                                .on_hover_text(format!("Shoot Mode: {}", sm.text));
-                                                                        });
-                                                                }
-                                                                for (ei, exp) in card.exposure.iter().enumerate() {
-                                                                    if ei > 0 {
-                                                                        ui.label(RichText::new("·").small().color(tone::weak(&v)));
+                                                    if !is_live && card.empty {
+                                                        egui::Frame::new()
+                                                            .fill(tone::boxed(&v))
+                                                            .stroke(egui::Stroke::new(1.0_f32, v.widgets.noninteractive.bg_stroke.color))
+                                                            .corner_radius(2.0)
+                                                            .inner_margin(egui::Margin::symmetric(5, 1))
+                                                            .show(ui, |ui| {
+                                                                ui.label(RichText::new("Not set up on camera").small().color(tone::weak(&v)));
+                                                            })
+                                                            .response
+                                                            .on_hover_text(self.empty_memory_slot_tip());
+                                                    }
+                                                    let diff_lbl = if is_live || (card.empty && card.edited_count == 0) {
+                                                        String::new()
+                                                    } else {
+                                                        match card.diff_count {
+                                                            0 => "Same".to_string(),
+                                                            1 => "1 differs".to_string(),
+                                                            n => format!("{n} differ"),
+                                                        }
+                                                    };
+                                                    if !diff_lbl.is_empty() {
+                                                        ui.label(RichText::new(diff_lbl).small().color(tone::weak(&v)));
+                                                    }
+                                                    if card.edited_count > 0 {
+                                                        ui.label(RichText::new(format!("{EDIT_MARK} {}", card.edited_count)).small().color(tone::edit(&v)).strong());
+                                                    }
+                                                });
+                                                // Tier 2 — Hero Exposure bar: boxed Shoot Mode + 4 exposure tiles
+                                                if card.shoot_mode.is_some() || !card.exposure.is_empty() {
+                                                    let hero_fill = tone::mix(v.panel_fill, tone::boxed(&v), 0.55);
+                                                    let hero_w = (inner_w - 12.0).max(112.0);
+                                                    egui::Frame::new()
+                                                        .fill(hero_fill)
+                                                        .stroke(v.widgets.noninteractive.bg_stroke)
+                                                        .corner_radius(2.0)
+                                                        .inner_margin(egui::Margin::symmetric(6, 3))
+                                                        .show(ui, |ui| {
+                                                            ui.vertical(|ui| {
+                                                                ui.set_max_width(hero_w);
+                                                                ui.horizontal_wrapped(|ui| {
+                                                                    ui.spacing_mut().item_spacing = egui::vec2(5.0, 2.0);
+                                                                    if let Some(sm) = &card.shoot_mode {
+                                                                        let box_stroke = if sm.edited {
+                                                                            egui::Stroke::new(1.0_f32, tone::edit(&v))
+                                                                        } else if !is_live && sm.differs {
+                                                                            egui::Stroke::new(1.0_f32, tone::focus(&v))
+                                                                        } else {
+                                                                            v.widgets.noninteractive.bg_stroke
+                                                                        };
+                                                                        let code_col = if sm.edited {
+                                                                            tone::edit(&v)
+                                                                        } else if is_selected {
+                                                                            tone::focus(&v)
+                                                                        } else {
+                                                                            v.strong_text_color()
+                                                                        };
+                                                                        egui::Frame::new()
+                                                                            .fill(tone::boxed(&v))
+                                                                            .stroke(box_stroke)
+                                                                            .corner_radius(2.0)
+                                                                            .inner_margin(egui::Margin::symmetric(5, 1))
+                                                                            .show(ui, |ui| {
+                                                                                ui.add(egui::Label::new(RichText::new(&sm.caption).strong().color(code_col)).selectable(false))
+                                                                                    .on_hover_text(format!("Shoot Mode: {}", sm.text));
+                                                                            });
                                                                     }
-                                                                    let mut val = RichText::new(if exp.edited { format!("{EDIT_MARK} {}", exp.text) } else { exp.text.clone() }).small();
-                                                                    if exp.edited {
-                                                                        val = val.color(tone::edit(&v)).strong();
-                                                                    } else if card.empty {
-                                                                        val = val.color(tone::weak(&v));
-                                                                    } else if exp.differs {
-                                                                        val = val.strong().background_color(tone::differs(&v));
-                                                                    } else if exp.text.trim() == "—" {
-                                                                        val = val.color(tone::weak(&v));
-                                                                    } else {
-                                                                        val = val.strong();
+                                                                    for (ei, exp) in card.exposure.iter().enumerate() {
+                                                                        if ei > 0 {
+                                                                            ui.label(RichText::new("·").small().color(tone::weak(&v)));
+                                                                        }
+                                                                        let mut val = RichText::new(if exp.edited { format!("{EDIT_MARK} {}", exp.text) } else { exp.text.clone() }).small();
+                                                                        if exp.edited {
+                                                                            val = val.color(tone::edit(&v)).strong();
+                                                                        } else if !is_live && card.empty {
+                                                                            val = val.color(tone::weak(&v));
+                                                                        } else if !is_live && exp.differs {
+                                                                            val = val.strong().background_color(tone::differs(&v));
+                                                                        } else if exp.text.trim() == "—" {
+                                                                            val = val.color(tone::weak(&v));
+                                                                        } else {
+                                                                            val = val.strong();
+                                                                        }
+                                                                        ui.add(egui::Label::new(val).selectable(false))
+                                                                            .on_hover_text(format!("{}: {}", exp.caption, exp.text));
                                                                     }
-                                                                    ui.add(egui::Label::new(val).selectable(false))
-                                                                        .on_hover_text(format!("{}: {}", exp.caption, exp.text));
-                                                                }
+                                                                });
                                                             });
                                                         });
-                                                    });
-                                            }
-                                            // 2-column camera HUD parameter grid (clamped strictly to card width so 960px never overflows)
-                                            if !card.hud.is_empty() {
-                                                ui.add_space(2.0);
-                                                let col_gap_hud = 6.0_f32;
-                                                let cell_w = ((inner_w - col_gap_hud) / 2.0).floor().max(64.0);
-                                                for pair in card.hud.chunks(2) {
-                                                    ui.horizontal(|ui| {
-                                                        ui.set_max_width(inner_w);
-                                                        ui.spacing_mut().item_spacing.x = col_gap_hud;
-                                                        for item in pair {
-                                                            ui.vertical(|ui| {
-                                                                ui.set_width(cell_w);
-                                                                ui.set_max_width(cell_w);
-                                                                ui.spacing_mut().item_spacing.y = 0.0;
-                                                                ui.add(egui::Label::new(RichText::new(&item.caption).small().color(tone::weak(&v))).truncate().selectable(false));
-                                                                let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
-                                                                if item.edited {
-                                                                    txt = txt.color(tone::edit(&v)).strong();
-                                                                } else if card.empty {
-                                                                    txt = txt.color(tone::weak(&v));
-                                                                } else if item.differs {
-                                                                    txt = txt.strong().background_color(tone::differs(&v));
+                                                }
+                                                // Tier 3 — Compact 2×2 top-4 key role traits (wrapped rather than truncated so full text always shows)
+                                                let top_traits: Vec<&MemorySummaryItem> = card.hud.iter().take(4).collect();
+                                                if !top_traits.is_empty() {
+                                                    let cell_w = ((inner_w - col_gap_hud) / 2.0).floor().max(58.0);
+                                                    ui.vertical(|ui| {
+                                                        ui.spacing_mut().item_spacing.y = 2.0;
+                                                        for pair in top_traits.chunks(2) {
+                                                            ui.horizontal(|ui| {
+                                                                ui.set_max_width(inner_w);
+                                                                ui.spacing_mut().item_spacing.x = col_gap_hud;
+                                                                for item in pair {
+                                                                    ui.vertical(|ui| {
+                                                                        ui.set_width(cell_w);
+                                                                        ui.set_max_width(cell_w);
+                                                                        ui.spacing_mut().item_spacing.y = 0.0;
+                                                                        ui.add(egui::Label::new(RichText::new(&item.caption).small().color(tone::weak(&v))).wrap().selectable(false));
+                                                                        let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
+                                                                        if item.edited {
+                                                                            txt = txt.color(tone::edit(&v)).strong();
+                                                                        } else if !is_live && card.empty {
+                                                                            txt = txt.color(tone::weak(&v));
+                                                                        } else if !is_live && item.differs {
+                                                                            txt = txt.strong().background_color(tone::differs(&v));
+                                                                        }
+                                                                        ui.add(egui::Label::new(txt).wrap().selectable(false))
+                                                                            .on_hover_text(format!("{}: {}", item.caption, item.text));
+                                                                    });
                                                                 }
-                                                                ui.add(egui::Label::new(txt).truncate().selectable(false))
-                                                                    .on_hover_text(format!("{}: {}", item.caption, item.text));
                                                             });
                                                         }
                                                     });
                                                 }
-                                            }
-                                            ui.add_space(3.0);
-                                        }).response;
-                                        let upper_hit = named(
-                                            ui.interact(upper_resp.rect, upper_id, egui::Sense::click().union(egui::Sense::focusable_noninteractive()))
-                                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                                .on_hover_text(format!("Click to inspect {} beside Live", self.section_tooltip(card.section))),
-                                            &format!("Inspect {}", card.name),
-                                        );
-                                        let card_kbd = self.register_mem_bar_slot(ui, 1, &upper_hit, None);
-                                        if upper_hit.clicked() || card_kbd {
-                                            clicked_slot = Some(card.section);
-                                            clicked_slot_focus = Some(upper_hit.id);
-                                        }
-                                        if card.empty && card.edited_count == 0 {
-                                            let via = self.memory_register_breadcrumb()
-                                                .map(|p| format!(" ({p})"))
-                                                .unwrap_or_default();
-                                            ui.label(RichText::new(format!("Save to this slot once on the camera{via} to turn it on.")).small().color(tone::weak(&v)));
-                                        }
-                                        ui.separator();
-                                        ui.horizontal_wrapped(|ui| {
-                                            let (_, recall_tip, recall_said) = self.recall_words(card.section, &every, "");
-                                            let (_, reg_tip, reg_said) = self.register_words(card.section, &every, "");
-                                            let can_recall = editable && !(card.empty && card.edited_count == 0);
-                                            let empty_tip = self.empty_memory_slot_tip();
-                                            let recall_btn = ui.add_enabled(can_recall, egui::Button::new("Load into Live").small())
-                                                .on_hover_text(if card.empty && card.edited_count == 0 { empty_tip.as_str() } else { recall_tip.as_str() })
-                                                .on_disabled_hover_text(&empty_tip);
-                                            let recall_kbd = can_recall && self.register_mem_bar_slot(ui, 2, &recall_btn, None);
-                                            if recall_btn.clicked() || recall_kbd {
-                                                whole_copy = Some((card.section, 0, recall_said));
-                                            }
-                                            let save_btn = ui.add_enabled(editable, egui::Button::new("Save Live Here").small())
-                                                .on_hover_text(reg_tip);
-                                            let save_kbd = editable && self.register_mem_bar_slot(ui, 2, &save_btn, None);
-                                            if save_btn.clicked() || save_kbd {
-                                                let mut said = reg_said;
-                                                if let Some(rem) = self.empty_dest_reminder(Col::a(card.section)) {
-                                                    said.push(' ');
-                                                    said.push_str(&rem);
+                                            }).response;
+                                            if !is_live {
+                                                let upper_hit = named(
+                                                    ui.interact(upper_resp.rect, upper_id, egui::Sense::click().union(egui::Sense::focusable_noninteractive()))
+                                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                                        .on_hover_text(if is_selected && bank_sections.len() > 1 {
+                                                            "Click to show all slots side by side again".to_string()
+                                                        } else {
+                                                            format!("Click to solo {} beside Live", self.section_tooltip(card.section))
+                                                        }),
+                                                    &format!("Inspect {}", card.name),
+                                                );
+                                                let card_kbd = self.register_mem_bar_slot(ui, 1, &upper_hit, None);
+                                                if upper_hit.clicked() || card_kbd {
+                                                    clicked_slot = Some(card.section);
+                                                    clicked_slot_focus = Some(upper_hit.id);
                                                 }
-                                                whole_copy = Some((0, card.section, said));
+                                                if card.empty && card.edited_count == 0 {
+                                                    let via = self.memory_register_breadcrumb()
+                                                        .map(|p| format!(" ({p})"))
+                                                        .unwrap_or_default();
+                                                    ui.label(RichText::new(format!("Save to this slot once on the camera{via} to turn it on.")).small().color(tone::weak(&v)));
+                                                }
+                                            }
+                                            ui.separator();
+                                            if is_live {
+                                                ui.label(RichText::new("Active camera baseline").small().color(tone::weak(&v)));
+                                            } else {
+                                                ui.horizontal_wrapped(|ui| {
+                                                    let (_, recall_tip, recall_said) = self.recall_words(card.section, &every, "");
+                                                    let (_, reg_tip, reg_said) = self.register_words(card.section, &every, "");
+                                                    let can_recall = editable && !(card.empty && card.edited_count == 0);
+                                                    let empty_tip = self.empty_memory_slot_tip();
+                                                    let recall_btn = ui.add_enabled(can_recall, egui::Button::new("Load into Live").small())
+                                                        .on_hover_text(if card.empty && card.edited_count == 0 { empty_tip.as_str() } else { recall_tip.as_str() })
+                                                        .on_disabled_hover_text(&empty_tip);
+                                                    let recall_kbd = can_recall && self.register_mem_bar_slot(ui, 2, &recall_btn, None);
+                                                    if recall_btn.clicked() || recall_kbd {
+                                                        whole_copy = Some((card.section, 0, recall_said));
+                                                    }
+                                                    let save_btn = ui.add_enabled(editable, egui::Button::new("Save Live Here").small())
+                                                        .on_hover_text(reg_tip);
+                                                    let save_kbd = editable && self.register_mem_bar_slot(ui, 2, &save_btn, None);
+                                                    if save_btn.clicked() || save_kbd {
+                                                        let mut said = reg_said;
+                                                        if let Some(rem) = self.empty_dest_reminder(Col::a(card.section)) {
+                                                            said.push(' ');
+                                                            said.push_str(&rem);
+                                                        }
+                                                        whole_copy = Some((0, card.section, said));
+                                                    }
+                                                });
                                             }
                                         });
                                     });
-                                });
-                            if self.workspace_pane_focused(ui.ctx(), Focus::Items)
-                                && self.cmp_mem.mem_bar_focus.is_some()
-                                && self.cmp_mem.mem_bar_focus_id == Some(upper_id)
-                            {
-                                crate::window::widgets::paint_focus_ring_rect(ui, card_frame.response.rect);
-                            }
+                                if !is_live
+                                    && self.workspace_pane_focused(ui.ctx(), Focus::Items)
+                                    && self.cmp_mem.mem_bar_focus.is_some()
+                                    && self.cmp_mem.mem_bar_focus_id == Some(upper_id)
+                                {
+                                    crate::window::widgets::paint_focus_ring_rect(ui, card_frame.response.rect);
+                                }
+                            });
                         }
                     });
                 }
@@ -1204,12 +1399,18 @@ impl App {
         ui.add_space(4.0);
 
         if let Some(sec) = clicked_slot {
-            self.cmp_mem.mem_selected_slot = Some(sec);
-            self.cmp_mem.mem_kept = None;
+            let cur_cols = self.active_memory_columns(bank_sections);
+            let next_cols = if cur_cols == vec![0, sec] && bank_sections.len() > 1 {
+                None
+            } else {
+                Some(vec![0, sec])
+            };
+            self.set_memory_columns(bank_sections, next_cols);
             if let Some(fid) = clicked_slot_focus {
                 self.focus = Focus::Items;
                 self.cmp_mem.mem_bar_focus = Some((1, 0));
                 self.cmp_mem.mem_bar_focus_id = Some(fid);
+                self.cmp_mem.mem_last_in_table = false;
             }
         }
         if let Some((from_sec, to_sec, said)) = whole_copy {
@@ -1240,27 +1441,54 @@ impl App {
             return actions;
         }
         let editable = self.editable();
-        ui.heading(self.memories_title());
-        ui.label(RichText::new(self.memories_lead()).small().color(tone::weak(ui.visuals())));
-        ui.add_space(6.0);
+        let text_scale = (ui.text_style_height(&egui::TextStyle::Body) / 14.0).max(1.0);
+        let header_cap_w = ui.available_width().clamp(240.0, (1480.0 * text_scale).ceil());
+        let mut early_return = false;
+        let mut bank_secs = Vec::new();
+        let mut mode_hint = None;
+        let mut all = std::rc::Rc::new(Vec::new());
+        let mut selected_slot = None;
+        ui.vertical(|ui| {
+            ui.set_max_width(header_cap_w);
+            ui.heading(self.memories_title());
+            ui.label(RichText::new(self.memories_lead()).small().color(tone::weak(ui.visuals())));
+            ui.add_space(6.0);
 
-        self.memories_bank_bar_ui(ui, &banks, &dial);
-        if self.mode != Mode::Edit {
+            self.memories_bank_bar_ui(ui, &banks, &dial);
+            if self.mode != Mode::Edit {
+                early_return = true;
+                return;
+            }
+
+            let (bs, mh) = self.active_bank_sections(&banks, &dial);
+            let full_bank_cols: Vec<Col> = std::iter::once(self.memory_col(0, mh.as_deref()))
+                .chain(bs.iter().copied().map(Col::a))
+                .collect();
+            let all_bank = self.memory_page_rows_for_cols(&self.search, mh.as_deref(), &full_bank_cols);
+            let kept_cards: Vec<&(String, String, Vec<Setting>)> = all_bank.iter().filter(|r| r.2[0].in_sets).collect();
+            let sel = self.selected_bank_slot(&bs);
+            self.cmp_mem.mem_selected_slot = sel;
+            actions.extend(self.memories_summary_cards_ui(ui, &bs, sel, mh.as_deref(), &kept_cards, editable));
+            let cur_cols = self.active_memory_columns(&bs);
+            let active_pair_cols: Vec<Col> = cur_cols.iter().map(|&sec| self.memory_col(sec, mh.as_deref())).collect();
+            all = self.memory_page_rows_for_cols(&self.search, mh.as_deref(), &active_pair_cols);
+            bank_secs = bs;
+            mode_hint = mh;
+            selected_slot = sel;
+        });
+        if early_return {
             return actions;
         }
-
-        let (bank_secs, mode_hint) = self.active_bank_sections(&banks, &dial);
-        let all = self.memory_page_rows_for_mode(&self.search, mode_hint.as_deref());
         let kept: Vec<&(String, String, Vec<Setting>)> = all.iter().filter(|r| r.2[0].in_sets).collect();
-        let selected_slot = self.selected_bank_slot(&bank_secs);
-        self.cmp_mem.mem_selected_slot = selected_slot;
+        let _ = selected_slot;
+        let active_cols = self.active_memory_columns(&bank_secs);
+        let layout = self.memories_live_vs_bank_layout(active_cols, editable);
 
-        actions.extend(self.memories_summary_cards_ui(ui, &bank_secs, selected_slot, mode_hint.as_deref(), &kept, editable));
-
-        let focus_secs: Vec<usize> = selected_slot.into_iter().collect();
-        let layout = self.memories_live_vs_bank_layout(focus_secs, editable);
-
-        let Some(rows) = self.memories_filter_bar_ui(ui, &kept, mode_hint.as_deref(), &layout.shown_pairs, &layout.data_sections, editable, &mut actions) else {
+        let rows_opt = ui.vertical(|ui| {
+            ui.set_max_width(header_cap_w);
+            self.memories_filter_bar_ui(ui, &kept, mode_hint.as_deref(), &layout.data_sections, editable, &mut actions)
+        }).inner;
+        let Some(rows) = rows_opt else {
             self.cmp_mem.mem_table_has_rows.set(false);
             self.cmp_mem.mem_at_top_stop.set(true);
             self.reconcile_mem_bar_focus();
@@ -1278,7 +1506,6 @@ impl App {
         ui: &mut egui::Ui,
         kept: &[&'a (String, String, Vec<Setting>)],
         mode_hint: Option<&str>,
-        shown_pairs: &[(usize, usize)],
         data_sections: &[usize],
         editable: bool,
         actions: &mut Vec<Action>,
@@ -1307,8 +1534,13 @@ impl App {
             let exp_kbd = self.register_mem_bar_slot(ui, 3, &exp_btn, None);
             if exp_btn.clicked() || exp_kbd { fold_every = Some(false); }
             ui.separator();
-            let diff_label = "Only rows that differ from Live";
-            let diff_hover = "Show only the settings where a memory holds another value than the live settings";
+            let base_sec = data_sections.first().copied().unwrap_or(0);
+            let diff_label = if base_sec == 0 && data_sections.len() == 2 {
+                "Only rows that differ from Live".to_string()
+            } else {
+                "Only rows that differ".to_string()
+            };
+            let diff_hover = "Show only the settings where the shown columns hold different values";
             let diff_resp = ui.checkbox(&mut self.prefs.memories_only_diff, diff_label).on_hover_text(diff_hover);
             let diff_kbd = self.register_mem_bar_slot(ui, 3, &diff_resp, None);
             if diff_kbd {
@@ -1336,6 +1568,7 @@ impl App {
                     if all_btn.clicked() {
                         self.focus = Focus::Items;
                         self.cmp_mem.mem_bar_focus_id = Some(all_btn.id);
+                        self.cmp_mem.mem_last_in_table = false;
                     }
                 }
                 for (tab, count) in &tabs {
@@ -1348,6 +1581,7 @@ impl App {
                         if tb_btn.clicked() {
                             self.focus = Focus::Items;
                             self.cmp_mem.mem_bar_focus_id = Some(tb_btn.id);
+                            self.cmp_mem.mem_last_in_table = false;
                         }
                     }
                 }
@@ -1355,23 +1589,20 @@ impl App {
         }
         ui.add_space(6.0);
 
-        let active_pair_cols: Vec<Col> = data_sections.iter().copied().map(Col::a).collect();
-        let eff_menu: Option<String> = mode_hint.and_then(|m| self.schema.camera.menu_of_mode(m)).map(|m| m.name.clone());
+        let active_pair_cols: Vec<Col> = data_sections.iter().map(|&sec| self.memory_col(sec, mode_hint)).collect();
         let rows: Vec<&(String, String, Vec<Setting>)> = kept.iter()
             .copied()
             .filter(|(t, _, _)| self.cmp_mem.mem_tab_filter.as_deref().is_none_or(|f| f == t.as_str()))
             .filter(|r| {
+                if !self.prefs.memories_only_diff {
+                    return true;
+                }
                 let s = &r.2[0];
-                !self.prefs.memories_only_diff
-                    || self.cmp_mem.mem_kept.as_deref() == Some(s.key.as_str())
-                    || data_sections.iter().any(|&sec| self.mem_col_edited(Col::a(sec), s))
-                    || shown_pairs.iter().any(|&(l, r_sec)| {
-                        let rc = Col::a(r_sec);
-                        let r_inact = self.mem_cell_stored(rc, s)
-                            && !self.mem_col_edited(rc, s)
-                            && self.cell_inactive_why(&active_pair_cols, rc, s, eff_menu.as_deref()).is_some();
-                        !r_inact && self.mem_cols_differ(l, r_sec, s)
-                    })
+                if self.cmp_mem.mem_kept.as_deref() == Some(s.key.as_str()) {
+                    return true;
+                }
+                let info = self.row_info(&active_pair_cols, None, s);
+                info.edited.iter().any(|&e| e) || info.differs
             })
             .collect();
 
@@ -1390,9 +1621,11 @@ impl App {
                             let br = ui.button(format!("{fnm} → {tnm}"));
                             crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
                             if br.clicked() {
-                                let copied = self.copy_group_rows(&rows, Col::a(from_sec), Col::a(to_sec), actions);
+                                let from_c = self.memory_col(from_sec, mode_hint);
+                                let to_c = self.memory_col(to_sec, mode_hint);
+                                let copied = self.copy_group_rows(&rows, from_c, to_c, actions);
                                 let mut msg = format!("{copied} row(s) copied from {fnm} into {tnm}");
-                                if let Some(rem) = self.empty_dest_reminder(Col::a(to_sec)) {
+                                if let Some(rem) = self.empty_dest_reminder(to_c) {
                                     msg.push(' ');
                                     msg.push_str(&rem);
                                 }
@@ -1401,7 +1634,7 @@ impl App {
                             }
                         }
                     }
-                }).response.on_hover_text("Copy only the currently filtered rows between Live and this memory slot");
+                }).response.on_hover_text("Copy only the currently filtered rows between the shown columns");
                 if self.register_mem_bar_slot(ui, 3, &mr, None) {
                     crate::window::widgets::request_open_menu_trigger(ui.ctx(), mr.id);
                 }
@@ -1442,8 +1675,11 @@ impl App {
         rows: &[&(String, String, Vec<Setting>)],
     ) -> Vec<Action> {
         let mut actions = Vec::new();
-        let active_pair_cols: Vec<Col> = data_sections.iter().copied().map(Col::a).collect();
-        let eff_menu: Option<String> = mode_hint.and_then(|m| self.schema.camera.menu_of_mode(m)).map(|m| m.name.clone());
+        let active_pair_cols: Vec<Col> = data_sections.iter().map(|&sec| self.memory_col(sec, mode_hint)).collect();
+        let any_mode = self.any_mode_col(&active_pair_cols);
+        let eff_menu: Option<String> = (!any_mode)
+            .then(|| mode_hint.and_then(|m| self.schema.camera.menu_of_mode(m)).map(|m| m.name.clone()))
+            .flatten();
         let mut by_group: std::collections::HashMap<(&str, &str), Vec<&Row>> = Default::default();
         for &r in rows {
             by_group.entry((r.0.as_str(), r.1.as_str())).or_default().push(r);
@@ -1478,8 +1714,16 @@ impl App {
         let mut mem_scroll_now = false;
         if self.cmp_mem.mem_enter_table {
             self.cmp_mem.mem_enter_table = false;
+            self.cmp_mem.mem_resume_table = false;
             mem_cursor = 0;
             self.cmp_mem.mem_col = 0;
+            self.cmp_mem.mem_last_in_table = true;
+            self.cmp_mem.mem_saved_bar = None;
+            mem_scroll_now = true;
+        } else if self.cmp_mem.mem_resume_table {
+            self.cmp_mem.mem_resume_table = false;
+            self.cmp_mem.mem_last_in_table = true;
+            self.cmp_mem.mem_saved_bar = None;
             mem_scroll_now = true;
         }
         let nav_y = std::mem::take(&mut self.cmp_mem.mem_nav_y);
@@ -1487,6 +1731,7 @@ impl App {
         let mem_activate = std::mem::take(&mut self.cmp_mem.mem_nav_activate);
         let mut return_to_bars = false;
         if stops_len > 0 && self.cmp_mem.mem_bar_focus.is_none() && self.focus == Focus::Items {
+            self.cmp_mem.mem_last_in_table = true;
             if nav_y < 0 && mem_cursor == 0 {
                 return_to_bars = true;
             } else if nav_y != 0 {
@@ -1501,6 +1746,7 @@ impl App {
             if let Some(lr) = bar_rows.iter().rposition(|v| !v.is_empty()) {
                 self.cmp_mem.mem_bar_focus = Some((lr, 0));
                 self.cmp_mem.mem_bar_focus_id = bar_rows[lr].first().copied();
+                self.cmp_mem.mem_last_in_table = false;
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
             }
         }
@@ -1532,6 +1778,10 @@ impl App {
         let shown_data_cols: Vec<usize> = table_cols.iter().filter_map(|c| match c { MemTableCol::Data(s) => Some(*s), _ => None }).collect();
 
         ui.scope(|ui| {
+            let row_wash = tone::row_wash(ui.visuals(), table_focused);
+            let normal_ink = ui.visuals().text_color();
+            ui.visuals_mut().selection.bg_fill = row_wash;
+            ui.visuals_mut().selection.stroke.color = normal_ink;
             ui.spacing_mut().item_spacing = egui::vec2(col_gap, 4.0);
             let mut t = TableBuilder::new(ui)
                 .id_salt(table_id)
@@ -1625,9 +1875,11 @@ impl App {
                                                     let br = ui.button(format!("{fnm} → {tnm}"));
                                                     crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
                                                     if br.clicked() {
-                                                        let copied = self.copy_group_rows(grp_rows, Col::a(from_sec), Col::a(to_sec), &mut actions);
+                                                        let from_c = self.memory_col(from_sec, mode_hint);
+                                                        let to_c = self.memory_col(to_sec, mode_hint);
+                                                        let copied = self.copy_group_rows(grp_rows, from_c, to_c, &mut actions);
                                                         let mut msg = format!("{copied} row(s) in {group} copied from {fnm} into {tnm}");
-                                                        if let Some(rem) = self.empty_dest_reminder(Col::a(to_sec)) {
+                                                        if let Some(rem) = self.empty_dest_reminder(to_c) {
                                                             msg.push(' ');
                                                             msg.push_str(&rem);
                                                         }
@@ -1664,7 +1916,8 @@ impl App {
                                         row_slots.push(next_slot_id * 10);
                                     }
                                     MemTableCol::Gutter { left: lsec, right: rsec, .. } if editable => {
-                                        let (into_l, into_r) = self.arrows_between(Col::a(*lsec), Col::a(*rsec), s);
+                                        let (lc, rc) = (self.memory_col(*lsec, mode_hint), self.memory_col(*rsec, mode_hint));
+                                        let (into_l, into_r) = self.arrows_between_cols(&active_pair_cols, lc, rc, s);
                                         next_slot_id += 1;
                                         if into_l { row_slots.push(next_slot_id * 10 + 1); }
                                         if into_r { row_slots.push(next_slot_id * 10 + 2); }
@@ -1680,14 +1933,20 @@ impl App {
                             }
                             active_slot_id = row_slots.get(mem_col).copied();
                             if mem_activate && active_slot_id == Some(0) {
-                                let into = shown_data_cols.iter().copied().find(|&sec| kept_in(s, sec)).unwrap_or(0);
+                                let into = active_pair_cols.iter().copied()
+                                    .find(|&col| self.col_present(&active_pair_cols, col, s))
+                                    .map_or(0, |col| col.section);
                                 open_edit = Some((s.clone(), into));
                             }
                         }
                         let top = body.ui_mut().cursor().top();
                         let on_screen = top <= clip.bottom() + row_h * 4.0 && top + row_h >= clip.top() - row_h * 4.0;
                         let row_has_focus = is_mem_cur || self.cmp_mem.mem_focus_group.as_deref() == Some(g.as_str());
-                        let row_has_picker = active_pick.is_some_and(|pid| shown_data_cols.iter().any(|&sec| Self::picker_id(s, Col::a(sec)) == pid));
+                        let row_has_picker = active_pick.is_some_and(|pid| {
+                            active_pair_cols.iter().any(|&col| {
+                                Self::picker_id(self.col_record(&active_pair_cols, col, s), col) == pid
+                            })
+                        });
                         if !on_screen && !row_has_focus && !row_has_picker {
                             body.row(row_h, |mut tr| {
                                 for _ in 0..total_cols {
@@ -1696,16 +1955,24 @@ impl App {
                             });
                             continue;
                         }
+                        let info = self.row_info(&active_pair_cols, None, s);
+                        let frac = self.combined_fraction(s);
+                        let row_title = self.compare_title_in(&active_pair_cols, &(tab.to_string(), group.to_string(), (*linked).clone()));
                         let mut slot_seq = 0usize;
+                        let mut data_col_idx = 0usize;
                         body.row(row_h, |mut tr| {
-                            tr.set_selected(table_focused && is_mem_cur);
+                            tr.set_selected(is_mem_cur);
                             tr.col(|ui| {
-                                ui.scope(|ui| {
+                                if is_mem_cur {
+                                    tone::paint_row_left_bar(ui, ui.clip_rect(), table_focused);
+                                }
+                                ui.horizontal(|ui| {
                                     ui.set_width(ui.max_rect().width());
-                                    let name_rt = if table_focused && is_mem_cur {
-                                        RichText::new(self.flat_setting_title(group, s)).strong().color(tone::chosen_text(ui.visuals()))
+                                    ui.add_space(5.0);
+                                    let name_rt = if is_mem_cur {
+                                        RichText::new(&row_title).strong().color(ui.visuals().strong_text_color())
                                     } else {
-                                        RichText::new(self.flat_setting_title(group, s))
+                                        RichText::new(&row_title)
                                     };
                                     let r = ui.add(egui::Label::new(name_rt).truncate().selectable(false).sense(egui::Sense::click()))
                                         .on_hover_text("Click to open this setting in Edit")
@@ -1719,7 +1986,9 @@ impl App {
                                     if r.clicked() {
                                         clicked_stop = Some((cur_stop, 0));
                                         clicked_row = Some((cur_stop, s.key.clone()));
-                                        let into = shown_data_cols.iter().copied().find(|&sec| kept_in(s, sec)).unwrap_or(0);
+                                        let into = active_pair_cols.iter().copied()
+                                            .find(|&col| self.col_present(&active_pair_cols, col, s))
+                                            .map_or(0, |col| col.section);
                                         open_edit = Some((s.clone(), into));
                                     }
                                 });
@@ -1727,30 +1996,37 @@ impl App {
 
                             for col_spec in table_cols {
                                 match col_spec {
-                                    MemTableCol::Data(sec) => {
+                                    MemTableCol::Data(_sec) => {
+                                        let col_i = data_col_idx;
+                                        data_col_idx += 1;
                                         slot_seq += 1;
                                         let cell_slot = slot_seq * 10;
-                                        let c = Col::a(*sec);
-                                        let stored = self.mem_cell_stored(c, s);
-                                        let is_edited = self.mem_col_edited(c, s);
+                                        let c = active_pair_cols[col_i];
+                                        let (v, stored, is_edited) = (info.vals[col_i], info.stored[col_i], info.edited[col_i]);
+                                        let cell_s_owned = self.col_record(&active_pair_cols, c, s).clone();
+                                        let cell_s = &cell_s_owned;
+                                        let cell_linked_owned: Vec<Setting>;
+                                        let cell_linked: &[Setting] = if any_mode {
+                                            cell_linked_owned = linked.iter().map(|l| self.col_record(&active_pair_cols, c, l).clone()).collect();
+                                            &cell_linked_owned
+                                        } else {
+                                            linked
+                                        };
                                         let inactive_why = if stored && !is_edited {
-                                            self.cell_inactive_why(&active_pair_cols, c, s, eff_menu.as_deref())
+                                            self.cell_inactive_why(&active_pair_cols, c, cell_s, eff_menu.as_deref())
                                         } else {
                                             None
                                         };
                                         let is_inactive = inactive_why.is_some();
-                                        let differs = *sec != 0 && !is_inactive && self.mem_cols_differ(0, *sec, s);
-                                        let cell_text = if stored { self.memory_cell_text(c, s) } else { "—".to_string() };
-                                        let v = self.col_value(c, s);
-                                        let changeable = editable && self.cell_editable(c, linked);
-                                        let pick_id = Self::picker_id(s, c);
+                                        let differs = info.differs_at(col_i) && !is_inactive;
+                                        let cell_text = self.format_compare_cell(&active_pair_cols, c, cell_s, v, stored, frac.as_ref());
+                                        let changeable = editable && self.cell_editable(c, cell_linked);
+                                        let pick_id = Self::picker_id(cell_s, c);
 
                                         tr.col(|ui| {
                                             let row_lit = table_focused && is_mem_cur;
                                             let shown_rt = if !stored || is_inactive {
-                                                RichText::new(cell_text).color(if row_lit { tone::chosen_text(ui.visuals()) } else { tone::weak(ui.visuals()) })
-                                            } else if row_lit && !differs && !is_edited {
-                                                RichText::new(cell_text).color(tone::chosen_text(ui.visuals()))
+                                                RichText::new(cell_text).color(tone::weak(ui.visuals()))
                                             } else {
                                                 RichText::new(cell_text)
                                             };
@@ -1766,11 +2042,11 @@ impl App {
                                             }
                                             if !stored { return; }
                                             if let Some(ref iw) = inactive_why { resp = resp.on_hover_text(iw); }
-                                            if let Some(w_txt) = self.unnamed_why(s, v) { resp = resp.on_hover_text(w_txt); }
-                                            if is_edited { resp = resp.on_hover_text(format!("was {}", self.col_was(c, s))); }
-                                            if let Some((why, _)) = self.locked_why(s, c.section) { resp = resp.on_hover_text(why); }
-                                            if let Some(why) = self.fraction_words(s) { resp = resp.on_hover_text(why); }
-                                            if let Some((note, _)) = self.copy_note(s, c.section) { resp = resp.on_hover_text(note); }
+                                            if let Some(w_txt) = self.unnamed_why(cell_s, v) { resp = resp.on_hover_text(w_txt); }
+                                            if is_edited { resp = resp.on_hover_text(format!("was {}", self.col_was(c, cell_s))); }
+                                            if let Some((why, _)) = self.locked_why_for(c.src, cell_s, c.section) { resp = resp.on_hover_text(why); }
+                                            if let Some(why) = self.fraction_words(cell_s) { resp = resp.on_hover_text(why); }
+                                            if let Some((note, _)) = self.copy_note_bound_for(c.src, cell_s, c.section, &Bind::Menu) { resp = resp.on_hover_text(note); }
                                             if changeable {
                                                 resp = resp.on_hover_text("Click to change this value; right-click for more")
                                                     .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1781,15 +2057,19 @@ impl App {
                                             if changeable && (resp.clicked() || pending || kbd_open) {
                                                 Self::open_compare_picker(ui, pick_id, resp.clicked());
                                             }
-                                            if changeable && self.compare_picker(ui, pick_id, &resp, c, linked, &mut actions) {
+                                            if changeable && self.compare_picker(ui, pick_id, &resp, c, cell_linked, &mut actions) {
                                                 mem_kept_next = Some(s.key.clone());
                                             }
-                                            let copy_targets: Vec<Col> = if !editable || self.compare_why(s).is_some() {
+                                            let copy_targets: Vec<Col> = if !editable || self.compare_why(cell_s).is_some() {
                                                 Vec::new()
                                             } else {
-                                                shown_data_cols.iter().copied()
-                                                    .filter(|&dst| dst != *sec && kept_in(s, dst) && !self.locked(s, dst))
-                                                    .map(Col::a)
+                                                active_pair_cols.iter().copied()
+                                                    .filter(|&dst| {
+                                                        let dr = self.col_record(&active_pair_cols, dst, s);
+                                                        dst != c
+                                                            && self.col_present(&active_pair_cols, dst, s)
+                                                            && !self.locked_for(dst.src, dr, dst.section)
+                                                    })
                                                     .collect()
                                             };
                                             focused_context_menu(&resp, |ui| {
@@ -1808,18 +2088,18 @@ impl App {
                                                     }
                                                 }
                                                 if ui.button(format!("Open in Edit: {}", self.schema.camera.target_name(c.section))).clicked() {
-                                                    open_edit = Some((s.clone(), c.section));
+                                                    open_edit = Some((cell_s.clone(), c.section));
                                                     ui.close_menu();
                                                 }
                                                 if is_edited && editable {
-                                                    let (words, acts) = self.cell_revert_for(linked, c);
+                                                    let (words, acts) = self.cell_revert_for(cell_linked, c);
                                                     if ui.button(words).clicked() {
                                                         actions.extend(acts);
                                                         ui.close_menu();
                                                     }
                                                 }
                                                 if editable {
-                                                    if let Some((words, fix)) = self.put_back_choice_for(linked, c) {
+                                                    if let Some((words, fix)) = self.put_back_choice_for(cell_linked, c) {
                                                         if ui.button(words).clicked() {
                                                             actions.extend(fix);
                                                             ui.close_menu();
@@ -1837,8 +2117,8 @@ impl App {
                                         tr.col(|ui| {
                                             Self::transfer_gutter_bg(ui);
                                             if !editable { return; }
-                                            let (lc, rc) = (Col::a(*lsec), Col::a(*rsec));
-                                            let (into_l, into_r) = self.arrows_between(lc, rc, s);
+                                            let (lc, rc) = (self.memory_col(*lsec, mode_hint), self.memory_col(*rsec, mode_hint));
+                                            let (into_l, into_r) = self.arrows_between_cols(&active_pair_cols, lc, rc, s);
                                             let need_w = 2.0 * Self::ARROW.x + Self::ARROW_GAP;
                                             let pad_x = ((ui.available_width() - need_w) * 0.5).max(0.0);
                                             ui.horizontal(|ui| {
@@ -1846,13 +2126,14 @@ impl App {
                                                 if pad_x > 0.0 {
                                                     ui.add_space(pad_x - Self::ARROW_GAP.min(pad_x));
                                                 }
-                                                let say = |words: &str, into: usize| {
-                                                    [Some(words.to_string()), self.fraction_words(s), self.copy_note(s, into).map(|(n, _)| n)]
+                                                let say = |words: &str, into_c: Col| {
+                                                    let rec = self.col_record(&active_pair_cols, into_c, s);
+                                                    [Some(words.to_string()), self.fraction_words(rec), self.copy_note_bound_for(into_c.src, rec, into_c.section, &Bind::Menu).map(|(n, _)| n)]
                                                         .into_iter().flatten().collect::<Vec<_>>().join("\n\n")
                                                 };
                                                 if into_l {
                                                     let back = Self::arrow_words(&self.schema.camera.target_name(*rsec), &self.schema.camera.target_name(*lsec));
-                                                    let b = Self::transfer_arrow_button(ui, "←", &say(&back, *lsec), Src::A.tone(ui.visuals()));
+                                                    let b = Self::transfer_arrow_button(ui, "←", &say(&back, lc), Src::A.tone(ui.visuals()));
                                                     let kbd_l = table_focused && is_mem_cur && active_slot_id == Some(g_slot_base + 1);
                                                     if kbd_l { crate::window::widgets::paint_focus_ring_rect(ui, b.rect); }
                                                     if b.has_focus() { focus_now = Some(g.clone()); }
@@ -1862,7 +2143,7 @@ impl App {
                                                 }
                                                 if into_r {
                                                     let to = Self::arrow_words(&self.schema.camera.target_name(*lsec), &self.schema.camera.target_name(*rsec));
-                                                    let b = Self::transfer_arrow_button(ui, "→", &say(&to, *rsec), Src::A.tone(ui.visuals()));
+                                                    let b = Self::transfer_arrow_button(ui, "→", &say(&to, rc), Src::A.tone(ui.visuals()));
                                                     let kbd_r = table_focused && is_mem_cur && active_slot_id == Some(g_slot_base + 2);
                                                     if kbd_r { crate::window::widgets::paint_focus_ring_rect(ui, b.rect); }
                                                     if b.has_focus() { focus_now = Some(g.clone()); }
@@ -1884,6 +2165,8 @@ impl App {
             self.focus = Focus::Items;
             self.cmp_mem.mem_bar_focus = None;
             self.cmp_mem.mem_bar_focus_id = None;
+            self.cmp_mem.mem_saved_bar = None;
+            self.cmp_mem.mem_last_in_table = true;
             next_stop_idx = stop_i;
             mem_col = col_i;
         }
@@ -1892,6 +2175,8 @@ impl App {
         }
         self.cmp_mem.mem_col = mem_col;
         if return_to_tabs {
+            self.cmp_mem.mem_last_in_table = true;
+            self.cmp_mem.mem_saved_bar = None;
             self.focus = Focus::Tabs;
         }
         if let Some((_, key)) = clicked_row {
@@ -1917,56 +2202,6 @@ impl App {
             }
         }
         actions
-    }
-
-    /// Whether two sections differ on `s` (combining fraction parts outside Expert mode).
-    /// Settings stored only in memories (`!kept_in(s, 0)`) do not count as differing against Live section `0`.
-    pub(crate) fn mem_cols_differ(&self, left_sec: usize, right_sec: usize, s: &Setting) -> bool {
-        if !kept_in(s, left_sec) || !kept_in(s, right_sec) {
-            return false;
-        }
-        let (l, r) = (Col::a(left_sec), Col::a(right_sec));
-        if let Some((n, d, _)) = self.combined_fraction(s) {
-            return (self.col_value(l, &n), self.col_value(l, &d)) != (self.col_value(r, &n), self.col_value(r, &d));
-        }
-        if s.text.is_some() {
-            self.col_text(l, s) != self.col_text(r, s)
-        } else {
-            self.col_value(l, s) != self.col_value(r, s)
-        }
-    }
-
-    /// Whether `s` holds a value in column `c`.
-    pub(crate) fn mem_cell_stored(&self, c: Col, s: &Setting) -> bool {
-        if let Some((n, dn, _)) = self.combined_fraction(s) {
-            self.col_value(c, &n).is_some() && self.col_value(c, &dn).is_some()
-        } else if s.text.is_some() {
-            self.col_text(c, s).is_some()
-        } else {
-            self.col_value(c, s).is_some()
-        }
-    }
-
-    /// Whether `s` was edited relative to original in column `c`.
-    pub(crate) fn mem_col_edited(&self, c: Col, s: &Setting) -> bool {
-        if !kept_in(s, c.section) {
-            return false;
-        }
-        self.doc.as_ref().is_some_and(|d| {
-            if let Some((n, dn, _)) = self.combined_fraction(s) {
-                (kept_in(&n, c.section) && d.original_value(c.section, n.slot()) != self.col_value(c, &n))
-                    || (kept_in(&dn, c.section) && d.original_value(c.section, dn.slot()) != self.col_value(c, &dn))
-            } else if s.text.is_some() {
-                d.original.sections.get(c.section).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()) != self.col_text(c, s)
-            } else {
-                d.original_value(c.section, s.slot()) != self.col_value(c, s)
-            }
-        })
-    }
-
-    /// Whether a memory's column holds another value of `s` than the live settings (its text or fraction parts).
-    pub(crate) fn memory_differs(&self, c: Col, s: &Setting) -> bool {
-        self.mem_cols_differ(0, c.section, s)
     }
 
     /// One wording per memory action, the same in Compare, on the Memories page and on the web page. Recalling a
@@ -2019,7 +2254,9 @@ impl App {
         let mut clipped = false;
         let r = egui::Frame::new().fill(fill).stroke(stroke).inner_margin(egui::Margin::symmetric(4, 1)).corner_radius(2.0)
             .show(ui, |ui| {
-                match width { Some(w) => ui.set_width(w), None => ui.set_max_width(300.0) }
+                // Subtract the Frame's 2×4px horizontal inner_margin (+ 2px breathing room) so the outer Frame rect
+                // fits cleanly inside `width` and never clips its right-hand border/focus ring against the column clip rect.
+                match width { Some(w) => ui.set_width((w - 10.0).max(16.0)), None => ui.set_max_width(300.0) }
                 let plain_len_text = if edited { format!("{EDIT_MARK} {full}") } else { full.clone() };
                 let font = egui::TextStyle::Body.resolve(ui.style());
                 let text_w = ui.fonts(|f| f.layout_no_wrap(plain_len_text, font, Color32::WHITE).size().x);
@@ -2061,26 +2298,258 @@ mod tests {
 
         let (bank_secs, _) = app.active_bank_sections(&banks, &app.dial_sets());
         assert_eq!(bank_secs, vec![1, 2, 3]);
-        assert_eq!(app.selected_bank_slot(&bank_secs), Some(1));
+        assert_eq!(app.selected_bank_slot(&bank_secs), None, "all bank slots shown side by side by default");
         app.cmp_mem.mem_selected_slot = Some(3);
         assert_eq!(app.selected_bank_slot(&bank_secs), Some(3));
         app.cmp_mem.mem_selected_slot = Some(99);
-        assert_eq!(app.selected_bank_slot(&bank_secs), Some(1), "invalid slot falls back cleanly");
+        assert_eq!(app.selected_bank_slot(&bank_secs), None, "invalid slot falls back to all bank slots");
 
-        let rows = app.matrix_rows_for("", None);
-        let kept_in_sets: Vec<_> = rows.iter().filter(|r| r.2[0].in_sets).cloned().collect();
-        let shared = rows.iter()
-            .find(|r| r.2[0].in_sets && r.2[0].scalar && r.2[0].offered(false).len() >= 2 && app.locked_why(&r.2[0], 1).is_none())
+        let movie_rows: Vec<_> = app.memory_page_rows_for_mode("", Some("Movie")).iter().filter(|r| r.2[0].in_sets).cloned().collect();
+        let shared = movie_rows.iter()
+            .find(|r| r.2[0].in_sets && r.2[0].scalar && r.2[0].offered(false).len() >= 2 && app.locked_why(&r.2[0], 4).is_none())
             .expect("in_sets editable setting");
         let s = &shared.2[0];
         let was_4 = app.col_value(Col::a(4), s);
         let (other, _) = s.offered(false).into_iter().find(|(v, _)| Some(*v) != was_4).unwrap();
-        assert!(!app.mem_cols_differ(1, 4, s) || app.col_value(Col::a(1), s) != was_4);
         assert!(app.apply(vec![Action::Set(4, s.slot(), other)]).is_none());
-        let now_1 = app.col_value(Col::a(1), s);
-        assert_eq!(app.mem_cols_differ(1, 4, s), now_1 != Some(other));
-        assert!(app.mem_col_edited(Col::a(4), s));
-        let cards_with_diff = app.memory_summary_cards(&[4], &[0], Some("Movie"), &kept_in_sets);
-        assert_eq!(cards_with_diff[0].diff_count, kept_in_sets.iter().filter(|r| app.mem_cols_differ(0, 4, &r.2[0])).count());
+        let movie_pair = [app.memory_col(0, Some("Movie")), Col::a(4)];
+        let movie_eff_menu = (!app.any_mode_col(&movie_pair)).then_some("Movie");
+        let expected_movie_diffs = movie_rows.iter().filter(|r| {
+            let lead = &r.2[0];
+            let info = app.row_info(&movie_pair, None, lead);
+            if !info.differs_at(1) {
+                return false;
+            }
+            let cell_s = app.col_record(&movie_pair, Col::a(4), lead);
+            info.edited[1] || app.cell_inactive_why(&movie_pair, Col::a(4), cell_s, movie_eff_menu).is_none()
+        }).count();
+        let cards_with_diff = app.memory_summary_cards(&[4], &[0], Some("Movie"), &movie_rows);
+        assert_eq!(cards_with_diff[0].diff_count, expected_movie_diffs);
+
+        // Default layout shows Live + all 3 dial slots side by side, and every row is strictly `in_sets`.
+        let kept_in_sets: Vec<_> = app.memory_page_rows_for_mode("", Some("Stills")).iter().filter(|r| r.2[0].in_sets).cloned().collect();
+        assert!(kept_in_sets.iter().all(|r| r.2[0].in_sets), "Memories must only include settings stored in memory sets");
+        assert!(
+            app.schema.settings.iter().any(|s| s.tab == "Setup" && !s.in_sets)
+                && !kept_in_sets.iter().any(|(_, _, linked)| !linked[0].in_sets || linked[0].name == "Monitor Brightness"),
+            "Body-global Setup settings not stored in memory slots must never appear in Memories"
+        );
+        let default_cols = app.active_memory_columns(&bank_secs);
+        assert_eq!(default_cols, vec![0, 1, 2, 3]);
+        let default_layout = app.memories_live_vs_bank_layout(default_cols, true);
+        assert_eq!(default_layout.data_sections, vec![0, 1, 2, 3]);
+        assert_eq!(default_layout.shown_pairs, vec![(0, 1), (1, 2), (2, 3)]);
+
+        // Selecting 1 and 2 without Live compares Still Memory 1 directly against Still Memory 2.
+        app.set_memory_columns(&bank_secs, Some(vec![1, 2]));
+        assert_eq!(app.active_memory_columns(&bank_secs), vec![1, 2]);
+        let pair_layout = app.memories_live_vs_bank_layout(app.active_memory_columns(&bank_secs), true);
+        assert_eq!(pair_layout.shown_pairs, vec![(1, 2)]);
+    }
+
+    #[test]
+    fn memories_and_compare_report_identical_diff_counts_across_live_modes_set_only_and_empty_slots() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_now();
+        app.prefs.expert = false;
+        app.prefs.flat_list = false;
+        app.sync_expert_state();
+
+        // 1. Mutate the open file's original state (simulating a camera-saved file, not unsaved user edits) so:
+        //    - Live (`section 0`) was saved in Movie mode with a distinct Stills shadow copy vs Movie active value
+        //      on a split per-mode setting (e.g. White Balance).
+        //    - Memory-only (`area == "set"`) Shoot Mode differs between Still Memory 2 and Still Memory 3.
+        //    - Still Memory 1 (`section 1`) carries the unregistered `Empty` marker (`Not set up on camera`),
+        //      while Still Memory 2 and Still Memory 3 are registered and differ on an `in_sets` setting.
+        let filled_spec = app.schema.camera.ui.as_ref().and_then(|u| u.memory_filled.as_ref()).cloned().expect("memory_filled");
+        let filled_key = filled_spec.key.as_deref().unwrap();
+        let filled_s = app.schema.settings[app.index_of_key(filled_key).unwrap()].clone();
+        let filled_val = filled_spec.filled_values[0];
+        let empty_val = (0..=2).find(|v| !filled_spec.filled_values.contains(v)).unwrap_or(0);
+
+        let live_mode_spec = app.schema.camera.live_mode.clone().expect("live_mode");
+        let live_mode_s = app.schema.settings[app.index_of_key(&live_mode_spec.key).unwrap()].clone();
+        let movie_live_val = live_mode_spec.modes.iter()
+            .find_map(|(k, v)| (v == "Movie").then(|| k.parse::<i64>().ok()).flatten())
+            .expect("Movie live_mode code");
+
+        let split_main = app.schema.settings.iter().find(|s| {
+            s.in_sets && s.area == "global" && s.scalar && !s.copies.is_empty() && s.values.len() >= 3
+                && app.copy_for_menu(s, "Still").is_some()
+                && app.copy_for_menu(s, "Movie").is_some()
+        }).cloned().expect("split per-mode setting");
+        let split_still_copy = app.copy_for_menu(&split_main, "Still").unwrap().clone();
+        let split_movie_copy = app.copy_for_menu(&split_main, "Movie").unwrap().clone();
+        let v_a = split_main.values[0].0;
+        let v_b = split_main.values[1].0;
+        let v_c = split_main.values[2].0;
+
+        let set_only = app.schema.settings.iter().find(|s| {
+            s.area == "set" && s.in_sets && s.scalar && !s.expert && s.values.len() >= 2
+                && app.menus_of(s).iter().any(|m| m == "Still")
+        }).cloned().expect("set-only Stills setting");
+        let sv_1 = set_only.values[0].0;
+        let sv_2 = set_only.values[1].0;
+
+        {
+            let doc = app.doc.as_mut().unwrap();
+            let put = |cs: &mut CamSet, sec: usize, id: u16, idx: Option<u16>, val: i64| {
+                if let Some(rec) = cs.sections.get_mut(sec).and_then(|s| s.get_mut(id)) {
+                    let _ = rec.put(idx, val);
+                }
+            };
+            for cs in [&mut doc.original, &mut doc.edited] {
+                // Save file in Movie mode: Live active + Movie copy = v_c, Stills shadow copy = v_a.
+                put(cs, 0, live_mode_s.id, live_mode_s.index, movie_live_val);
+                put(cs, 0, split_main.id, split_main.index, v_c);
+                put(cs, 0, split_movie_copy.id, split_movie_copy.index, v_c);
+                put(cs, 0, split_still_copy.id, split_still_copy.index, v_a);
+                // Slot 1: unregistered (Empty), slots 2 & 3: registered.
+                put(cs, 1, filled_s.id, filled_s.index, empty_val);
+                put(cs, 2, filled_s.id, filled_s.index, filled_val);
+                put(cs, 3, filled_s.id, filled_s.index, filled_val);
+                // Slot 2 agrees with Stills Live (v_a), Slot 3 differs (v_b).
+                for (sec, val) in [(1, v_c), (2, v_a), (3, v_b)] {
+                    put(cs, sec, split_main.id, split_main.index, val);
+                    put(cs, sec, split_still_copy.id, split_still_copy.index, val);
+                }
+                // Memory-only setting (`!kept_in(s, 0)`): Slot 2 = sv_1, Slot 3 = sv_2 -> must count as a diff!
+                put(cs, 1, set_only.id, set_only.index, sv_1);
+                put(cs, 2, set_only.id, set_only.index, sv_1);
+                put(cs, 3, set_only.id, set_only.index, sv_2);
+            }
+            doc.opened = doc.opened.wrapping_add(1);
+            doc.rev = doc.rev.wrapping_add(1);
+        }
+        assert_eq!(app.set_mode_in(Src::A, 0).as_deref(), Some("Movie"));
+        assert!(app.section_memory_empty(Src::A, 1));
+        assert!(!app.section_memory_empty(Src::A, 2));
+        assert!(!app.section_memory_empty(Src::A, 3));
+
+        // 2. Compare `Stills: Live, 1, 2, 3` vs Web Memories `Stills: Live, 1, 2, 3` (only_diff = true):
+        //    unregistered slot 1 stays visible in cards & columns, set-only diff (2 vs 3) is included,
+        //    Live uses its Stills copy (`v_a`, not Movie's `v_c`), and total diff count matches 100%.
+        let still_mi = app.mode_index("Still").expect("Still menu");
+        let cmp_with_live = vec![Col::with_mode(Src::A, 0, Some(still_mi)), Col::a(1), Col::a(2), Col::a(3)];
+        let cmp_rows_live = app.compare_rows_in(None, &BarKey::All, "", &cmp_with_live);
+        let cmp_diff_keys_live: Vec<String> = cmp_rows_live.iter()
+            .filter(|r| app.row_info(&cmp_with_live, None, &r.2[0]).differs)
+            .map(|r| r.2[0].key.clone())
+            .collect();
+        assert!(cmp_diff_keys_live.contains(&set_only.key), "set-only diff between 2 and 3 must appear");
+        assert!(cmp_diff_keys_live.contains(&split_main.key), "split setting diff (Slot 3 vs Stills Live) must appear");
+
+        let mem_live_reply = crate::web::tests::answer(
+            &mut app,
+            "memories",
+            serde_json::json!({ "only_diff": true, "slots": [0, 1, 2, 3] }),
+        );
+        assert_eq!(mem_live_reply.status, 200);
+        let mj_live: serde_json::Value = serde_json::from_slice(&mem_live_reply.body).unwrap();
+        // Unregistered slot 1 remains visible in both `summary` cards and `active_cols` / `cells`!
+        assert_eq!(mj_live["active_cols"], serde_json::json!([0, 1, 2, 3]));
+        let summary_arr = mj_live["summary"].as_array().unwrap();
+        assert_eq!(summary_arr.len(), 3);
+        assert_eq!(summary_arr[0]["section"], 1);
+        assert_eq!(summary_arr[0]["empty"], true);
+        let mem_rows_live: Vec<&serde_json::Value> = mj_live["groups"].as_array().unwrap()
+            .iter()
+            .flat_map(|g| g["rows"].as_array().unwrap())
+            .collect();
+        let mem_diff_keys_live: Vec<String> = mem_rows_live.iter()
+            .map(|r| r["key"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            mem_diff_keys_live, cmp_diff_keys_live,
+            "Memories (Stills: Live, 1, 2, 3) and Compare (Stills: Live, 1, 2, 3) must produce identical diff rows"
+        );
+        let split_row = mem_rows_live.iter().find(|r| r["key"] == split_main.key).unwrap();
+        assert_eq!(split_row["live"]["value"], serde_json::json!(v_a), "Memories Live column must read Stills copy, not Movie active record");
+        assert_eq!(split_row["cells"][1]["differs"], serde_json::json!(false), "Slot 2 matches Stills Live");
+        assert_eq!(split_row["cells"][2]["differs"], serde_json::json!(true), "Slot 3 differs from Stills Live");
+
+        // 3. Toggle `Live` OFF (`Stills: 1, 2, 3`): leading Slot 1 is unregistered (`Empty`), so Slot 1
+        //    stays visible (dimmed) while Slot 2 becomes the row baseline and Compare vs Memories diff counts match!
+        let cmp_no_live = vec![Col::a(1), Col::a(2), Col::a(3)];
+        let cmp_rows_no_live = app.compare_rows_in(Some("Still"), &BarKey::All, "", &cmp_no_live);
+        let cmp_diff_keys_no_live: Vec<String> = cmp_rows_no_live.iter()
+            .filter(|r| app.row_info(&cmp_no_live, None, &r.2[0]).differs)
+            .map(|r| r.2[0].key.clone())
+            .collect();
+
+        let mem_no_live_reply = crate::web::tests::answer(
+            &mut app,
+            "memories",
+            serde_json::json!({ "only_diff": true, "slots": [1, 2, 3] }),
+        );
+        assert_eq!(mem_no_live_reply.status, 200);
+        let mj_no_live: serde_json::Value = serde_json::from_slice(&mem_no_live_reply.body).unwrap();
+        assert_eq!(mj_no_live["active_cols"], serde_json::json!([1, 2, 3]));
+        let mem_rows_no_live: Vec<&serde_json::Value> = mj_no_live["groups"].as_array().unwrap()
+            .iter()
+            .flat_map(|g| g["rows"].as_array().unwrap())
+            .collect();
+        let mem_diff_keys_no_live: Vec<String> = mem_rows_no_live.iter()
+            .map(|r| r["key"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            mem_diff_keys_no_live, cmp_diff_keys_no_live,
+            "Memories (Stills: 1, 2, 3) and Compare (Stills: 1, 2, 3) must produce identical diff rows when Slot 1 is unregistered"
+        );
+        let set_row = mem_rows_no_live.iter().find(|r| r["key"] == set_only.key).unwrap();
+        assert_eq!(set_row["cells"][0]["inactive"], serde_json::json!(true), "unregistered Slot 1 stays visible and dimmed");
+        assert_eq!(set_row["cells"][0]["differs"], serde_json::json!(false), "unregistered Slot 1 does not false-diff");
+        assert_eq!(set_row["cells"][1]["differs"], serde_json::json!(false), "registered Slot 2 serves as baseline");
+        assert_eq!(set_row["cells"][2]["differs"], serde_json::json!(true), "registered Slot 3 diffs against Slot 2");
+
+        // Diagnostic check across all 16 shipped definitions on their sample files:
+        // Compare default cols (`[Col::a(0), ...dial]` in opening menu) vs Memories (`[Still · Live, ...dial]`).
+        let sample_entries = app.defs.samples();
+        for (idx, _) in sample_entries {
+            let mut a = App::new(vec![], Prefs::default());
+            let model = a.defs.list[idx].model.clone();
+            let fw = a.defs.list[idx].firmware().to_string();
+            a.open_sample_by_camera_now(&model, &fw);
+            a.prefs.expert = false;
+            a.prefs.flat_list = false;
+            a.sync_expert_state();
+            let dial = a.dial_sets();
+            if dial.is_empty() {
+                continue;
+            }
+            let cmp_default_cols: Vec<Col> = std::iter::once(Col::a(0)).chain(dial.iter().copied().map(Col::a)).collect();
+            let cmp_menu = (!a.any_mode_col(&cmp_default_cols)).then(|| a.compare_menu()).flatten();
+            let cmp_rows = a.compare_rows_in(cmp_menu.as_deref(), &BarKey::All, "", &cmp_default_cols);
+
+            let still_mi = cmp_menu.as_deref().and_then(|m| a.mode_index(m));
+            let cmp_pinned_cols: Vec<Col> = std::iter::once(Col::with_mode(Src::A, 0, still_mi)).chain(dial.iter().copied().map(Col::a)).collect();
+            let cmp_pinned_rows = a.compare_rows_in(None, &BarKey::All, "", &cmp_pinned_cols);
+
+            let banks = a.memory_bank_list();
+            let (bs, mh) = a.active_bank_sections(&banks, &dial);
+            let mem_cols: Vec<Col> = std::iter::once(a.memory_col(0, mh.as_deref())).chain(bs.iter().copied().map(Col::a)).collect();
+            let mem_all = a.memory_page_rows_for_cols("", mh.as_deref(), &mem_cols);
+            let mem_in_sets_n = mem_all.iter().filter(|r| r.2[0].in_sets).count();
+            if mh.is_some() {
+                let cmp_pinned_in_sets = cmp_pinned_rows.iter().filter(|r| r.2[0].in_sets).count();
+                assert_eq!(
+                    mem_in_sets_n,
+                    cmp_pinned_in_sets,
+                    "{model} fw {fw}: Memories and Compare (mode-pinned Live) must agree on stored row count"
+                );
+            } else {
+                let cmp_all_modes = a.compare_rows_in(None, &BarKey::All, "", &mem_cols);
+                assert_eq!(
+                    mem_in_sets_n,
+                    cmp_all_modes.iter().filter(|r| r.2[0].in_sets).count(),
+                    "{model} fw {fw}: Unbanked Memories and all-mode Compare must agree on stored row count"
+                );
+            }
+            assert!(
+                !mem_all.iter().any(|r| r.2[0].not_on_camera()),
+                "{model} fw {fw}: not_on_camera rows must never leak outside Show hidden"
+            );
+            let _ = cmp_rows;
+        }
     }
 }

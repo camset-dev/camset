@@ -425,6 +425,7 @@ impl App {
                 only_diff: body["only_diff"].as_bool(),
                 bank: body["bank"].as_str(),
                 selected: body["selected"].as_u64().map(|v| v as usize),
+                slots: body["slots"].as_array().map(|arr| arr.iter().filter_map(|v| v.as_u64().map(|n| n as usize)).collect()),
                 tab_filter: body["tab"].as_str(),
                 keep: body["keep"].as_str(),
             })),

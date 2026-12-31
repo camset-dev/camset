@@ -177,6 +177,7 @@ impl App {
     /// Check whether a single `area == "global"` setting `def` is active inside column `c`, returning
     /// `Some(plain_reason)` when column `c`'s parent selector makes it dormant.
     fn parent_inactive_reason_in(&self, cols: &[Col], c: Col, def: &Setting) -> Option<String> {
+        let def = self.main_of(def).unwrap_or(def);
         if def.area != "global" {
             return None;
         }
@@ -504,11 +505,12 @@ impl App {
                     return false;
                 }
             }
-            if let Some(primary) = twin_primary.get(def.key.as_str()) {
+            let canon = self.main_of(def).unwrap_or(def);
+            if let Some(primary) = twin_primary.get(canon.key.as_str()) {
                 let same_in_all = active_cols.iter().all(|&c| {
-                    let d_sec = if def.in_sets { c.section } else { 0 };
+                    let d_sec = if canon.in_sets { c.section } else { 0 };
                     let p_sec = if primary.in_sets { c.section } else { 0 };
-                    self.col_value(Col::with_mode(c.src, d_sec, None), def)
+                    self.col_value(Col::with_mode(c.src, d_sec, None), canon)
                         == self.col_value(Col::with_mode(c.src, p_sec, None), primary)
                 });
                 if same_in_all {

@@ -1956,35 +1956,49 @@ impl App {
         self.rows_with(None, &BarKey::All, q, true, mem, None)
     }
 
-    /// Rows for a single shooting-mode bank on the Memories page: filters out rows absent from `mode_hint`'s
-    /// camera menu and dormant rows (unless `Show hidden` is enabled or Flat list layout is active).
+    /// Build a File A column for the Memories page, pinning `Live` (`section == 0`) to `mode_hint`'s
+    /// camera menu (`Still`, `Movie`, `S&Q`, …) so split per-mode settings resolve the exact same
+    /// record as Compare's `Stills: Live` / `Movie: Live` columns.
+    pub(crate) fn memory_col(&self, sec: usize, mode_hint: Option<&str>) -> Col {
+        if sec == 0 {
+            let live_mode_idx = mode_hint
+                .and_then(|m| self.schema.camera.menu_of_mode(m))
+                .and_then(|md| self.mode_index(&md.name));
+            Col::with_mode(Src::A, 0, live_mode_idx)
+        } else {
+            Col::a(sec)
+        }
+    }
+
+    /// Rows for a single shooting-mode bank on the Memories page, built through `compare_rows_in`
+    /// with mode-pinned `Live` so Memories and Compare share identical row ordering, fraction
+    /// collapsing, `Image Quality Settings` active-mode filtering, and dormant-row filtering.
     pub(crate) fn memory_page_rows_for_mode(&self, q: &str, mode_hint: Option<&str>) -> std::rc::Rc<Vec<Row>> {
-        let mem = (self.n_sections() > 1).then_some(1);
-        let mut bank_cols = vec![Col::a(0)];
+        let mut bank_cols = vec![self.memory_col(0, mode_hint)];
         for sec in 1..self.n_sections() {
             if mode_hint.is_none_or(|m| self.schema.camera.memory_mode(sec) == Some(m)) {
                 bank_cols.push(Col::a(sec));
             }
         }
-        let all = self.rows_with(None, &BarKey::All, q, true, mem, Some(&bank_cols));
-        if self.expert_hidden_settings() || !self.camera_layout() || self.menus().is_empty() {
-            return all;
+        self.memory_page_rows_for_cols(q, mode_hint, &bank_cols)
+    }
+
+    /// Rows for the Memories page scoped to the actively displayed columns `cols` (for example
+    /// `[Still · Live, 1, 2, 3]` or `[1, 2, 3]` when `Live` is toggled off), matching Compare.
+    pub(crate) fn memory_page_rows_for_cols(&self, q: &str, mode_hint: Option<&str>, cols: &[Col]) -> std::rc::Rc<Vec<Row>> {
+        if cols.is_empty() {
+            return self.memory_page_rows_for_mode(q, mode_hint);
         }
-        let Some(menu_name) = mode_hint
-            .and_then(|mode| self.schema.camera.menu_of_mode(mode))
-            .map(|m| m.name.as_str())
-        else {
-            return all;
-        };
-        std::rc::Rc::new(
-            all.iter()
-                .filter(|r| {
-                    let rm = self.menus_of(&r.2[0]);
-                    rm.is_empty() || rm.iter().any(|x| x == menu_name)
-                })
-                .cloned()
-                .collect(),
-        )
+        let any_mode = self.any_mode_col(cols);
+        let eff_menu = (!any_mode)
+            .then(|| {
+                mode_hint
+                    .and_then(|m| self.schema.camera.menu_of_mode(m))
+                    .map(|m| m.name.as_str())
+                    .or_else(|| cols.iter().find(|c| c.section > 0).and_then(|c| self.col_effective_menu(*c)))
+            })
+            .flatten();
+        self.compare_rows_in(eff_menu, &BarKey::All, q, cols)
     }
 
     /// `compare_rows`, with the records a Main tile shows that the live settings' rows leave out (`tiles`) or without
@@ -2356,7 +2370,17 @@ impl App {
     pub(crate) fn compare_bar_in(&self, menu: Option<&str>, q: &str, cols: &[Col], differs: &dyn Fn(&Setting) -> bool) -> Vec<BarEntry> {
         let menu = (!self.any_mode_col(cols)).then_some(menu).flatten().filter(|m| self.menu_named(m).is_some());
         let off = self.schema.camera.text.off_menu_name();
-        self.bar_keys(true, 0, menu, q, false).into_iter().map(|key| {
+        let mut keys = self.bar_keys(true, 0, menu, q, false);
+        if self.lists_memory_settings(menu, cols) {
+            for t in self.menu_tabs() {
+                let bk = BarKey::Tab(t);
+                if !keys.contains(&bk) && !self.compare_rows_in(menu, &bk, q, cols).is_empty() {
+                    let pos = keys.iter().position(|x| matches!(x, BarKey::All)).unwrap_or(keys.len());
+                    keys.insert(pos, bk);
+                }
+            }
+        }
+        keys.into_iter().map(|key| {
             let rows = self.compare_rows_in(menu, &key, q, cols);
             let (count, badge) = (Some(rows.len()), rows.iter().filter(|r| differs(&r.2[0])).count());
             let (label, color, hover) = match &key {
@@ -2682,7 +2706,9 @@ impl App {
             };
             area_ok
                 && self.main_of(s).is_none()
-                && (self.expert_hidden_settings() || !Self::expert_only(s) || self.is_mymenu_place(s))
+                && (self.expert_hidden_settings()
+                    || (!Self::expert_only(s) && !s.not_on_camera())
+                    || self.is_mymenu_place(s))
         };
         let mode_placed: Vec<Setting> = self.schema.settings.iter()
             .filter(|s| self.main_of(s).is_none())

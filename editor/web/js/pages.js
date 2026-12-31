@@ -28,17 +28,19 @@ async function copySet(what, memory, label, filter, slotAny = false) {
 }
 
 /** Open a cell picker on Memories for any editable cell (`Live` or memory slot), reusing Compare's picker UI. */
-async function memPickCell(r, section, colName, td) {
+async function memPickCell(r, cell, section, colName, liveMenu, td) {
   cmpHideMenu();
   if (typeof hideMyMenu === "function") hideMyMenu(false);
   const was = cmp.pick;
   cmpPickClose();
-  if (was && was.key === r.key && was.col[0] === "a" && was.col[1] === section) return;
+  const pickKey = (cell && cell.key) || r.key;
+  const colTuple = (section === 0 && liveMenu) ? ["a", 0, liveMenu] : ["a", section];
+  if (was && was.key === pickKey && was.col[0] === "a" && was.col[1] === section && (was.col[2] || null) === (colTuple[2] || null)) return;
   const rect = td ? td.getBoundingClientRect() : { left: 8, bottom: 80 };
   const box = el("div", { class: "cmp-picker", role: "dialog", "aria-label": `${r.name}, ${colName}` });
   if (typeof wireCmpPickerTrap === "function") wireCmpPickerTrap(box);
   document.body.append(box);
-  cmp.pick = { box, key: r.key, mainKey: r.key, col: ["a", section], colId: `a:${section}`, mem: true, name: colName, x: rect.left, y: rect.bottom + 2, keys: true, from: td, focused: false };
+  cmp.pick = { box, key: pickKey, mainKey: r.key, col: colTuple, colId: `a:${section}`, mem: true, name: colName, x: rect.left, y: rect.bottom + 2, keys: true, from: td, focused: false };
   placeAt(box, cmp.pick.x, cmp.pick.y);
   memView.kept = r.key;
   await cmpPickRefresh();
@@ -55,30 +57,32 @@ async function memOpenInEdit(r, section, tab, group) {
 }
 
 /** Right-click context menu for a Memories table cell (`Change…`, `Copy to …`, `Open in Edit`, `Revert`). */
-function memCellMenu(j, r, cell, section, colName, tab, group, td) {
+function memCellMenu(j, r, cell, section, colName, tab, group, liveMenu, td) {
   if (!cell || cell.stored === false) return [];
   const items = [];
   if (cell.text_full && cell.text_full !== cell.text) {
     items.push(cell.text_full, "-");
   }
   if (j.editable && cell.editable) {
-    items.push(["Change…", "Choose another value here", () => memPickCell(r, section, colName, td)]);
+    items.push(["Change…", "Choose another value here", () => memPickCell(r, cell, section, colName, liveMenu, td)]);
   }
   if (j.editable) {
     const isCompare = j.mode === "compare";
-    const others = (isCompare ? [] : [[0, "Live settings"]]).concat(j.cols || []).filter(([sec]) => sec !== section);
+    const baseOthers = isCompare ? (j.cols || []) : (j.visible_cols || [[0, "Live settings"], ...(j.cols || [])]);
+    const others = baseOthers.filter(([sec]) => sec !== section);
+    const modeExtra = liveMenu ? { mode: liveMenu } : {};
     for (const [dst, dstName] of others) {
       if (dst === 0 && r.live && r.live.stored === false) continue;
       if (dst !== 0 && r.in_sets === false) continue;
       items.push([`Copy to ${dstName}`, `Put value from ${colName} into ${dstName}`, () => {
-        if (section === 0 || dst === 0) return act("memory_copy", { key: r.key, from: section, to: dst });
-        return act("memory_copy", { key: r.key, from: section, to: dst, pair: true });
+        if (section === 0 || dst === 0) return act("memory_copy", { key: r.key, from: section, to: dst, ...modeExtra });
+        return act("memory_copy", { key: r.key, from: section, to: dst, pair: true, ...modeExtra });
       }]);
     }
   }
   items.push([`Open in Edit: ${colName}`, "Open this setting in Edit, in this column's set", () => memOpenInEdit(r, section, tab, group)]);
   if (j.editable && cell.edited) {
-    items.push(["Revert", null, () => act("revert", { target: section, key: r.key, src: "a" })]);
+    items.push(["Revert", null, () => act("revert", { target: section, key: (cell && cell.key) || r.key, src: "a" })]);
   }
   return items;
 }
@@ -95,8 +99,10 @@ async function slotWholeAction(sec, name, isRecall, dialList) {
 }
 
 /** Copy a list of Memories rows between two sections on File A (`Live` or slot). */
-async function memCopyRows(keys, fromSec, toSec, label) {
-  const j = await act("copy_rows", { from: ["a", fromSec], to: ["a", toSec], keys });
+async function memCopyRows(keys, fromSec, toSec, liveMenu, label) {
+  const fromCol = (fromSec === 0 && liveMenu) ? ["a", 0, liveMenu] : ["a", fromSec];
+  const toCol = (toSec === 0 && liveMenu) ? ["a", 0, liveMenu] : ["a", toSec];
+  const j = await act("copy_rows", { from: fromCol, to: toCol, keys, ...(liveMenu ? { menu: liveMenu } : {}) });
   if (!j) return;
   const n = typeof j.n === "number" ? `${j.n} row(s) copied` : "copied";
   toast(`${label}: ${n}.${j.message ? " " + j.message : ""}`, true);
@@ -109,30 +115,119 @@ function drawMemories(j) {
   const filter = memView.q ? { q: memView.q } : null;
   const isCompare = j.mode === "compare";
   const allCols = j.cols || [];
-  const selectedSec = !isCompare
-    ? ((j.selected && allCols.some(([s]) => s === j.selected))
-      ? j.selected
-      : (memView.selected && allCols.some(([s]) => s === memView.selected))
-        ? memView.selected
-        : (allCols[0] ? allCols[0][0] : null))
-    : null;
   const activeBankObj = Array.isArray(j.banks) ? (j.banks.find((b) => b.active) || j.banks[0]) : null;
   const bankSecs = (activeBankObj && Array.isArray(activeBankObj.sections) && activeBankObj.sections.length)
     ? activeBankObj.sections
     : allCols.map(([s]) => s);
+  const allBankCols = [0, ...bankSecs];
+  const selectedSec = !isCompare
+    ? ((j.selected && allCols.some(([s]) => s === j.selected))
+      ? j.selected
+      : (!Array.isArray(memView.slots) && memView.selected && allCols.some(([s]) => s === memView.selected))
+        ? memView.selected
+        : null)
+    : null;
+  const activeCols = !isCompare
+    ? (Array.isArray(j.active_cols) && j.active_cols.length
+      ? j.active_cols
+      : (Array.isArray(memView.slots) && memView.slots.some((s) => bankSecs.includes(s))
+        ? allBankCols.filter((s) => memView.slots.includes(s))
+        : (selectedSec ? [0, selectedSec] : allBankCols)))
+    : allCols.map(([s]) => s);
+  const setBankColumns = (bankId, secs, nextCols) => {
+    const full = [0, ...secs];
+    memView.bank = bankId;
+    memView.kept = null;
+    if (!nextCols) {
+      memView.slots = null;
+      memView.selected = null;
+    } else {
+      const norm = full.filter((s) => nextCols.includes(s));
+      const mems = norm.filter((s) => s > 0);
+      if (!mems.length || (norm.length === full.length && norm.every((s, idx) => s === full[idx]))) {
+        memView.slots = null;
+        memView.selected = null;
+      } else {
+        memView.slots = norm;
+        memView.selected = (mems.length === 1 && norm.includes(0)) ? mems[0] : null;
+      }
+    }
+    redraw();
+  };
 
-  // 1. Mode Bank Switcher + Compare handoff
+  // 1. Compare-style Shooting Mode bar (`Stills: | Live | 1 | 2 | 3`, `Movie: | Live | 1 | 2 | 3`, …) + Compare handoff
   if (Array.isArray(j.banks) && j.banks.length) {
+    const liveShort = j.live_only_label || "Live";
+    const emptySecs = new Set((j.summary || []).filter((c) => c.empty && !c.edited_count).map((c) => c.section));
     const bankBar = el("div", { class: "mem-banks" }, el("strong", {}, "Shooting Mode:"));
     for (const b of j.banks) {
-      const bankBtn = selButton(!!b.active, b.label, () => {
-        memView.bank = b.id;
-        memView.selected = (b.sections && b.sections[0]) || null;
-        memView.kept = null;
-        redraw();
+      const bSecs = Array.isArray(b.sections) ? b.sections : [];
+      const bFull = [0, ...bSecs];
+      const bActive = !!b.active;
+      const allOn = bActive && activeCols.length === bFull.length && bFull.every((s, idx) => activeCols[idx] === s);
+      const modeTitle = `${b.mode || b.label}:`;
+      const modeBtn = el("button", {
+        type: "button",
+        class: "sel cmp-pick-mode" + (allOn ? " on" : ""),
+        "data-ctl": `mem-bank:${b.id}`,
+        "aria-pressed": String(allOn),
+        title: `Select all ${b.mode || b.label} columns (${liveShort} and every slot)`,
+        onclick: () => setBankColumns(b.id, bSecs, null),
+      }, modeTitle);
+
+      const liveOn = bActive && activeCols.includes(0);
+      const liveBtn = el("button", {
+        type: "button",
+        class: "sel" + (liveOn ? " on" : ""),
+        "data-ctl": `mem-col:${b.id}:0`,
+        "aria-pressed": String(liveOn),
+        title: `Toggle ${liveShort} column in ${b.mode || b.label}`,
+        onclick: () => {
+          if (!bActive) {
+            setBankColumns(b.id, bSecs, null);
+            return;
+          }
+          if (activeCols.includes(0)) {
+            const without = activeCols.filter((s) => s !== 0);
+            setBankColumns(b.id, bSecs, without.length ? without : activeCols);
+          } else {
+            setBankColumns(b.id, bSecs, [0, ...activeCols]);
+          }
+        },
+      }, liveShort);
+
+      const slotMeta = Array.isArray(b.slot_labels) && b.slot_labels.length === bSecs.length
+        ? b.slot_labels
+        : bSecs.map((s, idx) => {
+            const found = allCols.find(([cs]) => cs === s);
+            return [s, String(idx + 1), found ? found[1] : `Memory ${idx + 1}`];
+          });
+      const slotBtns = slotMeta.map(([sec, shortLbl, longName]) => {
+        const on = bActive && activeCols.includes(sec);
+        const isEmpty = emptySecs.has(sec);
+        const tip = `Toggle ${longName} column (Alt-click: solo beside ${liveShort})` + (isEmpty ? `\n\n${emptySlotTip()}` : "");
+        return el("button", {
+          type: "button",
+          class: "sel" + (on ? " on" : "") + (isEmpty ? " cmp-slot-empty" : ""),
+          "data-ctl": `mem-col:${b.id}:${sec}`,
+          "aria-pressed": String(on),
+          title: tip,
+          onclick: (e) => {
+            if ((e && e.altKey) || !bActive) {
+              setBankColumns(b.id, bSecs, [0, sec]);
+              return;
+            }
+            if (activeCols.includes(sec)) {
+              const without = activeCols.filter((s) => s !== sec);
+              setBankColumns(b.id, bSecs, without.some((s) => s > 0) ? without : activeCols);
+            } else {
+              setBankColumns(b.id, bSecs, [...activeCols, sec]);
+            }
+          },
+        }, shortLbl);
       });
-      bankBtn.dataset.ctl = `mem-bank:${b.id}`;
-      bankBar.append(bankBtn);
+
+      bankBar.append(el("span", { class: "cmp-pick-grp" }, modeBtn, liveBtn, ...slotBtns));
     }
     if (bankSecs.length) {
       const liveMenu = activeBankObj && activeBankObj.menu ? activeBankObj.menu : null;
@@ -175,9 +270,10 @@ function drawMemories(j) {
       }
       out.push(hero);
     }
-    if (card.hud && card.hud.length) {
+    const topTraits = (card.hud || []).slice(0, 4);
+    if (topTraits.length) {
       const grid = el("div", { class: "mem-hud-grid" });
-      for (const it of card.hud) {
+      for (const it of topTraits) {
         grid.append(el("div", { class: "mem-hud-cell", title: `${it.caption}: ${it.text}` },
           el("span", { class: "mem-card-cap" }, it.caption),
           el("span", { class: "mem-card-val" + (it.edited ? " edited" : dimEmpty ? " inactive" : it.differs ? " diff" : "") }, it.edited ? plain("✏ " + it.text) : it.text)));
@@ -192,21 +288,23 @@ function drawMemories(j) {
     const cardEls = [];
     if (!isCompare && j.live_summary && (j.live_summary.shoot_mode || (j.live_summary.hud || []).length > 0 || (j.live_summary.exposure || []).length > 0)) {
       const live = j.live_summary;
-      cardEls.push(el("div", { class: "mem-card live-ref" + (live.edited_count ? " edited" : "") },
+      const liveOff = !activeCols.includes(0);
+      cardEls.push(el("div", { class: "mem-card live-ref" + (live.edited_count ? " edited" : "") + (liveOff ? " dim-off" : "") },
         el("div", { class: "mem-card-head" },
           el("span", {}, (!live.name || live.name === "Live settings") ? "Live Settings (Baseline)" : live.name),
           el("span", { class: "mem-card-badges" },
-            el("span", { class: "mem-card-ref" }, "Reference"),
+            el("span", { class: "mem-empty-badge" }, "Baseline"),
             live.edited_count ? el("span", { class: "mem-card-ed" }, plain(`✏ ${live.edited_count}`)) : null)),
-        ...renderCardBody(live)));
+        ...renderCardBody(live),
+        el("div", { class: "mem-card-actions live-foot" }, el("span", { class: "small weak" }, "Active camera baseline"))));
     }
     for (const card of j.summary) {
-      const isSel = card.section === selectedSec;
+      const isSel = selectedSec === card.section;
+      const slotOff = !isCompare && !activeCols.includes(card.section);
       const selectCard = () => {
-        if (isCompare || memView.selected === card.section) return;
-        memView.selected = card.section;
-        memView.kept = null;
-        redraw();
+        if (isCompare) return;
+        const isAlreadySolo = activeCols.length === 2 && activeCols[0] === 0 && activeCols[1] === card.section;
+        setBankColumns(j.bank || (activeBankObj && activeBankObj.id) || "dial", bankSecs, (isAlreadySolo && allCols.length > 1) ? null : [0, card.section]);
       };
       const emptyUnedited = !!(card.empty && !card.edited_count);
       const diffTxt = emptyUnedited ? "" : (card.diff_count > 0 ? `${card.diff_count} differ` : (card.diff_count === 0 ? "Same" : ""));
@@ -226,12 +324,12 @@ function drawMemories(j) {
         onclick: (e) => { e.stopPropagation(); slotWholeAction(card.section, card.name, false, j.dial); },
       }, "Save Live Here");
       const cardEl = el("div", {
-        class: "mem-card slot" + (isSel ? " selected" : "") + (card.edited_count ? " edited" : ""),
+        class: "mem-card slot" + (isSel ? " selected" : "") + (card.edited_count ? " edited" : "") + (slotOff ? " dim-off" : ""),
         "data-ctl": `mem-slot:${card.section}`,
         role: isCompare ? undefined : "button",
         tabindex: isCompare ? undefined : "0",
         "aria-pressed": isCompare ? undefined : String(isSel),
-        title: isCompare ? undefined : `Click to inspect ${card.name} beside Live`,
+        title: isCompare ? undefined : (isSel && allCols.length > 1 ? "Click to show all slots side by side again" : `Click to solo ${card.name} beside Live`),
         onclick: isCompare ? undefined : selectCard,
         onkeydown: isCompare ? undefined : (e) => {
           if (e.target && e.target.tagName === "BUTTON") return;
@@ -241,7 +339,7 @@ function drawMemories(j) {
         el("div", { class: "mem-card-head" },
           el("span", {}, card.name),
           el("span", { class: "mem-card-badges" },
-            isSel ? el("span", { class: "mem-card-sel" }, "● Selected") : null,
+            isSel ? el("span", { class: "mem-card-sel" }, allCols.length > 1 ? "● Selected (click to show all)" : "● Selected") : null,
             card.empty ? el("span", { class: "mem-empty-badge", title: emptySlotTip() }, "Not set up on camera") : null,
             diffTxt ? el("span", { class: "mem-card-diff" }, diffTxt) : null,
             card.edited_count ? el("span", { class: "mem-card-ed" }, plain(`✏ ${card.edited_count}`)) : null)),
@@ -251,20 +349,30 @@ function drawMemories(j) {
       cardEls.push(cardEl);
     }
     kids.push(el("details", { open: true, class: "mem-overview" },
-      el("summary", { class: "small strong" }, "Slot overview — pick a memory slot to inspect against Live"),
+      el("summary", { class: "small strong" }, selectedSec && allCols.length > 1
+        ? "Slot overview — soloing selected slot (click card again to show all)"
+        : "Slot overview — all slots shown side by side below (click a card to solo one)"),
       el("div", { class: "mem-summary" }, ...cardEls)));
   } else if (!isCompare && allCols.length > 0) {
-    const slotBar = el("div", { class: "mem-slot-bar" }, el("strong", {}, "Inspect slot:"));
+    const slotBar = el("div", { class: "mem-slot-bar" }, el("strong", {}, "Slots:"));
+    if (allCols.length > 1) {
+      const allBtn = selButton(selectedSec === null, "All", () => {
+        memView.selected = null;
+        memView.kept = null;
+        redraw();
+      });
+      slotBar.append(allBtn);
+    }
     for (const [sec, name] of allCols) {
       const slotBtn = selButton(sec === selectedSec, name, () => {
-        memView.selected = sec;
+        memView.selected = (selectedSec === sec && allCols.length > 1) ? null : sec;
         memView.kept = null;
         redraw();
       });
       slotBtn.dataset.ctl = `mem-slot:${sec}`;
       slotBar.append(slotBtn);
     }
-    const selCol = allCols.find(([s]) => s === selectedSec) || allCols[0];
+    const selCol = selectedSec ? allCols.find(([s]) => s === selectedSec) : null;
     if (selCol) {
       const [sSec, sName] = selCol;
       slotBar.append(el("span", { class: "vsep" }),
@@ -277,8 +385,10 @@ function drawMemories(j) {
   // 3. Diff toggle + Category filter chips
   if (typeof j.only_diff === "boolean") {
     const only = el("input", { type: "checkbox", checked: j.only_diff, onchange: () => { memView.only = only.checked; memView.kept = null; redraw(); } });
-    const diffTitle = isCompare ? "Show only settings where the paired shooting-mode slots differ" : "Show only the settings where a memory holds another value than the live settings";
-    const diffText = isCompare ? " Only rows that differ between modes" : " Only rows that differ from Live";
+    const diffTitle = isCompare ? "Show only settings where the paired shooting-mode slots differ" : "Show only the settings where the shown columns hold different values";
+    const diffText = isCompare
+      ? " Only rows that differ between modes"
+      : (activeCols[0] === 0 && activeCols.length === 2 ? " Only rows that differ from Live" : " Only rows that differ");
     kids.push(el("div", { class: "mem-actions" }, el("label", { class: "check", title: diffTitle }, only, diffText)));
   }
   if (Array.isArray(j.tabs) && j.tabs.length > 1) {
@@ -309,8 +419,26 @@ function drawMemories(j) {
     memView.seenQ = memView.q;
   }
 
-  const focusCol = !isCompare ? (allCols.find(([s]) => s === selectedSec) || allCols[0] || null) : null;
-  const visibleCols = !isCompare ? (focusCol ? [focusCol] : []) : allCols;
+  const liveMenu = !isCompare ? (j.live_menu || (activeBankObj && !j.all && activeBankObj.menu) || null) : null;
+  const allColsMap = new Map([[0, "Live settings"], ...allCols]);
+  const shownSectionList = !isCompare ? activeCols : allCols.map(([s]) => s);
+  const baseSec = shownSectionList[0] ?? 0;
+  const baseColName = baseSec === 0 ? "Live settings" : (allColsMap.get(baseSec) || `Set ${baseSec}`);
+  const rhsCols = !isCompare ? shownSectionList.slice(1).map((s) => [s, allColsMap.get(s) || `Set ${s}`]) : allCols;
+  const visibleCols = !isCompare ? shownSectionList.map((s) => [s, allColsMap.get(s) || `Set ${s}`]) : allCols;
+  const buildCopyMenuItems = (rowKeys, prefixLabel) => {
+    const out = [];
+    for (const [fromSec, fromName] of visibleCols) {
+      for (const [toSec, toName] of visibleCols) {
+        if (fromSec === toSec) continue;
+        const shortFrom = fromSec === 0 ? "Live" : fromName;
+        const shortTo = toSec === 0 ? "Live" : toName;
+        const msg = prefixLabel ? `${prefixLabel}: ${shortFrom} → ${shortTo}` : `${shortFrom} → ${shortTo}`;
+        out.push([`${fromName} → ${toName}`, null, () => memCopyRows(rowKeys, fromSec, toSec, liveMenu, msg)]);
+      }
+    }
+    return out;
+  };
   const names = new Map(visibleCols);
   const cellTitle = (c) => [c.text_full, c.inactive_why, c.why, c.was !== undefined ? `was ${c.was || "(empty)"}` : null, c.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
   const makeCellTd = (r, c, sec, colName, differs, tab, group) => {
@@ -321,12 +449,12 @@ function drawMemories(j) {
       title: cellTitle(c),
     }, el("span", { class: "mem-cell" }, memValue(c, differs)));
     if (j.editable && c.editable) {
-      pressable(td, () => memPickCell(r, sec, colName, td));
+      pressable(td, () => memPickCell(r, c, sec, colName, liveMenu, td));
       td.setAttribute("aria-label", `${r.name}, ${colName}: ${c.text}. Change`);
     }
     td.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      const items = memCellMenu({ ...j, cols: visibleCols }, r, c, sec, colName, tab, group, td);
+      const items = memCellMenu({ ...j, visible_cols: visibleCols }, r, c, sec, colName, tab, group, liveMenu, td);
       if (items.length) cmpShowMenu(e.clientX, e.clientY, items, false, td);
     });
     return td;
@@ -363,28 +491,30 @@ function drawMemories(j) {
     }
     totalSpan = 1 + headCols.length;
   } else {
-    headCols = [el("th", {}, "Live"), ...visibleCols.flatMap(([, n]) => [
-      j.editable ? el("th", { class: "cmp-gap", title: `Copy between Live settings and ${n}` }, "⇄") : null,
-      el("th", {}, n),
-    ]).filter(Boolean)];
-    defaults = [200, 120, ...visibleCols.flatMap(() => (j.editable ? [48, 160] : [160]))];
+    const baseHeadLbl = baseSec === 0 ? "Live" : (allColsMap.get(baseSec) || `Set ${baseSec}`);
+    headCols = [el("th", {}, baseHeadLbl), ...rhsCols.flatMap(([, n], idx) => {
+      const leftName = idx === 0 ? baseColName : rhsCols[idx - 1][1];
+      return [
+        j.editable ? el("th", { class: "cmp-gap", title: `Copy between ${leftName} and ${n}` }, "⇄") : null,
+        el("th", {}, n),
+      ];
+    }).filter(Boolean)];
+    const colDefW = rhsCols.length > 1 ? 136 : 160;
+    const gapDefW = rhsCols.length > 1 ? 42 : 48;
+    defaults = [200, 120, ...rhsCols.flatMap(() => (j.editable ? [gapDefW, colDefW] : [colDefW]))];
     totalSpan = 1 + headCols.length;
   }
 
   const allShownKeys = j.groups.flatMap((g) => g.rows.map((r) => r.key));
-  if (j.editable && focusCol && allShownKeys.length) {
-    const [slotSec, slotName] = focusCol;
+  if (j.editable && !isCompare && visibleCols.length >= 2 && allShownKeys.length) {
     const copyShownBtn = el("button", {
       class: "small",
       type: "button",
       "aria-haspopup": "menu",
-      title: `Copy only the ${allShownKeys.length} shown rows between Live and ${slotName}`,
+      title: `Copy only the ${allShownKeys.length} shown rows between Live and shown memory slots`,
       onclick: (e) => {
         e.stopPropagation();
-        openCmpTriggerMenu(e.currentTarget, [
-          [`Live settings → ${slotName}`, `Copy the ${allShownKeys.length} shown rows into ${slotName}`, () => memCopyRows(allShownKeys, 0, slotSec, `Live → ${slotName}`)],
-          [`${slotName} → Live settings`, `Copy the ${allShownKeys.length} shown rows into Live`, () => memCopyRows(allShownKeys, slotSec, 0, `${slotName} → Live`)],
-        ]);
+        openCmpTriggerMenu(e.currentTarget, buildCopyMenuItems(allShownKeys, ""));
       },
     }, `Copy shown rows (${allShownKeys.length}) ▾`);
     kids.push(el("div", { class: "mem-actions" }, copyShownBtn));
@@ -394,18 +524,14 @@ function drawMemories(j) {
     const key = `${g.tab} > ${g.group}`;
     const name = el("span", { class: "mem-fold", title: "Click to fold or show this group's settings" }, "");
     const grpKeys = g.rows.map((r) => r.key);
-    const grpCopyBtn = (j.editable && focusCol && grpKeys.length) ? el("button", {
+    const grpCopyBtn = (j.editable && !isCompare && visibleCols.length >= 2 && grpKeys.length) ? el("button", {
       class: "small cmp-group-copy",
       type: "button",
       "aria-haspopup": "menu",
-      title: `Copy shown rows in ${g.group} between Live and ${focusCol[1]}`,
+      title: `Copy shown rows in ${g.group} between Live and shown memory slots`,
       onclick: (e) => {
         e.stopPropagation();
-        const [slotSec, slotName] = focusCol;
-        openCmpTriggerMenu(e.currentTarget, [
-          [`Live settings → ${slotName}`, null, () => memCopyRows(grpKeys, 0, slotSec, `${g.group}: Live → ${slotName}`)],
-          [`${slotName} → Live settings`, null, () => memCopyRows(grpKeys, slotSec, 0, `${g.group}: ${slotName} → Live`)],
-        ]);
+        openCmpTriggerMenu(e.currentTarget, buildCopyMenuItems(grpKeys, g.group));
       },
     }, "Copy group ▾") : null;
     const head = el("tr", { class: "mem-head", "data-fold": key }, el("td", { colspan: totalSpan, class: "strong", style: { color: g.color } }, name, grpCopyBtn ? "   " : null, grpCopyBtn));
@@ -446,21 +572,42 @@ function drawMemories(j) {
           tds.push(makeCellTd(r, rc, p.right_sec, rName, rc.differs, g.tab, g.group));
         }
       } else {
-        tds.push(makeCellTd(r, r.live, 0, "Live settings", false, g.tab, g.group));
-        const slotCell = focusCol ? ((r.cells || []).find((c) => c.section === focusCol[0]) || (r.cells && r.cells[0])) : null;
-        if (slotCell) {
-          const c = slotCell;
-          const colName = names.get(c.section) || `Set ${c.section}`;
+        const baseCell = baseSec === 0 ? r.live : ((r.cells || []).find((cell) => cell.section === baseSec) || r.live);
+        tds.push(makeCellTd(r, baseCell, baseSec, baseColName, !!(baseCell && baseCell.differs), g.tab, g.group));
+        const modeExtra = liveMenu ? { mode: liveMenu } : {};
+        for (let idx = 0; idx < rhsCols.length; idx++) {
+          const [sec, colName] = rhsCols[idx];
+          const c = (r.cells || []).find((cell) => cell.section === sec);
+          if (!c) continue;
+          const adjPair = Array.isArray(r.arrows) && Array.isArray(r.arrows[idx]) ? r.arrows[idx] : null;
           if (j.editable) {
-            tds.push(gapTd(
-              c.differs,
-              !c.takes || c.takes[0],
-              !c.takes || c.takes[1],
-              withNote(c.into_live || "Put this value into the live settings", r.live && r.live.copies),
-              withNote(c.from_live || `Put the live value into ${colName}`, c.copies),
-              () => act("memory_copy", { key: r.key, from: c.section, to: 0 }),
-              () => act("memory_copy", { key: r.key, from: 0, to: c.section }),
-            ));
+            if (adjPair) {
+              const leftSec = idx === 0 ? baseSec : rhsCols[idx - 1][0];
+              const leftColName = idx === 0 ? baseColName : rhsCols[idx - 1][1];
+              const leftCell = leftSec === 0 ? r.live : (r.cells || []).find((cell) => cell.section === leftSec);
+              const isPairCopy = leftSec !== 0 && c.section !== 0;
+              const [canL, canR] = adjPair;
+              tds.push(gapTd(
+                canL || canR,
+                canL,
+                canR,
+                withNote(`Put the value from ${colName} into ${leftColName}`, leftCell && leftCell.copies),
+                withNote(`Put the value from ${leftColName} into ${colName}`, c.copies),
+                () => act("memory_copy", { key: r.key, from: c.section, to: leftSec, ...(isPairCopy ? { pair: true } : {}), ...modeExtra }),
+                () => act("memory_copy", { key: r.key, from: leftSec, to: c.section, ...(isPairCopy ? { pair: true } : {}), ...modeExtra }),
+              ));
+            } else {
+              const isPairCopy = baseSec !== 0 && sec !== 0;
+              tds.push(gapTd(
+                c.differs,
+                !c.takes || c.takes[0],
+                !c.takes || c.takes[1],
+                withNote(c.into_live || `Put the value from ${colName} into ${baseColName}`, baseCell && baseCell.copies),
+                withNote(c.from_live || `Put the value from ${baseColName} into ${colName}`, c.copies),
+                () => act("memory_copy", { key: r.key, from: c.section, to: baseSec, ...(isPairCopy ? { pair: true } : {}), ...modeExtra }),
+                () => act("memory_copy", { key: r.key, from: baseSec, to: c.section, ...(isPairCopy ? { pair: true } : {}), ...modeExtra }),
+              ));
+            }
           }
           tds.push(makeCellTd(r, c, c.section, colName, c.differs, g.tab, g.group));
         }

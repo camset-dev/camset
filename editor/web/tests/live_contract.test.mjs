@@ -3706,11 +3706,13 @@ test("web themes use Sony orange and Main keyboard controls tiles and bottom row
           escapedEdit = inBar2 && document.activeElement !== editBtn && !!(document.activeElement && document.activeElement.classList.contains("tile"));
         }
 
-        // Verify Sony-orange selection on BOTH odd (index 0) and even (index 1) rows in .grid > .row and table.egrid.mm,
-        // plus warm muted Sony-orange selection when focus moves away to #side.
+        // Verify Option 1 Sony-orange 3px left accent bar + warm surface wash on BOTH odd (index 0) and even (index 1)
+        // rows in .grid > .row, table.egrid.mm, and table.egrid.mem, plus neutral grey wash/bar when focus moves to #side.
         const parseRgb = (s) => {
           const m = String(s).match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/);
-          return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+          if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
+          const cs = String(s).match(/color\\(srgb\\s+([0-9.]+)\\s+([0-9.]+)\\s+([0-9.]+)/);
+          return cs ? [Number(cs[1]) * 255, Number(cs[2]) * 255, Number(cs[3]) * 255] : [0, 0, 0];
         };
         const isWarm = (s, gap) => { const [r, , b] = parseRgb(s); return r > b + gap; };
         const isNeutralMuted = (s, active) => {
@@ -3724,10 +3726,18 @@ test("web themes use Sony orange and Main keyboard controls tiles and bottom row
             clearWebRowFocus();
             setWebPaneFocus("central");
             gridRows[idx].classList.add("kbd-focus");
-            const activeBg = getComputedStyle(gridRows[idx]).backgroundColor;
+            const csAct = getComputedStyle(gridRows[idx]);
+            const activeBg = csAct.backgroundColor;
+            const activeBar = csAct.boxShadow;
             setWebPaneFocus("side");
-            const mutedBg = getComputedStyle(gridRows[idx]).backgroundColor;
-            gridChecks.push({ idx, activeBg, mutedBg, activeOk: isWarm(activeBg, 40), mutedOk: isNeutralMuted(mutedBg, activeBg) });
+            const csMut = getComputedStyle(gridRows[idx]);
+            const mutedBg = csMut.backgroundColor;
+            const mutedBar = csMut.boxShadow;
+            gridChecks.push({
+              idx, activeBg, activeBar, mutedBg, mutedBar,
+              activeOk: isWarm(activeBg, 15) && isWarm(activeBar, 100) && activeBar.includes("inset"),
+              mutedOk: isNeutralMuted(mutedBg, activeBg) && !isWarm(mutedBar, 20),
+            });
           }
           clearWebRowFocus();
         }
@@ -3747,11 +3757,19 @@ test("web themes use Sony orange and Main keyboard controls tiles and bottom row
             clearWebRowFocus();
             setWebPaneFocus("central");
             trs[idx].classList.add("kbd-focus");
-            const td = trs[idx].querySelector("td");
-            const activeBg = getComputedStyle(td).backgroundColor;
+            const td = trs[idx].querySelector("td:first-child");
+            const csAct = getComputedStyle(td);
+            const activeBg = csAct.backgroundColor;
+            const activeBar = csAct.boxShadow;
             setWebPaneFocus("side");
-            const mutedBg = getComputedStyle(td).backgroundColor;
-            tableChecks.push({ table: "mm", idx, activeBg, mutedBg, activeOk: isWarm(activeBg, 40), mutedOk: isNeutralMuted(mutedBg, activeBg) });
+            const csMut = getComputedStyle(td);
+            const mutedBg = csMut.backgroundColor;
+            const mutedBar = csMut.boxShadow;
+            tableChecks.push({
+              table: "mm", idx, activeBg, activeBar, mutedBg, mutedBar,
+              activeOk: isWarm(activeBg, 15) && isWarm(activeBar, 100) && activeBar.includes("inset"),
+              mutedOk: isNeutralMuted(mutedBg, activeBg) && !isWarm(mutedBar, 20),
+            });
           }
         }
         const memBtn = [...document.querySelectorAll('#side .mi button')].find((b) => (b.getAttribute("data-ctl") || "") === "page:memories");
@@ -3770,10 +3788,18 @@ test("web themes use Sony orange and Main keyboard controls tiles and bottom row
             setWebPaneFocus("central");
             trs[idx].classList.add("kbd-focus");
             const td = trs[idx].querySelector("td:first-child");
-            const activeBg = getComputedStyle(td).backgroundColor;
+            const csAct = getComputedStyle(td);
+            const activeBg = csAct.backgroundColor;
+            const activeBar = csAct.boxShadow;
             setWebPaneFocus("side");
-            const mutedBg = getComputedStyle(td).backgroundColor;
-            tableChecks.push({ table: "mem", idx, activeBg, mutedBg, activeOk: isWarm(activeBg, 40), mutedOk: isNeutralMuted(mutedBg, activeBg) });
+            const csMut = getComputedStyle(td);
+            const mutedBg = csMut.backgroundColor;
+            const mutedBar = csMut.boxShadow;
+            tableChecks.push({
+              table: "mem", idx, activeBg, activeBar, mutedBg, mutedBar,
+              activeOk: isWarm(activeBg, 15) && isWarm(activeBar, 100) && activeBar.includes("inset"),
+              mutedOk: isNeutralMuted(mutedBg, activeBg) && !isWarm(mutedBar, 20),
+            });
           }
         }
         return { focusBg, startVal, steppedVal, restoredVal, pickerOpened, pickedChanged, enteredBottom, returnedToTile, escapedEdit, gridChecks, tableChecks };
@@ -4623,9 +4649,25 @@ test("workstream 2: shortcuts, spaced Mac/Win tooltips, focus stability, :focus-
       cpInline.querySelector('button[aria-label="Close options"]').click();
       assert.ok(doc.querySelector("#detail .d-pinned-head").textContent.includes("Custom Key/Dial Set."), "Closing options restores panel title in top pinned head");
 
-      // Memories M1 -> M2 -> M3 keyboard arrow navigation & Space selection stability
-      vm.runInContext(`(() => { view.mode = "edit"; view.page = "memories"; redraw(); })()`, context);
+      // Memories M1 -> M2 -> M3 keyboard arrow navigation, Compare-style individual slot selection, & Space selection stability
+      vm.runInContext(`(() => { view.mode = "edit"; view.page = "memories"; memView.bank = "dial"; memView.slots = null; memView.selected = null; redraw(); })()`, context);
       await sleep(180);
+      assert.equal(doc.querySelector("#central .mem-cols-bar"), null, "Temporary Columns: bar must not be rendered");
+      const pickGrps = [...doc.querySelectorAll("#central .mem-banks .cmp-pick-grp")];
+      assert.ok(pickGrps.length >= 1, "Shooting Mode renders Compare-style .cmp-pick-grp groups");
+      const dialCol0 = doc.querySelector('#central .mem-banks [data-ctl="mem-col:dial:0"]');
+      const dialCol3 = doc.querySelector('#central .mem-banks [data-ctl="mem-col:dial:3"]');
+      const dialBankBtn = doc.querySelector('#central .mem-banks [data-ctl="mem-bank:dial"]');
+      if (dialCol0 && dialCol3 && dialBankBtn) {
+        dialCol3.click();
+        await sleep(140);
+        doc.querySelector('#central .mem-banks [data-ctl="mem-col:dial:0"]').click();
+        await sleep(140);
+        assert.deepEqual(Array.from(vm.runInContext(`memView.slots`, context)), [1, 2], "Toggling 3 and Live off leaves slots 1 and 2 selected individually");
+        doc.querySelector('#central .mem-banks [data-ctl="mem-bank:dial"]').click();
+        await sleep(140);
+        assert.equal(vm.runInContext(`memView.slots`, context), null, "Clicking Stills: re-selects all Live, 1, 2, 3 columns");
+      }
       const memBanks = [...doc.querySelectorAll("#central .mem-banks button")];
       const memCards = [...doc.querySelectorAll("#central .mem-summary .mem-card.slot")];
       if (memBanks.length >= 2 && memCards.length >= 3) {

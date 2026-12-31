@@ -320,6 +320,32 @@ impl App {
 
     pub(crate) fn sync_top_bar_focus_after_ui(&mut self, ctx: &egui::Context) {
         self.top_bar_activate_id.set(None);
+        if let Some(restored_tid) = crate::window::widgets::take_restored_menu_trigger(ctx) {
+            let r1_pos = self.top_row1_ids.borrow().iter().position(|&id| id == restored_tid);
+            let r2_pos = self.top_row2_ids.borrow().iter().position(|&id| id == restored_tid);
+            let ret_focus = self.top_bar_focus.map_or(self.focus, |t| t.return_focus);
+            if let Some(idx) = r1_pos {
+                self.top_bar_focus = Some(TopBarFocusState {
+                    row: TopBarRow::Row1,
+                    idx,
+                    active_id: Some(restored_tid),
+                    return_focus: ret_focus,
+                    applied: true,
+                });
+                self.nav_rail.hover_suppressed_until_move = true;
+                self.focus_top_bar_slot(ctx);
+            } else if let Some(idx) = r2_pos {
+                self.top_bar_focus = Some(TopBarFocusState {
+                    row: TopBarRow::Row2,
+                    idx,
+                    active_id: Some(restored_tid),
+                    return_focus: ret_focus,
+                    applied: true,
+                });
+                self.nav_rail.hover_suppressed_until_move = true;
+                self.focus_top_bar_slot(ctx);
+            }
+        }
         if let Some(mut tb) = self.top_bar_focus {
             let ids = match tb.row {
                 TopBarRow::Row1 => self.top_row1_ids.borrow(),
@@ -823,9 +849,30 @@ impl App {
                     self.keep_or_release_top_mode_focus(ctx);
                     self.item_strip = None;
                     self.items_has_grid_row.set(false);
-                    self.focus = if self.focus == Focus::Tabs { Focus::Items } else { Focus::Tabs };
-                    if self.focus == Focus::Items {
-                        self.ensure_single_pane_selection();
+                    if self.focus == Focus::Tabs {
+                        match self.view {
+                            View::Memories => self.enter_memories_pane(ctx),
+                            View::Main => {
+                                self.focus = Focus::Items;
+                                self.ensure_single_pane_selection();
+                                let scroll_key = if self.main_row_idx.is_some() { "main_row_scroll_focus" } else { "main_scroll_focus" };
+                                ctx.data_mut(|d| d.insert_temp(egui::Id::new(scroll_key), true));
+                            }
+                            View::MyMenu => {
+                                self.focus = Focus::Items;
+                                self.ensure_single_pane_selection();
+                                ctx.data_mut(|d| d.insert_temp(egui::Id::new("mymenu_scroll_focus"), true));
+                            }
+                            _ => {
+                                self.focus = Focus::Items;
+                                self.ensure_single_pane_selection();
+                            }
+                        }
+                    } else {
+                        if self.view == View::Memories {
+                            self.leave_memories_pane();
+                        }
+                        self.focus = Focus::Tabs;
                     }
                     return;
                 }
@@ -839,9 +886,9 @@ impl App {
                             self.item_strip = None;
                             self.items_has_grid_row.set(false);
                             self.focus = Focus::Items;
-                            self.main_row_idx = None;
                             self.ensure_single_pane_selection();
-                            ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
+                            let scroll_key = if self.main_row_idx.is_some() { "main_row_scroll_focus" } else { "main_scroll_focus" };
+                            ctx.data_mut(|d| d.insert_temp(egui::Id::new(scroll_key), true));
                         }
                         return;
                     }
@@ -1022,17 +1069,7 @@ impl App {
                             let _ = take_plain_keys(ctx, [egui::Key::ArrowRight]);
                             self.item_strip = None;
                             self.items_has_grid_row.set(false);
-                            self.focus = Focus::Items;
-                            let rows_snap = self.cmp_mem.mem_bar_rows.borrow();
-                            if let Some(fr) = rows_snap.iter().position(|v| !v.is_empty()) {
-                                self.cmp_mem.mem_bar_focus = Some((fr, 0));
-                                self.cmp_mem.mem_bar_focus_id = rows_snap[fr].first().copied();
-                                ctx.data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
-                            } else {
-                                self.cmp_mem.mem_bar_focus = None;
-                                self.cmp_mem.mem_bar_focus_id = None;
-                                self.cmp_mem.mem_enter_table = true;
-                            }
+                            self.enter_memories_pane(ctx);
                         }
                         return;
                     }
@@ -1084,10 +1121,10 @@ impl App {
                                 c -= 1;
                                 self.cmp_mem.mem_bar_focus = Some((r, c));
                                 self.cmp_mem.mem_bar_focus_id = rows_snap[r].get(c).copied();
+                                self.cmp_mem.mem_last_in_table = false;
                                 ctx.data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
                             } else {
-                                self.cmp_mem.mem_bar_focus = None;
-                                self.cmp_mem.mem_bar_focus_id = None;
+                                self.leave_memories_pane();
                                 self.focus = Focus::Tabs;
                             }
                         } else if right {
@@ -1095,16 +1132,19 @@ impl App {
                                 c += 1;
                                 self.cmp_mem.mem_bar_focus = Some((r, c));
                                 self.cmp_mem.mem_bar_focus_id = rows_snap[r].get(c).copied();
+                                self.cmp_mem.mem_last_in_table = false;
                                 ctx.data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
                             }
                         } else if home {
                             self.cmp_mem.mem_bar_focus = Some((r, 0));
                             self.cmp_mem.mem_bar_focus_id = rows_snap[r].first().copied();
+                            self.cmp_mem.mem_last_in_table = false;
                             ctx.data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
                         } else if end {
                             let last_c = row_len.saturating_sub(1);
                             self.cmp_mem.mem_bar_focus = Some((r, last_c));
                             self.cmp_mem.mem_bar_focus_id = rows_snap[r].get(last_c).copied();
+                            self.cmp_mem.mem_last_in_table = false;
                             ctx.data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
                         } else if up {
                             if pos_r > 0 {
@@ -1112,10 +1152,10 @@ impl App {
                                 let prev_c = c.min(rows_snap[prev_r].len().saturating_sub(1));
                                 self.cmp_mem.mem_bar_focus = Some((prev_r, prev_c));
                                 self.cmp_mem.mem_bar_focus_id = rows_snap[prev_r].get(prev_c).copied();
+                                self.cmp_mem.mem_last_in_table = false;
                                 ctx.data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
                             } else {
-                                self.cmp_mem.mem_bar_focus = None;
-                                self.cmp_mem.mem_bar_focus_id = None;
+                                self.leave_memories_pane();
                                 self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Items, true);
                             }
                         } else if down {
@@ -1124,10 +1164,13 @@ impl App {
                                 let next_c = c.min(rows_snap[next_r].len().saturating_sub(1));
                                 self.cmp_mem.mem_bar_focus = Some((next_r, next_c));
                                 self.cmp_mem.mem_bar_focus_id = rows_snap[next_r].get(next_c).copied();
+                                self.cmp_mem.mem_last_in_table = false;
                                 ctx.data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
                             } else if self.cmp_mem.mem_table_has_rows.get() {
                                 self.cmp_mem.mem_bar_focus = None;
                                 self.cmp_mem.mem_bar_focus_id = None;
+                                self.cmp_mem.mem_saved_bar = None;
+                                self.cmp_mem.mem_last_in_table = true;
                                 self.cmp_mem.mem_enter_table = true;
                             }
                         } else if enter_or_space {
@@ -1140,6 +1183,7 @@ impl App {
                         if let Some(lr) = rows_snap.iter().rposition(|v| !v.is_empty()) {
                             self.cmp_mem.mem_bar_focus = Some((lr, 0));
                             self.cmp_mem.mem_bar_focus_id = rows_snap[lr].first().copied();
+                            self.cmp_mem.mem_last_in_table = false;
                             ctx.data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
                             return;
                         }
@@ -1199,7 +1243,14 @@ impl App {
                 self.item_strip = None;
                 self.items_has_grid_row.set(false);
                 match self.focus {
-                    Focus::Tabs => self.focus = if is_all { Focus::Items } else { Focus::Groups },
+                    Focus::Tabs => {
+                        if is_all {
+                            self.focus = Focus::Items;
+                            self.all_scroll_to = true;
+                        } else {
+                            self.focus = Focus::Groups;
+                        }
+                    }
                     Focus::Groups => self.focus = Focus::Items,
                     Focus::Items => {
                         if can_detail {
@@ -1286,6 +1337,9 @@ impl App {
                             self.detail_nav.detail_scroll_cursor.set(true);
                         } else {
                             self.focus = Focus::Items;
+                            if is_all {
+                                self.all_scroll_to = true;
+                            }
                         }
                     }
                 }
@@ -1301,7 +1355,9 @@ impl App {
             if self.focus == Focus::Tabs {
                 let go_items = right || (free && take_plain_keys(ctx, [egui::Key::Enter])[0]);
                 if go_items {
+                    let _ = take_plain_keys(ctx, [egui::Key::ArrowRight]);
                     self.focus = Focus::Items;
+                    self.all_scroll_to = true;
                 }
                 return;
             }
@@ -1832,19 +1888,9 @@ impl App {
         if plain_tab || shift_tab {
             self.release_non_text_focus(ctx);
             if self.focus == Focus::Tabs {
-                self.focus = Focus::Items;
-                if self.cmp_mem.cmp_matrix_has_rows.get() {
-                    self.cmp_mem.cmp_bar_focus = None;
-                    self.cmp_mem.cmp_bar_focus_id = None;
-                    self.cmp_mem.cmp_enter_matrix = true;
-                } else {
-                    let lr = self.cmp_mem.cmp_presets_row_idx.get();
-                    self.cmp_mem.cmp_bar_focus = Some((lr, 0));
-                    self.cmp_mem.cmp_bar_focus_id = self.cmp_mem.cmp_bar_rows.borrow().get(lr).and_then(|v| v.first().copied());
-                }
+                self.enter_compare_pane();
             } else {
-                self.cmp_mem.cmp_bar_focus = None;
-                self.cmp_mem.cmp_bar_focus_id = None;
+                self.leave_compare_pane();
                 self.focus = Focus::Tabs;
             }
             return;
@@ -1854,16 +1900,7 @@ impl App {
             let enter = take_plain_keys(ctx, [egui::Key::Enter])[0];
             if right || enter {
                 self.release_non_text_focus(ctx);
-                self.focus = Focus::Items;
-                if self.cmp_mem.cmp_matrix_has_rows.get() {
-                    self.cmp_mem.cmp_bar_focus = None;
-                    self.cmp_mem.cmp_bar_focus_id = None;
-                    self.cmp_mem.cmp_enter_matrix = true;
-                } else {
-                    let lr = self.cmp_mem.cmp_presets_row_idx.get();
-                    self.cmp_mem.cmp_bar_focus = Some((lr, 0));
-                    self.cmp_mem.cmp_bar_focus_id = self.cmp_mem.cmp_bar_rows.borrow().get(lr).and_then(|v| v.first().copied());
-                }
+                self.enter_compare_pane();
             }
             return;
         }
@@ -1909,8 +1946,7 @@ impl App {
                     self.cmp_mem.cmp_bar_focus = Some((r, c));
                     self.cmp_mem.cmp_bar_focus_id = rows_snap[r].get(c).copied();
                 } else {
-                    self.cmp_mem.cmp_bar_focus = None;
-                    self.cmp_mem.cmp_bar_focus_id = None;
+                    self.leave_compare_pane();
                     self.focus = Focus::Tabs;
                 }
             } else if right {
@@ -1932,8 +1968,7 @@ impl App {
                     self.cmp_mem.cmp_bar_focus = Some((prev_r, prev_c));
                     self.cmp_mem.cmp_bar_focus_id = rows_snap[prev_r].get(prev_c).copied();
                 } else {
-                    self.cmp_mem.cmp_bar_focus = None;
-                    self.cmp_mem.cmp_bar_focus_id = None;
+                    self.leave_compare_pane();
                     self.enter_top_bar(ctx, TopBarRow::Row2, Focus::Items, true);
                 }
             } else if down {
@@ -1945,6 +1980,7 @@ impl App {
                 } else if self.cmp_mem.cmp_matrix_has_rows.get() {
                     self.cmp_mem.cmp_bar_focus = None;
                     self.cmp_mem.cmp_bar_focus_id = None;
+                    self.cmp_mem.cmp_saved_bar = None;
                     self.cmp_mem.cmp_enter_matrix = true;
                 }
             } else if enter_or_space {
@@ -1962,14 +1998,17 @@ impl App {
         }
         if left {
             if self.cols.len() < 2 || !self.cmp_mem.cmp_matrix_has_rows.get() {
+                self.cmp_mem.cmp_saved_bar = None;
                 self.focus = Focus::Tabs;
             } else if let Some(key) = self.cmp_mem.cmp_head.clone() {
                 if !self.prefs.tree_fold_arrows() || self.cmp_mem.matrix_closed.contains(&key) {
+                    self.cmp_mem.cmp_saved_bar = None;
                     self.focus = Focus::Tabs;
                 } else {
                     self.cmp_mem.matrix_closed.insert(key);
                 }
             } else if self.cmp_mem.cmp_col == 0 {
+                self.cmp_mem.cmp_saved_bar = None;
                 self.focus = Focus::Tabs;
             } else {
                 self.cmp_mem.cmp_col -= 1;
@@ -2295,6 +2334,7 @@ impl App {
                         None if in_cmp_presets => {
                             self.cmp_mem.cmp_bar_focus = None;
                             self.cmp_mem.cmp_bar_focus_id = None;
+                            self.cmp_mem.cmp_saved_bar = None;
                             if self.cmp_mem.cmp_matrix_has_rows.get() {
                                 self.cmp_mem.cmp_enter_matrix = true;
                             } else {
@@ -2304,8 +2344,10 @@ impl App {
                         None if in_mem_bars => {
                             self.cmp_mem.mem_bar_focus = None;
                             self.cmp_mem.mem_bar_focus_id = None;
+                            self.cmp_mem.mem_saved_bar = None;
                             if self.cmp_mem.mem_table_has_rows.get() {
-                                self.cmp_mem.mem_enter_table = true;
+                                self.cmp_mem.mem_last_in_table = true;
+                                self.cmp_mem.mem_resume_table = true;
                             } else {
                                 self.focus = Focus::Tabs;
                             }
@@ -2425,6 +2467,7 @@ impl App {
             }
             else if self.mode == Mode::Compare && self.focus == Focus::Items && self.cmp_mem.cmp_bar_focus.take().is_some() {
                 self.cmp_mem.cmp_bar_focus_id = None;
+                self.cmp_mem.cmp_saved_bar = None;
                 if self.cmp_mem.cmp_matrix_has_rows.get() {
                     self.cmp_mem.cmp_enter_matrix = true;
                 } else {
@@ -2484,7 +2527,13 @@ impl App {
                 self.nav_rail.clear_temp();
                 self.nav_rail.hover_suppressed_until_move = true;
                 self.nav_rail.menu_bar_focus = false;
-                self.focus = Focus::Items;
+                if self.mode == Mode::Edit && self.view == View::Memories {
+                    self.enter_memories_pane(ctx);
+                } else if self.mode == Mode::Compare {
+                    self.enter_compare_pane();
+                } else {
+                    self.focus = Focus::Items;
+                }
             }
         }
         self.detail_nav.detail_editing_widget.set(
@@ -2552,5 +2601,71 @@ impl App {
         self.status = format!("Edit {} of {n}: {}", k + 1, self.schema.settings.iter().find(|s| s.key == key).map_or(name.clone(), |s| s.name.clone()));
         self.select(Some(self.shown_view(View::Tab(tab))), Some(group), Some((&name, &key)));
         self.focus = Focus::Items;
+    }
+
+    /// Re-enter the Memories content pane (`Focus::Items`) where focus last left off (table row or setup bar),
+    /// defaulting to the top `Shooting Mode:` bar on first visit.
+    pub(crate) fn enter_memories_pane(&mut self, ctx: &egui::Context) {
+        self.focus = Focus::Items;
+        if self.cmp_mem.mem_last_in_table && self.cmp_mem.mem_table_has_rows.get() {
+            self.cmp_mem.mem_bar_focus = None;
+            self.cmp_mem.mem_bar_focus_id = None;
+            self.cmp_mem.mem_resume_table = true;
+            return;
+        }
+        if let Some((sr, sc, sid)) = self.cmp_mem.mem_saved_bar {
+            self.cmp_mem.mem_bar_focus = Some((sr, sc));
+            self.cmp_mem.mem_bar_focus_id = sid;
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
+            return;
+        }
+        let rows_snap = self.cmp_mem.mem_bar_rows.borrow();
+        if let Some(fr) = rows_snap.iter().position(|v| !v.is_empty()) {
+            self.cmp_mem.mem_bar_focus = Some((fr, 0));
+            self.cmp_mem.mem_bar_focus_id = rows_snap[fr].first().copied();
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
+        } else {
+            self.cmp_mem.mem_bar_focus = None;
+            self.cmp_mem.mem_bar_focus_id = None;
+            self.cmp_mem.mem_enter_table = true;
+        }
+    }
+
+    /// Snapshot the active Memories sub-zone (`mem_bar_focus` vs. table cursor) before moving focus to `Tabs` or `TopBar`.
+    pub(crate) fn leave_memories_pane(&mut self) {
+        if let Some((r, c)) = self.cmp_mem.mem_bar_focus.take() {
+            let id = self.cmp_mem.mem_bar_focus_id.take();
+            self.cmp_mem.mem_saved_bar = Some((r, c, id));
+            self.cmp_mem.mem_last_in_table = false;
+        } else {
+            self.cmp_mem.mem_last_in_table = true;
+        }
+    }
+
+    /// Re-enter Compare's content pane (`Focus::Items`) at the last focused setup bar control or matrix row.
+    pub(crate) fn enter_compare_pane(&mut self) {
+        self.focus = Focus::Items;
+        if let Some((sr, sc, sid)) = self.cmp_mem.cmp_saved_bar {
+            self.cmp_mem.cmp_bar_focus = Some((sr, sc));
+            self.cmp_mem.cmp_bar_focus_id = sid;
+        } else if self.cmp_mem.cmp_matrix_has_rows.get() {
+            self.cmp_mem.cmp_bar_focus = None;
+            self.cmp_mem.cmp_bar_focus_id = None;
+            self.cmp_mem.cmp_enter_matrix = true;
+        } else {
+            let lr = self.cmp_mem.cmp_presets_row_idx.get();
+            self.cmp_mem.cmp_bar_focus = Some((lr, 0));
+            self.cmp_mem.cmp_bar_focus_id = self.cmp_mem.cmp_bar_rows.borrow().get(lr).and_then(|v| v.first().copied());
+        }
+    }
+
+    /// Snapshot Compare's setup bar focus before leaving `Focus::Items` for `Tabs` or `TopBar`.
+    pub(crate) fn leave_compare_pane(&mut self) {
+        if let Some((r, c)) = self.cmp_mem.cmp_bar_focus.take() {
+            let id = self.cmp_mem.cmp_bar_focus_id.take();
+            self.cmp_mem.cmp_saved_bar = Some((r, c, id));
+        } else {
+            self.cmp_mem.cmp_saved_bar = None;
+        }
     }
 }

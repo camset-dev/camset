@@ -843,9 +843,10 @@ struct CompareAndMemState {
     mm_visible: Option<(usize, usize)>,
     /// Compare view: the tabs (tab, "") and groups (tab, group) folded shut.
     matrix_closed: std::collections::HashSet<(String, String)>,
-    /// The Memories page's active bank/comparison mode, selected slot, tab filter, and last edited row key.
+    /// The Memories page's active bank/comparison mode, selected columns, tab filter, and last edited row key.
     mem_bank: memories::MemBank,
     mem_selected_slot: Option<usize>,
+    mem_selected_slots: Option<Vec<usize>>,
     mem_tab_filter: Option<String>,
     mem_kept: Option<String>,
     /// The Memories page's groups folded, by "tab > group" (all open to start with, as the page has always been drawn).
@@ -863,6 +864,10 @@ struct CompareAndMemState {
     mem_table_has_rows: std::cell::Cell<bool>,
     mem_at_top_stop: std::cell::Cell<bool>,
     mem_enter_table: bool,
+    mem_resume_table: bool,
+    mem_last_in_table: bool,
+    mem_saved_bar: Option<(usize, usize, Option<egui::Id>)>,
+    cmp_saved_bar: Option<(usize, usize, Option<egui::Id>)>,
     mem_nav_y: i32,
     mem_nav_x: i32,
     mem_nav_activate: bool,
@@ -1473,6 +1478,7 @@ impl App {
                 matrix_closed: Default::default(),
                 mem_bank: Default::default(),
                 mem_selected_slot: None,
+                mem_selected_slots: None,
                 mem_tab_filter: None,
                 mem_kept: None,
                 mem_closed: Default::default(),
@@ -1485,6 +1491,10 @@ impl App {
                 mem_table_has_rows: std::cell::Cell::new(false),
                 mem_at_top_stop: std::cell::Cell::new(false),
                 mem_enter_table: false,
+                mem_resume_table: false,
+                mem_last_in_table: false,
+                mem_saved_bar: None,
+                cmp_saved_bar: None,
                 mem_nav_y: 0,
                 mem_nav_x: 0,
                 mem_nav_activate: false,

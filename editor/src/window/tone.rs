@@ -1639,6 +1639,29 @@ pub fn muted_chosen(v: &Visuals) -> Color32 {
 /// Foreground text colour paired with [`muted_chosen`].
 pub fn muted_chosen_text(v: &Visuals) -> Color32 { palette_of(v).strong }
 
+/// Subtle active-row background wash for data tables (`Memories`, `Compare`, `Changes`) so semantic
+/// cell boxes (`differs`, `edit`) and inner controls stay legible without a solid accent-on-box clash.
+pub fn row_wash(v: &Visuals, focused: bool) -> Color32 {
+    let p = palette_of(v);
+    if focused {
+        mix(v.panel_fill, focus(v), if p.dark { 0.14 } else { 0.12 })
+    } else {
+        mix(v.panel_fill, muted_chosen(v), 0.65)
+    }
+}
+
+/// Paint a crisp 3 px left accent bar on the active table row's leading cell.
+pub fn paint_row_left_bar(ui: &eframe::egui::Ui, cell_clip: eframe::egui::Rect, focused: bool) {
+    let v = ui.visuals();
+    let bar_col = if focused { focus(v) } else { weak(v) };
+    let left = cell_clip.left();
+    let bar = eframe::egui::Rect::from_min_max(
+        eframe::egui::pos2(left, cell_clip.top() + 1.0),
+        eframe::egui::pos2(left + 3.0, (cell_clip.bottom() - 1.0).max(cell_clip.top() + 2.0)),
+    );
+    ui.painter().rect_filled(bar, 1.0, bar_col);
+}
+
 /// Accent colour for active pane bars, focus rings, and non-fill selection outlines on `panel`/`card`.
 pub fn focus(v: &Visuals) -> Color32 { accent_of(v).focus }
 
@@ -1653,9 +1676,6 @@ pub fn focus_tile_cap(v: &Visuals) -> Color32 { accent_of(v).focus_tile_cap }
 
 /// Highlight text colour for a row linked to the focused `Main` tile.
 pub fn focus_name(v: &Visuals) -> Color32 { accent_of(v).focus_name }
-
-/// Compare matrix cursor row accent colour.
-pub fn cmp_cursor(v: &Visuals) -> Color32 { accent_of(v).cmp_cursor }
 
 /// Pull an accent `c` toward high-contrast ink until it clears WCAG AA (or AAA in High Contrast) on `panel` and `card`.
 pub fn readable(v: &Visuals, c: Color32) -> Color32 {
