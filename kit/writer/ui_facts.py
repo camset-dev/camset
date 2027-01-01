@@ -1140,15 +1140,19 @@ def _attach_picker_categories(doc: dict) -> None:
     def _is_ctrl(s: dict) -> bool:
         row0 = (s.get("row") or [None])[0]
         grp = (s.get("group") or "").lower()
-        return row0 in ("Custom Key/Dial Set.", "Custom Key Setting", "Fn Menu Settings", "My Dial Settings") or any(
-            x in grp for x in ("custom key", "fn menu", "my dial", "dial customize")
+        nm = (s.get("name") or "").lower()
+        return (
+            row0 in ("Custom Key/Dial Set.", "Custom Key Setting", "Fn Menu Settings", "My Dial Settings", "Add Item")
+            or grp == "my menu"
+            or any(x in grp for x in ("custom key", "fn menu", "my dial", "dial customize"))
+            or any(x in nm for x in ("custom key", "fn menu", "my dial", "c button"))
         )
 
     for s in settings:
         vals = s.get("values") or []
         if s.get("option_tree") or _is_ordered_scale(s):
             continue
-        if not (len(vals) >= 25 or (len(vals) >= 22 and _is_ctrl(s))):
+        if not (len(vals) >= 22 and _is_ctrl(s)):
             continue
         buckets: dict[str, list[int]] = {}
         for code, lbl in vals:

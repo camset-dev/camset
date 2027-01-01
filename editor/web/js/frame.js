@@ -305,8 +305,10 @@ function resetPageDisplayDefaults() {
   memView.closed.clear();
   memView.all = null;
   memView.only = null;
+  memView.diffFilter = null;
   memView.selected = null;
   memView.slots = null;
+  memView.tabs = null;
   drawn = null;
   xp.keys = {};
 }
@@ -2826,10 +2828,12 @@ function webPaneArrowKey(e) {
         webFocusDetailStart();
         return true;
       }
-      const ctl = curStop.querySelector(".ctl select:not(:disabled), .ctl input:not(:disabled), .ctl button:not(:disabled), .name button:not(:disabled), .name a[href]");
-      if (ctl && ctl !== target) {
+      const ctls = [...curStop.querySelectorAll(".ctl select:not(:disabled), .ctl input:not(:disabled), .ctl button:not(:disabled), .more button:not(:disabled), .name button:not(:disabled), .name a[href]")];
+      const atCtl = ctls.indexOf(target);
+      const nextCtl = atCtl >= 0 ? ctls[atCtl + 1] : ctls[0];
+      if (nextCtl && nextCtl !== target) {
         e.preventDefault();
-        ctl.focus({ preventScroll: false });
+        nextCtl.focus({ preventScroll: false });
         return true;
       }
     } else if (curStop.tagName === "TR") {
@@ -3434,7 +3438,7 @@ function settingHoverHelp(r) {
  *  (its folds and cursor are drawn from the last answer). */
 function extraKey() {
   if (view.mode === "compare") return JSON.stringify([cmp.cols, cmp.q, cmp.entry, cmpFilter(), cmpRaw(), cmp.three]);
-  if (pageName() === "memories") return JSON.stringify([memView.bank, memView.selected, memView.slots, memView.tab, memView.all, memView.only, memView.q]);
+  if (pageName() === "memories") return JSON.stringify([memView.bank, memView.selected, memView.slots, memView.tab, memView.tabs, memView.all, memView.only, memView.diffFilter, memView.q]);
   if (pageName() === "ftp") return JSON.stringify([ftpView.slot, ftpView.revealAll, [...ftpView.revealed].sort()]);
   return "";
 }
@@ -3526,9 +3530,11 @@ const pages = {
   },
   search: { load: () => api("tab", { target: view.target, tab: searchTabCtx(), q: view.q }), draw: (j) => drawSearch(j.groups, j), patch: (a, b) => a.memory_note === b.memory_note && a.all_tabs === b.all_tabs && patchGroups(a.groups, b.groups) },
   edits: { load: () => api("changes"), draw: (j) => drawChanges(j.changes) },
-  memories: { load: () => api("memories", { q: memView.q, ...(memView.all === null ? {} : { all: memView.all }), ...(memView.only === null ? {} : { only_diff: memView.only }),
+  memories: { load: () => api("memories", { q: memView.q, ...(memView.all === null ? {} : { all: memView.all }),
+    ...(memView.diffFilter ? { diff_filter: memView.diffFilter } : (memView.only === null ? {} : { only_diff: memView.only })),
     ...(memView.bank === null ? {} : { bank: memView.bank }),
-    ...(Array.isArray(memView.slots) ? { slots: memView.slots } : (memView.selected === null ? {} : { selected: memView.selected })), ...(memView.tab === null ? {} : { tab: memView.tab }),
+    ...(Array.isArray(memView.slots) ? { slots: memView.slots } : (memView.selected === null ? {} : { selected: memView.selected })),
+    ...(Array.isArray(memView.tabs) ? { tabs: memView.tabs } : (memView.tab === null ? {} : { tab: memView.tab })),
     ...(memView.kept ? { keep: memView.kept } : {}) }),
     draw: (j) => drawMemories(j) },
   mymenu: { load: () => api("mymenu_page", { target: view.target }), draw: (j) => drawMyMenu(j) },

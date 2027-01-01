@@ -514,6 +514,22 @@ impl App {
                 cat_sel = next_cat;
                 ui.ctx().data_mut(|d| d.insert_temp(cat_id, cat_sel));
             }
+        } else if in_edit_detail && offered_total > 14 && !self.beside(s).is_empty() {
+            egui::ScrollArea::vertical()
+                .id_salt(("detail_opt_plain_list", s.key.as_str()))
+                .max_height(260.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for (v, label) in &s.values {
+                        if shown(*v) && matches_opt(*v, label) {
+                            let idx = opt_idx;
+                            opt_idx += 1;
+                            if option_line(ui, *v, label, idx) {
+                                pick = Some((*v, true));
+                            }
+                        }
+                    }
+                });
         } else {
             for (v, label) in &s.values {
                 if shown(*v) && matches_opt(*v, label) {

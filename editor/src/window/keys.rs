@@ -974,7 +974,7 @@ impl App {
                             if down {
                                 if r + 1 < bottom_rows.len() {
                                     self.main_row_idx = Some(r + 1);
-                                    self.main_mr_idx = 0;
+                                    self.main_row_col = 0;
                                     self.main_focus = Some(bottom_rows[r + 1].caption().to_string());
                                     ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), true));
                                 }
@@ -983,11 +983,12 @@ impl App {
                             if up {
                                 if r > 0 {
                                     self.main_row_idx = Some(r - 1);
-                                    self.main_mr_idx = 0;
+                                    self.main_row_col = 0;
                                     self.main_focus = Some(bottom_rows[r - 1].caption().to_string());
                                     ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), true));
                                 } else {
                                     self.main_row_idx = None;
+                                    self.main_row_col = 0;
                                     if !tiles.is_empty() {
                                         let layout = crate::pages::main_page::layout_main_tiles(&tiles);
                                         let max_row = layout.slots.last().map_or(0, |s| s.visual_row);
@@ -1002,31 +1003,28 @@ impl App {
                                 }
                                 return;
                             }
-                            match &bottom_rows[r] {
-                                crate::pages::main_page::MainBottomRow::MrRecall { info, .. } => {
-                                    let n_pills = 1 + info.mr_slots.len() + usize::from(self.has_memories());
-                                    if left {
-                                        if self.main_mr_idx > 0 {
-                                            self.main_mr_idx -= 1;
-                                        } else {
-                                            self.focus = Focus::Tabs;
-                                        }
-                                    } else if right && n_pills > 0 {
-                                        self.main_mr_idx = (self.main_mr_idx + 1).min(n_pills - 1);
-                                    } else if activate {
-                                        self.main_key_activate.set(true);
-                                    }
+                            let n_actions = self
+                                .doc
+                                .as_ref()
+                                .map_or(0, |doc| self.main_row_action_count(doc, self.target, &bottom_rows[r]));
+                            let col = self.main_row_col.min(n_actions);
+                            self.main_row_col = col;
+                            if left {
+                                if col > 0 {
+                                    self.main_row_col = col - 1;
+                                } else {
+                                    self.focus = Focus::Tabs;
                                 }
-                                crate::pages::main_page::MainBottomRow::Setting { .. }
-                                | crate::pages::main_page::MainBottomRow::Fraction { .. } => {
-                                    if left {
-                                        self.focus = Focus::Tabs;
-                                    } else if right || activate {
-                                        self.main_key_activate.set(true);
-                                    } else if val_step != 0 {
-                                        self.main_key_val_step.set(val_step);
-                                    }
+                            } else if right {
+                                if n_actions > 0 && col < n_actions {
+                                    self.main_row_col = col + 1;
+                                } else if col == 0 {
+                                    self.main_key_activate.set(true);
                                 }
+                            } else if activate {
+                                self.main_key_activate.set(true);
+                            } else if val_step != 0 {
+                                self.main_key_val_step.set(val_step);
                             }
                             return;
                         }
@@ -1044,7 +1042,7 @@ impl App {
                         if cur.is_some_and(|i| layout.slots.get(i).is_some_and(|s| s.visual_row >= max_row)) {
                             self.main_last_tile_idx = cur;
                             self.main_row_idx = Some(0);
-                            self.main_mr_idx = 0;
+                            self.main_row_col = 0;
                             self.main_focus = Some(bottom_rows[0].caption().to_string());
                             ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), true));
                             return;

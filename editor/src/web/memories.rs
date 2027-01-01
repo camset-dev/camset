@@ -7,10 +7,12 @@ pub(super) struct WebMemoriesQuery<'a> {
     pub(super) q: &'a str,
     pub(super) all: Option<bool>,
     pub(super) only_diff: Option<bool>,
+    pub(super) diff_filter: Option<DiffFilter>,
     pub(super) bank: Option<&'a str>,
     pub(super) selected: Option<usize>,
     pub(super) slots: Option<Vec<usize>>,
     pub(super) tab_filter: Option<&'a str>,
+    pub(super) tabs_filter: Option<Vec<String>>,
     pub(super) keep: Option<&'a str>,
 }
 
@@ -36,14 +38,21 @@ impl App {
     /// slot summary strip, category filter tabs, and click-to-edit per cell.
     /// When optional parameters (`bank`, `selected`, `tab_filter`) are omitted, defaults preserve dial memories + `all`.
     pub(super) fn web_memories(&self, query: WebMemoriesQuery<'_>) -> Value {
-        let WebMemoriesQuery { q, all, only_diff, bank, selected, slots, tab_filter, keep } = query;
+        let WebMemoriesQuery { q, all, only_diff, diff_filter, bank, selected, slots, tab_filter, tabs_filter, keep } = query;
         let cam = &self.schema.camera;
         let dial = self.dial_sets();
         let others: Vec<usize> = (1..self.n_sections()).filter(|s| !dial.contains(s)).collect();
         let banks_list = self.memory_bank_list();
         let dial_hint = cam.text.memory_dial_hint.clone().filter(|t| !t.is_empty());
         let register_menu = cam.text.memory_register_menu.clone().filter(|t| !t.is_empty());
-        let only_diff = only_diff.unwrap_or(self.prefs.memories_only_diff);
+        let df = diff_filter.unwrap_or_else(|| {
+            match only_diff {
+                Some(true) => DiffFilter::Diffs,
+                Some(false) => DiffFilter::All,
+                None => self.memories_diff_filter(),
+            }
+        });
+        let only_diff = df == DiffFilter::Diffs;
         let editable = self.editable();
         let named = |list: &[usize]| list.iter().map(|&m| json!([m, cam.target_name(m)])).collect::<Vec<_>>();
 
@@ -53,12 +62,33 @@ impl App {
         let mut summary_baselines: Vec<usize> = Vec::new();
         let mut mode_hint: Option<&str> = None;
 
-        if let Some(m_name) = bank.and_then(|b| b.strip_prefix("mode:")) {
-            if let Some(b) = banks_list.iter().find(|b| b.0 == m_name) {
-                active_bank = format!("mode:{}", b.0);
-                shown = b.1.clone();
-                summary_baselines = vec![0; shown.len()];
-                mode_hint = Some(b.0.as_str());
+        if let Some(ref req_slots) = slots {
+            let req_mems: Vec<usize> = req_slots.iter().copied().filter(|&s| s >= 1 && s < self.n_sections()).collect();
+            if !req_mems.is_empty() {
+                let single_hit = banks_list.iter().find(|b| req_mems.iter().all(|s| b.1.contains(s)));
+                if let Some(b) = single_hit {
+                    active_bank = if b.2 { "dial".to_string() } else { format!("mode:{}", b.0) };
+                    shown = b.1.clone();
+                    summary_baselines = vec![0; shown.len()];
+                    mode_hint = Some(b.0.as_str());
+                    all_flag = false;
+                } else {
+                    all_flag = true;
+                    shown = banks_list.iter().flat_map(|b| b.1.iter().copied()).collect();
+                    let lead = if req_slots.contains(&0) { 0 } else { req_mems[0] };
+                    summary_baselines = vec![lead; shown.len()];
+                    mode_hint = None;
+                }
+            }
+        }
+        if shown.is_empty() && bank.is_some() {
+            if let Some(m_name) = bank.and_then(|b| b.strip_prefix("mode:")) {
+                if let Some(b) = banks_list.iter().find(|b| b.0 == m_name) {
+                    active_bank = format!("mode:{}", b.0);
+                    shown = b.1.clone();
+                    summary_baselines = vec![0; shown.len()];
+                    mode_hint = Some(b.0.as_str());
+                }
             }
         }
         if shown.is_empty() {
@@ -79,11 +109,10 @@ impl App {
         let eff_mode_hint = (!all_flag).then_some(mode_hint).flatten();
         let all_bank_cols: Vec<usize> = std::iter::once(0).chain(shown.iter().copied()).collect();
         let active_cols: Vec<usize> = if let Some(ref req_slots) = slots {
-            let filtered: Vec<usize> = all_bank_cols.iter().copied().filter(|s| req_slots.contains(s)).collect();
-            if filtered.iter().any(|&s| s > 0) {
-                filtered
+            if req_slots.is_empty() {
+                Vec::new()
             } else {
-                all_bank_cols.clone()
+                all_bank_cols.iter().copied().filter(|s| req_slots.contains(s)).collect()
             }
         } else if let Some(sel) = selected.filter(|s| shown.contains(s)) {
             vec![0, sel]
@@ -101,7 +130,27 @@ impl App {
                 None => tabs.push((tab.clone(), 1)),
             }
         }
-        let active_tab = tab_filter.filter(|t| tabs.iter().any(|(x, _)| x == t));
+        let active_tabs: Option<Vec<String>> = if let Some(req_tabs) = tabs_filter {
+            if req_tabs.is_empty() {
+                Some(Vec::new())
+            } else {
+                let valid: Vec<String> = tabs
+                    .iter()
+                    .map(|(t, _)| t.clone())
+                    .filter(|t| req_tabs.iter().any(|rt| rt == t))
+                    .collect();
+                if valid.is_empty() || valid.len() == tabs.len() {
+                    None
+                } else {
+                    Some(valid)
+                }
+            }
+        } else {
+            tab_filter
+                .filter(|t| tabs.iter().any(|(x, _)| x == t))
+                .map(|t| vec![t.to_string()])
+        };
+        let active_tab = active_tabs.as_ref().and_then(|v| (v.len() == 1).then(|| v[0].as_str()));
         let tab_json: Vec<Value> = tabs.iter().map(|(t, c)| json!({ "name": t, "count": c, "color": css_color(tab_color(cam, t)) })).collect();
 
         fn item_json(it: crate::pages::memories::MemorySummaryItem) -> Value {
@@ -120,7 +169,18 @@ impl App {
                 "hud": card.hud.into_iter().map(item_json).collect::<Vec<_>>(),
             })
         }
-        let summary_cards: Vec<Value> = self.memory_summary_cards(&shown, &summary_baselines, eff_mode_hint, &kept_bank)
+        let card_secs: Vec<usize> = if all_flag && slots.is_some() {
+            shown.iter().copied().filter(|s| active_cols.contains(s)).collect()
+        } else {
+            shown.clone()
+        };
+        let card_bases: Vec<usize> = if all_flag && slots.is_some() {
+            let lead = if active_cols.contains(&0) { 0 } else { active_cols.first().copied().unwrap_or(0) };
+            vec![lead; card_secs.len()]
+        } else {
+            summary_baselines.clone()
+        };
+        let summary_cards: Vec<Value> = self.memory_summary_cards(&card_secs, &card_bases, eff_mode_hint, &kept_bank)
             .into_iter().map(summary_json).collect();
         let active_mems: Vec<usize> = active_cols.iter().copied().filter(|&s| s > 0).collect();
         let selected_sec = selected
@@ -150,14 +210,14 @@ impl App {
         };
         let mut groups: Vec<Value> = Vec::new();
         for (tab, group, linked) in &kept {
-            if active_tab.is_some_and(|f| f != tab.as_str()) {
+            if active_tabs.as_ref().is_some_and(|v| !v.iter().any(|f| f == tab)) {
                 continue;
             }
             let s = &linked[0];
             let kept_row = keep == Some(s.key.as_str());
             let info = self.row_info(&active_pair_cols, None, s);
-            let edited_row = info.edited.iter().any(|&e| e);
-            if only_diff && !kept_row && !edited_row && !info.differs {
+            let edited_row = df == DiffFilter::Diffs && info.edited.iter().any(|&e| e);
+            if df != DiffFilter::All && active_pair_cols.len() >= 2 && !kept_row && !edited_row && !df.keeps(info.differs) {
                 continue;
             }
             let frac = self.combined_fraction(s);
@@ -257,6 +317,11 @@ impl App {
             "cols": named(&shown),
             "editable": editable,
             "only_diff": only_diff,
+            "diff_filter": match df {
+                DiffFilter::All => "all",
+                DiffFilter::Diffs => "diffs",
+                DiffFilter::Same => "same",
+            },
             "hints": { "recall": dial_hint, "register": register_menu },
             "buttons": buttons,
             "groups": groups,
@@ -267,6 +332,7 @@ impl App {
         out["tabs"] = json!(tab_json);
         out["total_rows"] = json!(kept.len());
         out["tab"] = json!(active_tab);
+        out["tabs_active"] = json!(active_tabs);
         out["selected"] = json!(selected_sec);
         out["active_cols"] = json!(active_cols);
         out["base_section"] = json!(base_sec);

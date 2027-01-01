@@ -432,10 +432,314 @@ pub(crate) fn menu_check_row(ui: &mut egui::Ui, selected: bool, label: impl Into
     let resp = ui.add(btn);
     if resp.has_focus() {
         paint_focus_ring(ui, &resp);
-        resp.scroll_to_me(None);
     }
     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, resp.enabled(), selected, label.clone()));
     resp
+}
+
+type PopupNavTarget = (Vec<(egui::Id, egui::Rect)>, Option<usize>, Option<usize>, bool);
+
+fn compute_popup_nav_target(
+    ctx: &egui::Context,
+    layer: egui::LayerId,
+    seed_id: egui::Id,
+    pending_first: bool,
+) -> Option<PopupNavTarget> {
+    if crate::typing(ctx) {
+        return None;
+    }
+    let area_move_id = layer.id.with("move");
+    let items: Vec<(egui::Id, egui::Rect)> = ctx.viewport(|vp| {
+        vp.this_pass
+            .widgets
+            .get_layer(layer)
+            .filter(|w| {
+                w.enabled
+                    && w.sense.is_focusable()
+                    && w.sense.senses_click()
+                    && (!w.sense.senses_drag() || w.rect.width() > 24.0)
+                    && w.id != seed_id
+                    && w.id != area_move_id
+                    && w.rect.height() >= 4.0
+            })
+            .map(|w| (w.id, w.rect))
+            .collect()
+    });
+    if items.is_empty() {
+        return None;
+    }
+    let cur_focus = ctx.memory(|m| m.focused());
+    let mut cur_idx = cur_focus.and_then(|fid| items.iter().position(|(id, _)| *id == fid));
+    if pending_first && cur_idx.is_none() {
+        cur_idx = Some(0);
+    }
+    let (down, up, home, end, tab_next, tab_prev, left, right) = ctx.input(|i| {
+        let tab = i.key_pressed(egui::Key::Tab);
+        let shift = i.modifiers.shift;
+        (
+            i.key_pressed(egui::Key::ArrowDown),
+            i.key_pressed(egui::Key::ArrowUp),
+            i.key_pressed(egui::Key::Home),
+            i.key_pressed(egui::Key::End),
+            tab && !shift,
+            tab && shift,
+            i.key_pressed(egui::Key::ArrowLeft),
+            i.key_pressed(egui::Key::ArrowRight),
+        )
+    });
+    let horiz = left || right;
+    let horiz_target = cur_idx.and_then(|ci| {
+        let cur_r = items[ci].1;
+        if right {
+            items
+                .iter()
+                .enumerate()
+                .filter(|(_, (_, r))| r.left() >= cur_r.right() - 8.0)
+                .min_by_key(|(_, (_, r))| ((r.center().y - cur_r.center().y).abs() * 10.0) as i64)
+                .map(|(idx, _)| idx)
+        } else if left {
+            items
+                .iter()
+                .enumerate()
+                .filter(|(_, (_, r))| r.right() <= cur_r.left() + 8.0)
+                .min_by_key(|(_, (_, r))| ((r.center().y - cur_r.center().y).abs() * 10.0) as i64)
+                .map(|(idx, _)| idx)
+        } else {
+            None
+        }
+    });
+    let next_idx = if home {
+        Some(0)
+    } else if end {
+        Some(items.len() - 1)
+    } else if horiz_target.is_some() {
+        horiz_target
+    } else if down || tab_next {
+        Some(match cur_idx {
+            Some(i) => (i + 1) % items.len(),
+            None => 0,
+        })
+    } else if up || tab_prev {
+        Some(match cur_idx {
+            Some(0) | None => items.len() - 1,
+            Some(i) => i - 1,
+        })
+    } else if cur_idx.is_none() {
+        Some(0)
+    } else {
+        None
+    };
+    let nav_key_pressed = down || up || home || end || tab_next || tab_prev || horiz;
+    Some((items, cur_idx, next_idx, nav_key_pressed))
+}
+
+/// Compact O(N) `"From → Copy into"` menu body for bulk copy popovers (`Copy shown rows ▾`, `Copy group ▾`,
+/// `Copy tab ▾`, `Copy section ▾`):
+/// - When `<= 2` columns are shown, renders simple 1-click `A → B` / `B → A` buttons directly.
+/// - When `3+` columns are shown, renders a side-by-side `From` | `Copy into` split picker (with `From`
+///   defaulting to Column 1 / baseline, independent scrollbars, and `→ All other shown (K)`).
+pub(crate) fn copy_pair_menu_ui(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + Copy,
+    cols: &[(String, bool)],
+    special_pair_label: impl Fn(usize, usize) -> Option<String>,
+) -> Option<(usize, Vec<usize>)> {
+    let menu_id = ui.layer_id().id;
+    let mut chosen: Option<(usize, Vec<usize>)> = None;
+    if cols.len() <= 2 {
+        ui.set_min_width(220.0);
+        let mut focused_first = false;
+        for (fi, (fnm, _)) in cols.iter().enumerate() {
+            for (ti, (tnm, editable)) in cols.iter().enumerate() {
+                if !*editable || fi == ti {
+                    continue;
+                }
+                let lbl = special_pair_label(fi, ti).unwrap_or_else(|| format!("{fnm} → {tnm}"));
+                let br = ui.button(lbl);
+                if !focused_first {
+                    focus_first_on_open(ui, menu_id, &br);
+                    focused_first = true;
+                }
+                if br.clicked() {
+                    chosen = Some((fi, vec![ti]));
+                    ui.close_menu();
+                }
+            }
+        }
+        return chosen;
+    }
+
+    let state_id = ui.make_persistent_id(("copy_pair_from", id_salt));
+    let has_editable_target = |fi: usize| -> bool {
+        cols.iter().enumerate().any(|(ti, (_, ed))| ti != fi && *ed)
+    };
+    let mut from_idx = ui
+        .ctx()
+        .data(|d| d.get_temp::<usize>(state_id))
+        .unwrap_or(0)
+        .min(cols.len() - 1);
+    if !has_editable_target(from_idx) {
+        if let Some(valid) = (0..cols.len()).find(|&i| has_editable_target(i)) {
+            from_idx = valid;
+        }
+    }
+
+    ui.set_min_width(376.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.vertical(|ui| {
+            ui.set_min_width(172.0);
+            ui.set_max_width(210.0);
+            ui.label(egui::RichText::new("From").small().strong().color(tone::weak(ui.visuals())));
+            ui.add_space(2.0);
+            popup_scroll_area(ui, ("copy_from_scroll", id_salt), 250.0, |ui| {
+                for (fi, (fnm, _)) in cols.iter().enumerate() {
+                    let selected = fi == from_idx;
+                    let enabled = has_editable_target(fi);
+                    let shown = if selected { format!("● {fnm}") } else { format!("○ {fnm}") };
+                    let v = ui.visuals().clone();
+                    let mut btn = egui::Button::new(shown).min_size(egui::vec2(ui.available_width().max(150.0), 0.0));
+                    if selected {
+                        btn = btn.fill(tone::muted_chosen(&v)).stroke(v.widgets.noninteractive.bg_stroke);
+                    } else {
+                        btn = btn.fill(egui::Color32::TRANSPARENT).stroke(egui::Stroke::NONE);
+                    }
+                    let resp = ui.add_enabled(enabled, btn);
+                    if resp.has_focus() {
+                        paint_focus_ring(ui, &resp);
+                    }
+                    if resp.clicked() {
+                        from_idx = fi;
+                        ui.ctx().data_mut(|d| d.insert_temp(state_id, fi));
+                    }
+                }
+            });
+        });
+
+        ui.separator();
+
+        ui.vertical(|ui| {
+            ui.set_min_width(184.0);
+            ui.set_max_width(230.0);
+            ui.label(egui::RichText::new("Copy into").small().strong().color(tone::weak(ui.visuals())));
+            ui.add_space(2.0);
+            let targets: Vec<usize> = cols
+                .iter()
+                .enumerate()
+                .filter_map(|(ti, (_, ed))| (ti != from_idx && *ed).then_some(ti))
+                .collect();
+            popup_scroll_area(ui, ("copy_to_scroll", id_salt), 250.0, |ui| {
+                for (t_pos, &ti) in targets.iter().enumerate() {
+                    let lbl = special_pair_label(from_idx, ti).unwrap_or_else(|| format!("→ {}", cols[ti].0));
+                    let br = ui.add(
+                        egui::Button::new(lbl)
+                            .fill(egui::Color32::TRANSPARENT)
+                            .stroke(egui::Stroke::NONE)
+                            .min_size(egui::vec2(ui.available_width().max(160.0), 0.0)),
+                    );
+                    if br.has_focus() {
+                        paint_focus_ring(ui, &br);
+                    }
+                    if t_pos == 0 {
+                        focus_first_on_open(ui, menu_id, &br);
+                    }
+                    if br.clicked() {
+                        chosen = Some((from_idx, vec![ti]));
+                        ui.close_menu();
+                    }
+                }
+                if targets.len() >= 2 {
+                    ui.separator();
+                    let all_lbl = format!("→ All other shown ({})", targets.len());
+                    let tip = format!(
+                        "Copy from {} into all {} editable destinations shown",
+                        cols[from_idx].0,
+                        targets.len()
+                    );
+                    let br = ui
+                        .add(
+                            egui::Button::new(egui::RichText::new(all_lbl).strong())
+                                .fill(egui::Color32::TRANSPARENT)
+                                .stroke(egui::Stroke::NONE)
+                                .min_size(egui::vec2(ui.available_width().max(160.0), 0.0)),
+                        )
+                        .on_hover_text(tip);
+                    if br.has_focus() {
+                        paint_focus_ring(ui, &br);
+                    }
+                    if br.clicked() {
+                        chosen = Some((from_idx, targets.clone()));
+                        ui.close_menu();
+                    }
+                }
+            });
+        });
+    });
+    ui.ctx().data_mut(|d| d.insert_temp(state_id, from_idx));
+    chosen
+}
+
+/// Vertical `ScrollArea` for use inside `focused_menu_button` / `focused_submenu_button` / `focused_context_menu`:
+/// synchronizes keyboard wrap-around (`ArrowDown` past bottom -> top, `ArrowUp` past top -> bottom, `Home`/`End`)
+/// inside the `ScrollArea` scope before `ScrollArea::end` runs, with instant non-animated scrolling.
+pub(crate) fn popup_scroll_area<R>(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash,
+    max_height: f32,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let layer = ui.layer_id();
+    let popup_key_id = layer.id;
+    let seed_id = egui::Id::new(("camset_popup_seed", popup_key_id));
+    let scroll_pending_key = egui::Id::new(("camset_popup_scroll_pending", popup_key_id));
+    egui::ScrollArea::vertical()
+        .id_salt(id_salt)
+        .max_height(max_height)
+        .animated(false)
+        .show(ui, |scroll_ui| {
+            let out = add_contents(scroll_ui);
+            let child_submenu_open = active_submenu_for_parent(scroll_ui.ctx(), layer.id).is_some();
+            if !child_submenu_open {
+                let pending_first = scroll_ui.ctx().data(|d| {
+                    d.get_temp::<Option<egui::Id>>(egui::Id::new("camset_popup_first_pending")).flatten() == Some(popup_key_id)
+                });
+                if let Some((items, cur_idx, next_idx, _)) = compute_popup_nav_target(scroll_ui.ctx(), layer, seed_id, pending_first) {
+                    let target_idx = next_idx.or(cur_idx).unwrap_or(0);
+                    let (target_id, target_rect) = items[target_idx];
+                    let pending_target = scroll_ui.ctx().data(|d| d.get_temp::<(egui::Id, bool)>(scroll_pending_key));
+                    let in_this_col = target_rect.center().x >= scroll_ui.min_rect().left() - 4.0
+                        && target_rect.center().x <= scroll_ui.max_rect().right() + 24.0;
+                    let should_scroll = in_this_col
+                        && (next_idx.is_some() || pending_target.is_some_and(|(pid, _)| pid == target_id));
+                    if should_scroll {
+                        let col_items: Vec<usize> = items
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(idx, (_, r))| {
+                                (r.center().x >= scroll_ui.min_rect().left() - 4.0
+                                    && r.center().x <= scroll_ui.max_rect().right() + 24.0)
+                                    .then_some(idx)
+                            })
+                            .collect();
+                        let is_col_first = col_items.first() == Some(&target_idx);
+                        let is_col_last = col_items.last() == Some(&target_idx);
+                        if is_col_first {
+                            let top_y = scroll_ui.min_rect().min.y.min(target_rect.min.y);
+                            let top_rect = egui::Rect::from_min_max(egui::pos2(target_rect.min.x, top_y), target_rect.max);
+                            scroll_ui.scroll_to_rect_animation(top_rect, Some(egui::Align::TOP), egui::style::ScrollAnimation::none());
+                        } else if is_col_last {
+                            let bot_y = scroll_ui.min_rect().max.y.max(target_rect.max.y);
+                            let bot_rect = egui::Rect::from_min_max(target_rect.min, egui::pos2(target_rect.max.x, bot_y));
+                            scroll_ui.scroll_to_rect_animation(bot_rect, Some(egui::Align::BOTTOM), egui::style::ScrollAnimation::none());
+                        } else {
+                            scroll_ui.scroll_to_rect_animation(target_rect, None, egui::style::ScrollAnimation::none());
+                        }
+                    }
+                }
+            }
+            out
+        })
+        .inner
 }
 
 /// Scope run inside an open popup menu (`menu_button`, `context_menu`, or `ComboBox` popup):
@@ -471,13 +775,13 @@ pub(crate) fn popup_menu_scope<R>(
     let need_init = ui.ctx().data(|d| {
         d.get_temp::<FocusRestoreEntry>(state_id).is_some_and(|e| !e.initialized)
     });
-    let seed_id = egui::Id::new(("camset_popup_seed", menu_id));
+    let popup_key_id = ui.layer_id().id;
+    let seed_id = egui::Id::new(("camset_popup_seed", popup_key_id));
     let top_rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width().max(1.0), 0.5));
     let focused_now = ui.memory(|m| m.focused());
     if focused_now.is_none() || focused_now == Some(seed_id) {
         let _ = ui.interact(top_rect, seed_id, egui::Sense::focusable_noninteractive());
     }
-    let popup_key_id = ui.layer_id().id;
     let tries_id = egui::Id::new(("camset_popup_first_tries", popup_key_id));
     if need_init {
         ui.memory_mut(|m| {
@@ -533,71 +837,50 @@ pub(crate) fn popup_menu_scope<R>(
     // background widgets across disabled menu gaps or past top/bottom menu edges, and scrolls
     // scrollable dropdowns (`ComboBox`, `View`, `Samples`) automatically.
     let child_submenu_open = active_submenu_for_parent(ui.ctx(), layer.id).is_some();
-    if !child_submenu_open && !crate::typing(ui.ctx()) {
-        let items: Vec<(egui::Id, egui::Rect)> = ui.ctx().viewport(|vp| {
-            vp.this_pass
-                .widgets
-                .get_layer(layer)
-                .filter(|w| w.enabled && w.sense.is_focusable() && w.id != seed_id && w.rect.height() >= 4.0)
-                .map(|w| (w.id, w.rect))
-                .collect()
+    let scroll_pending_key = egui::Id::new(("camset_popup_scroll_pending", popup_key_id));
+    if !child_submenu_open {
+        let pending_first = ui.ctx().data(|d| {
+            d.get_temp::<Option<egui::Id>>(egui::Id::new("camset_popup_first_pending")).flatten() == Some(popup_key_id)
         });
-        if !items.is_empty() {
-            let pending_first = ui.ctx().data(|d| {
-                d.get_temp::<Option<egui::Id>>(egui::Id::new("camset_popup_first_pending")).flatten() == Some(popup_key_id)
-            });
+        if let Some((items, cur_idx, next_idx, nav_key_pressed)) = compute_popup_nav_target(ui.ctx(), layer, seed_id, pending_first) {
             let mut cur_focus = ui.memory(|m| m.focused());
-            let mut cur_idx = cur_focus.and_then(|fid| items.iter().position(|(id, _)| *id == fid));
             if pending_first {
                 ui.ctx().data_mut(|d| {
                     d.remove_temp::<Option<egui::Id>>(egui::Id::new("camset_popup_first_pending"));
                     d.remove_temp::<u8>(tries_id);
                 });
-                if cur_idx.is_none() {
+                if cur_focus.and_then(|fid| items.iter().position(|(id, _)| *id == fid)).is_none() {
                     cur_focus = Some(items[0].0);
-                    cur_idx = Some(0);
                     ui.memory_mut(|m| m.request_focus(items[0].0));
                 }
             }
-            let (down, up, home, end, tab_next, tab_prev, horiz) = ui.input(|i| {
-                let tab = i.key_pressed(egui::Key::Tab);
-                let shift = i.modifiers.shift;
-                (
-                    i.key_pressed(egui::Key::ArrowDown),
-                    i.key_pressed(egui::Key::ArrowUp),
-                    i.key_pressed(egui::Key::Home),
-                    i.key_pressed(egui::Key::End),
-                    tab && !shift,
-                    tab && shift,
-                    i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowRight),
-                )
-            });
-            let next_idx = if home {
-                Some(0)
-            } else if end {
-                Some(items.len() - 1)
-            } else if down || tab_next {
-                Some(match cur_idx {
-                    Some(i) => (i + 1) % items.len(),
-                    None => 0,
-                })
-            } else if up || tab_prev {
-                Some(match cur_idx {
-                    Some(0) | None => items.len() - 1,
-                    Some(i) => i - 1,
-                })
-            } else if cur_idx.is_none() {
-                Some(0)
-            } else {
-                None
-            };
             let target_idx = next_idx.or(cur_idx).unwrap_or(0);
             let (target_id, target_rect) = items[target_idx];
             if next_idx.is_some() {
-                ui.scroll_to_rect(target_rect, None);
-                ui.ctx().request_repaint();
+                ui.ctx().data_mut(|d| d.insert_temp(scroll_pending_key, (target_id, target_idx == 0)));
             }
-            let nav_key_pressed = down || up || home || end || tab_next || tab_prev || horiz;
+            let pending_scroll = ui.ctx().data(|d| d.get_temp::<(egui::Id, bool)>(scroll_pending_key));
+            let want_scroll = next_idx.is_some()
+                || pending_scroll.is_some_and(|(pid, _)| pid == target_id);
+            if want_scroll {
+                if target_idx == 0 || pending_scroll.is_some_and(|(pid, is_top)| pid == target_id && is_top) {
+                    let top_y = ui.min_rect().min.y.min(target_rect.min.y);
+                    let top_rect = egui::Rect::from_min_max(egui::pos2(target_rect.min.x, top_y), target_rect.max);
+                    ui.scroll_to_rect_animation(top_rect, Some(egui::Align::TOP), egui::style::ScrollAnimation::none());
+                } else if target_idx + 1 == items.len() {
+                    let bot_y = ui.min_rect().max.y.max(target_rect.max.y);
+                    let bot_rect = egui::Rect::from_min_max(target_rect.min, egui::pos2(target_rect.max.x, bot_y));
+                    ui.scroll_to_rect_animation(bot_rect, Some(egui::Align::BOTTOM), egui::style::ScrollAnimation::none());
+                } else {
+                    ui.scroll_to_rect_animation(target_rect, None, egui::style::ScrollAnimation::none());
+                }
+                let clip = ui.clip_rect();
+                if next_idx.is_none() && target_rect.top() >= clip.top() - 1.0 && target_rect.bottom() <= clip.bottom() + 1.0 {
+                    ui.ctx().data_mut(|d| d.remove::<(egui::Id, bool)>(scroll_pending_key));
+                } else {
+                    ui.ctx().request_repaint();
+                }
+            }
             if nav_key_pressed && !was_locked_entering {
                 ui.ctx().data_mut(|d| {
                     d.insert_temp(egui::Id::new("camset_popup_guard_focus"), target_id);

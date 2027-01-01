@@ -421,6 +421,9 @@ impl App {
                     ui.add_space(4.0);
                     if open_memories {
                         self.cmp_mem.mem_bank = memories::MemBank::Dial;
+                        self.cmp_mem.mem_cols = None;
+                        self.cmp_mem.mem_selected_slot = None;
+                        self.cmp_mem.mem_selected_slots = None;
                         self.view = View::Memories;
                         self.mode = Mode::Edit;
                         self.enter_memories_pane(ui.ctx());
@@ -433,7 +436,7 @@ impl App {
                     };
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("View:").small().color(tone::weak(ui.visuals())));
-                        let r0 = ui.selectable_label(!cross_active, "By section");
+                        let r0 = crate::window::widgets::toolbar_toggle_button(ui, !cross_active, "By section", None);
                         if view_strip_idx == Some(0) {
                             ui.painter().rect_stroke(r0.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
                             if moved { r0.scroll_to_me(None); }
@@ -450,7 +453,7 @@ impl App {
                         } else {
                             "Compare across modes".to_string()
                         };
-                        let r1 = ui.selectable_label(cross_active, cmp_lbl)
+                        let r1 = crate::window::widgets::toolbar_toggle_button(ui, cross_active, cmp_lbl, None)
                             .on_hover_text("Compare each button and dial side by side across shooting modes");
                         if view_strip_idx == Some(1) {
                             ui.painter().rect_stroke(r1.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
@@ -723,6 +726,9 @@ impl App {
                                                     .clicked()
                                                 {
                                                     self.cmp_mem.mem_bank = memories::MemBank::Dial;
+                                                    self.cmp_mem.mem_cols = None;
+                                                    self.cmp_mem.mem_selected_slot = None;
+                                                    self.cmp_mem.mem_selected_slots = None;
                                                     self.view = View::Memories;
                                                     self.mode = Mode::Edit;
                                                     self.enter_memories_pane(ui.ctx());
@@ -841,6 +847,9 @@ impl App {
                                         .clicked()
                                     {
                                         self.cmp_mem.mem_bank = memories::MemBank::Dial;
+                                        self.cmp_mem.mem_cols = None;
+                                        self.cmp_mem.mem_selected_slot = None;
+                                        self.cmp_mem.mem_selected_slots = None;
                                         self.view = View::Memories;
                                         self.mode = Mode::Edit;
                                         self.enter_memories_pane(ui.ctx());
@@ -994,6 +1003,9 @@ impl App {
                             ).inner;
                             if open_mem_row {
                                 self.cmp_mem.mem_bank = memories::MemBank::Dial;
+                                self.cmp_mem.mem_cols = None;
+                                self.cmp_mem.mem_selected_slot = None;
+                                self.cmp_mem.mem_selected_slots = None;
                                 self.view = View::Memories;
                                 self.mode = Mode::Edit;
                                 self.enter_memories_pane(ui.ctx());
@@ -2505,10 +2517,12 @@ impl App {
         let mut want_all: Option<bool> = None;
         ui.horizontal(|ui| {
             let all = self.prefs.search_all_tabs;
-            if ui.selectable_label(all, "All tabs").on_hover_text("The search lists the hits of every tab").clicked() && !all {
+            if crate::window::widgets::toolbar_toggle_button(ui, all, "All tabs", None).on_hover_text("The search lists the hits of every tab").clicked() && !all {
                 want_all = Some(true);
             }
-            let this = ui.add_enabled(tab_ctx.is_some(), egui::SelectableLabel::new(!all, "This tab"))
+            let this = ui.add_enabled_ui(tab_ctx.is_some(), |ui| {
+                crate::window::widgets::toolbar_toggle_button(ui, !all, "This tab", None)
+            }).inner
                 .on_hover_text(match &tab_ctx {
                     Some(t) => format!("The search lists the hits of the {t} tab shown before it"),
                     None => match self.schema.tabs.as_slice() {

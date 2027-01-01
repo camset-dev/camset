@@ -285,7 +285,7 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("Fn set:").small().color(tone::weak(&v)));
                         for (gi, g) in grid.groups.iter().enumerate() {
-                            let r = ui.selectable_label(gi == active_idx, &g.short_label);
+                            let r = crate::window::widgets::toolbar_toggle_button(ui, gi == active_idx, &g.short_label, None);
                             crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
                             if mode_strip_idx == Some(gi) {
                                 ui.painter().rect_stroke(r.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(&v)), egui::StrokeKind::Inside);
@@ -353,15 +353,24 @@ impl App {
                                         let s = &row[0];
                                         let edited = row.iter().any(|l| self.changed(l));
                                         let selected = Some(*row_idx) == current;
+                                        let pane_focused = if in_detail {
+                                            self.workspace_pane_focused(ui.ctx(), Focus::Detail)
+                                        } else {
+                                            self.workspace_pane_focused(ui.ctx(), Focus::Items)
+                                        };
                                         let val = self.row_value(s);
                                         let shown_val = if val.is_empty() { "—" } else { &val };
-                                        let fill = if selected {
+                                        let fill = if selected && pane_focused {
                                             tone::mix(tone::raised(&v), v.selection.bg_fill, 0.24)
+                                        } else if selected {
+                                            tone::muted_chosen(&v)
                                         } else {
                                             tone::raised(&v)
                                         };
-                                        let stroke = if selected && !in_detail && self.workspace_pane_focused(ui.ctx(), Focus::Items) {
+                                        let stroke = if selected && pane_focused {
                                             egui::Stroke::new(1.5_f32, tone::focus(&v))
+                                        } else if selected {
+                                            egui::Stroke::new(1.0_f32, v.strong_text_color().gamma_multiply(0.45))
                                         } else if edited {
                                             egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.8))
                                         } else {
@@ -377,7 +386,13 @@ impl App {
                                                 ui.set_max_width(tile_w);
                                                 ui.set_min_height(min_tile_h);
                                                 ui.horizontal(|ui| {
-                                                    let tag_col = if selected { tone::focus(&v) } else { tone::weak(&v) };
+                                                    let tag_col = if selected && pane_focused {
+                                                        tone::focus(&v)
+                                                    } else if selected {
+                                                        v.strong_text_color()
+                                                    } else {
+                                                        tone::weak(&v)
+                                                    };
                                                     ui.label(RichText::new(&slot_tag).small().strong().color(tag_col));
                                                     if edited {
                                                         ui.label(RichText::new(EDIT_MARK).small().color(tone::edit(&v)));
@@ -758,7 +773,7 @@ impl App {
                 if populated.len() >= 2 {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("Surface:").small().color(tone::weak(&v)));
-                        let r_all = ui.selectable_label(active_surf.is_none(), format!("All ({})", panel.controls.len()));
+                        let r_all = crate::window::widgets::toolbar_toggle_button(ui, active_surf.is_none(), format!("All ({})", panel.controls.len()), None);
                         crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r_all);
                         if surf_strip_idx == Some(0) {
                             ui.painter().rect_stroke(r_all.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(&v)), egui::StrokeKind::Inside);
@@ -776,7 +791,7 @@ impl App {
                             }
                         }
                         for (pi, &(sf, n)) in populated.iter().enumerate() {
-                            let r = ui.selectable_label(active_surf == Some(sf), format!("{} ({n})", sf.label()));
+                            let r = crate::window::widgets::toolbar_toggle_button(ui, active_surf == Some(sf), format!("{} ({n})", sf.label()), None);
                             crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
                             if surf_strip_idx == Some(1 + pi) {
                                 ui.painter().rect_stroke(r.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(&v)), egui::StrokeKind::Inside);
@@ -888,7 +903,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             if populated.len() >= 2 {
                 ui.label(RichText::new("Surface:").small().color(tone::weak(&v)));
-                let r_all = ui.selectable_label(active_surf.is_none(), format!("All ({})", matrix.rows.len()));
+                let r_all = crate::window::widgets::toolbar_toggle_button(ui, active_surf.is_none(), format!("All ({})", matrix.rows.len()), None);
                 if cross_strip_idx == Some(0) {
                     ui.painter().rect_stroke(r_all.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(&v)), egui::StrokeKind::Inside);
                     if moved {
@@ -903,7 +918,7 @@ impl App {
                     self.item_head = None;
                 }
                 for (pi, &(sf, n)) in populated.iter().enumerate() {
-                    let r = ui.selectable_label(active_surf == Some(sf), format!("{} ({n})", sf.label()));
+                    let r = crate::window::widgets::toolbar_toggle_button(ui, active_surf == Some(sf), format!("{} ({n})", sf.label()), None);
                     if cross_strip_idx == Some(1 + pi) {
                         ui.painter().rect_stroke(r.rect, 2.0_f32, egui::Stroke::new(1.5_f32, tone::focus(&v)), egui::StrokeKind::Inside);
                         if moved {

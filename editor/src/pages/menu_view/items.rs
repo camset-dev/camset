@@ -151,7 +151,7 @@ impl App {
                     if group_fams.len() > 1 {
                         for (title, _) in group_fams {
                             let on = title == active_title;
-                            if ui.selectable_label(on, title).clicked() && !on {
+                            if crate::window::widgets::toolbar_toggle_button(ui, on, title, None).clicked() && !on {
                                 next_sub = Some(Some(GroupSubView::FamilyTable {
                                     tab: tab.to_string(),
                                     group: gname.to_string(),

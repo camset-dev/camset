@@ -1068,6 +1068,12 @@ function drawRow(r) {
     const apply = () => set({ text: input.value });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
     ctl.append(el("div", { class: "textset" }, input, el("button", { class: "small", disabled: !r.editable, onclick: apply }, "Apply")));
+  } else if (r.dial_lock) {
+    ctl.append(
+      el("span", { class: "shown strong" }, r.dial_lock.badge || r.label),
+      el("span", { class: "small weak", style: { "margin-left": "6px" } }, "(on camera's Mode Dial)"),
+    );
+    if (r.dial_lock.hover) ctl.title = r.dial_lock.hover;
   } else {
     ctl.append(el("span", { class: "shown" }, r.label));
   }
@@ -1097,6 +1103,15 @@ function drawRow(r) {
   if (r.disputed && expert && tech) more.push(el("span", { class: "proof no", title: "The proofs of this setting disagree: what the editor shows is not counted as proved" }, r.disputed));
   else if (r.proof && expert) more.push(el("span", { class: "proof " + (r.proof_kind || "no"), title: r.proof_why || undefined }, r.proof));
   if (r.raw !== undefined && r.raw !== null) more.push(el("span", { class: "weak mono" }, r.kind === "text" ? `raw bytes: ${r.raw}` : `raw value: ${r.raw}`));
+  if (r.dial_lock && r.dial_lock.setup_link) {
+    const sl = r.dial_lock.setup_link;
+    more.push(el("button", {
+      class: "small",
+      type: "button",
+      title: `Controlled by the physical Mode Dial — open ${sl.name || "Mode Dial"} in ${sl.tab || "Setup"} to switch to menu control`,
+      onclick: () => openSetting(sl),
+    }, "Setup ›"));
+  }
   const under = [...slotNodes];
   const afNode = makeAfFrameCanvas(r);
   if (afNode) under.push(afNode);
@@ -1104,72 +1119,6 @@ function drawRow(r) {
   if (tpadNode) under.push(tpadNode);
   const brkNode = makeBracket2dMatrix(r, set);
   if (brkNode) under.push(brkNode);
-  if (r.mr_recall && Array.isArray(r.mr_recall.slots) && r.mr_recall.slots.length) {
-    const mr = r.mr_recall;
-    const curTarget = Number.isInteger(mr.target) ? mr.target : view.target;
-    const pickTarget = (sec) => {
-      if (sec === view.target) return;
-      view.target = sec;
-      if (typeof drawTargets === "function") drawTargets();
-      if (typeof refresh === "function") refresh();
-      else if (typeof maybeDraw === "function") maybeDraw();
-    };
-    const pills = [
-      el("button", {
-        type: "button",
-        class: "small sel" + (curTarget === 0 ? " on" : ""),
-        "aria-pressed": String(curTarget === 0),
-        title: "View and edit Live camera settings on Main",
-        onclick: () => pickTarget(0),
-      }, "Live"),
-      ...mr.slots.map((sl) => {
-        const isEmpty = sl.registered === false;
-        const text = isEmpty ? `${sl.mr} ${sl.badge} (empty)` : (!sl.badge || sl.badge === "—" ? sl.mr : `${sl.mr} ${sl.badge}`);
-        const tipLines = [
-          `${sl.name} (${sl.mr})` + (sl.registered === true ? " — registered on body" : isEmpty ? " — slot empty on body" : ""),
-          sl.summary || null,
-          "Click to view or edit this memory slot on Main.",
-        ].filter(Boolean);
-        const active = curTarget === sl.section;
-        return el("button", {
-          type: "button",
-          class: "small sel" + (active ? " on" : ""),
-          "aria-pressed": String(active),
-          title: tipLines.join("\n"),
-          onclick: () => pickTarget(sl.section),
-        }, text);
-      }),
-    ];
-    const mrRange = mr.range_label
-      || (mr.slots.length >= 2 && mr.slots[0].mr && mr.slots[mr.slots.length - 1].mr
-        ? `${mr.slots[0].mr}–${mr.slots[mr.slots.length - 1].mr}`
-        : (mr.slots.length === 1 && mr.slots[0].mr ? mr.slots[0].mr : "MR"));
-    if (mr.has_memories) {
-      pills.push(el("button", {
-        type: "button",
-        class: "small",
-        title: `Compare and copy Live and ${mrRange} memory slots side by side`,
-        onclick: () => {
-          if (typeof memView !== "undefined" && memView) {
-            memView.bank = mr.dedicated ? `mode:${mr.bank}` : "dial";
-          }
-          if (typeof memOpen === "function") memOpen();
-          else { view.page = "memories"; if (typeof maybeDraw === "function") maybeDraw(); }
-        },
-      }, "Memories ›"));
-    }
-    const curSlot = mr.slots.find((sl) => sl.section === curTarget);
-    const stateWord = curSlot ? (curSlot.registered === true ? "registered" : curSlot.registered === false ? "empty on body" : "saved slot") : "";
-    const cardTail = mr.card_presets_note ? ` · ${mr.card_presets_note}` : "";
-    const subText = curSlot
-      ? (curSlot.summary
-          ? `${curSlot.name} (${stateWord}): ${curSlot.summary}${cardTail}`
-          : `${curSlot.name} (${stateWord})${cardTail}`)
-      : `${mr.dedicated ? `${mr.bank} ${mrRange}` : (mr.has_dial === false ? `Memories ${mrRange}` : `Dial ${mrRange}`)} presets in this file${cardTail}`;
-    under.push(el("div", { class: "mr-recall-strip", "data-mr-recall": "" },
-      el("div", { class: "mr-recall-pills" }, ...pills),
-      el("div", { class: "small weak mr-recall-sub" }, subText)));
-  }
   if (r.warn) under.push(el("div", { class: "warn" }, plain("⚠ " + r.warn)));
   // view only outside Expert mode (a copy the camera keeps of another setting, or a setting no menu writes): why, in
   // the window's words, the definition's own reason on hover

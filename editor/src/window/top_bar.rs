@@ -181,7 +181,7 @@ impl App {
             }
             ui.separator();
             let mut ow_items = Vec::new();
-            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+            crate::window::widgets::popup_scroll_area(ui, "read_as_defs_scroll", 420.0, |ui| {
                 for s in &self.defs.list {
                     let text = format!("{} firmware {} ({}{})", s.model, s.firmware(), s.origin.word(), if s.overridden { ", yours is used instead" } else { "" });
                     let path = s.origin.path().map(shown_path).unwrap_or_default();
@@ -599,9 +599,6 @@ impl App {
                                     for (s, lbl, tip) in &g.items {
                                         let sr = ui.selectable_value(&mut self.target, *s, lbl).on_hover_text(tip);
                                         focus_first_on_open(ui, ui.layer_id().id, &sr);
-                                        if sr.has_focus() {
-                                            sr.scroll_to_me(None);
-                                        }
                                     }
                                 }
                             });
@@ -848,11 +845,10 @@ impl App {
         let vm = focused_menu_button(ui, "View ⏷", |ui| {
             let menu_id = ui.layer_id().id;
             ui.set_min_width(250.0);
-            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+            crate::window::widgets::popup_scroll_area(ui, "view_menu_scroll", 420.0, |ui| {
                 let first_r = ui.add_enabled(has_any, egui::Button::new("Expand all in view").shortcut_text(format_shortcut(&ctx, &KEY_EXPAND_ALL)))
                     .on_hover_text("Expand every foldable group in the current view");
                 focus_first_on_open(ui, menu_id, &first_r);
-                if first_r.has_focus() { first_r.scroll_to_me(None); }
                 if first_r.clicked() {
                     self.fold_all(false);
                     ui.close_menu();
@@ -860,7 +856,6 @@ impl App {
                 let r2 = ui.add_enabled(has_any, egui::Button::new("Collapse all in view").shortcut_text(format_shortcut(&ctx, &KEY_COLLAPSE_ALL)))
                     .on_hover_text("Collapse every foldable group in the current view");
                 focus_first_on_open(ui, menu_id, &r2);
-                if r2.has_focus() { r2.scroll_to_me(None); }
                 if r2.clicked() {
                     self.fold_all(true);
                     ui.close_menu();
@@ -869,7 +864,6 @@ impl App {
                 let r3 = ui.add_enabled(has_doc, egui::Button::new("Expand entire file (all tabs)"))
                     .on_hover_text("Expand every tab, group, menu heading, and screen across the open file");
                 focus_first_on_open(ui, menu_id, &r3);
-                if r3.has_focus() { r3.scroll_to_me(None); }
                 if r3.clicked() {
                     self.fold_entire_file(false);
                     ui.close_menu();
@@ -877,7 +871,6 @@ impl App {
                 let r4 = ui.add_enabled(has_doc, egui::Button::new("Collapse entire file (all tabs)"))
                     .on_hover_text("Collapse every tab, group, and menu heading across the open file");
                 focus_first_on_open(ui, menu_id, &r4);
-                if r4.has_focus() { r4.scroll_to_me(None); }
                 if r4.clicked() {
                     self.fold_entire_file(true);
                     ui.close_menu();
@@ -1050,14 +1043,13 @@ impl App {
                 focused_submenu_button(ui, "Samples", |ui, close_parent| {
                     let sub_id = ui.layer_id().id;
                     ui.set_min_width(240.0);
-                    egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                    crate::window::widgets::popup_scroll_area(ui, "file_samples_scroll", 380.0, |ui| {
                         if !verified.is_empty() {
                             ui.label(RichText::new("Verified").small().color(tone::weak(ui.visuals())));
                             for entry in &verified {
                                 let br = ui.button(format!("{} (fw {})", entry.words, entry.firmware))
                                     .on_hover_text(format!("Open scrubbed sample for {} firmware {}", entry.words, entry.firmware));
                                 focus_first_on_open(ui, sub_id, &br);
-                                if br.has_focus() { br.scroll_to_me(None); }
                                 if br.clicked() {
                                     pick_sample = Some((entry.model.clone(), entry.firmware.clone()));
                                     *close_parent = true;
@@ -1073,7 +1065,6 @@ impl App {
                                 let br = ui.button(format!("{} (fw {})", entry.words, entry.firmware))
                                     .on_hover_text("Partly verified definition — camera-verified settings are editable; unverified settings open view-only until unlocked.");
                                 focus_first_on_open(ui, sub_id, &br);
-                                if br.has_focus() { br.scroll_to_me(None); }
                                 if br.clicked() {
                                     pick_sample = Some((entry.model.clone(), entry.firmware.clone()));
                                     *close_parent = true;
@@ -1089,7 +1080,6 @@ impl App {
                                 let br = ui.button(format!("{} (fw {})", entry.words, entry.firmware))
                                     .on_hover_text("Draft definition — opens view-only by default; use \"Edit draft anyway…\" to try editing.");
                                 focus_first_on_open(ui, sub_id, &br);
-                                if br.has_focus() { br.scroll_to_me(None); }
                                 if br.clicked() {
                                     pick_sample = Some((entry.model.clone(), entry.firmware.clone()));
                                     *close_parent = true;

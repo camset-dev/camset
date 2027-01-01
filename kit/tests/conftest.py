@@ -42,6 +42,21 @@ def own_runs(tmp_path_factory, monkeypatch):
     return top
 
 
+@pytest.fixture(scope="session")
+def _empty_gitconfig(tmp_path_factory):
+    cfg = tmp_path_factory.mktemp("gitconfig") / "gitconfig"
+    cfg.write_text("", encoding="utf-8")
+    return cfg
+
+
+@pytest.fixture(autouse=True)
+def isolated_git_config(_empty_gitconfig, monkeypatch):
+    """Isolate every test's git subprocesses from the user's global/system git config (e.g. global core.hooksPath,
+    commit.gpgsign) so tests never read or overwrite host git hooks or settings (issue #67)."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(_empty_gitconfig))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
 # What every test gets for camlink (no_real_camera): it notes in its marker file that it was started, and answers a
 # ready line saying it did not connect, so camkit.link raises; a test that swallows that still fails (the marker). It
 # is started through a launcher of one path, as camlink is: a shell script, or a .cmd file on Windows

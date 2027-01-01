@@ -400,3 +400,54 @@ def test_scoped_verify_stamp_never_satisfies_full_ci(tmp_path):
     verify_ci.write_verify_stamp(repo)
     assert verify_ci.has_fresh_verify_stamp(repo, required_steps=None)[0] is True
     assert verify_ci.has_fresh_verify_stamp(repo, required_steps=subset)[0] is True
+
+
+def test_install_pre_push_hook_refuses_external_hookspath_symlinks_and_foreign_hooks(tmp_path):
+    import os
+    import pytest
+
+    # conftest isolates every test's git config from the host's global config (issue #67).
+    assert os.environ.get("GIT_CONFIG_NOSYSTEM") == "1"
+    assert os.environ.get("GIT_CONFIG_GLOBAL") and Path(os.environ["GIT_CONFIG_GLOBAL"]).is_file()
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    repo = _init_release_repo(repo_dir, "0.5.1")
+    shared_hooks = tmp_path / "shared_hooks"
+    shared_hooks.mkdir()
+    shared_pre_push = shared_hooks / "pre-push"
+    shared_pre_push.write_text("#!/bin/sh\necho user-global-hook\n", encoding="utf-8")
+
+    # 1. External core.hooksPath is unconditionally refused (even with force=True) and never touched.
+    subprocess.run(["git", "config", "core.hooksPath", str(shared_hooks)], cwd=repo, check=True, capture_output=True)
+    for force in (False, True):
+        with pytest.raises(RuntimeError, match="outside repository git directory"):
+            verify_ci.install_pre_push_hook(repo, force=force)
+    assert shared_pre_push.read_text(encoding="utf-8") == "#!/bin/sh\necho user-global-hook\n"
+    subprocess.run(["git", "config", "--unset", "core.hooksPath"], cwd=repo, check=True, capture_output=True)
+
+    # 2. Existing custom .git/hooks/pre-push is refused without force=True, and replaced with force=True.
+    local_hook = repo / ".git" / "hooks" / "pre-push"
+    local_hook.parent.mkdir(parents=True, exist_ok=True)
+    local_hook.write_text("#!/bin/sh\necho custom-local-hook\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="existing custom pre-push hook"):
+        verify_ci.install_pre_push_hook(repo)
+    assert local_hook.read_text(encoding="utf-8") == "#!/bin/sh\necho custom-local-hook\n"
+    verify_ci.install_pre_push_hook(repo, force=True)
+    assert "kit/tools/verify_ci.py" in local_hook.read_text(encoding="utf-8")
+    # Re-installing over Camset's own hook stays idempotent without force=True.
+    verify_ci.install_pre_push_hook(repo)
+
+    # 3. Symlinked .git/hooks/pre-push is refused without force=True, and force=True unlinks the symlink
+    #    without overwriting the target file it pointed to.
+    local_hook.unlink()
+    try:
+        local_hook.symlink_to(shared_pre_push)
+    except OSError:
+        return  # Windows without symlink privilege
+    with pytest.raises(RuntimeError, match="symlinked pre-push hook"):
+        verify_ci.install_pre_push_hook(repo)
+    assert shared_pre_push.read_text(encoding="utf-8") == "#!/bin/sh\necho user-global-hook\n"
+    verify_ci.install_pre_push_hook(repo, force=True)
+    assert not local_hook.is_symlink()
+    assert shared_pre_push.read_text(encoding="utf-8") == "#!/bin/sh\necho user-global-hook\n"

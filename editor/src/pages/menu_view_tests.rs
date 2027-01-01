@@ -8158,16 +8158,29 @@ mod menus_window_tests {
         let (drawn_live, said_live) = w.settle(&mut app);
         assert!(drawn_live.iter().any(|t| t == "M"), "Main Stills Live must draw M badge: {drawn_live:?}");
         assert!(
-            drawn_live.iter().any(|t| t.contains("MR1–MR3")),
-            "All Main settings must render MR1–MR3 recall row: {drawn_live:?}"
+            !drawn_live.iter().any(|t| t.contains("Memory Recall")),
+            "All Main settings must render Shoot Mode as a single clean row with no Memory Recall sub-row: {drawn_live:?}"
         );
-        // Click the MR1 pill on Main -> switches `app.target` to Still Memory 1 (`1`), updating tile to `MR1 P`.
-        let mr1_label = said_live
+        assert!(
+            drawn_live.iter().any(|t| t == "(on camera's Mode Dial)"),
+            "All Main settings must render dial-locked Shoot Mode explanation inline: {drawn_live:?}"
+        );
+        assert!(
+            drawn_live.iter().any(|t| t == "Setup ›") && !drawn_live.iter().any(|t| t == "Memories ›"),
+            "All Main settings must render inline Setup › (and no redundant Memories › button) on Shoot Mode: {drawn_live:?}"
+        );
+        // Click the Shoot Mode tile -> opens its popover, then click Memory 1 -> switches `app.target` to Still Memory 1 (`1`).
+        let sm_tile_btn = said_live
             .iter()
-            .find_map(|(_, r, l, _)| (*r == Role::Button && l.starts_with("MR1 ")).then(|| l.clone()))
-            .expect("MR1 pill button on Main");
-        let (drawn_mr1, _) = w.click(&mut app, &said_live, Role::Button, &mr1_label);
-        assert_eq!(app.target, 1, "clicking MR1 pill on Main switches Editing target to section 1");
+            .find_map(|(_, r, l, _)| (*r == Role::Button && l.starts_with("Shoot Mode:")).then(|| l.clone()))
+            .expect("Shoot Mode tile button on Main");
+        let (_, said_pop) = w.click(&mut app, &said_live, Role::Button, &sm_tile_btn);
+        let mr1_label = said_pop
+            .iter()
+            .find_map(|(_, r, l, _)| (*r == Role::Button && l.starts_with("Memory 1 · ")).then(|| l.clone()))
+            .expect("Memory 1 option in Shoot Mode tile popover");
+        let (drawn_mr1, _) = w.click(&mut app, &said_pop, Role::Button, &mr1_label);
+        assert_eq!(app.target, 1, "clicking Memory 1 in Shoot Mode popover switches Editing target to section 1");
         assert!(drawn_mr1.iter().any(|t| t == "MR1 P"), "Main Stills Memory 1 must draw MR1 P: {drawn_mr1:?}");
         app.target = 0;
 
@@ -12295,13 +12308,46 @@ mod menus_window_tests {
         let _ = step(&mut w, &mut app, vec![]);
         assert_eq!(app.active_memory_columns(&[1, 2, 3]), vec![1, 2], "Space on 3 pill leaves 1 and 2 selected individually");
 
-        // 2) Step right to Movie: (col 5) and activate Movie bank with Space.
+        // 2) Step right to Movie: (col 5) and press Space: Compare-style multi-mode toggling adds Movie alongside
+        //    the currently selected Stills slots ([Stills 1, Stills 2, Movie Live, Movie 1, Movie 2, Movie 3]),
+        //    and pressing Space on Movie: a second time toggles Movie back off!
         let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]);
         let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]);
         let _ = step(&mut w, &mut app, vec![]);
-        assert!(matches!(app.cmp_mem.mem_bank, crate::pages::memories::MemBank::Mode(_)), "Space must switch Shooting Mode bank: {:?}", app.cmp_mem.mem_bank);
+        let banks_now = app.memory_bank_list();
+        let dial_now = app.dial_sets();
+        assert_eq!(
+            app.active_mem_cols(&banks_now, &dial_now),
+            vec![
+                crate::pages::memories::MemCol::Slot(1),
+                crate::pages::memories::MemCol::Slot(2),
+                crate::pages::memories::MemCol::Live("Movie".into()),
+                crate::pages::memories::MemCol::Slot(4),
+                crate::pages::memories::MemCol::Slot(5),
+                crate::pages::memories::MemCol::Slot(6),
+            ],
+            "Space on Movie: must add Movie columns alongside Stills 1 & 2"
+        );
+        // Step right to Movie 1 (col 7), toggle Movie: off first, then toggle Movie 1 on and Stills 2 off -> [Stills 1, Movie 1]!
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]); // turn Movie: back off -> [Stills 1, Stills 2]
+        let _ = step(&mut w, &mut app, vec![]);
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]); // col 6: Movie Live
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]); // col 7: Movie 1
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]); // add Movie 1 -> [Stills 1, Stills 2, Movie 1]
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(
+            app.active_mem_cols(&banks_now, &dial_now),
+            vec![
+                crate::pages::memories::MemCol::Slot(1),
+                crate::pages::memories::MemCol::Slot(2),
+                crate::pages::memories::MemCol::Slot(4),
+            ],
+            "Toggling Movie 1 must select Still Memory 1, Still Memory 2, and Movie Memory 1 together"
+        );
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]); // turn Movie 1 off -> [Stills 1, Stills 2]
+        let _ = step(&mut w, &mut app, vec![]);
 
-        // Return to Stills: (row 0, col 0) and press Space to select all Stills columns ([0, 1, 2, 3]).
+        // Return to Stills: (row 0, col 0) and press Space to select all Stills columns ([Live, 1, 2, 3]).
         let _ = step(&mut w, &mut app, vec![key(egui::Key::Home)]);
         let _ = step(&mut w, &mut app, vec![key(egui::Key::Space)]);
         let _ = step(&mut w, &mut app, vec![]);
@@ -12612,5 +12658,127 @@ mod menus_window_tests {
             Some((0, 6)),
             "ArrowRight after clicking Movie: must step across Shooting Mode pills"
         );
+    }
+
+    #[test]
+    fn dropdown_wrap_around_past_bottom_scrolls_view_back_to_top_item() {
+        let step = |ctx: &mut egui::Context, t: f64, events: Vec<egui::Event>, is_combo: bool| -> (Option<egui::Id>, egui::Id, egui::Rect, egui::Id, egui::Rect, egui::Rect) {
+            let mut focused = None;
+            let mut first_id = egui::Id::NULL;
+            let mut first_rect = egui::Rect::NOTHING;
+            let mut last_id = egui::Id::NULL;
+            let mut last_rect = egui::Rect::NOTHING;
+            let mut scroll_clip = egui::Rect::NOTHING;
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 480.0))),
+                    time: Some(t),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    crate::window::widgets::begin_frame_menu_state(ctx);
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let pop_id = egui::Id::new(if is_combo { "wrap_combo_pop" } else { "wrap_menu_pop" });
+                        if !ui.memory(|m| m.is_popup_open(pop_id)) {
+                            ui.memory_mut(|m| m.open_popup(pop_id));
+                        }
+                        let anchor = ui.button("Open dropdown");
+                        egui::popup_below_widget(ui, pop_id, &anchor, egui::PopupCloseBehavior::IgnoreClicks, |ui| {
+                            if is_combo {
+                                egui::ScrollArea::vertical()
+                                    .id_salt("combo_inner_scroll")
+                                    .max_height(120.0)
+                                    .show(ui, |ui| {
+                                        scroll_clip = ui.clip_rect();
+                                        crate::window::widgets::full_width_combo_menu(ui, |ui| {
+                                            for idx in 0..20 {
+                                                let r = ui.button(format!("Option {idx}"));
+                                                if idx == 0 {
+                                                    first_id = r.id;
+                                                    first_rect = r.rect;
+                                                }
+                                                if idx == 19 {
+                                                    last_id = r.id;
+                                                    last_rect = r.rect;
+                                                }
+                                            }
+                                        });
+                                    });
+                            } else {
+                                let menu_id = ui.layer_id().id;
+                                crate::window::widgets::popup_menu_scope(ui, menu_id, Some(anchor.id), |ui| {
+                                    crate::window::widgets::popup_scroll_area(ui, "menu_inner_scroll", 120.0, |ui| {
+                                        scroll_clip = ui.clip_rect();
+                                        for idx in 0..20 {
+                                            let r = ui.button(format!("Menu item {idx}"));
+                                            crate::window::widgets::focus_first_on_open(ui, menu_id, &r);
+                                            if idx == 0 {
+                                                first_id = r.id;
+                                                first_rect = r.rect;
+                                            }
+                                            if idx == 19 {
+                                                last_id = r.id;
+                                                last_rect = r.rect;
+                                            }
+                                        }
+                                    });
+                                });
+                            }
+                        });
+                        focused = ui.memory(|m| m.focused());
+                    });
+                },
+            );
+            (focused, first_id, first_rect, last_id, last_rect, scroll_clip)
+        };
+        let key = |k: egui::Key| egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+
+        for is_combo in [true, false] {
+            let mut ctx = egui::Context::default();
+            let mut t = 1.0;
+            let _ = step(&mut ctx, t, vec![], is_combo); t += 0.05;
+            let _ = step(&mut ctx, t, vec![], is_combo); t += 0.05;
+            for _ in 0..19 {
+                let _ = step(&mut ctx, t, vec![key(egui::Key::ArrowDown)], is_combo); t += 0.05;
+                let _ = step(&mut ctx, t, vec![], is_combo); t += 0.05;
+            }
+            let (foc_bot, _, r0_at_bottom, last_id, r19_at_bottom, clip_at_bottom) = step(&mut ctx, t, vec![], is_combo); t += 0.05;
+            assert_eq!(foc_bot, Some(last_id), "is_combo={is_combo}: should reach bottom item 19");
+            assert!(
+                r0_at_bottom.bottom() <= clip_at_bottom.top() + 2.0,
+                "is_combo={is_combo}: item 0 should be scrolled off-screen above viewport at bottom ({r0_at_bottom:?} vs {clip_at_bottom:?})"
+            );
+            assert!(
+                r19_at_bottom.top() >= clip_at_bottom.top() - 2.0 && r19_at_bottom.bottom() <= clip_at_bottom.bottom() + 2.0,
+                "is_combo={is_combo}: item 19 should be visible at bottom ({r19_at_bottom:?} vs {clip_at_bottom:?})"
+            );
+
+            // Press ArrowDown once more past the bottom -> must wrap to item 0 AND scroll viewport right back to top!
+            let _ = step(&mut ctx, t, vec![key(egui::Key::ArrowDown)], is_combo); t += 0.05;
+            let _ = step(&mut ctx, t, vec![], is_combo); t += 0.05;
+            let (foc, first_id, r0_wrapped, last_id, _, clip_wrapped) = step(&mut ctx, t, vec![], is_combo); t += 0.05;
+            assert_eq!(foc, Some(first_id), "is_combo={is_combo}: focus must wrap to item 0");
+            assert!(
+                r0_wrapped.top() >= clip_wrapped.top() - 2.0 && r0_wrapped.bottom() <= clip_wrapped.bottom() + 2.0,
+                "is_combo={is_combo}: dropdown viewport must scroll back up to show wrapped item 0 ({r0_wrapped:?} vs {clip_wrapped:?})"
+            );
+
+            // Press ArrowUp from item 0 -> must wrap to bottom item 19 AND scroll viewport down to show item 19!
+            let _ = step(&mut ctx, t, vec![key(egui::Key::ArrowUp)], is_combo); t += 0.05;
+            let _ = step(&mut ctx, t, vec![], is_combo); t += 0.05;
+            let (foc_up, _, _, _, r19_wrapped, clip_up) = step(&mut ctx, t, vec![], is_combo);
+            assert_eq!(foc_up, Some(last_id), "is_combo={is_combo}: focus must wrap up to item 19");
+            assert!(
+                r19_wrapped.top() >= clip_up.top() - 2.0 && r19_wrapped.bottom() <= clip_up.bottom() + 2.0,
+                "is_combo={is_combo}: dropdown viewport must scroll down to show wrapped item 19 ({r19_wrapped:?} vs {clip_up:?})"
+            );
+        }
     }
 }

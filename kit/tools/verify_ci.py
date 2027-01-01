@@ -589,20 +589,46 @@ exec "$py" "$repo_root/kit/tools/check_public.py" --all
 """
 
 
-def install_pre_push_hook(root: Path = ROOT) -> Path:
-    """Install a pre-push hook with fast public/DCO checks on Gitea and stamped full CI-parity checks on GitHub."""
+def _resolve_git_path(root: Path, *git_args: str) -> Path:
     res = subprocess.run(
-        ["git", "rev-parse", "--git-path", "hooks"],
+        ["git", "rev-parse", *git_args],
         cwd=root,
         capture_output=True,
         text=True,
         check=True,
     )
-    hooks_dir = Path(res.stdout.strip())
-    if not hooks_dir.is_absolute():
-        hooks_dir = (root / hooks_dir).resolve()
+    p = Path(res.stdout.strip())
+    return p.resolve() if p.is_absolute() else (root / p).resolve()
+
+
+def install_pre_push_hook(root: Path = ROOT, *, force: bool = False) -> Path:
+    """Install a pre-push hook with fast public/DCO checks on Gitea and stamped full CI-parity checks on GitHub.
+
+    Refuses to write outside the repository's own git directory (e.g. when core.hooksPath points to a shared
+    global hooks folder), and refuses without `force=True` to overwrite a symlink or non-Camset pre-push hook.
+    """
+    git_dir = _resolve_git_path(root, "--git-dir")
+    common_dir = _resolve_git_path(root, "--git-common-dir")
+    hooks_dir = _resolve_git_path(root, "--git-path", "hooks")
+    if not (hooks_dir.is_relative_to(git_dir) or hooks_dir.is_relative_to(common_dir)):
+        raise RuntimeError(
+            f"Refusing to write pre-push hook outside repository git directory "
+            f"({hooks_dir} is outside {common_dir}; is core.hooksPath configured?)"
+        )
     hooks_dir.mkdir(parents=True, exist_ok=True)
     hook_path = hooks_dir / "pre-push"
+    if hook_path.is_symlink():
+        if not force:
+            raise RuntimeError(
+                f"Refusing to overwrite symlinked pre-push hook at {hook_path} (pass --force to replace the symlink)"
+            )
+        hook_path.unlink()
+    elif hook_path.exists() and not force:
+        existing = hook_path.read_text(encoding="utf-8", errors="replace")
+        if "kit/tools/verify_ci.py" not in existing:
+            raise RuntimeError(
+                f"Refusing to overwrite existing custom pre-push hook at {hook_path} (pass --force to replace it)"
+            )
     hook_path.write_text(PRE_PUSH_HOOK, encoding="utf-8", newline="\n")
     if os.name != "nt":
         hook_path.chmod(0o755)
@@ -1030,6 +1056,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--python", default=None, help="Python interpreter for kit commands (default: .venv Python)")
     ap.add_argument("--install-pre-push", action="store_true",
                     help="Install git pre-push hook (fast public/DCO gate on Gitea; stamped full CI-parity on GitHub)")
+    ap.add_argument("--force", action="store_true",
+                    help="With --install-pre-push, replace an existing non-Camset or symlinked .git/hooks/pre-push")
     ap.add_argument("--if-unverified", action="store_true",
                     help="Skip the full build/test suite when this exact workspace tree already passed verify_ci.py recently (still runs --push-range and check_public.py --all)")
     ap.add_argument("--release-check", action="store_true",
@@ -1040,7 +1068,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.install_pre_push:
-        hook_path = install_pre_push_hook(ROOT)
+        try:
+            hook_path = install_pre_push_hook(ROOT, force=args.force)
+        except RuntimeError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         print(f"Installed pre-push hook at {hook_path}")
         return 0
 

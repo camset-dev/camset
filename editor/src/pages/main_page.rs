@@ -12,7 +12,24 @@ pub(crate) struct SampleEntry {
 /// A Main tile whose live value the file does not hold (the shutter speed and aperture set on the dials), and why.
 pub(crate) const ON_CAMERA: &str = "on the camera";
 
-const ON_CAMERA_HOVER: &str = "The live settings in the file do not hold this value: it is set on the camera. The memories keep the value they were registered with.";
+pub(crate) const ON_CAMERA_HOVER: &str = "The live settings in the file do not hold this value: it is set on the camera. The memories keep the value they were registered with.";
+
+pub(crate) const FRACTION_MEMORY_HOVER: &str = "Stored across paired fraction and raw exposure-stop records (view-only outside Expert mode; copied intact when saving or loading a memory slot).";
+
+pub(crate) const LIVE_ONLY_MEMORY_HOVER: &str = "Live-only camera setting — not stored in memory slots. Switch Editing to Live to view or change it.";
+
+/// Convert a compact camera recall code (`"MR1"`, `"MR M1"`, `"M1"`) into a clear photographer label (`"Memory 1"`, `"M1"`).
+fn friendly_mr_slot_title(code: &str) -> String {
+    let trimmed = code.trim();
+    if let Some(rest) = trimmed.strip_prefix("MR").map(str::trim) {
+        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+            return format!("Memory {rest}");
+        } else if !rest.is_empty() {
+            return rest.to_string();
+        }
+    }
+    trimmed.to_string()
+}
 
 pub(crate) type ResolvedMainTile = (Vec<(Setting, Option<String>)>, Option<(String, String)>);
 
@@ -20,15 +37,13 @@ pub(crate) type ResolvedMainTile = (Vec<(Setting, Option<String>)>, Option<(Stri
 pub(crate) enum MainBottomRow {
     Fraction { caption: String, settings: Vec<Setting> },
     Setting { caption: String, label: String, setting: Box<Setting> },
-    MrRecall { caption: String, info: ShootModeMainInfo },
 }
 
 impl MainBottomRow {
     pub(crate) fn caption(&self) -> &str {
         match self {
             Self::Fraction { caption, .. }
-            | Self::Setting { caption, .. }
-            | Self::MrRecall { caption, .. } => caption.as_str(),
+            | Self::Setting { caption, .. } => caption.as_str(),
         }
     }
 }
@@ -814,17 +829,22 @@ impl App {
                     setting: Box::new(s),
                 });
             }
-            if is_shoot_mode_tile(tile) {
-                let info = self.shoot_mode_tile_info(doc, target, tile_set_name, tile);
-                if !info.mr_slots.is_empty() {
-                    rows.push(MainBottomRow::MrRecall {
-                        caption: caption.to_string(),
-                        info,
-                    });
-                }
-            }
         }
         rows
+    }
+
+    /// Count of trailing Column-3 action buttons (`Revert`, `Setup ›`) rendered on an `"All Main settings"` row.
+    pub(crate) fn main_row_action_count(&self, doc: &Doc, target: usize, brow: &MainBottomRow) -> usize {
+        match brow {
+            MainBottomRow::Fraction { settings: ss, .. } => usize::from(ss.iter().any(|s| self.changed(s))),
+            MainBottomRow::Setting { setting: s, .. } => {
+                let has_revert = self.changed(s);
+                let has_setup = self
+                    .shoot_mode_dial_state(doc, s, target)
+                    .is_some_and(|dl| dl.locked_by_dial && dl.setup_dial_setting.is_some());
+                usize::from(has_revert) + usize::from(has_setup)
+            }
+        }
     }
 
     pub(crate) fn main_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
@@ -841,10 +861,10 @@ impl App {
                     .as_ref()
                     .map(|t| choices.iter().filter_map(|&i| t.0.get(i).map(|s| (i, s.name.clone()))).collect())
                     .unwrap_or_default();
-                let mut chosen = at;
+                let chosen = at;
                 for (i, n) in names {
-                    if ui.selectable_value(&mut chosen, i, n).clicked() {
-                        self.main_set = chosen;
+                    if crate::window::widgets::toolbar_toggle_button(ui, chosen == i, n, None).clicked() {
+                        self.main_set = i;
                     }
                 }
             }
@@ -1043,6 +1063,10 @@ impl App {
                             if !full_hover.is_empty() {
                                 why.push(full_hover);
                             }
+                        } else if tile.kind == TileKind::Fraction && target > 0 && !self.expert_tech_details() {
+                            why.push(FRACTION_MEMORY_HOVER.to_string());
+                        } else if target > 0 && !settings.is_empty() && settings.iter().all(|s| !kept_in(s, target)) {
+                            why.push(LIVE_ONLY_MEMORY_HOVER.to_string());
                         }
                         why.extend(settings.iter().filter_map(|s| self.unnamed_why(s, doc.value(target, s.slot()))));
                         why.extend(settings.iter().filter_map(|s| self.copy_note(s, target).map(|(w, _)| w)));
@@ -1258,10 +1282,11 @@ impl App {
                             }
                             pop_items.push((if target == 0 { "Live (current)".to_string() } else { "Live".to_string() }, DialPopAction::SwitchTarget(0)));
                             for sl in &info.mr_slots {
+                                let slot_title = friendly_mr_slot_title(&sl.mr_code);
                                 let lbl = match sl.registered {
-                                    Some(false) => format!("{} {} (empty)", sl.mr_code, sl.exp_badge),
-                                    _ if sl.exp_badge == "—" => sl.mr_code.clone(),
-                                    _ => format!("{} {}", sl.mr_code, sl.exp_badge),
+                                    Some(false) => format!("{slot_title} · Empty"),
+                                    _ if sl.exp_badge == "—" => slot_title,
+                                    _ => format!("{slot_title} · {}", sl.exp_badge),
                                 };
                                 pop_items.push((lbl, DialPopAction::SwitchTarget(sl.section)));
                             }
@@ -1327,6 +1352,9 @@ impl App {
                         } else if selected && self.main_row_idx.is_none() && tile_activate {
                             if let Some(first_ri) = bottom_rows.iter().position(|r| r.caption() == caption) {
                                 jump_to_row = Some(first_ri);
+                                if tile.kind == TileKind::Fraction && target > 0 && !self.expert_tech_details() {
+                                    next_status = Some(FRACTION_MEMORY_HOVER.to_string());
+                                }
                             } else if on_camera {
                                 next_status = Some(ON_CAMERA_HOVER.to_string());
                             }
@@ -1346,10 +1374,11 @@ impl App {
         if pick.is_some() {
             self.main_focus = pick;
             self.main_row_idx = None;
+            self.main_row_col = 0;
         }
         if let Some(ri) = jump_to_row {
             self.main_row_idx = Some(ri);
-            self.main_mr_idx = 0;
+            self.main_row_col = 0;
             ui.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), true));
         }
         if let Some(msg) = next_status {
@@ -1362,49 +1391,75 @@ impl App {
         let editable = self.editable();
         let want_row_scroll = ui.data(|d| d.get_temp::<bool>(egui::Id::new("main_row_scroll_focus"))).unwrap_or(false);
         let mut clicked_row: Option<(String, usize)> = None;
-        let mut next_mr_idx: Option<usize> = None;
+        let mut next_row_col: Option<usize> = None;
         let mut row_status: Option<String> = None;
-        let mr_idx_now = self.main_mr_idx;
-        let has_memories = self.has_memories();
         egui::Grid::new(("main_rows", at, target)).striped(true).num_columns(3).spacing([18.0, 4.0]).show(ui, |ui| {
             for (row_i, brow) in bottom_rows.iter().enumerate() {
                 let caption = brow.caption();
                 let row_focused = pane_active && self.main_row_idx == Some(row_i);
+                let row_col = if row_focused {
+                    self.main_row_col.min(self.main_row_action_count(doc, target, brow))
+                } else {
+                    0
+                };
                 let tile_linked = self.main_focus.as_deref() == Some(caption);
+                let draw_row_label = |ui: &mut egui::Ui, lbl_txt: String, edited: bool, hover: String| -> egui::Response {
+                    let r = if row_focused && row_col == 0 {
+                        ui.horizontal(|ui| {
+                            ui.selectable_label(true, RichText::new(&lbl_txt).strong().color(tone::chosen_text(ui.visuals())))
+                        }).inner
+                    } else if row_focused {
+                        ui.horizontal(|ui| {
+                            let prev = ui.visuals().selection;
+                            let v = ui.visuals().clone();
+                            ui.visuals_mut().selection.bg_fill = tone::muted_chosen(&v);
+                            ui.visuals_mut().selection.stroke = egui::Stroke::NONE;
+                            let resp = ui.selectable_label(true, RichText::new(&lbl_txt).strong().color(tone::muted_chosen_text(&v)));
+                            ui.visuals_mut().selection = prev;
+                            resp
+                        }).inner
+                    } else {
+                        let mut name = RichText::new(lbl_txt);
+                        if edited {
+                            name = name.color(tone::edit(ui.visuals()));
+                        } else if tile_linked {
+                            name = name.color(ui.visuals().strong_text_color()).strong();
+                        }
+                        ui.add(egui::Label::new(name).sense(egui::Sense::click()))
+                    };
+                    r.on_hover_text(hover)
+                };
                 match brow {
                     MainBottomRow::Fraction { settings: ss, .. } => {
                         let edited = ss.iter().any(|s| self.changed(s));
                         let lbl_txt = if edited { format!("{EDIT_MARK} {caption}") } else { caption.to_string() };
-                        let r_lbl = if row_focused {
-                            ui.horizontal(|ui| {
-                                ui.selectable_label(true, RichText::new(&lbl_txt).strong().color(tone::chosen_text(ui.visuals())))
-                            }).inner
-                        } else {
-                            let mut name = RichText::new(lbl_txt);
-                            if edited {
-                                name = name.color(tone::edit(ui.visuals()));
-                            } else if tile_linked {
-                                name = name.color(tone::focus_name(ui.visuals())).strong();
-                            }
-                            ui.add(egui::Label::new(name).sense(egui::Sense::click()))
-                        }.on_hover_text(self.where_kept(&ss[0]));
+                        let r_lbl = draw_row_label(ui, lbl_txt, edited, self.where_kept(&ss[0]));
                         if row_focused && want_row_scroll {
                             r_lbl.scroll_to_me(Some(egui::Align::Center));
                             ui.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), false));
                         }
                         if r_lbl.clicked() {
                             clicked_row = Some((caption.to_string(), row_i));
+                            next_row_col = Some(0);
                         }
                         let matching_tile = tiles.iter().find(|t| t.caption == caption);
                         let shown = matching_tile
                             .map(|t| self.tile_text_in_set(doc, target, tile_set_name.as_deref(), t))
                             .unwrap_or_default();
-                        ui.label(shown);
-                        if row_focused && row_activate {
-                            row_status = Some(ON_CAMERA_HOVER.to_string());
+                        let frac_hover = if target == 0 { ON_CAMERA_HOVER } else { FRACTION_MEMORY_HOVER };
+                        ui.label(shown).on_hover_text(frac_hover);
+                        if row_focused && row_col == 0 && row_activate {
+                            row_status = Some(frac_hover.to_string());
                         }
-                        if edited && ui.small_button("Revert").clicked() {
-                            actions.extend(self.revert_actions(&ss[..1], target));
+                        if edited {
+                            let rev_btn = ui.small_button("Revert");
+                            if row_focused && row_col == 1 {
+                                crate::window::widgets::paint_focus_ring(ui, &rev_btn);
+                            }
+                            if rev_btn.clicked() || (row_focused && row_col == 1 && row_activate) {
+                                actions.extend(self.revert_actions(&ss[..1], target));
+                                next_row_col = Some(0);
+                            }
                         } else {
                             ui.label("");
                         }
@@ -1413,159 +1468,97 @@ impl App {
                     MainBottomRow::Setting { label, setting: s, .. } => {
                         let edited = self.changed(s);
                         let lbl_txt = if edited { format!("{EDIT_MARK} {label}") } else { label.clone() };
-                        let r_lbl = if row_focused {
-                            ui.horizontal(|ui| {
-                                ui.selectable_label(true, RichText::new(&lbl_txt).strong().color(tone::chosen_text(ui.visuals())))
-                            }).inner
-                        } else {
-                            let mut name = RichText::new(lbl_txt);
-                            if edited {
-                                name = name.color(tone::edit(ui.visuals()));
-                            } else if tile_linked {
-                                name = name.color(tone::focus_name(ui.visuals())).strong();
-                            }
-                            ui.add(egui::Label::new(name).sense(egui::Sense::click()))
-                        }.on_hover_text(self.where_kept(s));
+                        let r_lbl = draw_row_label(ui, lbl_txt, edited, self.where_kept(s));
                         if row_focused && want_row_scroll {
                             r_lbl.scroll_to_me(Some(egui::Align::Center));
                             ui.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), false));
                         }
                         if r_lbl.clicked() {
                             clicked_row = Some((caption.to_string(), row_i));
+                            next_row_col = Some(0);
                         }
-                        self.compact_editor_nav(
-                            ui,
-                            target,
-                            s,
-                            crate::pages::detail::CompactNavOpts {
-                                editable,
-                                combo_width: 220.0,
-                                key_activate: row_focused && row_activate,
-                                key_val_step: if row_focused { row_val_step } else { 0 },
-                            },
-                            &mut actions,
-                        );
-                        // a fraction tile's part goes back with its other part (`revert_actions`)
-                        if edited && ui.small_button("Revert").clicked() {
-                            actions.extend(self.revert_actions(std::slice::from_ref(s), target));
-                        } else if let Some(dl) = self.shoot_mode_dial_state(doc, s, target).filter(|d| d.locked_by_dial) {
-                            if let Some(ds) = dl.setup_dial_setting {
-                                let hover = format!("Controlled by the physical Mode Dial — open {} in {} to switch to menu control", ds.name, ds.tab);
-                                if ui.small_button("Setup ›")
-                                    .on_hover_text(hover)
-                                    .clicked()
-                                {
-                                    open_setup_setting = Some(ds);
+                        let matching_tile = tiles.iter().find(|t| t.caption == caption);
+                        let sm_info = matching_tile
+                            .filter(|t| is_shoot_mode_tile(t))
+                            .map(|t| self.shoot_mode_tile_info(doc, target, tile_set_name.as_deref(), t));
+                        let dial_lock = self.shoot_mode_dial_state(doc, s, target);
+                        let is_dial_locked = dial_lock.as_ref().is_some_and(|d| d.locked_by_dial);
+                        if let (true, Some(info)) = (is_dial_locked, sm_info.as_ref()) {
+                            let dial_hover = match dial_lock.as_ref().and_then(|dl| dl.setup_dial_setting.as_ref()) {
+                                Some(ds) => {
+                                    let ov_lbl = self.schema.camera.ui.as_ref()
+                                        .and_then(|u| u.shoot_mode_dial.as_ref())
+                                        .and_then(|sm| sm.menu_override_label.as_deref())
+                                        .unwrap_or("menu control");
+                                    format!(
+                                        "{}\n\nControlled by the physical Mode Dial on top of the camera. Set {} to '{}' in {} to control modes from menus and settings files.",
+                                        info.hover_details, ds.name, ov_lbl, ds.tab
+                                    )
                                 }
-                            } else {
-                                ui.label(RichText::new("Physical dial").small().color(tone::weak(ui.visuals())));
+                                None => format!(
+                                    "{}\n\nControlled by the physical Mode Dial on top of the camera.",
+                                    info.hover_details
+                                ),
+                            };
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.label(RichText::new(&info.tile_badge).strong());
+                                ui.label(RichText::new("(on camera's Mode Dial)").small().color(tone::weak(ui.visuals())));
+                            })
+                            .response
+                            .on_hover_text(&dial_hover);
+                            if row_focused && row_col == 0 && row_activate {
+                                row_status = Some(dial_hover);
                             }
                         } else {
-                            ui.label("");
+                            self.compact_editor_nav(
+                                ui,
+                                target,
+                                s,
+                                crate::pages::detail::CompactNavOpts {
+                                    editable,
+                                    combo_width: 220.0,
+                                    key_activate: row_focused && row_col == 0 && row_activate,
+                                    key_val_step: if row_focused { row_val_step } else { 0 },
+                                },
+                                &mut actions,
+                            );
                         }
-                        ui.end_row();
-                    }
-                    MainBottomRow::MrRecall { info, .. } => {
-                        let rng = self.schema.camera.recall_range_label(info.mr_slots.len());
-                        let mr_title = if info.has_dedicated_banks {
-                            format!("  ↳ {} {rng}", info.bank_label)
-                        } else if self.schema.camera.dial().is_empty() {
-                            format!("  ↳ Memories {rng}")
-                        } else {
-                            format!("  ↳ Dial {rng}")
-                        };
-                        let card_note = self.schema.camera.ui.as_ref().and_then(|u| u.card_presets_note.as_deref());
-                        let mr_hover = match card_note {
-                            Some(n) => format!("Camera Memory Recall slots stored in this file ({n}). Click any slot to view or edit its Main tiles."),
-                            None => "Camera Memory Recall slots stored in this file. Click any slot to view or edit its Main tiles.".to_string(),
-                        };
-                        let r_lbl = if row_focused {
+                        if edited || is_dial_locked {
                             ui.horizontal(|ui| {
-                                ui.selectable_label(true, RichText::new(&mr_title).small().strong().color(tone::chosen_text(ui.visuals())))
-                            }).inner
-                        } else {
-                            ui.add(egui::Label::new(RichText::new(mr_title).small().color(tone::weak(ui.visuals()))).sense(egui::Sense::click()))
-                        }.on_hover_text(mr_hover);
-                        if row_focused && want_row_scroll {
-                            r_lbl.scroll_to_me(Some(egui::Align::Center));
-                            ui.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), false));
-                        }
-                        if r_lbl.clicked() {
-                            clicked_row = Some((caption.to_string(), row_i));
-                        }
-                        ui.vertical(|ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
-                                let mut pill_idx = 0usize;
-                                let live_btn = ui.selectable_label(target == 0, "Live")
-                                    .on_hover_text("View and edit Live camera settings on Main");
-                                if row_focused && mr_idx_now == pill_idx {
-                                    ui.painter().rect_stroke(live_btn.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                let mut act_idx = 0usize;
+                                // a fraction tile's part goes back with its other part (`revert_actions`)
+                                if edited {
+                                    act_idx += 1;
+                                    let rev_btn = ui.small_button("Revert");
+                                    if row_focused && row_col == act_idx {
+                                        crate::window::widgets::paint_focus_ring(ui, &rev_btn);
+                                    }
+                                    if rev_btn.clicked() || (row_focused && row_col == act_idx && row_activate) {
+                                        actions.extend(self.revert_actions(std::slice::from_ref(s), target));
+                                        next_row_col = Some(0);
+                                    }
                                 }
-                                if (live_btn.clicked() || (row_focused && row_activate && mr_idx_now == pill_idx)) && target != 0 {
-                                    pick_target = Some(0);
-                                }
-                                if live_btn.clicked() {
-                                    clicked_row = Some((caption.to_string(), row_i));
-                                    next_mr_idx = Some(pill_idx);
-                                }
-                                pill_idx += 1;
-                                for sl in &info.mr_slots {
-                                    let pill = match sl.registered {
-                                        Some(false) => format!("{} {} (empty)", sl.mr_code, sl.exp_badge),
-                                        _ if sl.exp_badge == "—" => sl.mr_code.clone(),
-                                        _ => format!("{} {}", sl.mr_code, sl.exp_badge),
-                                    };
-                                    let mut tip = format!("{} ({})", sl.slot_name, sl.mr_code);
-                                    if let Some(reg) = sl.registered {
-                                        tip.push_str(if reg { " — registered on body" } else { " — slot empty on body" });
-                                    }
-                                    if !sl.summary.is_empty() {
-                                        tip.push_str(&format!("\n{}", sl.summary));
-                                    }
-                                    tip.push_str("\nClick to view or edit this memory slot on Main.");
-                                    let btn = ui.selectable_label(target == sl.section, pill).on_hover_text(tip);
-                                    if row_focused && mr_idx_now == pill_idx {
-                                        ui.painter().rect_stroke(btn.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
-                                    }
-                                    if (btn.clicked() || (row_focused && row_activate && mr_idx_now == pill_idx)) && target != sl.section {
-                                        pick_target = Some(sl.section);
-                                    }
-                                    if btn.clicked() {
-                                        clicked_row = Some((caption.to_string(), row_i));
-                                        next_mr_idx = Some(pill_idx);
-                                    }
-                                    pill_idx += 1;
-                                }
-                                if has_memories {
-                                    let mem_btn = ui.small_button("Memories ›")
-                                        .on_hover_text(format!("Compare and copy Live and {rng} memory slots side by side"));
-                                    if row_focused && mr_idx_now == pill_idx {
-                                        ui.painter().rect_stroke(mem_btn.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
-                                    }
-                                    if mem_btn.clicked() || (row_focused && row_activate && mr_idx_now == pill_idx) {
-                                        open_memories_bank = Some(info.bank_label.clone());
+                                if is_dial_locked {
+                                    if let Some(ds) = dial_lock.and_then(|dl| dl.setup_dial_setting) {
+                                        act_idx += 1;
+                                        let hover = format!("Controlled by the physical Mode Dial — open {} in {} to switch to menu control", ds.name, ds.tab);
+                                        let setup_btn = ui.small_button("Setup ›").on_hover_text(hover);
+                                        if row_focused && row_col == act_idx {
+                                            crate::window::widgets::paint_focus_ring(ui, &setup_btn);
+                                        }
+                                        if setup_btn.clicked() || (row_focused && row_col == act_idx && row_activate) {
+                                            open_setup_setting = Some(ds);
+                                        }
+                                    } else {
+                                        ui.label(RichText::new("Physical dial").small().color(tone::weak(ui.visuals())));
                                     }
                                 }
                             });
-                            let card_tail = card_note.map(|n| format!(" · {n}")).unwrap_or_default();
-                            let sub_line = if let Some(cur_sl) = info.mr_slots.iter().find(|sl| sl.section == target) {
-                                let state_txt = match cur_sl.registered {
-                                    Some(true) => "registered",
-                                    Some(false) => "empty on body",
-                                    None => "saved slot",
-                                };
-                                if cur_sl.summary.is_empty() {
-                                    format!("{} ({state_txt}){card_tail}", cur_sl.slot_name)
-                                } else {
-                                    format!("{} ({state_txt}): {}{card_tail}", cur_sl.slot_name, cur_sl.summary)
-                                }
-                            } else {
-                                format!("Click {rng} to inspect each body preset on Main{card_tail}")
-                            };
-                            ui.label(RichText::new(sub_line).small().color(tone::weak(ui.visuals())));
-                        });
-                        ui.label("");
+                        } else {
+                            ui.label("");
+                        }
                         ui.end_row();
                     }
                 }
@@ -1576,8 +1569,8 @@ impl App {
             self.main_row_idx = Some(ri);
             self.focus = crate::window::keys::Focus::Items;
         }
-        if let Some(mi) = next_mr_idx {
-            self.main_mr_idx = mi;
+        if let Some(col) = next_row_col {
+            self.main_row_col = col;
         }
         if let Some(msg) = row_status {
             self.status = msg;
@@ -1591,6 +1584,9 @@ impl App {
             } else {
                 self.cmp_mem.mem_bank = crate::pages::memories::MemBank::Dial;
             }
+            self.cmp_mem.mem_cols = None;
+            self.cmp_mem.mem_selected_slot = None;
+            self.cmp_mem.mem_selected_slots = None;
             self.view = View::Memories;
             self.enter_memories_pane(ui.ctx());
         }
@@ -2091,14 +2087,22 @@ impl App {
         if resolved.is_empty() {
             return Self::live_text(tile).into();
         }
-        resolved.iter().map(|(s, _)| {
+        let parts: Vec<String> = resolved.iter().filter_map(|(s, _)| {
             if !kept_in(s, target) {
-                return "—".into();
+                return Some("—".into());
             }
             match s.text {
-                Some(_) => doc.edited.sections.get(target).and_then(|sc| sc.get(s.id)).and_then(|r| r.text()).unwrap_or_default(),
-                None => Self::describe(s, doc.value(target, s.slot())),
+                Some(_) => {
+                    let txt = doc.edited.sections.get(target).and_then(|sc| sc.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
+                    if txt.is_empty() {
+                        (resolved.len() == 1).then(|| "(empty)".into())
+                    } else {
+                        Some(txt)
+                    }
+                }
+                None => Some(Self::describe(s, doc.value(target, s.slot()))),
             }
-        }).collect::<Vec<_>>().join(" · ")
+        }).collect();
+        if parts.is_empty() { "(empty)".into() } else { parts.join(" · ") }
     }
 }

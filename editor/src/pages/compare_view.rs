@@ -380,7 +380,7 @@ impl App {
         per_mode_live: bool,
     ) {
         let c = Col::with_mode(src, section, None);
-        let mut on = self.cols.contains(&c);
+        let on = self.cols.contains(&c);
         let is_empty = self.section_memory_empty(src, section);
         let tip = format!("{}\nAlt-click (or Solo): show only this · Shift-click: all open files", self.col_hover(c));
         let full_short = self.schema.camera.short_name(section);
@@ -390,9 +390,9 @@ impl App {
         } else {
             RichText::new(short_lbl)
         };
-        let r = named(ui.toggle_value(&mut on, btn_lbl), &a11y).on_hover_text(tip);
+        let r = named(crate::window::widgets::toolbar_toggle_button(ui, on, btn_lbl, None), &a11y).on_hover_text(tip);
         let act = self.register_cmp_bar_slot(ui, row_idx, &r);
-        if r.changed() || act {
+        if r.clicked() || act {
             let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
             let solo = alt || self.cmp_mem.cmp_solo;
             let targets = if shift && open_sources.len() >= 2 { open_sources } else { std::slice::from_ref(&src) };
@@ -416,13 +416,13 @@ impl App {
         let c = Col::with_mode(src, 0, Some(menu_idx));
         let unpinned = Col::with_mode(src, 0, None);
         let unpinned_match = unpinned_mi == Some(menu_idx);
-        let mut on = self.cols.contains(&c) || (unpinned_match && self.cols.contains(&unpinned));
+        let on = self.cols.contains(&c) || (unpinned_match && self.cols.contains(&unpinned));
         let tip = format!("{}\nAlt-click (or Solo): show only this · Shift-click: all open files", self.col_hover(c));
         let live_short = self.schema.camera.short_name(0);
         let a11y = format!("{} {menu_name} {live_short}", src.letter());
-        let r = named(ui.toggle_value(&mut on, &live_short), &a11y).on_hover_text(tip);
+        let r = named(crate::window::widgets::toolbar_toggle_button(ui, on, &live_short, None), &a11y).on_hover_text(tip);
         let act = self.register_cmp_bar_slot(ui, row_idx, &r);
-        if r.changed() || act {
+        if r.clicked() || act {
             let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
             let solo = alt || self.cmp_mem.cmp_solo;
             let targets = if shift && open_sources.len() >= 2 { open_sources } else { std::slice::from_ref(&src) };
@@ -449,7 +449,7 @@ impl App {
         } else {
             None
         };
-        let mut grp_on = !slots.is_empty()
+        let grp_on = !slots.is_empty()
             && sources.iter().all(|&src| {
                 let max_sec = self.n_sections_for(src);
                 let avail_slots: Vec<_> = slots.iter().copied().filter(|&(sec, _)| sec < max_sec).collect();
@@ -465,10 +465,10 @@ impl App {
             format!("Toggle all {mode} columns for {prefix}\nAlt-click (or Solo): show only these · Shift-click: all open files")
         };
         let a11y = format!("{prefix} {mode} group");
-        let r = named(ui.toggle_value(&mut grp_on, RichText::new(format!("{mode}:")).small()), &a11y)
+        let r = named(crate::window::widgets::toolbar_toggle_button(ui, grp_on, RichText::new(format!("{mode}:")).small(), None), &a11y)
             .on_hover_text(tip);
         let act = self.register_cmp_bar_slot(ui, row_idx, &r);
-        if r.changed() || act {
+        if r.clicked() || act {
             let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
             let solo = alt || self.cmp_mem.cmp_solo;
             let targets = if all_row || (shift && open_sources.len() >= 2) { open_sources } else { sources };
@@ -528,12 +528,12 @@ impl App {
                 );
                 ui.horizontal_wrapped(|ui| {
                     if standalone_live {
-                        let mut on = sources.iter().all(|&s| self.cols.contains(&Col::with_mode(s, 0, None)));
+                        let on = sources.iter().all(|&s| self.cols.contains(&Col::with_mode(s, 0, None)));
                         let a11y = format!("All files {live_lbl}");
-                        let r = named(ui.toggle_value(&mut on, &live_lbl), &a11y)
+                        let r = named(crate::window::widgets::toolbar_toggle_button(ui, on, &live_lbl, None), &a11y)
                             .on_hover_text("Toggle Live across all open files\nAlt-click (or Solo): show only these");
                         let act = self.register_cmp_bar_slot(ui, row_idx, &r);
-                        if r.changed() || act {
+                        if r.clicked() || act {
                             let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
                             self.apply_slot_toggle(&sources, &[(0, None)], &sections, per_mode_live, solo, true);
                         }
@@ -553,15 +553,15 @@ impl App {
                                     ui.label(RichText::new("│").small().color(tone::weak(ui.visuals())));
                                     self.picker_mode_group_toggle(ui, row_idx, "All files", mode, &grp_slots, &sources, &sources, &sections, per_mode_live, true);
                                     if let Some((mi, m_name)) = &g.live_menu {
-                                        let mut on = sources.iter().all(|&s| {
+                                        let on = sources.iter().all(|&s| {
                                             self.cols.contains(&Col::with_mode(s, 0, Some(*mi)))
                                                 || (unpinned_mi == Some(*mi) && self.cols.contains(&Col::with_mode(s, 0, None)))
                                         });
                                         let a11y = format!("All files {m_name} {live_lbl}");
-                                        let r = named(ui.toggle_value(&mut on, &live_lbl), &a11y)
+                                        let r = named(crate::window::widgets::toolbar_toggle_button(ui, on, &live_lbl, None), &a11y)
                                             .on_hover_text(format!("Toggle {m_name} {live_lbl} across all open files\nAlt-click (or Solo): show only these"));
                                         let act = self.register_cmp_bar_slot(ui, row_idx, &r);
-                                        if r.changed() || act {
+                                        if r.clicked() || act {
                                             let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
                                             self.apply_slot_toggle(&sources, &[(0, Some(*mi))], &sections, per_mode_live, solo, true);
                                         }
@@ -569,7 +569,7 @@ impl App {
                                     for (section, slot_lbl) in &g.sections {
                                         let full_short = self.schema.camera.short_name(*section);
                                         let avail_srcs: Vec<Src> = sources.iter().copied().filter(|&s| *section < self.n_sections_for(s)).collect();
-                                        let mut on = !avail_srcs.is_empty() && avail_srcs.iter().all(|&s| self.cols.contains(&Col::with_mode(s, *section, None)));
+                                        let on = !avail_srcs.is_empty() && avail_srcs.iter().all(|&s| self.cols.contains(&Col::with_mode(s, *section, None)));
                                         let all_empty = !avail_srcs.is_empty() && avail_srcs.iter().all(|&s| self.section_memory_empty(s, *section));
                                         let a11y = format!("All files {full_short}");
                                         let btn_lbl = if all_empty && !on {
@@ -581,10 +581,10 @@ impl App {
                                         if all_empty {
                                             tip.push_str(&format!("\n\n{}", self.empty_memory_slot_tip()));
                                         }
-                                        let r = named(ui.toggle_value(&mut on, btn_lbl), &a11y)
+                                        let r = named(crate::window::widgets::toolbar_toggle_button(ui, on, btn_lbl, None), &a11y)
                                             .on_hover_text(tip);
                                         let act = self.register_cmp_bar_slot(ui, row_idx, &r);
-                                        if r.changed() || act {
+                                        if r.clicked() || act {
                                             let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
                                             self.apply_slot_toggle(&sources, &[(*section, None)], &sections, per_mode_live, solo, true);
                                         }
@@ -594,12 +594,12 @@ impl App {
                             None => {
                                 for (section, short) in &g.sections {
                                     let full_short = self.schema.camera.short_name(*section);
-                                    let mut on = sources.iter().filter(|&&s| *section < self.n_sections_for(s)).all(|&s| self.cols.contains(&Col::with_mode(s, *section, None)));
+                                    let on = sources.iter().filter(|&&s| *section < self.n_sections_for(s)).all(|&s| self.cols.contains(&Col::with_mode(s, *section, None)));
                                     let a11y = format!("All files {full_short}");
-                                    let r = named(ui.toggle_value(&mut on, short), &a11y)
+                                    let r = named(crate::window::widgets::toolbar_toggle_button(ui, on, short, None), &a11y)
                                         .on_hover_text(format!("Toggle {full_short} across all open files\nAlt-click (or Solo): show only these"));
                                     let act = self.register_cmp_bar_slot(ui, row_idx, &r);
-                                    if r.changed() || act {
+                                    if r.clicked() || act {
                                         let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
                                         self.apply_slot_toggle(&sources, &[(*section, None)], &sections, per_mode_live, solo, true);
                                     }
@@ -682,7 +682,7 @@ impl App {
                         .collect();
                     for ec in extra {
                         let lbl = self.col_name(ec);
-                        let r = ui.selectable_label(true, RichText::new(format!("{lbl} ×")).small())
+                        let r = crate::window::widgets::toolbar_toggle_button(ui, true, RichText::new(format!("{lbl} ×")).small(), None)
                             .on_hover_text("Click to remove column");
                         let act = self.register_cmp_bar_slot(ui, row_idx, &r);
                         if r.clicked() || act {
@@ -1104,7 +1104,8 @@ impl App {
             if !targets.is_empty() {
                 ui.separator();
                 let fnm = self.col_name(c);
-                for to in targets {
+                if targets.len() == 1 {
+                    let to = targets[0];
                     let tnm = self.col_name(to);
                     if ui.button(format!("Copy shown rows to {tnm} ({})", shown.len())).clicked() {
                         let copied = self.copy_group_rows(shown, c, to, actions);
@@ -1122,6 +1123,57 @@ impl App {
                         self.status = msg;
                         ui.close_menu();
                     }
+                } else {
+                    crate::window::widgets::focused_submenu_button(ui, &format!("Copy shown rows ({}) to", shown.len()), |ui, close| {
+                        crate::window::widgets::popup_scroll_area(ui, ("col_copy_shown", i), 250.0, |ui| {
+                            for &to in &targets {
+                                let tnm = self.col_name(to);
+                                if ui.button(&tnm).clicked() {
+                                    let copied = self.copy_group_rows(shown, c, to, actions);
+                                    let mut msg = format!("{copied} row(s) copied from {fnm} into {tnm}");
+                                    if let Some(rem) = self.empty_dest_reminder(to) { msg.push(' '); msg.push_str(&rem); }
+                                    self.status = msg;
+                                    *close = true;
+                                }
+                            }
+                            ui.separator();
+                            if ui.button(format!("All editable columns ({})", targets.len())).clicked() {
+                                let mut total = 0usize;
+                                for &to in &targets {
+                                    total += self.copy_group_rows(shown, c, to, actions);
+                                }
+                                self.status = format!("{total} row(s) copied from {fnm} into {} columns", targets.len());
+                                *close = true;
+                            }
+                        });
+                    });
+                    crate::window::widgets::focused_submenu_button(ui, "Copy ALL settings to", |ui, close| {
+                        crate::window::widgets::popup_scroll_area(ui, ("col_copy_all", i), 250.0, |ui| {
+                            for &to in &targets {
+                                let tnm = self.col_name(to);
+                                if ui.button(&tnm).on_hover_text(self.copy_all_tip()).clicked() {
+                                    let (acts, copied_n, skipped_pb) = self.copy_all_across_menus(c, to, self.cmp_mem.include_per_body_copy);
+                                    actions.extend(acts);
+                                    let mut msg = format!("{copied_n} row(s) copied from {fnm} into {tnm} across all menus");
+                                    if skipped_pb > 0 { msg.push_str(&format!(" ({skipped_pb} per-body ID/calibration setting(s) kept)")); }
+                                    if let Some(rem) = self.empty_dest_reminder(to) { msg.push(' '); msg.push_str(&rem); }
+                                    self.status = msg;
+                                    *close = true;
+                                }
+                            }
+                            ui.separator();
+                            if ui.button(format!("All editable columns ({})", targets.len())).on_hover_text(self.copy_all_tip()).clicked() {
+                                let mut total = 0usize;
+                                for &to in &targets {
+                                    let (acts, copied_n, _) = self.copy_all_across_menus(c, to, self.cmp_mem.include_per_body_copy);
+                                    actions.extend(acts);
+                                    total += copied_n;
+                                }
+                                self.status = format!("{total} row(s) copied from {fnm} into {} columns across all menus", targets.len());
+                                *close = true;
+                            }
+                        });
+                    });
                 }
             }
         }
@@ -1176,7 +1228,7 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new("Files:").strong());
                 for (sc, label, srcs) in self.available_cmp_scopes() {
-                    let r = ui.selectable_label(active_scope == sc, label)
+                    let r = crate::window::widgets::toolbar_toggle_button(ui, active_scope == sc, label, None)
                         .on_hover_text("Apply presets across these open files (also re-projects the currently selected slots)");
                     let act = self.register_cmp_bar_slot(ui, row_idx, &r);
                     if r.clicked() || act {
@@ -1197,7 +1249,7 @@ impl App {
                 }
                 ui.separator();
                 ui.label(RichText::new("Order:").small().strong().color(tone::weak(ui.visuals())));
-                let pr = ui.selectable_label(self.cmp_mem.cmp_pair_by_slot, "Pair by slot")
+                let pr = crate::window::widgets::toolbar_toggle_button(ui, self.cmp_mem.cmp_pair_by_slot, "Pair by slot", None)
                     .on_hover_text("Place matching slots side by side across files (A 1 │ B 1) so copy arrows connect them directly");
                 let pact = self.register_cmp_bar_slot(ui, row_idx, &pr);
                 if pr.clicked() || pact {
@@ -1207,7 +1259,7 @@ impl App {
                         self.apply_compare_cols(next);
                     }
                 }
-                let gr = ui.selectable_label(!self.cmp_mem.cmp_pair_by_slot, "Group by file")
+                let gr = crate::window::widgets::toolbar_toggle_button(ui, !self.cmp_mem.cmp_pair_by_slot, "Group by file", None)
                     .on_hover_text("Keep all columns of each file grouped together (A 1, A 2 │ B 1, B 2)");
                 let gact = self.register_cmp_bar_slot(ui, row_idx, &gr);
                 if gr.clicked() || gact {
@@ -1226,7 +1278,7 @@ impl App {
             ui.label(RichText::new("Presets:").strong());
             if scope_sources.len() >= 2 {
                 let target = self.expand_slots_for_sources(&scope_sources, &[(0, None)], &all_secs, per_mode_live);
-                let r = ui.selectable_label(cols_match(&target), "Live")
+                let r = crate::window::widgets::toolbar_toggle_button(ui, cols_match(&target), "Live", None)
                     .on_hover_text("Compare Live settings across the scoped files");
                 let act = self.register_cmp_bar_slot(ui, presets_row, &r);
                 if r.clicked() || act {
@@ -1252,7 +1304,7 @@ impl App {
                     } else {
                         ("Live vs Memories".to_string(), "Compare Live settings against the saved memory slots")
                     };
-                    let r = ui.selectable_label(cols_match(&target), lvd_lbl)
+                    let r = crate::window::widgets::toolbar_toggle_button(ui, cols_match(&target), lvd_lbl, None)
                         .on_hover_text(lvd_tip);
                     let act = self.register_cmp_bar_slot(ui, presets_row, &r);
                     if r.clicked() || act {
@@ -1273,7 +1325,7 @@ impl App {
                             "Compare the saved memory slots without Live",
                         )
                     };
-                    let r = ui.selectable_label(cols_match(&dial_target), dial_lbl)
+                    let r = crate::window::widgets::toolbar_toggle_button(ui, cols_match(&dial_target), dial_lbl, None)
                         .on_hover_text(dial_tip);
                     let act = self.register_cmp_bar_slot(ui, presets_row, &r);
                     if r.clicked() || act {
@@ -1285,7 +1337,7 @@ impl App {
                 let label = menus.join(" · ");
                 let slots: Vec<(usize, Option<usize>)> = (0..menus.len()).map(|mi| (0, Some(mi))).collect();
                 let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
-                let r = ui.selectable_label(cols_match(&target), format!("Live modes ({label})"))
+                let r = crate::window::widgets::toolbar_toggle_button(ui, cols_match(&target), format!("Live modes ({label})"), None)
                     .on_hover_text("Compare live non-memory settings across shooting modes side by side");
                 let act = self.register_cmp_bar_slot(ui, presets_row, &r);
                 if r.clicked() || act {
@@ -1302,7 +1354,7 @@ impl App {
                         }
                         let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
                         if target.len() >= 2 {
-                            let r = ui.selectable_label(cols_match(&target), format!("{mode_lbl} all"))
+                            let r = crate::window::widgets::toolbar_toggle_button(ui, cols_match(&target), format!("{mode_lbl} all"), None)
                                 .on_hover_text(format!("Compare all {mode_lbl} Live and memory columns"));
                             let act = self.register_cmp_bar_slot(ui, presets_row, &r);
                             if r.clicked() || act {
@@ -1319,7 +1371,7 @@ impl App {
                     ("All memories", "Compare Live settings and every memory bank")
                 };
                 let target = self.all_modes_and_memories_cols(&all_secs, &scope_sources);
-                let r = ui.selectable_label(cols_match(&target), label)
+                let r = crate::window::widgets::toolbar_toggle_button(ui, cols_match(&target), label, None)
                     .on_hover_text(tip);
                 let act = self.register_cmp_bar_slot(ui, presets_row, &r);
                 if r.clicked() || act {
@@ -1340,7 +1392,7 @@ impl App {
                 };
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 1.0;
-                    let pr = ui.add_enabled_ui(ok, |ui| ui.selectable_label(active, format!("★ {}", preset.name))).inner
+                    let pr = ui.add_enabled_ui(ok, |ui| crate::window::widgets::toolbar_toggle_button(ui, active, format!("★ {}", preset.name), None)).inner
                         .on_hover_text(hover);
                     let pact = ok && self.register_cmp_bar_slot(ui, presets_row, &pr);
                     if pr.clicked() || pact {
@@ -1410,9 +1462,10 @@ impl App {
             }
 
             ui.separator();
-            let solo_r = ui.toggle_value(&mut self.cmp_mem.cmp_solo, "Solo")
+            let solo_r = crate::window::widgets::toolbar_toggle_button(ui, self.cmp_mem.cmp_solo, "Solo", None)
                 .on_hover_text("When on, clicking any slot or mode isolates only that selection (same as Alt-click)");
-            if self.register_cmp_bar_slot(ui, presets_row, &solo_r) {
+            let solo_act = self.register_cmp_bar_slot(ui, presets_row, &solo_r);
+            if solo_r.clicked() || solo_act {
                 self.cmp_mem.cmp_solo = !self.cmp_mem.cmp_solo;
             }
             let can_clear = !self.cols.is_empty();
@@ -1762,6 +1815,72 @@ impl App {
         });
     }
 
+    /// Shared O(N) pair picker for `Copy tab ▾`, `Copy group ▾`, and `Copy section ▾` headers in Compare.
+    #[allow(clippy::too_many_arguments)]
+    fn compare_scope_copy_menu_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        id_salt: impl std::hash::Hash + Copy,
+        cols: &[Col],
+        editable_cols: &[bool],
+        scope_rows: &[&Row],
+        scope_label: &str,
+        is_mymenu_tab: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        let col_specs: Vec<(String, bool)> = cols
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (self.col_name(*c), editable_cols[i]))
+            .collect();
+        let is_whole_mm = |fi: usize, ti: usize| -> bool {
+            is_mymenu_tab
+                && self.has_mymenu_page()
+                && cols[fi].src != cols[ti].src
+                && cols[fi].section == 0
+                && cols[ti].section == 0
+        };
+        let chosen = crate::window::widgets::copy_pair_menu_ui(ui, id_salt, &col_specs, |fi, ti| {
+            if is_whole_mm(fi, ti) {
+                if cols.len() <= 2 {
+                    Some(format!("Copy entire {scope_label}: {} → {}", col_specs[fi].0, col_specs[ti].0))
+                } else {
+                    Some(format!("→ {} (entire {scope_label})", col_specs[ti].0))
+                }
+            } else {
+                None
+            }
+        });
+        if let Some((fi, tis)) = chosen {
+            let from = cols[fi];
+            let fnm = &col_specs[fi].0;
+            if tis.len() == 1 && is_whole_mm(fi, tis[0]) {
+                let to = cols[tis[0]];
+                let tnm = &col_specs[tis[0]].0;
+                let mm_acts = self.copy_whole_mymenu(from, to);
+                let cnt = mm_acts.len();
+                actions.extend(mm_acts);
+                self.status = format!("{scope_label} updated ({cnt} place(s) changed from {fnm} into {tnm})");
+            } else {
+                let mut total = 0usize;
+                for &ti in &tis {
+                    if is_whole_mm(fi, ti) {
+                        let mm_acts = self.copy_whole_mymenu(from, cols[ti]);
+                        total += mm_acts.len();
+                        actions.extend(mm_acts);
+                    } else {
+                        total += self.copy_group_rows(scope_rows, from, cols[ti], actions);
+                    }
+                }
+                self.status = if tis.len() == 1 {
+                    format!("{total} row(s) in {scope_label} copied from {fnm} into {}", col_specs[tis[0]].0)
+                } else {
+                    format!("{total} row(s) in {scope_label} copied from {fnm} into {} columns", tis.len())
+                };
+            }
+        }
+    }
+
     /// Copy-all menu for standard column matrix view (columns).
     fn copy_all_menu_ui(
         &mut self,
@@ -1775,47 +1894,131 @@ impl App {
             let menu_id = ui.layer_id().id;
             ui.set_min_width(260.0);
             let has_cross_file = cols.iter().any(|a| cols.iter().enumerate().any(|(ti, b)| editable_cols[ti] && a.src != b.src));
-            for from in cols {
-                for (ti, to) in cols.iter().enumerate() {
-                    if !editable_cols[ti] || from == to {
-                        continue;
-                    }
-                    let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
-                    let lbl = format!("Copy shown rows ({}): {fnm} → {tnm}", shown.len());
-                    let br = ui.button(lbl);
-                    crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
-                    if br.clicked() {
-                        let copied_n = self.copy_group_rows(shown, *from, *to, actions);
-                        let mut msg = format!("{copied_n} row(s) copied from {fnm} into {tnm}");
-                        if let Some(rem) = self.empty_dest_reminder(*to) {
-                            msg.push(' ');
-                            msg.push_str(&rem);
+            if cols.len() <= 2 {
+                for from in cols {
+                    for (ti, to) in cols.iter().enumerate() {
+                        if !editable_cols[ti] || from == to {
+                            continue;
                         }
-                        self.status = msg;
-                        ui.close_menu();
-                    }
-                    if ui.button(format!("Copy ALL settings: {fnm} → {tnm}")).on_hover_text(self.copy_all_tip()).clicked() {
-                        let (acts, copied_n, skipped_pb) = self.copy_all_across_menus(*from, *to, self.cmp_mem.include_per_body_copy);
-                        actions.extend(acts);
-                        let mut msg = format!("{copied_n} row(s) copied from {fnm} into {tnm} across all menus");
-                        if skipped_pb > 0 {
-                            msg.push_str(&format!(" ({skipped_pb} per-body ID/calibration setting(s) preserved)"));
+                        let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
+                        let lbl = format!("Copy shown rows ({}): {fnm} → {tnm}", shown.len());
+                        let br = ui.button(lbl);
+                        crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
+                        if br.clicked() {
+                            let copied_n = self.copy_group_rows(shown, *from, *to, actions);
+                            let mut msg = format!("{copied_n} row(s) copied from {fnm} into {tnm}");
+                            if let Some(rem) = self.empty_dest_reminder(*to) {
+                                msg.push(' ');
+                                msg.push_str(&rem);
+                            }
+                            self.status = msg;
+                            ui.close_menu();
                         }
-                        if let Some(rem) = self.empty_dest_reminder(*to) {
-                            msg.push(' ');
-                            msg.push_str(&rem);
+                        if ui.button(format!("Copy ALL settings: {fnm} → {tnm}")).on_hover_text(self.copy_all_tip()).clicked() {
+                            let (acts, copied_n, skipped_pb) = self.copy_all_across_menus(*from, *to, self.cmp_mem.include_per_body_copy);
+                            actions.extend(acts);
+                            let mut msg = format!("{copied_n} row(s) copied from {fnm} into {tnm} across all menus");
+                            if skipped_pb > 0 {
+                                msg.push_str(&format!(" ({skipped_pb} per-body ID/calibration setting(s) preserved)"));
+                            }
+                            if let Some(rem) = self.empty_dest_reminder(*to) {
+                                msg.push(' ');
+                                msg.push_str(&rem);
+                            }
+                            self.status = msg;
+                            ui.close_menu();
                         }
-                        self.status = msg;
-                        ui.close_menu();
+                        if from.src != to.src && from.section == 0 && to.section == 0 && self.has_mymenu_page()
+                            && ui.button(format!("Copy entire {}: {fnm} → {tnm}", self.schema.camera.text.my_menu_name())).clicked()
+                        {
+                            let mm_acts = self.copy_whole_mymenu(*from, *to);
+                            let n = mm_acts.len();
+                            actions.extend(mm_acts);
+                            self.status = format!("{} updated ({n} place(s) changed from {fnm} into {tnm})", self.schema.camera.text.my_menu_name());
+                            ui.close_menu();
+                        }
                     }
-                    if from.src != to.src && from.section == 0 && to.section == 0 && self.has_mymenu_page()
-                        && ui.button(format!("Copy entire {}: {fnm} → {tnm}", self.schema.camera.text.my_menu_name())).clicked()
+                }
+            } else {
+                let scope_id = ui.make_persistent_id("cmp_copy_all_scope_is_all");
+                let mut copy_every_menu = ui.ctx().data(|d| d.get_temp::<bool>(scope_id)).unwrap_or(false);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Scope:").small().color(tone::weak(ui.visuals())));
+                    if crate::window::widgets::toolbar_toggle_button(
+                        ui,
+                        !copy_every_menu,
+                        format!("Shown rows ({})", shown.len()),
+                        None,
+                    )
+                    .clicked()
                     {
-                        let mm_acts = self.copy_whole_mymenu(*from, *to);
-                        let n = mm_acts.len();
-                        actions.extend(mm_acts);
-                        self.status = format!("{} updated ({n} place(s) changed from {fnm} into {tnm})", self.schema.camera.text.my_menu_name());
-                        ui.close_menu();
+                        copy_every_menu = false;
+                        ui.ctx().data_mut(|d| d.insert_temp(scope_id, false));
+                    }
+                    if crate::window::widgets::toolbar_toggle_button(ui, copy_every_menu, "ALL settings", None)
+                        .on_hover_text(self.copy_all_tip())
+                        .clicked()
+                    {
+                        copy_every_menu = true;
+                        ui.ctx().data_mut(|d| d.insert_temp(scope_id, true));
+                    }
+                });
+                ui.separator();
+                let col_specs: Vec<(String, bool)> = cols
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| (self.col_name(*c), editable_cols[i]))
+                    .collect();
+                if let Some((fi, tis)) = crate::window::widgets::copy_pair_menu_ui(ui, "cmp_copy_all_split", &col_specs, |_, _| None) {
+                    let from = cols[fi];
+                    let fnm = &col_specs[fi].0;
+                    if copy_every_menu {
+                        let mut total_copied = 0usize;
+                        let mut skipped_total = 0usize;
+                        let mut reminder: Option<String> = None;
+                        for &ti in &tis {
+                            let to = cols[ti];
+                            let (acts, copied_n, skipped_pb) = self.copy_all_across_menus(from, to, self.cmp_mem.include_per_body_copy);
+                            actions.extend(acts);
+                            total_copied += copied_n;
+                            skipped_total = skipped_total.max(skipped_pb);
+                            if reminder.is_none() {
+                                reminder = self.empty_dest_reminder(to);
+                            }
+                        }
+                        let mut msg = if tis.len() == 1 {
+                            format!("{total_copied} row(s) copied from {fnm} into {} across all menus", col_specs[tis[0]].0)
+                        } else {
+                            format!("{total_copied} row(s) copied from {fnm} into {} columns across all menus", tis.len())
+                        };
+                        if skipped_total > 0 {
+                            msg.push_str(&format!(" ({skipped_total} per-body ID/calibration setting(s) preserved)"));
+                        }
+                        if let Some(rem) = reminder {
+                            msg.push(' ');
+                            msg.push_str(&rem);
+                        }
+                        self.status = msg;
+                    } else {
+                        let mut total_copied = 0usize;
+                        let mut reminder: Option<String> = None;
+                        for &ti in &tis {
+                            let to = cols[ti];
+                            total_copied += self.copy_group_rows(shown, from, to, actions);
+                            if reminder.is_none() {
+                                reminder = self.empty_dest_reminder(to);
+                            }
+                        }
+                        let mut msg = if tis.len() == 1 {
+                            format!("{total_copied} row(s) copied from {fnm} into {}", col_specs[tis[0]].0)
+                        } else {
+                            format!("{total_copied} row(s) copied from {fnm} into {} columns", tis.len())
+                        };
+                        if let Some(rem) = reminder {
+                            msg.push(' ');
+                            msg.push_str(&rem);
+                        }
+                        self.status = msg;
                     }
                 }
             }
@@ -1830,44 +2033,48 @@ impl App {
             // Whole-set Recall / Register actions for all memory slots (dial & non-dial banks) in File A.
             if self.editable_src(Src::A) && self.n_sections_for(Src::A) > 1 {
                 ui.separator();
-                ui.label(RichText::new(if self.letters_in_use() { "Whole memory sets (File A)" } else { "Whole memory sets" }).small().weak());
-                let max_s = self.n_sections_for(Src::A);
-                let empty_tip = self.empty_memory_slot_tip();
-                for sec in 1..max_s {
-                    let (recall_lbl, recall_tip, recall_said) = self.recall_words(sec, "", "");
-                    let (reg_lbl, reg_tip, reg_said) = self.register_words(sec, "", "");
-                    let empty_unedited = self.col_is_unedited_empty(Col::a(sec));
-                    if ui.add_enabled(!empty_unedited, egui::Button::new(recall_lbl))
-                        .on_hover_text(if empty_unedited { empty_tip.as_str() } else { &recall_tip })
-                        .clicked()
-                    {
-                        let mem_rows = self.memory_rows();
-                        self.copying_over(mem_rows.iter());
-                        for r in &mem_rows {
-                            actions.extend(self.copy_row(&r.2, Col::a(sec), Col::a(0)));
+                let whole_title = if self.letters_in_use() { "Whole memory sets (File A)" } else { "Whole memory sets" };
+                crate::window::widgets::focused_submenu_button(ui, whole_title, |ui, close| {
+                    let max_s = self.n_sections_for(Src::A);
+                    let empty_tip = self.empty_memory_slot_tip();
+                    crate::window::widgets::popup_scroll_area(ui, "cmp_whole_mem_sets", 260.0, |ui| {
+                        for sec in 1..max_s {
+                            let (recall_lbl, recall_tip, recall_said) = self.recall_words(sec, "", "");
+                            let (reg_lbl, reg_tip, reg_said) = self.register_words(sec, "", "");
+                            let empty_unedited = self.col_is_unedited_empty(Col::a(sec));
+                            if ui.add_enabled(!empty_unedited, egui::Button::new(recall_lbl))
+                                .on_hover_text(if empty_unedited { empty_tip.as_str() } else { &recall_tip })
+                                .clicked()
+                            {
+                                let mem_rows = self.memory_rows();
+                                self.copying_over(mem_rows.iter());
+                                for r in &mem_rows {
+                                    actions.extend(self.copy_row(&r.2, Col::a(sec), Col::a(0)));
+                                }
+                                actions.extend(self.copy_memory_shoot_mode_actions(sec, 0, None));
+                                self.pin_families(Some(sec), 0, actions);
+                                self.status = recall_said;
+                                *close = true;
+                            }
+                            if ui.button(reg_lbl).on_hover_text(reg_tip).clicked() {
+                                let mem_rows = self.memory_rows();
+                                self.copying_over(mem_rows.iter());
+                                for r in &mem_rows {
+                                    actions.extend(self.copy_row(&r.2, Col::a(0), Col::a(sec)));
+                                }
+                                actions.extend(self.copy_memory_shoot_mode_actions(0, sec, None));
+                                self.pin_families(Some(0), sec, actions);
+                                let mut msg = reg_said;
+                                if let Some(rem) = self.empty_dest_reminder(Col::a(sec)) {
+                                    msg.push(' ');
+                                    msg.push_str(&rem);
+                                }
+                                self.status = msg;
+                                *close = true;
+                            }
                         }
-                        actions.extend(self.copy_memory_shoot_mode_actions(sec, 0, None));
-                        self.pin_families(Some(sec), 0, actions);
-                        self.status = recall_said;
-                        ui.close_menu();
-                    }
-                    if ui.button(reg_lbl).on_hover_text(reg_tip).clicked() {
-                        let mem_rows = self.memory_rows();
-                        self.copying_over(mem_rows.iter());
-                        for r in &mem_rows {
-                            actions.extend(self.copy_row(&r.2, Col::a(0), Col::a(sec)));
-                        }
-                        actions.extend(self.copy_memory_shoot_mode_actions(0, sec, None));
-                        self.pin_families(Some(0), sec, actions);
-                        let mut msg = reg_said;
-                        if let Some(rem) = self.empty_dest_reminder(Col::a(sec)) {
-                            msg.push(' ');
-                            msg.push_str(&rem);
-                        }
-                        self.status = msg;
-                        ui.close_menu();
-                    }
-                }
+                    });
+                });
             }
         }).response.on_hover_text("Copy shown rows, all menus, whole My Menu, or memory sets between Compare columns");
     }
@@ -2224,38 +2431,18 @@ impl App {
                                         ui.label(RichText::new(format!("{n} settings · {d} differ")).small().color(tone::weak(ui.visuals())));
                                         let tab_rows = by_tab.get(tab.as_str()).map(Vec::as_slice).unwrap_or(&[]);
                                         if has_copy_all && !tab_rows.is_empty() {
+                                            let is_mm_tab = tab == self.schema.camera.text.my_menu_name();
                                             focused_menu_button(ui, "Copy tab ▾", |ui| {
-                                                let menu_id = ui.layer_id().id;
-                                                ui.set_min_width(220.0);
-                                                for from in &cols {
-                                                    for (ti, to) in cols.iter().enumerate() {
-                                                        if !editable_cols[ti] || from == to {
-                                                            continue;
-                                                        }
-                                                        let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
-                                                        if tab == self.schema.camera.text.my_menu_name()
-                                                            && from.src != to.src && from.section == 0 && to.section == 0 && self.has_mymenu_page()
-                                                        {
-                                                            let br = ui.button(format!("Copy entire {tab}: {fnm} → {tnm}"));
-                                                            crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
-                                                            if br.clicked() {
-                                                                let mm_acts = self.copy_whole_mymenu(*from, *to);
-                                                                let cnt = mm_acts.len();
-                                                                actions.extend(mm_acts);
-                                                                self.status = format!("{tab} updated ({cnt} place(s) changed from {fnm} into {tnm})");
-                                                                ui.close_menu();
-                                                            }
-                                                        } else {
-                                                            let br = ui.button(format!("{fnm} → {tnm}"));
-                                                            crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
-                                                            if br.clicked() {
-                                                                let copied = self.copy_group_rows(tab_rows, *from, *to, &mut actions);
-                                                                self.status = format!("{copied} row(s) in {tab} copied from {fnm} into {tnm}");
-                                                                ui.close_menu();
-                                                            }
-                                                        }
-                                                    }
-                                                }
+                                                self.compare_scope_copy_menu_ui(
+                                                    ui,
+                                                    ("cmp_copy_tab", tab.as_str()),
+                                                    &cols,
+                                                    &editable_cols,
+                                                    tab_rows,
+                                                    tab,
+                                                    is_mm_tab,
+                                                    &mut actions,
+                                                );
                                             }).response.on_hover_text(format!("Copy all shown rows in {tab} from one column to another"));
                                         }
                                     });
@@ -2308,23 +2495,16 @@ impl App {
                                         ui.label(RichText::new(format!("{n} · {d} differ")).small().color(tone::weak(ui.visuals())));
                                         if has_copy_all && !grp_rows.is_empty() {
                                             focused_menu_button(ui, "Copy group ▾", |ui| {
-                                                let menu_id = ui.layer_id().id;
-                                                ui.set_min_width(220.0);
-                                                for from in &cols {
-                                                    for (ti, to) in cols.iter().enumerate() {
-                                                        if !editable_cols[ti] || from == to {
-                                                            continue;
-                                                        }
-                                                        let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
-                                                        let br = ui.button(format!("{fnm} → {tnm}"));
-                                                        crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
-                                                        if br.clicked() {
-                                                            let copied = self.copy_group_rows(grp_rows, *from, *to, &mut actions);
-                                                            self.status = format!("{copied} row(s) in {group} copied from {fnm} into {tnm}");
-                                                            ui.close_menu();
-                                                        }
-                                                    }
-                                                }
+                                                self.compare_scope_copy_menu_ui(
+                                                    ui,
+                                                    ("cmp_copy_grp", tab.as_str(), group.as_str()),
+                                                    &cols,
+                                                    &editable_cols,
+                                                    grp_rows,
+                                                    group,
+                                                    false,
+                                                    &mut actions,
+                                                );
                                             }).response.on_hover_text(format!("Copy all shown rows in {group} from one column to another"));
                                         }
                                     });
@@ -2380,23 +2560,16 @@ impl App {
                                                 ui.label(RichText::new(format!("{sn} · {sd} differ")).small().color(tone::weak(ui.visuals())));
                                                 if has_copy_all && !sub_rows.is_empty() {
                                                     focused_menu_button(ui, "Copy section ▾", |ui| {
-                                                        let menu_id = ui.layer_id().id;
-                                                        ui.set_min_width(220.0);
-                                                        for from in &cols {
-                                                            for (ti, to) in cols.iter().enumerate() {
-                                                                if !editable_cols[ti] || from == to {
-                                                                    continue;
-                                                                }
-                                                                let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
-                                                                let br = ui.button(format!("{fnm} → {tnm}"));
-                                                                crate::window::widgets::focus_first_on_open(ui, menu_id, &br);
-                                                                if br.clicked() {
-                                                                    let copied = self.copy_group_rows(sub_rows, *from, *to, &mut actions);
-                                                                    self.status = format!("{copied} row(s) in {sub} copied from {fnm} into {tnm}");
-                                                                    ui.close_menu();
-                                                                }
-                                                            }
-                                                        }
+                                                        self.compare_scope_copy_menu_ui(
+                                                            ui,
+                                                            ("cmp_copy_sub", tab.as_str(), group.as_str(), sub),
+                                                            &cols,
+                                                            &editable_cols,
+                                                            sub_rows,
+                                                            sub,
+                                                            false,
+                                                            &mut actions,
+                                                        );
                                                     }).response.on_hover_text(format!("Copy all shown rows in {sub} from one column to another"));
                                                 }
                                             });
@@ -2647,13 +2820,15 @@ impl App {
                                             if let Some(w) = self.fraction_words(s) {
                                                 ui.label(RichText::new(w).color(tone::weak(ui.visuals())).small());
                                             }
-                                            for tg in &targets {
-                                                let arrow = if cols.iter().position(|px| px == tg).is_some_and(|p| p < i) { "◀" } else { "▶" };
-                                                let name = self.col_name(*tg);
-                                                if ui.button(format!("{arrow} {name}")).on_hover_text(format!("Put this value into {name}")).clicked() {
-                                                    actions.extend(self.copy_row(linked, *c, *tg)); ui.close_menu();
+                                            crate::window::widgets::popup_scroll_area(ui, ("cmp_cell_copy", &s.key, i), 210.0, |ui| {
+                                                for tg in &targets {
+                                                    let arrow = if cols.iter().position(|px| px == tg).is_some_and(|p| p < i) { "◀" } else { "▶" };
+                                                    let name = self.col_name(*tg);
+                                                    if ui.button(format!("{arrow} {name}")).on_hover_text(format!("Put this value into {name}")).clicked() {
+                                                        actions.extend(self.copy_row(linked, *c, *tg)); ui.close_menu();
+                                                    }
                                                 }
-                                            }
+                                            });
                                             if targets.len() > 1 {
                                                 let names = targets.iter().map(|tg| self.col_name(*tg)).collect::<Vec<_>>().join(", ");
                                                 if ui.button(format!("Copy to all ({} columns)", targets.len())).on_hover_text(format!("Put this value into {names}")).clicked() {

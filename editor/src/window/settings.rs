@@ -453,6 +453,7 @@ impl App {
         self.show_raw = self.prefs.show_raw;
         self.cmp_mem.matrix_only_diff = self.prefs.matrix_only_diff;
         self.cmp_mem.matrix_only_same = false;
+        self.cmp_mem.mem_only_same = false;
         self.sync_expert_state();
         self.folded = self.all_fold_keys();
         self.cmp_mem.matrix_closed.clear();

@@ -257,6 +257,143 @@ function openCmpTriggerMenu(btn, items) {
   cmpShowMenu(r.left, r.bottom + 2, items, false, btn);
 }
 
+/** Open an O(N) side-by-side `From` | `Copy into` popover for 3+ columns (or direct 1-click menu for 2 columns).
+ *  `cols`: `[{ id, name, editable, raw }]`; `onCopy(fromCol, toColsArray, scopeMode)`. */
+function openCopyPairMenu(btn, cols, onCopy, opts = {}) {
+  if (cmpMenuBox && cmpMenuFrom === btn) { cmpHideMenu(true); return; }
+  if (!Array.isArray(cols) || cols.length < 2) return;
+  if (cols.length <= 2 && !opts.extraBottomItems) {
+    const items = [];
+    for (let fi = 0; fi < cols.length; fi++) {
+      for (let ti = 0; ti < cols.length; ti++) {
+        if (fi === ti || !cols[ti].editable) continue;
+        const lbl = (opts.pairLabel && opts.pairLabel(cols[fi], cols[ti], "shown")) || `${cols[fi].name} → ${cols[ti].name}`;
+        items.push([lbl, null, () => onCopy(cols[fi], [cols[ti]], "shown")]);
+      }
+    }
+    if (items.length) openCmpTriggerMenu(btn, items);
+    return;
+  }
+  cmpHideMenu();
+  const hasTarget = (fi) => cols.some((c, ti) => ti !== fi && c.editable);
+  let fromIdx = 0;
+  if (!hasTarget(fromIdx)) {
+    const v = cols.findIndex((_, i) => hasTarget(i));
+    if (v >= 0) fromIdx = v;
+  }
+  let scopeMode = opts.defaultScope || "shown";
+  const box = el("div", { class: "cmp-menu copy-split-menu", role: "menu" });
+  const render = (focusTargetCol = null) => {
+    const children = [];
+    if (Array.isArray(opts.scopes) && opts.scopes.length >= 2) {
+      children.push(el("div", { class: "copy-split-scope cmp-tools" },
+        el("span", { class: "small weak" }, "Scope:"),
+        ...opts.scopes.map((sc) => el("button", {
+          type: "button",
+          class: "small sel" + (scopeMode === sc.id ? " on" : ""),
+          "aria-pressed": String(scopeMode === sc.id),
+          title: sc.tip || undefined,
+          onclick: (ev) => { ev.stopPropagation(); scopeMode = sc.id; render(); },
+        }, sc.label))));
+    }
+    const fromList = el("div", { class: "copy-split-list", "data-split-col": "from" });
+    cols.forEach((c, fi) => {
+      const active = fi === fromIdx;
+      const b = el("button", {
+        type: "button",
+        role: "menuitemradio",
+        class: active ? "on" : null,
+        "aria-checked": String(active),
+        disabled: !hasTarget(fi),
+        onclick: (ev) => { ev.stopPropagation(); fromIdx = fi; render("from"); },
+      }, el("span", { class: "menu-lbl" }, `${active ? "●" : "○"} ${c.name}`));
+      fromList.append(b);
+    });
+    const toList = el("div", { class: "copy-split-list", "data-split-col": "to" });
+    const targets = cols.filter((c, ti) => ti !== fromIdx && c.editable);
+    for (const t of targets) {
+      const lbl = (opts.pairLabel && opts.pairLabel(cols[fromIdx], t, scopeMode)) || `→ ${t.name}`;
+      toList.append(el("button", {
+        type: "button",
+        role: "menuitem",
+        onclick: () => { cmpHideMenu(true); onCopy(cols[fromIdx], [t], scopeMode); },
+      }, el("span", { class: "menu-lbl" }, lbl)));
+    }
+    if (targets.length >= 2) {
+      toList.append(el("hr"));
+      toList.append(el("button", {
+        type: "button",
+        role: "menuitem",
+        title: `Copy from ${cols[fromIdx].name} into all ${targets.length} editable destinations shown`,
+        onclick: () => { cmpHideMenu(true); onCopy(cols[fromIdx], targets, scopeMode); },
+      }, el("span", { class: "menu-lbl strong" }, `→ All other shown (${targets.length})`)));
+    }
+    children.push(el("div", { class: "copy-split-cols" },
+      el("div", { class: "copy-split-col" }, el("div", { class: "small weak strong" }, "From"), fromList),
+      el("div", { class: "copy-split-sep" }),
+      el("div", { class: "copy-split-col" }, el("div", { class: "small weak strong" }, "Copy into"), toList)));
+    if (typeof opts.extraFooter === "function") {
+      const extra = opts.extraFooter(() => render());
+      if (extra) children.push(extra);
+    }
+    box.replaceChildren(...children);
+    if (focusTargetCol === "from") {
+      const fb = fromList.querySelector('button[aria-checked="true"]') || fromList.querySelector("button:not(:disabled)");
+      if (fb) fb.focus({ preventScroll: true });
+    } else if (focusTargetCol === "to") {
+      const tb = toList.querySelector("button:not(:disabled)");
+      if (tb) tb.focus({ preventScroll: true });
+    }
+  };
+  render();
+  box.addEventListener("keydown", (e) => {
+    const active = document.activeElement;
+    const inFrom = active && active.closest && active.closest('[data-split-col="from"]');
+    const inTo = active && active.closest && active.closest('[data-split-col="to"]');
+    if (e.key === "Escape" || e.key === "Tab") {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); }
+      cmpHideMenu(true);
+      return;
+    }
+    if (e.key === "ArrowRight" && inFrom) {
+      e.preventDefault(); e.stopPropagation();
+      const tb = box.querySelector('[data-split-col="to"] button:not(:disabled)');
+      if (tb) tb.focus({ preventScroll: false });
+      return;
+    }
+    if (e.key === "ArrowLeft" && inTo) {
+      e.preventDefault(); e.stopPropagation();
+      const fb = box.querySelector('[data-split-col="from"] button[aria-checked="true"]')
+        || box.querySelector('[data-split-col="from"] button:not(:disabled)');
+      if (fb) fb.focus({ preventScroll: false });
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+      const colBox = inFrom || inTo || box;
+      const btns = [...colBox.querySelectorAll("button:not(:disabled)")];
+      if (!btns.length) return;
+      e.preventDefault(); e.stopPropagation();
+      const idx = btns.indexOf(active);
+      const next = e.key === "Home" ? 0
+        : e.key === "End" ? btns.length - 1
+        : e.key === "ArrowDown" ? (idx < 0 ? 0 : (idx + 1) % btns.length)
+        : (idx <= 0 ? btns.length - 1 : idx - 1);
+      btns[next].focus({ preventScroll: false });
+      if (btns[next].scrollIntoView) btns[next].scrollIntoView({ block: "nearest" });
+    }
+  });
+  document.body.append(box);
+  const r = btn.getBoundingClientRect();
+  placeAt(box, r.left, r.bottom + 2);
+  const firstTo = box.querySelector('[data-split-col="to"] button:not(:disabled)') || box.querySelector("button:not(:disabled)");
+  if (firstTo) firstTo.focus({ preventScroll: true });
+  cmpMenuBox = box;
+  cmpMenuAt = Date.now();
+  cmpMenuFrom = btn;
+  if (btn.getAttribute && btn.getAttribute("aria-haspopup") === "menu") btn.setAttribute("aria-expanded", "true");
+  syncWebPopupOpenClass();
+}
+
 function drawCompareBar(s, f) {
   const c = s.compare || { b: null, base: null };
   const bar = $("bar-compare");
@@ -1290,7 +1427,36 @@ function drawCompare() {
   const none = diffs ? "" : "No row shown differs from the baseline: there is no difference to step to.";
   const copyItems = cmpCopyAllItems(j);
   const copyBtn = copyItems.length ? el("button", { "aria-haspopup": "menu", "aria-expanded": "false", "data-ctl": "cmp-copy-all",
-    title: "Copy shown rows, entire columns, or recall/register a Dial Memory", onclick: (e) => openCmpTriggerMenu(e.currentTarget, cmpCopyAllItems(j)) }, "Copy all ▾") : null;
+    title: "Copy shown rows, entire columns, or recall/register a Dial Memory",
+    onclick: (e) => {
+      if ((j.cols || []).length >= 3 && (j.cols || []).some((c) => c.editable)) {
+        const hasCross = j.cols.some((a) => j.cols.some((b) => b.editable && a.src !== b.src));
+        openCopyPairMenu(e.currentTarget, j.cols, (from, tos, mode) => {
+          const keys = j.rows.map((r) => r.key);
+          for (const to of tos) {
+            if (mode === "all") {
+              act("copy_rows", cmpWhere({ from: cmpColTuple(from), to: cmpColTuple(to), all: true, include_per_body: cmpIncludePerBody }));
+            } else {
+              act("copy_rows", cmpWhere({ from: cmpColTuple(from), to: cmpColTuple(to), keys }));
+            }
+          }
+        }, {
+          scopes: [
+            { id: "shown", label: `Shown rows (${j.rows.length})` },
+            { id: "all", label: "ALL settings", tip: (state && state.copy_all_tip) || "Copy every setting across all menus" },
+          ],
+          extraFooter: hasCross ? (rerender) => el("div", { style: { "border-top": "1px solid var(--sep)", "padding-top": "4px" } },
+            el("button", {
+              type: "button",
+              class: "small",
+              title: (state && state.per_body_hover) || undefined,
+              onclick: (ev) => { ev.stopPropagation(); cmpIncludePerBody = !cmpIncludePerBody; rerender(); },
+            }, `${cmpIncludePerBody ? "✓ " : "   "}${(state && state.per_body_label) || "Include file name prefix & meter calibration"}`)) : null,
+        });
+      } else {
+        openCmpTriggerMenu(e.currentTarget, cmpCopyAllItems(j));
+      }
+    } }, "Copy all ▾") : null;
   const { left: bcL, right: bcR } = cmpActiveCopyPairs(j);
   const keys = cmpShortcutLabels();
   const copyLeftBtn = offButton({ "data-ctl": "cmp-copy-left", "aria-keyshortcuts": "Alt+ArrowLeft",
@@ -1443,8 +1609,12 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
         title: `Copy all shown rows in ${r.tab} from one column to another`,
         onclick: (e) => {
           e.stopPropagation();
-          const items = cmpGroupCopyItems(j, tabRows.get(tk) || [], r.tab);
-          if (items.length) openCmpTriggerMenu(e.currentTarget, items);
+          const grpRows = tabRows.get(tk) || [];
+          if (!grpRows.length) return;
+          const keys = grpRows.map((x) => x.key);
+          openCopyPairMenu(e.currentTarget, j.cols, (from, tos) => {
+            for (const to of tos) act("copy_rows", cmpWhere({ from: cmpColTuple(from), to: cmpColTuple(to), keys }));
+          });
         },
       }, "Copy tab ▾") : null;
       body.push(heading("cmp-tabhead", tk, r.tab, `${n} settings · ${d} differ`, r.color, "tab", tabBtn));
@@ -1463,8 +1633,12 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
         title: `Copy all shown rows in ${r.group} from one column to another`,
         onclick: (e) => {
           e.stopPropagation();
-          const items = cmpGroupCopyItems(j, groupRows.get(gk) || [], r.group);
-          if (items.length) openCmpTriggerMenu(e.currentTarget, items);
+          const grpRows = groupRows.get(gk) || [];
+          if (!grpRows.length) return;
+          const keys = grpRows.map((x) => x.key);
+          openCopyPairMenu(e.currentTarget, j.cols, (from, tos) => {
+            for (const to of tos) act("copy_rows", cmpWhere({ from: cmpColTuple(from), to: cmpColTuple(to), keys }));
+          });
         },
       }, "Copy group ▾") : null;
       body.push(heading("cmp-grouphead", gk, r.group, `${n} · ${d} differ`, r.color, "group", grpBtn));
@@ -1484,8 +1658,12 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
           title: `Copy all shown rows in ${r.sub_group} from one column to another`,
           onclick: (e) => {
             e.stopPropagation();
-            const items = cmpGroupCopyItems(j, subRows.get(sk) || [], r.sub_group);
-            if (items.length) openCmpTriggerMenu(e.currentTarget, items);
+            const grpRows = subRows.get(sk) || [];
+            if (!grpRows.length) return;
+            const keys = grpRows.map((x) => x.key);
+            openCopyPairMenu(e.currentTarget, j.cols, (from, tos) => {
+              for (const to of tos) act("copy_rows", cmpWhere({ from: cmpColTuple(from), to: cmpColTuple(to), keys }));
+            });
           },
         }, "Copy section ▾") : null;
         body.push(heading("cmp-subhead", sk, r.sub_group, `${sn} · ${sd} differ`, r.color, "section", subBtn));

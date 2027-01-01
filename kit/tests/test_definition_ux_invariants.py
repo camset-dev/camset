@@ -286,3 +286,22 @@ def test_memories_shoot_mode_and_hud_invariants(def_path: Path):
             assert "Interval" not in caps, f"{def_path.stem} S&Q HUD leaked Interval: {caps}"
         elif "time-lapse" in low:
             assert "S&Q FPS" not in caps, f"{def_path.stem} Time-lapse HUD leaked S&Q FPS: {caps}"
+
+    # Function-picker categories (`All | Exposure/Color | Focus ...`) belong strictly on assignable
+    # controls (Custom Key, Fn Menu, My Dial, C Button, My Menu), never on ordinary value lists like ISO.
+    bad_cats = []
+    for s in doc.get("settings") or []:
+        if not s.get("picker_categories"):
+            continue
+        row0 = (s.get("row") or [None])[0] or ""
+        grp = (s.get("group") or "").lower()
+        nm = (s.get("name") or "").lower()
+        is_ctrl = (
+            row0 in ("Custom Key/Dial Set.", "Custom Key Setting", "Fn Menu Settings", "My Dial Settings", "Add Item")
+            or grp == "my menu"
+            or any(x in grp for x in ("custom key", "fn menu", "my dial", "dial customize"))
+            or any(x in nm for x in ("custom key", "fn menu", "my dial", "c button"))
+        )
+        if not is_ctrl:
+            bad_cats.append((s.get("key"), s.get("group"), s.get("name")))
+    assert not bad_cats, f"{def_path.stem}: non-assignable settings carried picker_categories: {bad_cats}"

@@ -8378,81 +8378,113 @@ console.log(JSON.stringify({
 
 @needs_node
 def test_web_main_shoot_mode_renders_mr_recall_pills_and_switches_target(tmp_path):
-    """Web Main Shoot Mode row renders MR1–MR3 preset pills + Memories button, switches view.target on pill click, and
-    survives patchMain updates cleanly."""
+    """Web Main Shoot Mode row renders as a clean 1-line dial-locked row with Setup › (no mr-recall sub-row), while the
+    Shoot Mode tile popover switches view.target across Live / MR1–MR3, opens Memories, and survives patchMain updates."""
     got = run(tmp_path, r"""
-let refreshed = 0, memOpened = 0;
-refresh = async () => { refreshed += 1; };
+let redrawn = 0, memOpened = 0, setupOpened = null;
+maybeDraw = () => { redrawn += 1; };
 memOpen = () => { memOpened += 1; };
+openSetting = (sl) => { setupOpened = sl; };
 view.target = 0;
+const slots = [
+  { section: 1, mr: "MR1", name: "Still Memory 1", badge: "M", registered: true, summary: "1/250 · F5.6 · ISO AUTO" },
+  { section: 2, mr: "MR2", name: "Still Memory 2", badge: "A", registered: false, summary: "" },
+  { section: 3, mr: "MR3", name: "Still Memory 3", badge: "P", registered: false, summary: "" },
+];
 const makeMain = (target, badge) => ({
   set: 0,
   sets: [],
   set_ids: [],
-  tiles: [{ caption: "Shoot Mode", text: badge, changed: false, col_span: 1, why: "Manual Exposure (M)\n\nCamera Memory Recall (Stills MR1–MR3):" }],
+  tiles: [{
+    caption: "Shoot Mode",
+    text: badge,
+    changed: false,
+    col_span: 1,
+    why: "Manual Exposure (M)\n\nCamera Memory Recall (Stills MR1–MR3):",
+    dial_popover: {
+      full_mode: "Manual Exposure (M)",
+      reason: "Controlled by the physical Mode Dial on top of the camera.",
+      setup_link: { tab: "Setup", group: "Dial Customize", key: "global:0x13ad", name: "Shooting Mode Dial" },
+      target,
+      has_memories: true,
+      bank: "Stills",
+      range_label: "MR1–MR3",
+      slots,
+    },
+  }],
   rows: [row("global:0x10b6", "Shoot Mode", {
     caption: "Shoot Mode",
     kind: "fixed",
     editable: false,
-    label: "M",
+    label: badge,
+    dial_lock: target === 0 ? {
+      badge,
+      hover: "Manual Exposure (M)",
+      setup_link: { tab: "Setup", group: "Dial Customize", key: "global:0x13ad", name: "Shooting Mode Dial" },
+    } : null,
     mr_recall: {
       bank: "Stills",
       dedicated: true,
       target,
       has_memories: true,
       full_mode: "Manual Exposure (M)",
-      card_presets_note: "card M1–M4 presets live as separate settings files on the memory card",
-      slots: [
-        { section: 1, mr: "MR1", name: "Still Memory 1", badge: "M", registered: true, summary: "1/250 · F5.6 · ISO AUTO" },
-        { section: 2, mr: "MR2", name: "Still Memory 2", badge: "A", registered: false, summary: "" },
-        { section: 3, mr: "MR3", name: "Still Memory 3", badge: "P", registered: false, summary: "" },
-      ],
+      slots,
     },
   })],
 });
 const m0 = makeMain(0, "M");
 $("content").replaceChildren(...drawMain(m0));
-const strip = $("content").querySelector("[data-mr-recall]");
-const btns = [...strip.querySelectorAll("button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
-const sub0 = strip.querySelector(".mr-recall-sub").textContent;
+const hasMrSubRow = !!$("content").querySelector("[data-mr-recall]");
+const smRow = $("content").querySelector(".row");
+const ctlText = smRow.querySelector(".ctl").textContent;
+const moreBtns = [...smRow.querySelectorAll(".more button")].map((b) => b.textContent);
+smRow.querySelector(".more button").click();
 
-// Clicking MR1 M switches view.target to 1 and triggers refresh
-strip.querySelectorAll("button")[1].click();
+// Clicking the Shoot Mode tile opens its dial popover; clicking MR1 M switches view.target to 1
+const tileNode = $("content").querySelector(".tile");
+openMainTilePicker(tileNode, m0.tiles[0]);
+const popBtns = [...document.querySelectorAll(".tile-picker button")].map((b) => b.textContent);
+document.querySelectorAll(".tile-picker button")[2].click();
 const targetAfterMr1 = view.target;
 
-// patchMain updates Shoot Mode tile + MR strip in place when target/state updates
+// patchMain updates Shoot Mode tile + row in place when target/state updates
 const m1 = makeMain(1, "MR1 M");
 const patched = patchMain(m0, m1);
 const tileValAfterPatch = $("content").querySelector(".tile .val").textContent;
-const sub1 = $("content").querySelector("[data-mr-recall] .mr-recall-sub").textContent;
 
-// Clicking Memories › opens Memories on mode:Stills
-$("content").querySelectorAll("[data-mr-recall] button")[4].click();
+// Re-open tile popover and click Open Memories ›
+openMainTilePicker($("content").querySelector(".tile"), m1.tiles[0]);
+const memBtn = [...document.querySelectorAll(".tile-picker button")].find((b) => b.textContent === "Open Memories ›");
+memBtn.click();
 
 console.log(JSON.stringify({
-  btns,
-  sub0,
+  hasMrSubRow,
+  ctlText,
+  moreBtns,
+  setupKey: setupOpened && setupOpened.key,
+  popBtns,
   targetAfterMr1,
-  refreshed,
+  redrawn,
   patched,
   tileValAfterPatch,
-  sub1,
-  memBank: memView.bank,
   memOpened,
 }));
 """)
-    assert got["btns"] == [
-        ["Live", "true"],
-        ["MR1 M", "false"],
-        ["MR2 A (empty)", "false"],
-        ["MR3 P (empty)", "false"],
-        ["Memories ›", None],
+    assert got["hasMrSubRow"] is False
+    assert "M" in got["ctlText"] and "(on camera's Mode Dial)" in got["ctlText"]
+    assert got["moreBtns"] == ["Setup ›"]
+    assert got["setupKey"] == "global:0x13ad"
+    assert got["popBtns"] == [
+        "Open Shooting Mode Dial in Setup ›",
+        "Live (current)",
+        "MR1 M",
+        "MR2 A (empty)",
+        "MR3 P (empty)",
+        "Open Memories ›",
     ]
-    assert "Stills MR1–MR3" in got["sub0"] and "M1–M4" in got["sub0"]
-    assert got["targetAfterMr1"] == 1 and got["refreshed"] == 1
+    assert got["targetAfterMr1"] == 1 and got["redrawn"] == 1
     assert got["patched"] is True and got["tileValAfterPatch"] == "MR1 M"
-    assert "Still Memory 1 (registered): 1/250 · F5.6 · ISO AUTO" in got["sub1"]
-    assert got["memBank"] == "mode:Stills" and got["memOpened"] == 1
+    assert got["memOpened"] == 1
 
 
 @needs_node

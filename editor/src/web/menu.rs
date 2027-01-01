@@ -85,6 +85,10 @@ impl App {
                 if !full_hover.is_empty() {
                     why.push(full_hover.clone());
                 }
+            } else if tile.kind == TileKind::Fraction && target > 0 && !self.expert_tech_details() {
+                why.push(crate::main_page::FRACTION_MEMORY_HOVER.to_string());
+            } else if target > 0 && !settings.is_empty() && settings.iter().all(|s| !kept_in(s, target)) {
+                why.push(crate::main_page::LIVE_ONLY_MEMORY_HOVER.to_string());
             }
             why.extend(settings.iter().filter_map(|s| self.unnamed_why(s, doc.value(target, s.slot()))));
             why.extend(settings.iter().filter_map(|s| self.copy_note(s, target).map(|(w, _)| w)));
@@ -158,6 +162,11 @@ impl App {
                 row["editable"] = json!(false);
                 row["changed"] = json!(changed);
                 row["label"] = json!(self.web_tile_text(doc, target, tile, &settings));
+                row["why"] = json!(if target == 0 {
+                    crate::main_page::ON_CAMERA_HOVER
+                } else {
+                    crate::main_page::FRACTION_MEMORY_HOVER
+                });
                 if changed {
                     let orig_num = doc.original_value(target, settings[0].slot());
                     let orig_den = settings.get(1).and_then(|d| doc.original_value(target, d.slot()));
@@ -187,9 +196,31 @@ impl App {
                 };
                 row["name"] = json!(label);
                 row["caption"] = json!(caption);
+                if target > 0 && !kept_in(s, target) {
+                    row["kind"] = json!("fixed");
+                    row["editable"] = json!(false);
+                    row["label"] = json!("—");
+                    row["why"] = json!(crate::main_page::LIVE_ONLY_MEMORY_HOVER);
+                }
                 if let Some(info) = &shoot_info {
                     if row["kind"] == json!("fixed") && row["label"] == json!(s.slot().0.to_string()) || row["label"].as_str().is_some_and(|l| l.chars().all(|c| c.is_ascii_digit())) {
                         row["label"] = json!(Self::describe_shoot_mode_setting(s, doc.value(target, s.slot())));
+                    }
+                    if let Some(dl) = self.shoot_mode_dial_state(doc, s, target).filter(|d| d.locked_by_dial) {
+                        let setup_link = dl.setup_dial_setting.as_ref().map(|ds| {
+                            json!({
+                                "tab": self.layout_tab(ds),
+                                "group": menu_rows::camera_group(ds),
+                                "key": ds.key,
+                                "name": ds.name,
+                                "now": dl.setup_dial_label,
+                            })
+                        });
+                        row["dial_lock"] = json!({
+                            "badge": info.tile_badge,
+                            "hover": info.hover_details,
+                            "setup_link": setup_link,
+                        });
                     }
                     if !info.mr_slots.is_empty() {
                         row["mr_recall"] = json!({
@@ -200,6 +231,7 @@ impl App {
                             "target": target,
                             "has_memories": self.has_memories(),
                             "full_mode": info.full_mode,
+                            "hover": info.hover_details,
                             "card_presets_note": self.schema.camera.ui.as_ref().and_then(|u| u.card_presets_note.as_deref()),
                             "slots": info.mr_slots.iter().map(|sl| json!({
                                 "section": sl.section,
@@ -230,11 +262,23 @@ impl App {
         if settings.is_empty() {
             return Self::live_text(tile).into();
         }
-        let value = |s: &Setting| match s.text {
-            Some(_) => doc.edited.sections.get(target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default(),
-            None => Self::describe(s, doc.value(target, s.slot())),
-        };
-        settings.iter().map(|s| value(s)).collect::<Vec<_>>().join(" · ")
+        let parts: Vec<String> = settings.iter().filter_map(|s| {
+            if !kept_in(s, target) {
+                return Some("—".into());
+            }
+            match s.text {
+                Some(_) => {
+                    let txt = doc.edited.sections.get(target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
+                    if txt.is_empty() {
+                        (settings.len() == 1).then(|| "(empty)".into())
+                    } else {
+                        Some(txt)
+                    }
+                }
+                None => Some(Self::describe(s, doc.value(target, s.slot()))),
+            }
+        }).collect();
+        if parts.is_empty() { "(empty)".into() } else { parts.join(" · ") }
     }
 
     /// The page's JSON of a screen's line (`Line::Screen`): its master record's key and depth, each pane the rail

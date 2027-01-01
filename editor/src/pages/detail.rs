@@ -618,11 +618,75 @@ impl App {
     ) {
         let CompactNavOpts { editable, combo_width, key_activate, key_val_step } = opts;
         let Some(doc) = &self.doc else { ui.label(""); return };
+        let kept = kept_in(s, target);
+        if !kept {
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(false, |ui| {
+                    ui.label("—");
+                })
+            })
+            .inner
+            .response
+            .on_hover_text(crate::main_page::LIVE_ONLY_MEMORY_HOVER)
+            .on_disabled_hover_text(crate::main_page::LIVE_ONLY_MEMORY_HOVER);
+            return;
+        }
+        let locked = self.locked_why(s, target);
+        let note = self.copy_note(s, target);
+        if let Some(rule) = &s.text {
+            let rec = doc.edited.sections.get(target).and_then(|sec| sec.get(s.id));
+            let cur_text = rec.and_then(|r| r.text()).unwrap_or_default();
+            let can_edit_text = editable && rec.is_some() && self.shape_ok_in(s, target) && locked.is_none();
+            let id = egui::Id::new(("compact_text", s.key.as_str(), target, doc.opened, cur_text.as_str()));
+            let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| cur_text.clone());
+            let r = ui.horizontal(|ui| {
+                ui.add_enabled_ui(can_edit_text, |ui| {
+                    let resp = named(
+                        ui.add(egui::TextEdit::singleline(&mut buf).desired_width(combo_width).char_limit(rule.max_len)),
+                        &s.name,
+                    );
+                    if can_edit_text && key_activate {
+                        resp.request_focus();
+                    }
+                    if rule.uppercase {
+                        buf = buf.to_uppercase();
+                    }
+                    let enter_pressed = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    match rule.check(&buf) {
+                        Ok(()) if buf != cur_text => {
+                            if resp.lost_focus() || enter_pressed {
+                                actions.push(Action::SetText(target, s.id, buf.clone()));
+                                if enter_pressed {
+                                    ui.memory_mut(|m| m.surrender_focus(resp.id));
+                                }
+                            } else {
+                                ui.label(RichText::new("Enter to apply").small().color(tone::weak(ui.visuals())));
+                            }
+                        }
+                        Ok(()) => {
+                            if enter_pressed {
+                                ui.memory_mut(|m| m.surrender_focus(resp.id));
+                            }
+                        }
+                        Err(e) => {
+                            ui.label(RichText::new(e).small().color(tone::bad(ui.visuals())));
+                        }
+                    }
+                })
+            }).inner;
+            ui.data_mut(|d| d.insert_temp(id, buf));
+            let resp = match &locked {
+                Some((why, _)) => r.response.on_disabled_hover_text(why),
+                None => r.response,
+            };
+            if let Some((note, _)) = &note {
+                resp.on_hover_text(note);
+            }
+            return;
+        }
         let cur = doc.value(target, s.slot());
         // a setting no menu writes is view only outside Expert mode (`locked_why`): why, on hover; and one the camera
         // keeps in more than one record says what changing it changes (`copy_note`), on hover too
-        let locked = self.locked_why(s, target);
-        let note = self.copy_note(s, target);
         let can_edit = editable && self.effective_scalar_in(s, target) && cur.is_some() && self.shape_ok_in(s, target) && locked.is_none();
         let mut chosen = cur;
         let r = ui.horizontal(|ui| {
@@ -720,7 +784,7 @@ impl App {
                     let shown = if !self.effective_scalar_in(s, target) && s.index.is_none() && cur.is_none() {
                         Self::describe_in_set(&doc.edited, target, s)
                     } else {
-                        Self::describe(s, cur)
+                        Self::describe_shoot_mode_setting(s, cur)
                     };
                     let r = ui.label(shown);
                     if let Some(why) = self.unnamed_why(s, cur) { r.on_hover_text(why); }

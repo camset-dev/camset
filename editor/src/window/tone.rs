@@ -1674,7 +1674,8 @@ pub fn focus_tile_fg(v: &Visuals) -> Color32 { accent_of(v).focus_tile_fg }
 /// Caption and badge text colour on the focused `Main` page tile.
 pub fn focus_tile_cap(v: &Visuals) -> Color32 { accent_of(v).focus_tile_cap }
 
-/// Highlight text colour for a row linked to the focused `Main` tile.
+/// Highlight text colour for a row linked to a sub-focus target.
+#[allow(dead_code)]
 pub fn focus_name(v: &Visuals) -> Color32 { accent_of(v).focus_name }
 
 /// Pull an accent `c` toward high-contrast ink until it clears WCAG AA (or AAA in High Contrast) on `panel` and `card`.

@@ -1377,12 +1377,12 @@ pub(crate) mod file_menu_tests {
 
         app.cmp_mem.compare_entry = BarKey::Tab("NonexistentTab".into());
         app.cmp_mem.mem_bank = crate::pages::memories::MemBank::Mode("NonexistentMode".into());
-        app.cmp_mem.mem_tab_filter = Some("NonexistentTab".into());
+        app.cmp_mem.mem_tab_filters = Some(vec!["NonexistentTab".into()]);
         let same_schema = app.schema.clone();
         app.use_definition(same_schema);
         assert_eq!(app.cmp_mem.compare_entry, BarKey::All);
         assert!(matches!(app.cmp_mem.mem_bank, crate::pages::memories::MemBank::Dial));
-        assert!(app.cmp_mem.mem_tab_filter.is_none());
+        assert!(app.cmp_mem.mem_tab_filters.is_none());
 
         app.cmp_mem.three_filter = ThreeFilter::Conflicts;
         app.close_file_now();

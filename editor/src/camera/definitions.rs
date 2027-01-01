@@ -262,9 +262,31 @@ impl App {
                 self.cmp_mem.mem_bank = crate::pages::memories::MemBank::Dial;
             }
         }
-        if let Some(ref tf) = self.cmp_mem.mem_tab_filter {
-            if !self.schema.tabs.contains(tf) {
-                self.cmp_mem.mem_tab_filter = None;
+        if another {
+            self.cmp_mem.mem_cols = None;
+            self.cmp_mem.mem_selected_slot = None;
+            self.cmp_mem.mem_selected_slots = None;
+        } else if self.cmp_mem.mem_cols.is_some() {
+            let max_s = self.n_sections();
+            let valid_modes: Vec<String> = self.memory_bank_list().into_iter().map(|b| b.0).collect();
+            if let Some(ref mut cols) = self.cmp_mem.mem_cols {
+                let had_some = !cols.is_empty();
+                cols.retain(|mc| match mc {
+                    crate::pages::memories::MemCol::Live(m) => valid_modes.iter().any(|vm| vm == m),
+                    crate::pages::memories::MemCol::Slot(s) => *s >= 1 && *s < max_s,
+                });
+                if had_some && cols.is_empty() {
+                    self.cmp_mem.mem_cols = None;
+                }
+            }
+        }
+        if another {
+            self.cmp_mem.mem_tab_filters = None;
+        } else if let Some(ref mut tfs) = self.cmp_mem.mem_tab_filters {
+            let had_some = !tfs.is_empty();
+            tfs.retain(|tf| self.schema.tabs.contains(tf));
+            if (had_some && tfs.is_empty()) || (!self.schema.tabs.is_empty() && self.schema.tabs.iter().all(|t| tfs.contains(t))) {
+                self.cmp_mem.mem_tab_filters = None;
             }
         }
         if another {

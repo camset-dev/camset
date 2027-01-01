@@ -353,13 +353,19 @@ impl App {
                         full_width_combo_menu(ui, |ui| {
                             ui.set_min_width(300.0);
                             let filt_r = named(ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Type to filter the items")), "Filter the items");
+                            if filt_r.gained_focus() {
+                                let top_anchor = egui::Rect::from_min_size(ui.min_rect().min, egui::vec2(1.0, 1.0));
+                                ui.scroll_to_rect_animation(top_anchor, Some(egui::Align::TOP), egui::style::ScrollAnimation::none());
+                            }
                             let filt_down = filt_r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::ArrowDown));
+                            let filt_up = filt_r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::ArrowUp));
                             let filt_enter = (filt_r.has_focus() || filt_r.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
                             if let Some(why) = &excluded { ui.label(RichText::new(why).small().color(weak)); }
                             let q = filter.trim().to_lowercase();
                             let mut shown = 0;
                             let mut first_enabled: Option<i64> = None;
-                            let mut first_enabled_id: Option<egui::Id> = None;
+                            let mut first_enabled_id: Option<(egui::Id, egui::Rect)> = None;
+                            let mut last_enabled_id: Option<(egui::Id, egui::Rect)> = None;
                             for x in items.iter().filter(|x| q.is_empty() || x.name.to_lowercase().contains(&q) || x.tab.as_ref().is_some_and(|t| t.to_lowercase().contains(&q))) {
                                 shown += 1;
                                 let there = where_in(x.code);
@@ -372,8 +378,11 @@ impl App {
                                     (None, None) => x.name.clone(),
                                 };
                                 let r = ui.add_enabled(there.is_none(), egui::Button::new(text).frame(false));
-                                if there.is_none() && first_enabled_id.is_none() {
-                                    first_enabled_id = Some(r.id);
+                                if there.is_none() {
+                                    if first_enabled_id.is_none() {
+                                        first_enabled_id = Some((r.id, r.rect));
+                                    }
+                                    last_enabled_id = Some((r.id, r.rect));
                                 }
                                 if r.clicked() {
                                     chosen = Some(x.code);
@@ -381,8 +390,14 @@ impl App {
                                 }
                             }
                             if filt_down {
-                                if let Some(eid) = first_enabled_id {
+                                if let Some((eid, erect)) = first_enabled_id {
                                     ui.memory_mut(|m| m.request_focus(eid));
+                                    ui.scroll_to_rect_animation(erect, None, egui::style::ScrollAnimation::none());
+                                }
+                            } else if filt_up {
+                                if let Some((eid, erect)) = last_enabled_id {
+                                    ui.memory_mut(|m| m.request_focus(eid));
+                                    ui.scroll_to_rect_animation(erect, None, egui::style::ScrollAnimation::none());
                                 }
                             }
                             if filt_enter && chosen.is_none() {
