@@ -234,17 +234,6 @@
         ]
       ],
       "note": "Steps of 0.3 EV. This camera has no Exposure Step setting."
-    },
-    "global:0x0190@928": {
-      "like": "global:0x1049",
-      "name": "Memory 3: Aperture (F-number)",
-      "values": [
-        [
-          630,
-          "F6.3"
-        ]
-      ],
-      "note": "F-number x 100, written when the memory is registered. The live copy of memory 3's block. Only the value read on this body is listed."
     }
   },
   "HAND_PROOFS": {
@@ -1930,15 +1919,6 @@
           "+3.0"
         ]
       ]
-    },
-    "global:0x0190@928": {
-      "note": "F-number x 100, written when the memory is registered. The live copy of memory 3's block. Only the value read on this body is listed.",
-      "values": [
-        [
-          630,
-          "F6.3"
-        ]
-      ]
     }
   },
   "HAND_PLACES": {
@@ -2106,9 +2086,6 @@
     },
     "global:0x035d": {
       "row": "Exposure/Color > Flash Comp."
-    },
-    "global:0x0190@928": {
-      "row": "Shooting > Camera Set. Memory"
     }
   },
   "SETTING_OVERRIDES": {
@@ -3116,9 +3093,6 @@
     },
     "global:0x0204": {
       "name": "Movie File Format"
-    },
-    "global:0x0190@928": {
-      "name": "Memory 3: Aperture (F-number)"
     }
   },
   "VALUE_FIXES": [

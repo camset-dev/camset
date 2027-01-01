@@ -718,7 +718,9 @@ block):
    them into the camera file (`volatile_records`) before the first crawl, or every row fails its last diff. For a body
    whose container block already parses cleanly, `.venv/bin/python kit/tools/identify.py --camera --init-camera`
    scaffolds `data/<model>_fw<fw>/camera_<model>_fw<fw>.json` with `section_counts`, `file`, and live
-   `volatile_records` from two read-only downloads ~1.5 s apart.
+   `volatile_records` from two read-only downloads ~1.5 s apart. Add `"display_name"` (the marketing name
+   photographers know the body by, such as `"α1 II"` or `"RX1R III"`) and `"partial": true` (when mapping without a
+   firmware Draft underneath) to that file.
 4. **Upload the download back and download again** to find the records a file cannot set.
 5. **Find the records that hold an owner's own data,** this body's own ids, and write them into the camera file
    (`personal_records`), as

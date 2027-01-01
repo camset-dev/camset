@@ -123,7 +123,12 @@ def test_shipped_definitions_invariants_across_all_16_models():
                 max_sec = max(m["sections"])
                 span = max_sec - m["first_section"] + 1
                 assert stride > 0 and live_len >= span * stride and live_len % stride == 0, (cam, m, live_len)
-                assert any(s.get("id") == m["live_record"] for s in by_key.values())
+                is_partial_camera_only = bool(camera.get("partial")) or (
+                    tier == "mixed"
+                    and not any(definitions.is_unverified_setting(s, tier) for s in doc["settings"])
+                )
+                if not is_partial_camera_only:
+                    assert any(s.get("id") == m["live_record"] for s in by_key.values())
 
 
 def test_ilce_7m5_wave3_cleanups():

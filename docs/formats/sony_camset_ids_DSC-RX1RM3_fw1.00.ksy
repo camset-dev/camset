@@ -26,10 +26,6 @@ enums:
       id: airplane_mode
       doc: 'Airplane Mode [Network > Network Option]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
         the camera.'
-    0x0190:
-      id: memory_3_aperture_block
-      doc: 'Memory 3: Aperture (F-number) [Shooting > Shooting Mode]: 630 F6.3. live settings; 1 of 1 settings on
-        it proved on the camera.'
     0x01dc:
       id: jpeg_heif_switch
       doc: 'JPEG/HEIF Switch [Shooting > Image Quality/Rec]: 0 JPEG, 1 HEIF(4:2:0), 2 HEIF(4:2:2). live settings;
@@ -1719,6 +1715,7 @@ enums:
       doc: 'Step Crop Sht. Settings > Step Crop Shoot. Limit: 70mm [Shooting > Image Quality/Rec]: 0 Ticked, 1 Not
         ticked. live settings; 1 of 1 settings on it proved on the camera.'
 -retired-ids:
+  memory_3_aperture_block: 0x0190
   jpeg_heif_switch_01de: 0x01de
   jpeg_heif_switch_01ea: 0x01ea
   jpeg_heif_switch_01f6: 0x01f6

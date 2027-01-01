@@ -3,6 +3,7 @@
   "_comment": "Camera-specific facts for DSC-RX1RM3 firmware 1.00 (docs/DATA_CONTRACTS.md).",
   "partial": true,
   "model": "DSC-RX1RM3",
+  "display_name": "RX1R III",
   "section_counts": [
     1437,
     1060,
