@@ -69,7 +69,7 @@ nav:
       - Releasing: RELEASING.md
       # the model pages: written by kit/tools/build_docs.py from docs/models/*.md; add a page there, not here
       - "ILCE-1M2, firmware 4.00": models/ILCE-1M2_fw4.00.md
-      - "ILCE-1, firmware 4.00 (Draft)": models/ILCE-1_fw4.00.md
+      - "ILCE-1, firmware 4.00 (Partly verified)": models/ILCE-1_fw4.00.md
       - "ILCE-6700, firmware 2.00 (Draft)": models/ILCE-6700_fw2.00.md
       - "ILCE-7CM2, firmware 2.01 (Draft)": models/ILCE-7CM2_fw2.01.md
       - "ILCE-7CR, firmware 2.01 (Draft)": models/ILCE-7CR_fw2.01.md
