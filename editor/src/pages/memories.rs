@@ -615,7 +615,15 @@ impl App {
             });
             let hud_items = cam.ui.as_ref()
                 .and_then(|u| u.memories_hud.as_ref())
-                .map(|h| if is_video_bank { h.video_items.as_slice() } else { h.stills_items.as_slice() })
+                .and_then(|h| {
+                    hint.and_then(|hm| {
+                        h.by_mode
+                            .iter()
+                            .find(|(k, _)| k.eq_ignore_ascii_case(hm))
+                            .map(|(_, v)| v.as_slice())
+                    })
+                    .or_else(|| Some(if is_video_bank { h.video_items.as_slice() } else { h.stills_items.as_slice() }))
+                })
                 .unwrap_or(&[]);
             let mut hud: Vec<MemorySummaryItem> = hud_items.iter()
                 .filter_map(|spec| {
@@ -765,10 +773,108 @@ impl App {
         self.go_to(s);
     }
 
+    /// Translate and copy the active mode's `Shoot Mode` between Live (`0`) and a memory slot (`sec >= 1`)
+    /// during whole-slot `Save Live Here` (`0 -> sec`) and `Load into Live` (`sec -> 0`).
+    pub(crate) fn copy_memory_shoot_mode_actions(
+        &self,
+        from_sec: usize,
+        to_sec: usize,
+        mode_hint: Option<&str>,
+    ) -> Vec<Action> {
+        let Some(doc) = self.doc.as_ref() else { return Vec::new(); };
+        if (from_sec == 0) == (to_sec == 0)
+            || from_sec >= self.n_sections()
+            || to_sec >= self.n_sections()
+        {
+            return Vec::new();
+        }
+        let mem_sec = if from_sec == 0 { to_sec } else { from_sec };
+        let cam = &self.schema.camera;
+        let hint = mode_hint.or_else(|| cam.memory_mode(mem_sec));
+        let ts = cam.main_tiles.as_ref().and_then(|mt| {
+            hint.and_then(|h| mt.0.iter().find(|s| s.name.eq_ignore_ascii_case(h)))
+                .or_else(|| mt.0.first())
+        });
+        let shoot_tile = ts.and_then(|s| s.tiles.iter().find(|t| t.role.as_deref() == Some("shoot_mode")));
+        let resolve_for = |sec: usize| -> Option<&Setting> {
+            if let Some(t) = shoot_tile {
+                for k in t.keys_for(sec) {
+                    if let Some(s) = self.index_of_key(k).map(|i| &self.schema.settings[i]) {
+                        if kept_in(s, sec) {
+                            return Some(s);
+                        }
+                    }
+                }
+            }
+            if sec > 0 {
+                if let Some(k) = cam.ui.as_ref().and_then(|u| u.memories_hud.as_ref()).and_then(|h| h.mode_key.as_deref()) {
+                    if let Some(s) = self.index_of_key(k).map(|i| &self.schema.settings[i]) {
+                        if kept_in(s, sec) {
+                            return Some(s);
+                        }
+                    }
+                }
+            }
+            let exp = cam.exposure.as_ref()?;
+            let k = if sec == 0 { exp.mode_key.as_str() } else { exp.memory_mode_key.as_str() };
+            (!k.is_empty())
+                .then(|| self.index_of_key(k).map(|i| &self.schema.settings[i]))
+                .flatten()
+                .filter(|s| kept_in(s, sec))
+        };
+        let (Some(src_s), Some(dst_s)) = (resolve_for(from_sec), resolve_for(to_sec)) else {
+            return Vec::new();
+        };
+        if self.locked_for(Src::A, dst_s, to_sec)
+            || !self.shape_ok_for_src(dst_s, to_sec, Src::A)
+            || !shape_ok_for(&doc.edited, from_sec, src_s)
+        {
+            return Vec::new();
+        }
+        if to_sec == 0
+            && !self.expert_unlock_edits()
+            && self.shoot_mode_dial_state(doc, dst_s, 0).is_some_and(|dl| dl.locked_by_dial)
+        {
+            return Vec::new();
+        }
+        let Some(src_val) = doc.value(from_sec, src_s.slot()) else { return Vec::new(); };
+        let Some(src_lbl) = src_s.label_for(src_val) else { return Vec::new(); };
+        let src_code = short_mode_code(src_lbl);
+        if matches!(src_code.as_str(), "—" | "-") || src_code.starts_with("MR") {
+            return Vec::new();
+        }
+        let dst_val = dst_s.values.iter()
+            .filter(|(_, l)| !l.contains(": ") && !l.starts_with("MR"))
+            .find(|(_, l)| {
+                if src_code == "SCN" {
+                    l.eq_ignore_ascii_case(src_lbl)
+                } else {
+                    short_mode_code(l) == src_code
+                }
+            })
+            .or_else(|| {
+                dst_s.values.iter().find(|(_, l)| {
+                    if src_code == "SCN" {
+                        l.eq_ignore_ascii_case(src_lbl)
+                    } else {
+                        short_mode_code(l) == src_code
+                    }
+                })
+            })
+            .map(|(v, _)| *v);
+        let Some(target_v) = dst_val else { return Vec::new(); };
+        if doc.value(to_sec, dst_s.slot()) == Some(target_v) {
+            self.copy_txn.rows_set.borrow_mut().push((to_sec, dst_s.slot()));
+            return Vec::new();
+        }
+        self.copy_txn.rows_set.borrow_mut().push((to_sec, dst_s.slot()));
+        vec![Action::Set(to_sec, dst_s.slot(), target_v)]
+    }
+
     /// Register a Memories header control or slot card in `mem_bar_rows[row_idx]`, paint its focus ring
     /// when active, and return `true` when keyboard `Enter`/`Space` activated it this frame.
     fn register_mem_bar_slot(
-        &self,
+        &mut self,
         ui: &egui::Ui,
         row_idx: usize,
         resp: &egui::Response,
@@ -783,6 +889,13 @@ impl App {
             rows[row_idx].push(resp.id);
             idx
         };
+        if resp.clicked() && self.mode == Mode::Edit {
+            self.focus = Focus::Items;
+            self.cmp_mem.mem_bar_focus = Some((row_idx, col_idx));
+            self.cmp_mem.mem_bar_focus_id = Some(resp.id);
+            self.cmp_mem.mem_saved_bar = None;
+            self.cmp_mem.mem_last_in_table = false;
+        }
         let is_active = self.workspace_pane_focused(ui.ctx(), Focus::Items)
             && self.cmp_mem.mem_bar_focus.is_some()
             && (self.cmp_mem.mem_bar_focus_id == Some(resp.id)
@@ -868,11 +981,6 @@ impl App {
                     let grp_kbd = self.register_mem_bar_slot(ui, 0, &grp_resp, None);
                     if grp_resp.changed() || grp_kbd {
                         next_state = Some((bank_val.clone(), secs.clone(), None));
-                        if grp_resp.clicked() {
-                            self.focus = Focus::Items;
-                            self.cmp_mem.mem_bar_focus_id = Some(grp_resp.id);
-                            self.cmp_mem.mem_last_in_table = false;
-                        }
                     }
 
                     let mut live_on = is_active_bank && cur_active_cols.contains(&0);
@@ -894,11 +1002,6 @@ impl App {
                             Some(with_live)
                         };
                         next_state = Some((bank_val.clone(), secs.clone(), next_cols));
-                        if live_resp.clicked() {
-                            self.focus = Focus::Items;
-                            self.cmp_mem.mem_bar_focus_id = Some(live_resp.id);
-                            self.cmp_mem.mem_last_in_table = false;
-                        }
                     }
 
                     for &sec in secs {
@@ -937,11 +1040,6 @@ impl App {
                                 Some(added)
                             };
                             next_state = Some((bank_val.clone(), secs.clone(), next_cols));
-                            if s_resp.clicked() {
-                                self.focus = Focus::Items;
-                                self.cmp_mem.mem_bar_focus_id = Some(s_resp.id);
-                                self.cmp_mem.mem_last_in_table = false;
-                            }
                         }
                     }
                 });
@@ -1419,6 +1517,7 @@ impl App {
             for r in &mem_rows {
                 actions.extend(self.copy_row(&r.2, Col::a(from_sec), Col::a(to_sec)));
             }
+            actions.extend(self.copy_memory_shoot_mode_actions(from_sec, to_sec, mode_hint));
             self.pin_families(Some(from_sec), to_sec, &mut actions);
             self.status = said;
         }
@@ -1565,11 +1664,6 @@ impl App {
                 let all_kbd = self.register_mem_bar_slot(ui, 4, &all_btn, None);
                 if all_btn.clicked() || all_kbd {
                     self.cmp_mem.mem_tab_filter = None;
-                    if all_btn.clicked() {
-                        self.focus = Focus::Items;
-                        self.cmp_mem.mem_bar_focus_id = Some(all_btn.id);
-                        self.cmp_mem.mem_last_in_table = false;
-                    }
                 }
                 for (tab, count) in &tabs {
                     let on = self.cmp_mem.mem_tab_filter.as_deref() == Some(tab.as_str());
@@ -1578,11 +1672,6 @@ impl App {
                     let tb_kbd = self.register_mem_bar_slot(ui, 4, &tb_btn, None);
                     if tb_btn.clicked() || tb_kbd {
                         self.cmp_mem.mem_tab_filter = if on { None } else { Some(tab.clone()) };
-                        if tb_btn.clicked() {
-                            self.focus = Focus::Items;
-                            self.cmp_mem.mem_bar_focus_id = Some(tb_btn.id);
-                            self.cmp_mem.mem_last_in_table = false;
-                        }
                     }
                 }
             });
@@ -2550,6 +2639,139 @@ mod tests {
                 "{model} fw {fw}: not_on_camera rows must never leak outside Show hidden"
             );
             let _ = cmp_rows;
+        }
+    }
+
+    #[test]
+    fn memories_shoot_mode_recall_register_and_per_mode_huds_across_all_modes() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.prefs.expert = false;
+        app.sync_expert_state();
+
+        let mem_mode_key = app.schema.camera.exposure.as_ref().unwrap().memory_mode_key.clone();
+        let mem_mode_s = app.schema.settings[app.index_of_key(&mem_mode_key).unwrap()].clone();
+        let val_p = mem_mode_s.values.iter().find(|(_, l)| l == "P").unwrap().0;
+        let val_a = mem_mode_s.values.iter().find(|(_, l)| l == "A").unwrap().0;
+        let val_s = mem_mode_s.values.iter().find(|(_, l)| l == "S").unwrap().0;
+        let val_m = mem_mode_s.values.iter().find(|(_, l)| l == "M").unwrap().0;
+
+        // 1. Even if hardware-only registration stamp 0x11ad holds 1 (P), Stills Memories 2 & 3 must read
+        //    exposure.memory_mode_key (`set:0x0b8d`) and show `A`!
+        {
+            let doc = app.doc.as_mut().unwrap();
+            for sec in [2usize, 3usize] {
+                for cs in [&mut doc.original, &mut doc.edited] {
+                    if let Some(hw) = cs.sections.get_mut(sec).and_then(|s| s.get_mut(0x11ad)) {
+                        let _ = hw.put(None, 1);
+                    }
+                    if let Some(mm) = cs.sections.get_mut(sec).and_then(|s| s.get_mut(mem_mode_s.id)) {
+                        let _ = mm.put(mem_mode_s.index, val_a);
+                    }
+                }
+            }
+            doc.rev = doc.rev.wrapping_add(1);
+        }
+        app.caches.mem_cards_cache.borrow_mut().clear();
+        let stills_cards = app.memory_summary_cards(&[1, 2, 3], &[0, 0, 0], Some("Stills"), &[]);
+        assert_eq!(stills_cards[1].shoot_mode.as_ref().map(|x| x.caption.as_str()), Some("A"));
+        assert_eq!(stills_cards[2].shoot_mode.as_ref().map(|x| x.caption.as_str()), Some("A"));
+
+        // 2. Per-mode HUD captions across Stills, Movie, S&Q, and Time-lapse:
+        //    - Stills includes Focus Mode & Metering (never dropped onto non-in_sets custom holds).
+        //    - Movie top-4 shows Rec Rate, Format, Rec Set, Focus Mode (no S&Q FPS or Interval).
+        //    - S&Q top-4 shows Rec Rate, S&Q FPS, Format, Rec Set (no Interval).
+        //    - Time-lapse top-4 shows Rec Rate, Interval, Format, Rec Set (no S&Q FPS).
+        let stills_caps: Vec<&str> = stills_cards[1].hud.iter().map(|i| i.caption.as_str()).collect();
+        assert!(stills_caps.contains(&"Focus Mode"), "Stills HUD must include Focus Mode: {stills_caps:?}");
+        assert!(stills_caps.contains(&"Metering"), "Stills HUD must include Metering: {stills_caps:?}");
+
+        let movie_cards = app.memory_summary_cards(&[4, 5, 6], &[0, 0, 0], Some("Movie"), &[]);
+        let movie_top4: Vec<&str> = movie_cards[0].hud.iter().take(4).map(|i| i.caption.as_str()).collect();
+        assert_eq!(movie_top4, vec!["Rec Rate", "Format", "Rec Set", "Focus Mode"]);
+
+        let sq_cards = app.memory_summary_cards(&[7, 8, 9], &[0, 0, 0], Some("S&Q"), &[]);
+        let sq_top4: Vec<&str> = sq_cards[0].hud.iter().take(4).map(|i| i.caption.as_str()).collect();
+        assert_eq!(sq_top4, vec!["Rec Rate", "S&Q FPS", "Format", "Rec Set"]);
+
+        let tl_cards = app.memory_summary_cards(&[10, 11, 12], &[0, 0, 0], Some("Time-lapse"), &[]);
+        let tl_top4: Vec<&str> = tl_cards[0].hud.iter().take(4).map(|i| i.caption.as_str()).collect();
+        assert_eq!(tl_top4, vec!["Rec Rate", "Interval", "Format", "Rec Set"]);
+
+        // 3. Whole-slot `Save Live Here` (0 -> sec) and `Load into Live` (sec -> 0) translate Shoot Mode
+        //    between per-mode `global:*` codes and `set:0x0b8d` across Stills, Movie, S&Q, and Time-lapse!
+        //    Unlock Stills Live Shoot Mode via Shooting Mode Dial -> Set with Menu first so Load into Live
+        //    can also write Stills Live Shoot Mode.
+        let dial_spec = app.schema.camera.ui.as_ref().and_then(|u| u.shoot_mode_dial.as_ref()).cloned().unwrap();
+        let dial_s = app.schema.settings[app.index_of_key(dial_spec.override_key.as_deref().unwrap()).unwrap()].clone();
+        let menu_ov_v = dial_spec.menu_override_value.unwrap();
+        assert!(app.apply(vec![Action::Set(0, dial_s.slot(), menu_ov_v)]).is_none());
+
+        // Mark slots 2, 5, 8, 11 registered so web recall is permitted on each bank.
+        let filled_spec = app.schema.camera.ui.as_ref().and_then(|u| u.memory_filled.as_ref()).cloned().unwrap();
+        let filled_s = app.schema.settings[app.index_of_key(filled_spec.key.as_deref().unwrap()).unwrap()].clone();
+        let filled_v = filled_spec.filled_values[0];
+        {
+            let doc = app.doc.as_mut().unwrap();
+            for sec in [2usize, 5, 8, 11] {
+                for cs in [&mut doc.original, &mut doc.edited] {
+                    if let Some(r) = cs.sections.get_mut(sec).and_then(|s| s.get_mut(filled_s.id)) {
+                        let _ = r.put(filled_s.index, filled_v);
+                    }
+                }
+            }
+            doc.rev = doc.rev.wrapping_add(1);
+        }
+
+        for (mode_name, sec, want_code, mem_code_for_recall, recall_short) in [
+            ("Stills", 2usize, "A", val_s, "S"),
+            ("Movie", 5usize, "A", val_s, "S"),
+            ("S&Q", 8usize, "M", val_a, "A"),
+            ("Time-lapse", 11usize, "A", val_m, "M"),
+        ] {
+            let ts = app.schema.camera.main_tiles.as_ref().unwrap().0.iter().find(|t| t.name == mode_name).unwrap();
+            let live_key = ts.tiles.iter().find(|t| t.role.as_deref() == Some("shoot_mode")).unwrap().keys[0].clone();
+            let live_s = app.schema.settings[app.index_of_key(&live_key).unwrap()].clone();
+            let live_target_v = live_s.values.iter().find(|(_, l)| short_mode_code(l) == want_code).unwrap().0;
+
+            // Set Live Shoot Mode to `want_code` and destination slot's stored Shoot Mode to P (`val_p`),
+            // then run whole-slot Register (Save Live Here: `0 -> sec`).
+            assert!(app.apply(vec![
+                Action::Set(0, live_s.slot(), live_target_v),
+                Action::Set(sec, mem_mode_s.slot(), val_p),
+            ]).is_none());
+            let reg_acts = app.copy_memory_shoot_mode_actions(0, sec, Some(mode_name));
+            assert!(!reg_acts.is_empty(), "{mode_name}: Save Live Here must produce Shoot Mode action");
+            assert!(app.apply(reg_acts).is_none());
+            app.caches.mem_cards_cache.borrow_mut().clear();
+            let card_after_save = &app.memory_summary_cards(&[sec], &[0], Some(mode_name), &[])[0];
+            assert_eq!(
+                card_after_save.shoot_mode.as_ref().map(|x| x.caption.as_str()),
+                Some(want_code),
+                "{mode_name} slot {sec}: Save Live Here must store {want_code}"
+            );
+
+            // Now set slot `sec` to `mem_code_for_recall` and run Web `recall` (`slot_any: true`) -> Live must become `recall_short`!
+            assert!(app.apply(vec![Action::Set(sec, mem_mode_s.slot(), mem_code_for_recall)]).is_none());
+            if let Some(lm) = app.schema.camera.live_mode.clone() {
+                if let Some((k, _)) = lm.modes.iter().find(|(_, m)| m.eq_ignore_ascii_case(mode_name)) {
+                    let lm_s = app.schema.settings[app.index_of_key(&lm.key).unwrap()].clone();
+                    let _ = app.apply(vec![Action::Set(0, lm_s.slot(), k.parse::<i64>().unwrap())]);
+                }
+            }
+            let reply = crate::web::tests::answer(
+                &mut app,
+                "recall",
+                serde_json::json!({ "memory": sec, "slot_any": true }),
+            );
+            assert_eq!(reply.status, 200, "{mode_name} recall status: {}", String::from_utf8_lossy(&reply.body));
+            let live_now = app.doc.as_ref().unwrap().value(0, live_s.slot()).unwrap();
+            let live_lbl = live_s.label_for(live_now).unwrap();
+            assert_eq!(
+                short_mode_code(live_lbl),
+                recall_short,
+                "{mode_name} slot {sec}: Load into Live must set Live Shoot Mode to {recall_short} (got {live_lbl})"
+            );
         }
     }
 }

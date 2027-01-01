@@ -86,10 +86,22 @@ def viewer_ui(cam: dict | None) -> dict:
             ]
         elif k == "memories_hud":
             out[k] = {
-                hk: [
-                    {ik: iv for ik, iv in item.items() if ik != "tile_captions"}
-                    for item in hv
-                ] if hk in ("stills_items", "video_items") else hv
+                hk: (
+                    [
+                        {ik: iv for ik, iv in item.items() if ik != "tile_captions"}
+                        for item in hv
+                    ]
+                    if hk in ("stills_items", "video_items")
+                    else {
+                        mk: [
+                            {ik: iv for ik, iv in item.items() if ik != "tile_captions"}
+                            for item in mv
+                        ]
+                        for mk, mv in hv.items()
+                    }
+                    if hk == "by_mode" and isinstance(hv, dict)
+                    else hv
+                )
                 for hk, hv in val.items()
             }
         else:

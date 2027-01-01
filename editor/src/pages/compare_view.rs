@@ -1846,6 +1846,7 @@ impl App {
                         for r in &mem_rows {
                             actions.extend(self.copy_row(&r.2, Col::a(sec), Col::a(0)));
                         }
+                        actions.extend(self.copy_memory_shoot_mode_actions(sec, 0, None));
                         self.pin_families(Some(sec), 0, actions);
                         self.status = recall_said;
                         ui.close_menu();
@@ -1856,6 +1857,7 @@ impl App {
                         for r in &mem_rows {
                             actions.extend(self.copy_row(&r.2, Col::a(0), Col::a(sec)));
                         }
+                        actions.extend(self.copy_memory_shoot_mode_actions(0, sec, None));
                         self.pin_families(Some(0), sec, actions);
                         let mut msg = reg_said;
                         if let Some(rem) = self.empty_dest_reminder(Col::a(sec)) {

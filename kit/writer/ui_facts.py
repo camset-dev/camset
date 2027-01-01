@@ -1311,17 +1311,107 @@ def _build_memories_hud(doc: dict, settings: list[dict]) -> dict | None:
         if hit:
             out[field] = hit
 
-    def _resolve_hud_item(cap: str, tile_caps: list[str], row_names: list[str]) -> dict | None:
-        ks: list[str] = []
-        for rn in row_names:
-            for s in settings:
-                if _is_expert_only(s) or s.get("copy_of"):
-                    continue
-                row = s.get("row") or []
-                nm = s.get("name") or ""
-                if (row and row[-1] == rn) or nm == rn or (row and row[0] == rn):
-                    if s["key"] not in ks:
-                        ks.append(s["key"])
+    cam = doc.get("camera") or {}
+
+    def _menu_for_mode(mode_name: str) -> str | None:
+        low = mode_name.lower()
+        for m in cam.get("menus") or []:
+            m_modes = [str(x).lower() for x in (m.get("modes") or [])]
+            if (
+                str(m.get("mode") or "").lower() == low
+                or low in m_modes
+                or str(m.get("name") or "").lower() == low
+            ):
+                return m.get("name")
+        return None
+
+    def _tile_keys_in_mode(mode_name: str, *tile_captions: str) -> list[str]:
+        low_m = mode_name.lower()
+        for ts in cam.get("main_tiles") or []:
+            if str(ts.get("name") or "").lower() != low_m:
+                continue
+            for tc in tile_captions:
+                for t in ts.get("tiles") or []:
+                    if str(t.get("caption") or "").lower() == tc.lower():
+                        return [
+                            k
+                            for k in (t.get("memory_keys") or t.get("keys") or [])
+                            if any(
+                                x["key"] == k and (x.get("in_sets") or x.get("area") == "set")
+                                for x in settings
+                            )
+                        ]
+        return []
+
+    def _mode_path_rank(mode_name: str, s: dict) -> int:
+        low_m = mode_name.lower()
+        text = " ".join([*(s.get("row") or []), s.get("group") or "", s.get("name") or ""]).lower()
+        if low_m == "s&q":
+            if "s&q" in text:
+                return 0
+            if "movie settings" in text or "time-lapse" in text or "stills" in text:
+                return 2
+            return 1
+        if "time-lapse" in low_m or "interval" in low_m:
+            if "time-lapse" in text or "interval" in text:
+                return 0
+            if "movie settings" in text or "s&q" in text or "stills" in text:
+                return 2
+            return 1
+        if low_m == "movie":
+            if "s&q" in text or "time-lapse" in text or "stills" in text:
+                return 2
+            if "movie" in text:
+                return 0
+            return 1
+        if "s&q" in text or "time-lapse" in text or "movie" in text:
+            return 2
+        if "stills" in text:
+            return 0
+        return 1
+
+    def _resolve_hud_item(
+        cap: str,
+        tile_caps: list[str],
+        row_names: list[str],
+        *,
+        mode_name: str = "Stills",
+        mode_menu: str | None = None,
+        explicit_keys: list[str] | None = None,
+    ) -> dict | None:
+        ks: list[str] = list(explicit_keys or [])
+        if not ks:
+            for rn in row_names:
+                candidates: list[tuple[tuple[int, int, int, int], str]] = []
+                for s in settings:
+                    if _is_expert_only(s) or s.get("copy_of"):
+                        continue
+                    if not s.get("in_sets") and s.get("area") != "set":
+                        continue
+                    s_menus = s.get("menus") or []
+                    if mode_menu and s_menus and mode_menu not in s_menus:
+                        continue
+                    row = s.get("row") or []
+                    nm = s.get("name") or ""
+                    if len(row) == 1 and row[0] == rn:
+                        match_rank = 0
+                    elif row and row[-1] == rn:
+                        match_rank = 1
+                    elif nm == rn:
+                        match_rank = 2
+                    elif row and row[0] == rn:
+                        match_rank = 3
+                    else:
+                        continue
+                    path_rank = _mode_path_rank(mode_name, s)
+                    menu_rank = 0 if (mode_menu and mode_menu in s_menus) else 1
+                    under_rank = 1 if s.get("under_option") else 0
+                    candidates.append(((path_rank, menu_rank, under_rank, match_rank), s["key"]))
+                if candidates:
+                    candidates.sort(key=lambda pair: pair[0])
+                    best_key = candidates[0][1]
+                    if best_key not in ks:
+                        ks.append(best_key)
                     break
         if not tile_caps and not ks:
             return None
@@ -1344,12 +1434,10 @@ def _build_memories_hud(doc: dict, settings: list[dict]) -> dict | None:
         ("Format", ["Image Quality Settings", "Slot 1", "File Format"], ["File Format (one slot)", "File Format (Stills)", "File Format"]),
         ("Aspect", ["Aspect Ratio"], ["Aspect Ratio"]),
     ]
-    video_specs = [
-        ("Rec Rate", [], ["Rec Frame Rate"]),
-        ("S&Q FPS", [], ["S&Q Frame Rate", "Frame Rate"]),
-        ("Interval", [], ["Movie Interval Rec Interval Time", "Interval Time"]),
+    movie_specs = [
+        ("Rec Rate", ["Rec Frame Rate"], ["Rec Frame Rate"]),
         ("Format", ["File Format", "Slot 1"], ["File Format", "Movie File Format"]),
-        ("Rec Set", [], ["Record Setting"]),
+        ("Rec Set", ["Record Setting"], ["Record Setting"]),
         ("Focus Mode", ["Focus Mode"], ["Focus Mode"]),
         ("Focus Area", ["Focus Area"], ["Focus Area"]),
         ("WB", ["White Balance"], ["White Balance"]),
@@ -1358,12 +1446,92 @@ def _build_memories_hud(doc: dict, settings: list[dict]) -> dict | None:
         ("SteadyShot", [], ["SteadyShot"]),
         ("Metering", [], ["Metering Mode"]),
     ]
-    si = [x for x in (_resolve_hud_item(c, t, r) for c, t, r in stills_specs) if x]
-    vi = [x for x in (_resolve_hud_item(c, t, r) for c, t, r in video_specs) if x]
+    sq_specs = [
+        ("Rec Rate", [], ["Rec Frame Rate"]),
+        ("S&Q FPS", [], ["S&Q Frame Rate", "Frame Rate"]),
+        ("Format", ["File Format", "Slot 1"], ["File Format", "Movie File Format"]),
+        ("Rec Set", ["S&Q Record Setting", "Record Setting"], ["S&Q Record Setting", "Record Setting"]),
+        ("Focus Mode", ["Focus Mode"], ["Focus Mode"]),
+        ("Focus Area", ["Focus Area"], ["Focus Area"]),
+        ("WB", ["White Balance"], ["White Balance"]),
+        ("Profile", [], ["Picture Profile", "Select LUT", "Log Shooting"]),
+        ("Look", [], ["Creative Look"]),
+        ("SteadyShot", [], ["SteadyShot"]),
+        ("Metering", [], ["Metering Mode"]),
+    ]
+    timelapse_specs = [
+        ("Rec Rate", [], ["Rec Frame Rate"]),
+        ("Interval", [], ["Movie Interval Rec Interval Time", "Interval Time"]),
+        ("Format", ["File Format", "Slot 1"], ["File Format", "Movie File Format"]),
+        ("Rec Set", ["Record Setting"], ["Record Setting"]),
+        ("Focus Mode", ["Focus Mode"], ["Focus Mode"]),
+        ("Focus Area", ["Focus Area"], ["Focus Area"]),
+        ("WB", ["White Balance"], ["White Balance"]),
+        ("Profile", [], ["Picture Profile", "Select LUT", "Log Shooting"]),
+        ("Look", [], ["Creative Look"]),
+        ("SteadyShot", [], ["SteadyShot"]),
+        ("Metering", [], ["Metering Mode"]),
+    ]
+
+    def _build_for(specs: list[tuple[str, list[str], list[str]]], mode_name: str) -> list[dict]:
+        mm = _menu_for_mode(mode_name)
+        low_m = mode_name.lower()
+        fr_pair = (
+            _tile_keys_in_mode(mode_name, "S&Q Frame Rate Settings")
+            if low_m == "s&q"
+            else _tile_keys_in_mode(mode_name, "Frame Rate Settings")
+            if ("time-lapse" in low_m or "interval" in low_m)
+            else []
+        )
+        items_out: list[dict] = []
+        for c, t, r in specs:
+            exp_ks: list[str] | None = None
+            if fr_pair and c == "Rec Rate":
+                exp_ks = [fr_pair[0]]
+            elif len(fr_pair) >= 2 and c in ("S&Q FPS", "Interval"):
+                exp_ks = [fr_pair[1]]
+            res = _resolve_hud_item(
+                c,
+                t,
+                r,
+                mode_name=mode_name,
+                mode_menu=mm,
+                explicit_keys=exp_ks,
+            )
+            if res:
+                items_out.append(res)
+        return items_out
+
+    si = _build_for(stills_specs, "Stills")
+    vi = _build_for(movie_specs, "Movie")
     if si:
         out["stills_items"] = si
     if vi:
         out["video_items"] = vi
+
+    mode_names: list[str] = []
+    for m in ((cam.get("memory_sets") or {}).get("modes") or {}):
+        if m not in mode_names:
+            mode_names.append(m)
+    for ts in cam.get("main_tiles") or []:
+        m = ts.get("name")
+        if m and m not in mode_names:
+            mode_names.append(m)
+    by_mode: dict[str, list[dict]] = {}
+    for m in mode_names:
+        low = m.lower()
+        if low in ("stills", "still"):
+            items = _build_for(stills_specs, m)
+        elif low == "s&q":
+            items = _build_for(sq_specs, m)
+        elif "time-lapse" in low or "interval" in low:
+            items = _build_for(timelapse_specs, m)
+        else:
+            items = _build_for(movie_specs, m)
+        if items:
+            by_mode[m] = items
+    if by_mode:
+        out["by_mode"] = by_mode
     return out or None
 
 

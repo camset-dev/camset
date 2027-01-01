@@ -423,6 +423,7 @@ impl App {
                         self.cmp_mem.mem_bank = memories::MemBank::Dial;
                         self.view = View::Memories;
                         self.mode = Mode::Edit;
+                        self.enter_memories_pane(ui.ctx());
                     }
                 }
                 if let Some(ref mat) = cross_mat {
@@ -724,6 +725,7 @@ impl App {
                                                     self.cmp_mem.mem_bank = memories::MemBank::Dial;
                                                     self.view = View::Memories;
                                                     self.mode = Mode::Edit;
+                                                    self.enter_memories_pane(ui.ctx());
                                                 }
                                                 ui.end_row();
                                                 continue;
@@ -841,6 +843,7 @@ impl App {
                                         self.cmp_mem.mem_bank = memories::MemBank::Dial;
                                         self.view = View::Memories;
                                         self.mode = Mode::Edit;
+                                        self.enter_memories_pane(ui.ctx());
                                     }
                                     ui.end_row();
                                 }
@@ -993,6 +996,7 @@ impl App {
                                 self.cmp_mem.mem_bank = memories::MemBank::Dial;
                                 self.view = View::Memories;
                                 self.mode = Mode::Edit;
+                                self.enter_memories_pane(ui.ctx());
                             }
                             if drill_clicked {
                                 let active_opt = self.row_value(s);

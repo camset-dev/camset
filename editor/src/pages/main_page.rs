@@ -1592,6 +1592,7 @@ impl App {
                 self.cmp_mem.mem_bank = crate::pages::memories::MemBank::Dial;
             }
             self.view = View::Memories;
+            self.enter_memories_pane(ui.ctx());
         }
         if let Some(ds) = open_setup_setting {
             self.nav_record_before_change();

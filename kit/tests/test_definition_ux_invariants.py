@@ -221,3 +221,68 @@ def test_every_top_level_submenu_has_declarative_right_pane_panel(def_path: Path
             uncovered.add(r[0])
 
     assert not uncovered, f"{def_path.stem}: depth-0 submenus missing camera.ui right-pane panel: {sorted(uncovered)}"
+
+
+@pytest.mark.parametrize("def_path", ALL_DEFS, ids=[p.stem for p in ALL_DEFS])
+def test_memories_shoot_mode_and_hud_invariants(def_path: Path):
+    """Every camera's Memories Shoot Mode tile and memories_hud items must point at real file-backed memory settings."""
+    doc = definitions.load_public(def_path.stem)
+    cam = doc.get("camera") or {}
+    by_key = {s["key"]: s for s in doc.get("settings") or []}
+
+    data_cam_path = def_path.parents[2] / "data" / def_path.stem / f"camera_{def_path.stem}.json"
+    slot_only_recs: set[str] = set()
+    if data_cam_path.is_file():
+        import json
+
+        raw_cam = json.loads(data_cam_path.read_text(encoding="utf-8"))
+        slot_only_recs = {
+            str(r).lower()
+            for r in ((raw_cam.get("not_by_file") or {}).get("slot_records") or [])
+        }
+
+    mem_mode_key = ((cam.get("exposure") or {}).get("memory_mode_key") or "").strip()
+    for ts in cam.get("main_tiles") or []:
+        for tile in ts.get("tiles") or []:
+            mkeys = tile.get("memory_keys") or []
+            for mk in mkeys:
+                rec_hex = mk.split(":", 1)[-1].split("@", 1)[0].split("[", 1)[0].lower()
+                assert rec_hex not in slot_only_recs, (
+                    f"{def_path.stem} ({ts.get('name')} > {tile.get('caption')}): "
+                    f"memory_keys {mk!r} points to hardware-only not_by_file.slot_records"
+                )
+            if tile.get("role") == "shoot_mode" and mem_mode_key and mkeys:
+                assert mkeys == [mem_mode_key], (
+                    f"{def_path.stem} ({ts.get('name')}): shoot_mode memory_keys {mkeys!r} "
+                    f"must match exposure.memory_mode_key {mem_mode_key!r}"
+                )
+
+    hud = ((cam.get("ui") or {}).get("memories_hud")) or {}
+    for list_name, items in [
+        ("stills_items", hud.get("stills_items") or []),
+        ("video_items", hud.get("video_items") or []),
+        *[
+            (f"by_mode[{m}]", m_items)
+            for m, m_items in ((hud.get("by_mode") or {}).items())
+        ],
+    ]:
+        for item in items:
+            for k in item.get("keys") or []:
+                s = by_key.get(k)
+                assert s is not None, f"{def_path.stem} {list_name} ({item.get('caption')}): missing key {k!r}"
+                assert s.get("in_sets") or s.get("area") == "set", (
+                    f"{def_path.stem} {list_name} ({item.get('caption')}): "
+                    f"key {k!r} ({s.get('name')!r}) is not stored in memory sets"
+                )
+
+    by_mode = hud.get("by_mode") or {}
+    for mode_name in ((cam.get("memory_sets") or {}).get("modes") or {}):
+        assert by_mode.get(mode_name), f"{def_path.stem}: missing memories_hud.by_mode[{mode_name!r}]"
+        caps = [it.get("caption") for it in by_mode[mode_name]]
+        low = mode_name.lower()
+        if low == "movie":
+            assert "S&Q FPS" not in caps and "Interval" not in caps, f"{def_path.stem} Movie HUD leaked non-Movie caps: {caps}"
+        elif low == "s&q":
+            assert "Interval" not in caps, f"{def_path.stem} S&Q HUD leaked Interval: {caps}"
+        elif "time-lapse" in low:
+            assert "S&Q FPS" not in caps, f"{def_path.stem} Time-lapse HUD leaked S&Q FPS: {caps}"

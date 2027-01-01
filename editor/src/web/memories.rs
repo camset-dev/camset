@@ -325,6 +325,9 @@ impl App {
         self.copy_txn.rows_set.take();
         self.copying_over(rows.iter());
         let mut actions: Vec<Action> = rows.iter().flat_map(|r| self.copy_row(&r.2, src, dst)).collect();
+        if body["shown"].as_bool() != Some(true) {
+            actions.extend(self.copy_memory_shoot_mode_actions(src.section, dst.section, None));
+        }
         let n = actions.len();
         self.pin_families(Some(src.section), dst.section, &mut actions);
         let left = self.copy_txn.copy_skipped.get();

@@ -4366,7 +4366,8 @@ function memoryHudItems(sec, modeName) {
   if (hud.mode_key) pushKey("Mode", [hud.mode_key]);
   if (hud.aperture_key) pushKey("Aperture", [hud.aperture_key]);
   if (hud.comp_key) pushKey("Exposure Comp.", [hud.comp_key]);
-  const items = isVideo ? (hud.video_items || []) : (hud.stills_items || []);
+  const byMode = hud.by_mode && modeName && (hud.by_mode[modeName] || (Object.entries(hud.by_mode).find(([k]) => k.toLowerCase() === String(modeName).toLowerCase()) || [])[1]);
+  const items = byMode || (isVideo ? (hud.video_items || []) : (hud.stills_items || []));
   for (const item of items) {
     if (out.length >= 8) break;
     pushKey(item.caption, item.keys);

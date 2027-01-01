@@ -2073,8 +2073,19 @@ function webPaneArrowKey(e) {
       if (bi >= 0 && bi + 1 < bars.length) {
         webFocusToolbarBar(bars[bi + 1], false);
       } else {
-        if (target.blur) target.blur();
-        webRestoreWorkspaceFocus();
+        const centralDown = $("central");
+        if (view.mode === "edit" && view.page === "memories" && webSavedPane !== "side" && centralDown) {
+          if (target.blur) target.blur();
+          setWebPaneFocus("central");
+          if (webSavedTarget && webSavedTarget.closest && webSavedTarget.closest(".mem-banks") && centralDown.contains(webSavedTarget) && webNodeVisibleIn(webSavedTarget, centralDown)) {
+            webSavedTarget.focus({ preventScroll: false });
+          } else if (!memFocusSetupStart(centralDown, false)) {
+            webRestoreWorkspaceFocus();
+          }
+        } else {
+          if (target.blur) target.blur();
+          webRestoreWorkspaceFocus();
+        }
       }
       return true;
     }

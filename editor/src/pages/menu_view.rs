@@ -3091,7 +3091,7 @@ impl App {
                     if self.view == View::Memories { pill = Some((resp.rect, lbl)); }
                     if resp.clicked() {
                         self.view = View::Memories;
-                        self.focus = Focus::Items;
+                        self.enter_memories_pane(ui.ctx());
                     }
                 }
                 let n_changes = self.doc.as_ref().map_or(0, |d| self.doc_edit_lines(d).len());

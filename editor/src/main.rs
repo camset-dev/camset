@@ -2209,6 +2209,14 @@ impl eframe::App for App {
                         } else {
                             "Pane: Main · ↑/↓/←/→ move (↓ rows below) · Enter change · −/+ step · ← menu"
                         }
+                    } else if self.view == View::Memories {
+                        if self.focus == Focus::Tabs {
+                            "Pane: Menu · ↑/↓ move · →/Tab Memories"
+                        } else if self.cmp_mem.mem_bar_focus.is_some() {
+                            "Pane: Memories header · ←/→/↑/↓ move (↓ table) · Space/Enter toggle · F6 table · ← menu"
+                        } else {
+                            "Pane: Memories table · ↑/↓ rows (↑/Home Shooting Mode) · ←/→ cols · Enter edit · F6 header"
+                        }
                     } else if self.focus == Focus::Tabs {
                         "Pane: Menu · ↑/↓ move · →/Tab page"
                     } else {
@@ -2469,7 +2477,11 @@ impl App {
         if !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) {
             let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
             if press_pos.is_some_and(|p| rect.contains(p) && !self.pointer_in_active_flyout(ui.ctx(), p)) {
-                self.focus = Focus::Items;
+                if self.focus != Focus::Items && self.mode == Mode::Edit && self.view == View::Memories && self.cmp_mem.mem_bar_focus.is_none() {
+                    self.enter_memories_pane(ui.ctx());
+                } else {
+                    self.focus = Focus::Items;
+                }
                 self.dismiss_rail_flyouts();
             }
         }

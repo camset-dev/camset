@@ -12492,4 +12492,125 @@ mod menus_window_tests {
         assert_eq!(*ed_lbl_col, edit_orange, "edited submenu label must render in edit_orange");
         assert_eq!(*ed_sum_col, edit_orange, "edited submenu summary must render in edit_orange");
     }
+
+    #[test]
+    fn memories_shooting_mode_bar_reachable_from_topbar_table_clicks_and_openers() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.prefs.memories_only_diff = false;
+        app.mode = Mode::Edit;
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| {
+            w.ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 860.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.update(ctx, &mut w.frame),
+            )
+        };
+        let key = |k: egui::Key| egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+
+        // 1. Entering View::Memories on a fresh frame (before `mem_bar_rows` has rendered once, as compact rail
+        //    and "Open Memories 1, 2, 3 ›" do) lands directly on Shooting Mode (row 0, col 0), never the table.
+        app.view = View::Main;
+        let _ = step(&mut w, &mut app, vec![]);
+        assert!(app.cmp_mem.mem_bar_rows.borrow().is_empty());
+        app.view = View::Memories;
+        app.enter_memories_pane(&w.ctx);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(app.focus, Focus::Items);
+        assert_eq!(
+            app.cmp_mem.mem_bar_focus,
+            Some((0, 0)),
+            "First entry into Memories must land on Shooting Mode bar (0, 0)"
+        );
+
+        // 2. ArrowUp from Shooting Mode enters TopBar Row2, and ArrowDown right back out of TopBar Row2
+        //    returns directly to Shooting Mode (row 0) instead of skipping past it into the bottom table!
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]); // (0, 1)
+        assert_eq!(app.cmp_mem.mem_bar_focus, Some((0, 1)));
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowUp)]);
+        assert_eq!(app.top_bar_focus.map(|t| t.row), Some(TopBarRow::Row2), "ArrowUp from Shooting Mode enters TopBar Row2");
+        let _ = step(&mut w, &mut app, vec![]);
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert!(app.top_bar_focus.is_none(), "ArrowDown exits TopBar Row2");
+        assert_eq!(
+            app.cmp_mem.mem_bar_focus,
+            Some((0, 1)),
+            "ArrowDown from TopBar Row2 must land back on Shooting Mode (row 0), never skipping to the table"
+        );
+
+        // 3. Even when deep inside the Memories table (`mem_bar_focus == None`), pressing F6 -> Row1 -> ArrowDown -> Row2
+        //    -> ArrowDown enters Shooting Mode (row 0); and from deep in the table, Home jumps to row 0 of the table
+        //    and a second Home jumps straight up to Shooting Mode (0, 0)!
+        for _ in 0..8 {
+            let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
+        }
+        assert!(app.cmp_mem.mem_bar_focus.is_none(), "expected table focus");
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
+        let cursor_key = egui::Id::new(("mem_row_cursor", app.active_memory_columns(&[1, 2, 3])));
+        assert!(w.ctx.data(|d| d.get_temp::<usize>(cursor_key)).unwrap_or(0) >= 2);
+
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Home)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(w.ctx.data(|d| d.get_temp::<usize>(cursor_key)).unwrap_or(0), 0, "First Home jumps to top of table");
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::Home)]);
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(
+            app.cmp_mem.mem_bar_focus,
+            Some((0, 0)),
+            "Second Home at top of table jumps straight to Shooting Mode (0, 0)"
+        );
+
+        // 4. Clicking a Shooting Mode pill while focus was in the table (`mem_bar_focus == None`) keeps
+        //    `mem_bar_focus` anchored on row 0 so ArrowRight immediately steps to the next Shooting Mode pill!
+        for _ in 0..6 {
+            let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
+        }
+        assert!(app.cmp_mem.mem_bar_focus.is_none());
+        let movie_btn_id = app.cmp_mem.mem_bar_rows.borrow()[0][5];
+        let movie_rect = w.ctx.read_response(movie_btn_id).expect("Movie: button response").rect;
+        let click_pos = movie_rect.center();
+        let _ = step(
+            &mut w,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(click_pos),
+                egui::Event::PointerButton {
+                    pos: click_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: click_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        let _ = step(&mut w, &mut app, vec![]);
+        assert_eq!(
+            app.cmp_mem.mem_bar_focus,
+            Some((0, 5)),
+            "Clicking Movie: in Shooting Mode must anchor mem_bar_focus on (0, 5), not drop back to table"
+        );
+        let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowRight)]);
+        assert_eq!(
+            app.cmp_mem.mem_bar_focus,
+            Some((0, 6)),
+            "ArrowRight after clicking Movie: must step across Shooting Mode pills"
+        );
+    }
 }

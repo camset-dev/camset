@@ -197,6 +197,7 @@ pub struct MemoriesHudSpec {
     pub comp_caption: Option<String>,
     pub stills_items: Vec<MemoriesHudItemSpec>,
     pub video_items: Vec<MemoriesHudItemSpec>,
+    pub by_mode: std::collections::BTreeMap<String, Vec<MemoriesHudItemSpec>>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
