@@ -164,6 +164,12 @@ function drawMemories(j) {
       const bSecs = Array.isArray(b.sections) ? b.sections : [];
       const bFull = [0, ...bSecs];
       const bActive = !!b.active;
+      const liveBankCols = () => {
+        if (memView.bank === b.id && Array.isArray(memView.slots) && memView.slots.some((s) => bSecs.includes(s))) {
+          return bFull.filter((s) => memView.slots.includes(s));
+        }
+        return bActive ? activeCols : bFull;
+      };
       const allOn = bActive && activeCols.length === bFull.length && bFull.every((s, idx) => activeCols[idx] === s);
       const modeTitle = `${b.mode || b.label}:`;
       const modeBtn = el("button", {
@@ -183,15 +189,16 @@ function drawMemories(j) {
         "aria-pressed": String(liveOn),
         title: `Toggle ${liveShort} column in ${b.mode || b.label}`,
         onclick: () => {
-          if (!bActive) {
+          if (!bActive && memView.bank !== b.id) {
             setBankColumns(b.id, bSecs, null);
             return;
           }
-          if (activeCols.includes(0)) {
-            const without = activeCols.filter((s) => s !== 0);
-            setBankColumns(b.id, bSecs, without.length ? without : activeCols);
+          const cur = liveBankCols();
+          if (cur.includes(0)) {
+            const without = cur.filter((s) => s !== 0);
+            setBankColumns(b.id, bSecs, without.length ? without : cur);
           } else {
-            setBankColumns(b.id, bSecs, [0, ...activeCols]);
+            setBankColumns(b.id, bSecs, [0, ...cur]);
           }
         },
       }, liveShort);
@@ -213,15 +220,16 @@ function drawMemories(j) {
           "aria-pressed": String(on),
           title: tip,
           onclick: (e) => {
-            if ((e && e.altKey) || !bActive) {
+            if ((e && e.altKey) || (!bActive && memView.bank !== b.id)) {
               setBankColumns(b.id, bSecs, [0, sec]);
               return;
             }
-            if (activeCols.includes(sec)) {
-              const without = activeCols.filter((s) => s !== sec);
-              setBankColumns(b.id, bSecs, without.some((s) => s > 0) ? without : activeCols);
+            const cur = liveBankCols();
+            if (cur.includes(sec)) {
+              const without = cur.filter((s) => s !== sec);
+              setBankColumns(b.id, bSecs, without.some((s) => s > 0) ? without : cur);
             } else {
-              setBankColumns(b.id, bSecs, [...activeCols, sec]);
+              setBankColumns(b.id, bSecs, [...cur, sec]);
             }
           },
         }, shortLbl);

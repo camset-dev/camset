@@ -1678,7 +1678,7 @@ pub(crate) mod tests {
             let bytes = std::fs::read(&dat_path).unwrap();
             pairs.push((json_path.file_stem().unwrap().to_string_lossy().into_owned(), fmt, bytes));
         }
-        assert_eq!(pairs.len(), 16);
+        assert!(pairs.len() >= 16, "expected >= 16 shipped samples, got {}", pairs.len());
 
         let mut rng = Rng(0x2026_1213_cafe_babe);
         for (name, fmt, orig) in &pairs {

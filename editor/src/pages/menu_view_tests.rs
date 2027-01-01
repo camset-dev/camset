@@ -7909,11 +7909,14 @@ mod menus_window_tests {
                     assert!(is_partial_no_draft && m != "Still", "{tag} ({m}): missing Shooting Mode group");
                     continue;
                 };
+                let has_any_shoot_mode_setting = app.schema.settings.iter().any(|s| {
+                    s.row == ["Shoot Mode"] && (s.row_menus.is_empty() || s.row_menus.iter().any(|rm| rm == m))
+                });
                 let has_visible_shoot_mode = sm_rows
                     .iter()
                     .any(|r| r[0].row == ["Shoot Mode"] && !app.is_internal_mode_row(&r[0], 0));
                 assert!(
-                    has_visible_shoot_mode || (is_partial_no_draft && m != "Still"),
+                    has_visible_shoot_mode || (is_partial_no_draft && !has_any_shoot_mode_setting),
                     "{tag} ({m}): Shoot Mode missing or marked internal in Shooting > Shooting Mode"
                 );
             }
@@ -9604,6 +9607,7 @@ mod menus_window_tests {
             app.prefs.expert = false;
             app.sync_expert_state();
             app.mode = Mode::Edit;
+            let is_partial_no_draft = app.schema.is_mixed_draft() && !app.schema.has_unverified_draft();
             let fa_group = app.schema.tabs.iter().find_map(|t| {
                 app.tab_groups(t).into_iter().find(|(g, fam, _)| !*fam && g == "Focus Area").map(|(g, _, rows)| (t.clone(), g, rows))
             });
@@ -9614,7 +9618,8 @@ mod menus_window_tests {
             for s in &stored_rows {
                 assert!(app.is_af_registration_stored_data_row(s));
             }
-            // Master `AF Area Registration` row must NOT be hidden, and must have non-empty orientation table in Detail.
+            // Master `AF Area Registration` row must NOT be hidden, and must have non-empty orientation table in Detail
+            // (except on a partial camera-only mapping where only the master On/Off row has been mapped so far).
             let master = rows.iter().flat_map(|r| r.iter()).find(|s| {
                 s.row.first().map(String::as_str) == Some("AF Area Registration")
                     && s.name.eq_ignore_ascii_case("AF Area Registration")
@@ -9623,7 +9628,7 @@ mod menus_window_tests {
                 assert!(!app.is_af_registration_stored_data_row(m), "{model}: master AF Area Registration must stay visible");
                 let orient_rows = app.collect_orientation_rows("AF Area Registration", 0, false);
                 assert!(
-                    !orient_rows.is_empty(),
+                    !orient_rows.is_empty() || (is_partial_no_draft && stored_rows.is_empty()),
                     "{model}: expected AF Area Registration orientation table in Detail for {}",
                     m.name
                 );

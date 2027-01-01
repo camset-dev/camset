@@ -4650,8 +4650,15 @@ test("workstream 2: shortcuts, spaced Mac/Win tooltips, focus stability, :focus-
       assert.ok(doc.querySelector("#detail .d-pinned-head").textContent.includes("Custom Key/Dial Set."), "Closing options restores panel title in top pinned head");
 
       // Memories M1 -> M2 -> M3 keyboard arrow navigation, Compare-style individual slot selection, & Space selection stability
+      const waitMem = async (pred, limitMs = 2500) => {
+        const deadline = Date.now() + limitMs;
+        while (Date.now() < deadline) {
+          if (pred()) return;
+          await sleep(30);
+        }
+      };
       vm.runInContext(`(() => { view.mode = "edit"; view.page = "memories"; memView.bank = "dial"; memView.slots = null; memView.selected = null; redraw(); })()`, context);
-      await sleep(180);
+      await waitMem(() => doc.querySelector('#central .mem-banks [data-ctl="mem-col:dial:3"]')?.getAttribute("aria-pressed") === "true");
       assert.equal(doc.querySelector("#central .mem-cols-bar"), null, "Temporary Columns: bar must not be rendered");
       const pickGrps = [...doc.querySelectorAll("#central .mem-banks .cmp-pick-grp")];
       assert.ok(pickGrps.length >= 1, "Shooting Mode renders Compare-style .cmp-pick-grp groups");
@@ -4660,12 +4667,12 @@ test("workstream 2: shortcuts, spaced Mac/Win tooltips, focus stability, :focus-
       const dialBankBtn = doc.querySelector('#central .mem-banks [data-ctl="mem-bank:dial"]');
       if (dialCol0 && dialCol3 && dialBankBtn) {
         dialCol3.click();
-        await sleep(140);
+        await waitMem(() => doc.querySelector('#central .mem-banks [data-ctl="mem-col:dial:3"]')?.getAttribute("aria-pressed") === "false");
         doc.querySelector('#central .mem-banks [data-ctl="mem-col:dial:0"]').click();
-        await sleep(140);
+        await waitMem(() => doc.querySelector('#central .mem-banks [data-ctl="mem-col:dial:0"]')?.getAttribute("aria-pressed") === "false");
         assert.deepEqual(Array.from(vm.runInContext(`memView.slots`, context)), [1, 2], "Toggling 3 and Live off leaves slots 1 and 2 selected individually");
         doc.querySelector('#central .mem-banks [data-ctl="mem-bank:dial"]').click();
-        await sleep(140);
+        await waitMem(() => doc.querySelector('#central .mem-banks [data-ctl="mem-bank:dial"]')?.getAttribute("aria-pressed") === "true");
         assert.equal(vm.runInContext(`memView.slots`, context), null, "Clicking Stills: re-selects all Live, 1, 2, 3 columns");
       }
       const memBanks = [...doc.querySelectorAll("#central .mem-banks button")];

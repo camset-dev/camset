@@ -85,14 +85,17 @@ def test_shipped_definitions_invariants_across_all_16_models():
                 if tier in ("unverified", "mixed"):
                     assert s.get("scalar") is False, f"{cam} {s['key']} volatile record must be non-scalar"
 
-        # Non-verified definitions have zero non-copy twin_of collisions and no stale bundle hashes.
+        # Non-verified definitions have zero non-copy unverified twin_of collisions and no stale bundle hashes.
+        # Camera-proved multi-record rows (e.g. Focus Area, JPEG/HEIF Switch, JPEG Quality) intentionally share a row/name.
         if tier in ("unverified", "mixed"):
             prov = doc.get("provenance") or {}
             assert "bundle_sha256" not in prov and "bundle_sri" not in prov, cam
             settings = doc["settings"]
             for i, a in enumerate(settings):
+                a_unv = definitions.is_unverified_setting(a, tier)
                 for b in settings[i + 1 :]:
-                    assert not _twin_of(a, b), f"{cam} twin_of collision: {a['key']} vs {b['key']}"
+                    if a_unv or definitions.is_unverified_setting(b, tier):
+                        assert not _twin_of(a, b), f"{cam} twin_of collision: {a['key']} vs {b['key']}"
 
         # Every bundled .DAT resolves live_mode and satisfies multi-section mirror stride invariants.
         dat_path = def_path.with_suffix(".DAT")
@@ -308,3 +311,20 @@ def test_playback_placeholder_safety_rows_and_unattended_public_def():
     assert safety_rows.never_open("Sensor Cleaning") is not None
     loaded = unattended._load_public_def("ILCE-1M2_fw4.00")
     assert loaded and loaded.get("settings")
+
+
+def test_camera_proved_multi_record_companions_allowed_on_mixed_tier_while_unverified_twins_caught():
+    proved_a = {
+        "key": "global:0x01cf", "name": "JPEG/HEIF Switch", "tab": "Shooting", "group": "Image Quality/Rec",
+        "row": ["JPEG/HEIF Switch"], "row_at": [1], "proved": {"values": [0, 1, 2]},
+    }
+    proved_b = {
+        "key": "global:0x01dd", "name": "JPEG/HEIF Switch", "tab": "Shooting", "group": "Image Quality/Rec",
+        "row": ["JPEG/HEIF Switch"], "row_at": [1], "proved": {"values": [1, 2]},
+    }
+    unv_b = {**proved_b, "proved": {"values": [1, 2], "evidence_tier": "unverified"}}
+    assert _twin_of(proved_a, proved_b)
+    assert not definitions.is_unverified_setting(proved_a, "mixed")
+    assert not definitions.is_unverified_setting(proved_b, "mixed")
+    assert definitions.is_unverified_setting(unv_b, "mixed")
+
