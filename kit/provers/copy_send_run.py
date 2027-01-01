@@ -410,7 +410,7 @@ def prove_form(cam, link, run, cycle, model, menu_path: list[str], base_path: Pa
         if s.kind != "list":
             txt = live.text_of(cam)
             say(f"{item_name}: Enter opened {s.kind} ({cam.frame.path.name}), not list: {txt[:90]!r}; leaving")
-            run.log("form_field_other", field=field_label, kind=s.kind, frame=cam.frame.path.name, text=txt[:200])
+            run.log("form_field_other", field=field_label, screen_kind=s.kind, frame=cam.frame.path.name, text=txt[:200])
             while cam.read().kind != "menu":
                 cam.press("menu")
             continue
@@ -514,7 +514,7 @@ def prove_send_prefs(cam, link, run, cycle, model, menu_path: list[str], base_pa
         if s.kind != "list":
             txt = live.text_of(cam)
             say(f"{item_name}: Right opened {s.kind} ({cam.frame.path.name}), not list: {txt[:90]!r}; leaving")
-            run.log("submenu_field_other", field=field_label, kind=s.kind, frame=cam.frame.path.name, text=txt[:200])
+            run.log("submenu_field_other", field=field_label, screen_kind=s.kind, frame=cam.frame.path.name, text=txt[:200])
             while cam.read().kind != "menu":
                 cam.press("menu")
             continue

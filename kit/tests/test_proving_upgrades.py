@@ -505,7 +505,7 @@ def test_step_option_and_stepping_loops_recover_from_dropped_first_down(monkeypa
         def __init__(self):
             self.at = 0
             self.dropped = False
-            self.run = SimpleNamespace(log=lambda ev, **kw: events.append((ev, kw)))
+            self.run = SimpleNamespace(log=lambda kind, **kw: events.append((kind, kw)))
 
         def read(self):
             return SimpleNamespace(kind="list", signature=f"opt-{self.at}", struct=(str(self.at).encode(),))
@@ -695,7 +695,7 @@ def test_step_option_glances_before_retry_to_avoid_double_step_on_late_frame(mon
     class LateSigCam:
         def __init__(self):
             self.hdmi = SimpleNamespace(name="osd", TOL=0.01)
-            self.run = SimpleNamespace(log=lambda ev, **kw: events.append((ev, kw)))
+            self.run = SimpleNamespace(log=lambda kind, **kw: events.append((kind, kw)))
             self.frame = frame0
             self.pressed = []
             self.glanced = 0
@@ -747,7 +747,7 @@ def test_step_option_glances_before_retry_to_avoid_double_step_on_late_frame(mon
     class LateLabelCam:
         def __init__(self):
             self.hdmi = SimpleNamespace(name="hdmi", TOL=0.001)
-            self.run = SimpleNamespace(log=lambda ev, **kw: events2.append((ev, kw)))
+            self.run = SimpleNamespace(log=lambda kind, **kw: events2.append((kind, kw)))
             self.frame = img_before
             self.pressed = []
             self.lbl = "Off"
