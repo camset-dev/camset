@@ -234,6 +234,101 @@
         ]
       ],
       "note": "Steps of 0.3 EV. This camera has no Exposure Step setting."
+    },
+    "global:0x0190@928": {
+      "like": "global:0x1049",
+      "name": "Memory 3: Aperture (F-number)",
+      "values": [
+        [
+          200,
+          "F2"
+        ],
+        [
+          220,
+          "F2.2"
+        ],
+        [
+          250,
+          "F2.5"
+        ],
+        [
+          280,
+          "F2.8"
+        ],
+        [
+          320,
+          "F3.2"
+        ],
+        [
+          350,
+          "F3.5"
+        ],
+        [
+          400,
+          "F4"
+        ],
+        [
+          450,
+          "F4.5"
+        ],
+        [
+          500,
+          "F5"
+        ],
+        [
+          560,
+          "F5.6"
+        ],
+        [
+          630,
+          "F6.3"
+        ],
+        [
+          710,
+          "F7.1"
+        ],
+        [
+          800,
+          "F8"
+        ],
+        [
+          900,
+          "F9"
+        ],
+        [
+          1000,
+          "F10"
+        ],
+        [
+          1100,
+          "F11"
+        ],
+        [
+          1300,
+          "F13"
+        ],
+        [
+          1400,
+          "F14"
+        ],
+        [
+          1600,
+          "F16"
+        ],
+        [
+          1800,
+          "F18"
+        ],
+        [
+          2000,
+          "F20"
+        ],
+        [
+          2200,
+          "F22"
+        ]
+      ],
+      "note": "F-number x 100, written when the memory is registered. The live copy of memory 3's block. Every stop of this lens was read on this body."
     }
   },
   "HAND_PROOFS": {
@@ -1919,6 +2014,99 @@
           "+3.0"
         ]
       ]
+    },
+    "global:0x0190@928": {
+      "note": "F-number x 100, written when the memory is registered. The live copy of memory 3's block. Every stop of this lens was read on this body.",
+      "values": [
+        [
+          200,
+          "F2"
+        ],
+        [
+          220,
+          "F2.2"
+        ],
+        [
+          250,
+          "F2.5"
+        ],
+        [
+          280,
+          "F2.8"
+        ],
+        [
+          320,
+          "F3.2"
+        ],
+        [
+          350,
+          "F3.5"
+        ],
+        [
+          400,
+          "F4"
+        ],
+        [
+          450,
+          "F4.5"
+        ],
+        [
+          500,
+          "F5"
+        ],
+        [
+          560,
+          "F5.6"
+        ],
+        [
+          630,
+          "F6.3"
+        ],
+        [
+          710,
+          "F7.1"
+        ],
+        [
+          800,
+          "F8"
+        ],
+        [
+          900,
+          "F9"
+        ],
+        [
+          1000,
+          "F10"
+        ],
+        [
+          1100,
+          "F11"
+        ],
+        [
+          1300,
+          "F13"
+        ],
+        [
+          1400,
+          "F14"
+        ],
+        [
+          1600,
+          "F16"
+        ],
+        [
+          1800,
+          "F18"
+        ],
+        [
+          2000,
+          "F20"
+        ],
+        [
+          2200,
+          "F22"
+        ]
+      ]
     }
   },
   "HAND_PLACES": {
@@ -2086,6 +2274,9 @@
     },
     "global:0x035d": {
       "row": "Exposure/Color > Flash Comp."
+    },
+    "global:0x0190@928": {
+      "row": "Shooting > Camera Set. Memory"
     }
   },
   "SETTING_OVERRIDES": {
@@ -3093,6 +3284,9 @@
     },
     "global:0x0204": {
       "name": "Movie File Format"
+    },
+    "global:0x0190@928": {
+      "name": "Memory 3: Aperture (F-number)"
     }
   },
   "VALUE_FIXES": [
