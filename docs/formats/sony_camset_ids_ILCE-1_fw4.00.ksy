@@ -2384,11 +2384,11 @@ enums:
         settings; 0 of 1 settings on it proved on the camera.'
     0x04eb:
       id: black_level_array
-      doc: Black Level [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved on the
-        camera.
+      doc: Black Level [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved on
+        the camera.
     0x0501:
       id: black_level_array_0501
-      doc: Black Level (stills) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved
+      doc: Black Level (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
         on the camera.
     0x0517:
       id: black_level_array_0517
@@ -2419,11 +2419,11 @@ enums:
         it proved on the camera.
     0x05b1:
       id: black_gamma_level_array
-      doc: Black Gamma Level [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved
+      doc: Black Gamma Level [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
         on the camera.
     0x05c7:
       id: black_gamma_level_array_05c7
-      doc: Black Gamma Level (stills) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on
+      doc: Black Gamma Level (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
         it proved on the camera.
     0x05dd:
       id: black_gamma_level_array_05dd
@@ -2467,11 +2467,11 @@ enums:
         on it proved on the camera.
     0x06b9:
       id: knee_manual_set_point_array
-      doc: Knee Manual Set Point [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved
-        on the camera.
+      doc: Knee Manual Set Point [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it
+        proved on the camera.
     0x06cf:
       id: knee_manual_set_point_array_06cf
-      doc: Knee Manual Set Point (stills) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings
+      doc: Knee Manual Set Point (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
         on it proved on the camera.
     0x06e5:
       id: knee_manual_set_point_array_06e5
@@ -2503,11 +2503,11 @@ enums:
         on the camera.
     0x077f:
       id: saturation_array
-      doc: Saturation [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved on the
+      doc: Saturation [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved on the
         camera.
     0x0795:
       id: saturation_array_0795
-      doc: Saturation (stills) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved
+      doc: Saturation (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
         on the camera.
     0x07ab:
       id: saturation_array_07ab
@@ -2515,11 +2515,11 @@ enums:
         on the camera.
     0x07c1:
       id: color_phase_array
-      doc: Color Phase [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved on the
-        camera.
+      doc: Color Phase [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved on
+        the camera.
     0x07d7:
       id: color_phase_array_07d7
-      doc: Color Phase (stills) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved
+      doc: Color Phase (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
         on the camera.
     0x07ed:
       id: color_phase_array_07ed
@@ -2527,23 +2527,23 @@ enums:
         on the camera.
     0x0803:
       id: color_depth_red_array
-      doc: Color Depth Red [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved
+      doc: Color Depth Red [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
         on the camera.
     0x0819:
       id: color_depth_red_array_0819
-      doc: Color Depth Red (stills) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it
-        proved on the camera.
+      doc: Color Depth Red (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
+        it proved on the camera.
     0x082f:
       id: color_depth_red_array_082f
       doc: Color Depth Red (movie) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it
         proved on the camera.
     0x0845:
       id: color_depth_green_array
-      doc: Color Depth Green [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved
+      doc: Color Depth Green [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
         on the camera.
     0x085b:
       id: color_depth_green_array_085b
-      doc: Color Depth Green (stills) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on
+      doc: Color Depth Green (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
         it proved on the camera.
     0x0871:
       id: color_depth_green_array_0871
@@ -2551,11 +2551,11 @@ enums:
         it proved on the camera.
     0x0887:
       id: color_depth_blue_array
-      doc: Color Depth Blue [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved
+      doc: Color Depth Blue [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
         on the camera.
     0x089d:
       id: color_depth_blue_array_089d
-      doc: Color Depth Blue (stills) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on
+      doc: Color Depth Blue (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
         it proved on the camera.
     0x08b3:
       id: color_depth_blue_array_08b3
@@ -2563,11 +2563,11 @@ enums:
         proved on the camera.
     0x08c9:
       id: color_depth_cyan_array
-      doc: Color Depth Cyan [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved
+      doc: Color Depth Cyan [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
         on the camera.
     0x08df:
       id: color_depth_cyan_array_08df
-      doc: Color Depth Cyan (stills) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on
+      doc: Color Depth Cyan (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
         it proved on the camera.
     0x08f5:
       id: color_depth_cyan_array_08f5
@@ -2575,11 +2575,11 @@ enums:
         proved on the camera.
     0x090b:
       id: color_depth_magenta_array
-      doc: Color Depth Magenta [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved
+      doc: Color Depth Magenta [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
         on the camera.
     0x0921:
       id: color_depth_magenta_array_0921
-      doc: Color Depth Magenta (stills) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings
+      doc: Color Depth Magenta (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
         on it proved on the camera.
     0x0937:
       id: color_depth_magenta_array_0937
@@ -2587,12 +2587,12 @@ enums:
         it proved on the camera.
     0x094d:
       id: color_depth_yellow_array
-      doc: Color Depth Yellow [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it proved
+      doc: Color Depth Yellow [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on it proved
         on the camera.
     0x0963:
       id: color_depth_yellow_array_0963
-      doc: Color Depth Yellow (stills) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on
-        it proved on the camera.
+      doc: Color Depth Yellow (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
+        on it proved on the camera.
     0x0979:
       id: color_depth_yellow_array_0979
       doc: Color Depth Yellow (movie) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on
@@ -2623,11 +2623,11 @@ enums:
         it proved on the camera.
     0x0a13:
       id: detail_adjust_vh_balance_array
-      doc: Detail Adjust VH Balance [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings on it
-        proved on the camera.
+      doc: Detail Adjust VH Balance [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings on
+        it proved on the camera.
     0x0a29:
       id: detail_adjust_vh_balance_array_0a29
-      doc: Detail Adjust VH Balance (stills) [Exposure/Color > Picture Profile PP1]. live settings; 0 of 11 settings
+      doc: Detail Adjust VH Balance (stills) [Exposure/Color > Picture Profile PP1]. live settings; 11 of 11 settings
         on it proved on the camera.
     0x0a3f:
       id: detail_adjust_vh_balance_array_0a3f
@@ -2760,14 +2760,14 @@ enums:
         on the camera.'
     0x0bdf:
       id: aperture_array
-      doc: Aperture [Shooting > Recall Custom hold 1]. live settings; 0 of 4 settings on it proved on the camera.
+      doc: Aperture [Shooting > Recall Custom hold 1]. live settings; 3 of 4 settings on it proved on the camera.
     0x0be3:
       id: shutter_speed_registered_array
       doc: 'Shutter Speed: registered [Shooting > Recall Custom hold 1]. live settings; 0 of 4 settings on it proved
         on the camera.'
     0x0be7:
       id: shutter_speed_array
-      doc: Shutter Speed [Shooting > Recall Custom hold 1]. live settings; 0 of 4 settings on it proved on the camera.
+      doc: Shutter Speed [Shooting > Recall Custom hold 1]. live settings; 3 of 4 settings on it proved on the camera.
     0x0beb:
       id: drive_mode_registered_array
       doc: 'Drive Mode: registered [Shooting > Recall Custom hold 1]. live settings; 0 of 4 settings on it proved
@@ -2785,7 +2785,7 @@ enums:
         on the camera.'
     0x0bfb:
       id: exposure_comp_array
-      doc: Exposure Comp. [Shooting > Recall Custom hold 1]. live settings; 0 of 4 settings on it proved on the
+      doc: Exposure Comp. [Shooting > Recall Custom hold 1]. live settings; 3 of 4 settings on it proved on the
         camera.
     0x0bff:
       id: iso_registered_array
@@ -2793,7 +2793,7 @@ enums:
         camera.'
     0x0c03:
       id: iso_array
-      doc: ISO [Shooting > Recall Custom hold 1]. live settings; 0 of 4 settings on it proved on the camera.
+      doc: ISO [Shooting > Recall Custom hold 1]. live settings; 3 of 4 settings on it proved on the camera.
     0x0c07:
       id: iso_auto_minimum_array
       doc: ISO AUTO Minimum [Shooting > Recall Custom hold 1]. live settings; 0 of 4 settings on it proved on the
@@ -2825,7 +2825,7 @@ enums:
         on the camera.'
     0x0c27:
       id: focus_area_array
-      doc: Focus Area [Shooting > Recall Custom hold 1]. live settings; 0 of 4 settings on it proved on the camera.
+      doc: Focus Area [Shooting > Recall Custom hold 1]. live settings; 3 of 4 settings on it proved on the camera.
     0x0c2b:
       id: af_track_sens_crossing_registered_array
       doc: 'AF Track Sens (Crossing): registered [Shooting > Recall Custom hold 1]. live settings; 0 of 4 settings
