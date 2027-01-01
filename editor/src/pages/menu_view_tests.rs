@@ -12367,4 +12367,129 @@ mod menus_window_tests {
         assert_eq!(w.ctx.data(|d| d.get_temp::<usize>(cursor_key)).unwrap_or(0), saved_cursor);
         assert_eq!(app.view, View::Memories);
     }
+
+    #[test]
+    fn unedited_active_submenu_summaries_render_strong_white_not_orange_focus_or_edit() {
+        fn collect_text_colors(shape: &egui::Shape, out: &mut Vec<(String, Color32)>) {
+            match shape {
+                egui::Shape::Text(t) => {
+                    let txt = t.galley.job.text.clone();
+                    let col = t
+                        .override_text_color
+                        .or_else(|| t.galley.job.sections.first().map(|s| s.format.color))
+                        .unwrap_or(Color32::TRANSPARENT);
+                    out.push((txt, col));
+                }
+                egui::Shape::Vec(v) => {
+                    for s in v {
+                        collect_text_colors(s, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.mode = Mode::Edit;
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App| {
+            w.ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1380.0, 960.0))),
+                    ..Default::default()
+                },
+                |ctx| app.update(ctx, &mut w.frame),
+            )
+        };
+        let _ = step(&mut w, &mut app);
+        let v = w.ctx.style().visuals.clone();
+        let focus_orange = tone::focus(&v);
+        let edit_orange = tone::edit(&v);
+        let strong_white = v.strong_text_color();
+        assert_ne!(strong_white, focus_orange);
+        assert_ne!(strong_white, edit_orange);
+
+        // Sweep unedited active submenu summary rows across Shooting, Focus, Playback, and Setup:
+        // none of their unselected summary values ("...  ›") may render in focus_orange or edit_orange.
+        for (tab, grp, row_label) in [
+            ("Shooting", "Image Quality/Rec", "Image Quality Settings"),
+            ("Shooting", "Media", "Rec. Media Settings"),
+            ("Focus", "AF/MF", "Preset Focus/Zoom"),
+            ("Playback", "Selection/Memo", "Rating Set(Custom Key)"),
+            ("Playback", "Playback Option", "Aspect Marker Disp."),
+            ("Setup", "Finder/Monitor", "Viewfinder Bright."),
+        ] {
+            app.select(Some(View::Tab(tab.to_string())), Some(grp.to_string()), None);
+            app.item = None;
+            app.item_key = None;
+            app.item_head = None;
+            app.focus = Focus::Groups;
+            let _ = step(&mut w, &mut app);
+            let out = step(&mut w, &mut app);
+            let mut painted = Vec::new();
+            for cs in &out.shapes {
+                collect_text_colors(&cs.shape, &mut painted);
+            }
+            assert!(
+                painted.iter().any(|(t, _)| t == row_label),
+                "expected row {row_label:?} in {tab} > {grp}"
+            );
+            for (txt, col) in painted.iter().filter(|(t, _)| t.ends_with("  ›")) {
+                assert_ne!(
+                    *col, focus_orange,
+                    "{tab} > {grp} ({row_label}): unedited summary {txt:?} rendered in focus orange instead of white/grey"
+                );
+                assert_ne!(
+                    *col, edit_orange,
+                    "{tab} > {grp} ({row_label}): unedited summary {txt:?} rendered in edit orange"
+                );
+            }
+            if row_label == "Rating Set(Custom Key)" {
+                let (_, sum_col) = painted
+                    .iter()
+                    .find(|(t, _)| t.contains(" active  ›"))
+                    .expect("Rating Set(Custom Key) active summary");
+                assert_eq!(*sum_col, strong_white, "active unedited submenu summary must use strong_text_color");
+            }
+        }
+
+        // Once a child inside Rating Set(Custom Key) is actually edited, both the label and summary turn edit_orange.
+        let star_s = app
+            .schema
+            .settings
+            .iter()
+            .find(|s| s.row.first().map(String::as_str) == Some("Rating Set(Custom Key)"))
+            .expect("Rating Set(Custom Key) setting")
+            .clone();
+        let cur = app.doc.as_ref().and_then(|d| d.value(0, star_s.slot())).unwrap_or(0);
+        let next = star_s
+            .values
+            .iter()
+            .map(|&(val, _)| val)
+            .find(|&val| val != cur)
+            .expect("alternate star toggle value");
+        app.apply(vec![Action::Set(0, star_s.slot(), next)]);
+        app.select(Some(View::Tab("Playback".to_string())), Some("Selection/Memo".to_string()), None);
+        app.item = None;
+        app.item_key = None;
+        app.item_head = None;
+        app.focus = Focus::Groups;
+        let _ = step(&mut w, &mut app);
+        let out_ed = step(&mut w, &mut app);
+        let mut painted_ed = Vec::new();
+        for cs in &out_ed.shapes {
+            collect_text_colors(&cs.shape, &mut painted_ed);
+        }
+        let (_, ed_lbl_col) = painted_ed
+            .iter()
+            .find(|(t, _)| t.contains("Rating Set(Custom Key)"))
+            .expect("edited Rating Set(Custom Key) label");
+        let (_, ed_sum_col) = painted_ed
+            .iter()
+            .find(|(t, _)| t.contains(" active  ›"))
+            .expect("edited Rating Set(Custom Key) summary");
+        assert_eq!(*ed_lbl_col, edit_orange, "edited submenu label must render in edit_orange");
+        assert_eq!(*ed_sum_col, edit_orange, "edited submenu summary must render in edit_orange");
+    }
 }

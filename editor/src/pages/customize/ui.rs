@@ -42,7 +42,7 @@ impl App {
                 let c = if chosen { tone::chosen_text(ui.visuals()) } else { tone::edit(ui.visuals()) };
                 val_rt = val_rt.color(c).strong();
             } else if accent && !chosen {
-                val_rt = val_rt.color(tone::focus(ui.visuals())).strong();
+                val_rt = val_rt.color(ui.visuals().strong_text_color()).strong();
             } else if !chosen {
                 val_rt = val_rt.color(tone::weak(ui.visuals()));
             }
@@ -75,7 +75,7 @@ impl App {
         }
         if tab.starts_with("__detail_md:") {
             if let Some((text, accent)) = summary {
-                let c = if accent { tone::focus(ui.visuals()) } else { tone::weak(ui.visuals()) };
+                let c = if accent { ui.visuals().strong_text_color() } else { tone::weak(ui.visuals()) };
                 let mut rt = RichText::new(text).small().color(c);
                 if accent {
                     rt = rt.strong();
@@ -102,7 +102,7 @@ impl App {
                 *fold = Some(id.clone());
             }
             if let Some((text, accent)) = summary {
-                let c = if accent { tone::focus(ui.visuals()) } else { tone::weak(ui.visuals()) };
+                let c = if accent { ui.visuals().strong_text_color() } else { tone::weak(ui.visuals()) };
                 let mut rt = RichText::new(text).small().color(c);
                 if accent {
                     rt = rt.strong();
