@@ -2642,3 +2642,40 @@ def test_drive_typed_word_refuses_agent_shell_and_approved_rows_requires_valid_p
         {"date": "2026-11-13", "lifts": "owner", "rows": ["NetworkLift"], "why": "lifted"},
     ]}
     assert safety.approved_rows(scope) == {"ValidRow"}
+
+
+def test_pytest_isolates_ambient_agent_and_mapper_shell_env_while_preserving_explicit_refusal():
+    """Running pytest inside a shell with AI_AGENT=1, CAMSET_USB=1, CAMSET_EYES=osd, and CAMSET_OCR=rapidocr exported
+    must scrub those ambient markers for unit tests while still enforcing explicit agent-shell refusal."""
+    import os
+    import subprocess
+    import sys
+
+    from camkit import statements
+
+    for k in ("AI_AGENT", "CAMSET_USB", "CAMSET_EYES", "CAMSET_OCR", "CAMSET_BLESS"):
+        assert k not in os.environ, k
+    assert statements.agent_shell() == ""
+
+    child_env = {
+        **os.environ,
+        "AI_AGENT": "1",
+        "CAMSET_USB": "1",
+        "CAMSET_EYES": "osd",
+        "CAMSET_OCR": "rapidocr",
+        "CAMSET_BLESS": "1",
+    }
+    res = subprocess.run(
+        [
+            sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+            "kit/tests/test_owner_decisions.py::test_typed_word_needs_a_terminal_and_the_rows_own_name",
+            "kit/tests/test_owner_decisions.py::test_drive_typed_word_refuses_agent_shell_and_approved_rows_requires_valid_past_day",
+            "kit/tests/test_network_rows.py::test_drive_refuses_a_network_row_without_network",
+        ],
+        cwd=ROOT,
+        env=child_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}"

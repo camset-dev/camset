@@ -49,12 +49,34 @@ def _empty_gitconfig(tmp_path_factory):
     return cfg
 
 
+_ISOLATED_SHELL_ENV = (
+    "AI_AGENT",
+    "CAMSET_USB",
+    "CAMSET_EYES",
+    "CAMSET_OCR",
+    "CAMSET_BLESS",
+    "CAMSET_DEFINITIONS_DIR",
+    "CAMSET_EVIDENCE_DIR",
+)
+
+
 @pytest.fixture(autouse=True)
 def isolated_git_config(_empty_gitconfig, monkeypatch):
     """Isolate every test's git subprocesses from the user's global/system git config (e.g. global core.hooksPath,
     commit.gpgsign) so tests never read or overwrite host git hooks or settings (issue #67)."""
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(_empty_gitconfig))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
+@pytest.fixture(autouse=True)
+def isolated_shell_env(monkeypatch):
+    """Scrub ambient agent and mapper shell overrides (AI_AGENT, CAMSET_USB, CAMSET_EYES, CAMSET_OCR, CAMSET_BLESS)
+    before each test so running pytest from an AI agent or USB/OSD mapping shell never leaks host environment flags
+    into unit tests; tests that exercise these variables set them explicitly via monkeypatch.setenv or env={}."""
+    import sys
+    markers = getattr(sys.modules.get("camkit.statements"), "AGENT_MARKERS", ("AI_AGENT",))
+    for var in dict.fromkeys((*_ISOLATED_SHELL_ENV, *markers)):
+        monkeypatch.delenv(var, raising=False)
 
 
 # What every test gets for camlink (no_real_camera): it notes in its marker file that it was started, and answers a
