@@ -65,14 +65,16 @@ Recovery steps if needed: [If the camera restarts over and over](docs/editor/bac
 - **Camera-verified definitions (`Verified`):** Mapped directly on a physical camera with the kit — currently
   **ILCE-1M2 (α1 II), firmware 4.00** and **ILCE-7M5 (α7 V), firmware 2.00**; settings may be edited directly (unmapped
   records appear only in Expert mode).
-- **Partly verified (`mixed`):** **ILCE-7RM5 (α7R V), firmware 4.00**: 311 settings proved on camera and edited directly;
-  the remaining Draft settings stay view-only outside Expert mode.
-- **Draft / unverified definitions (`Draft`):** Preliminary definitions not yet verified option-by-option on hardware, bundled for **ILCE-1** (4.00), **ILCE-6700** (2.00), **ILCE-7CM2** (2.01), **ILCE-7CR** (2.01),
+- **Partly verified (`mixed`):** **DSC-RX1RM3 (RX1R III), firmware 1.00** (454 camera-proved settings, camera-only),
+  **ILCE-7RM5 (α7R V), firmware 4.00** (311 settings proved on camera; remaining Draft settings stay view-only outside
+  Expert mode), and **ILCE-1 (α1), firmware 4.00** (109 settings proved on camera; remaining Draft settings stay
+  view-only outside Expert mode).
+- **Draft / unverified definitions (`Draft`):** Preliminary definitions not yet verified option-by-option on hardware, bundled for **ILCE-6700** (2.00), **ILCE-7CM2** (2.01), **ILCE-7CR** (2.01),
   **ILCE-7M4** (6.02), **ILCE-7SM3** (5.01), **ILCE-9M3** (4.00), **ILME-FX2** (1.01),
   **ILME-FX3** (7.02), **ILME-FX3A** (2.02), **ILME-FX30** (6.01), **ZV-E1** (2.02), and **ZV-E10M2** (1.02). Draft files open **view-only by default** and show an automatic explanation popup so you can review before clicking **Edit draft anyway…** (Desktop and Web UI).
 - **Self-mapped cameras:** Load immediately via **Add definition…**; contributed definitions ship in the next release.
 - **Other firmware or models:** Another firmware on a known model opens view-only using the nearest layout with an automatic popup (unlock matching fields via **Edit anyway…**); unknown models open view-only.
-- **Sample `.DAT` files:** Bundled as scrubbed camera-written sample files (file name prefix `DSC`, never synthetic) alongside all 16 camera definitions (`ILCE-1M2`, `ILCE-7M5`, `ILCE-7RM5`, and all 13 Draft cameras) so you can explore the editor right away (never load a sample file onto a real camera; see [decision 6](docs/decisions/0006-no-hand-made-settings-files.md) and `kit/tools/make_sample.py`).
+- **Sample `.DAT` files:** Bundled as scrubbed camera-written sample files (file name prefix `DSC`, never synthetic) alongside all 17 camera definitions (`ILCE-1M2`, `ILCE-7M5`, `DSC-RX1RM3`, `ILCE-7RM5`, `ILCE-1`, and all 12 Draft cameras) so you can explore the editor right away (never load a sample file onto a real camera; see [decision 6](docs/decisions/0006-no-hand-made-settings-files.md) and `kit/tools/make_sample.py`).
 
 ## Map your camera
 

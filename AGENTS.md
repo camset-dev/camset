@@ -2,7 +2,7 @@
 
 Camset reads, compares and edits Sony camera settings files (`CAMSET*.DAT`): the Camset Editor (`editor/`) shows
 every setting in a file by name, and the mapping kit (`kit/`) proves on the camera what each record holds. The editor
-knows a camera through its definition, a file the kit writes once it has mapped it; it ships with 16 camera definitions: 2 camera-verified (ILCE-1M2 fw 4.00 and ILCE-7M5 fw 2.00), 1 partly verified (ILCE-7RM5 fw 4.00), and 13 preliminary Draft definitions.
+knows a camera through its definition, a file the kit writes once it has mapped it; it ships with 17 camera definitions: 2 camera-verified (ILCE-1M2 fw 4.00 and ILCE-7M5 fw 2.00), 3 partly verified (DSC-RX1RM3 fw 1.00, ILCE-7RM5 fw 4.00, and ILCE-1 fw 4.00), and 12 preliminary Draft definitions.
 
 ## What you will do
 
@@ -149,7 +149,7 @@ checks and what a contribution must keep; [the template](.github/PULL_REQUEST_TE
 
 ## Before pushing or cutting a release
 
-- When fixing a bug on one camera, view, helper, or OS, sweep all 16 camera definitions, twin code paths (`menu_rows.rs` ↔ `menu_rows.py`, `camset_probe.cpp` ↔ `camlink.cpp`), UI surfaces (Desktop Editor, Web Editor, Compare, Public Definition Viewer, local Proof Viewer), and OS targets for the same root cause, and add a regression or fleet-wide invariant test ([decision 29](docs/decisions/0029-every-fix-sweeps-all-cameras-and-surfaces-and-locks-in-a-check.md)).
+- When fixing a bug on one camera, view, helper, or OS, sweep all shipped camera definitions, twin code paths (`menu_rows.rs` ↔ `menu_rows.py`, `camset_probe.cpp` ↔ `camlink.cpp`), UI surfaces (Desktop Editor, Web Editor, Compare, Public Definition Viewer, local Proof Viewer), and OS targets for the same root cause, and add a regression or fleet-wide invariant test ([decision 29](docs/decisions/0029-every-fix-sweeps-all-cameras-and-surfaces-and-locks-in-a-check.md)).
 - Prefer a feature branch and pull request over pushing directly to `main`, so `Kit checks`, `Editor CI`, `Docs site`, and `Sign-offs` run before merge.
 - Run `.venv/bin/python kit/tools/verify_ci.py` (the full `kit/tests` suite via `-n auto`, C++ self-tests, `cargo clippy --release --locked --all-targets -- -D warnings`, `cargo test --release --locked`, `check_public.py --all`, `build_docs.py --check`, JSON Schemas, and strict Zensical build) before pushing or tagging; never rely on a partial test subset when shared code changes.
 - Before pushing a `v<version>` release tag, run `.venv/bin/python kit/tools/verify_ci.py --release-check`, confirm the PR checks (`Kit checks`, `Editor CI`, `Docs site`, `Dependency audit`, `Sign-offs`) passed on that release commit, and wait for every post-merge CI workflow on `main` (`Docs site`, `Dependency audit`) to complete with success ([RELEASING](docs/RELEASING.md#cutting-a-release)).
