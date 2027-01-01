@@ -227,7 +227,7 @@ impl App {
             && self.doc.as_ref().is_some_and(|a| a.edited.model() == o.set.model() && **a.edited.format() == **o.set.format());
         let opened = next_open();
         let recovered = if kept_original { 0 } else { meta.edits.max(1) };
-        let new_doc = Doc { path, baseline, original, edited: o.set, signature, source, unchecked_ok: meta.edit_anyway, draft_ok: meta.edit_draft, how: o.how, override_def: None, opened, rev: next_open(), saved: meta.saved, recovered, changes_cache: Default::default() };
+        let new_doc = Doc { path, baseline, original, edited: o.set, signature, source, unchecked_ok: meta.edit_anyway, draft_ok: meta.edit_draft, how: o.how, override_def: None, opened, rev: next_open(), saved: meta.saved, recovered, changes_cache: Default::default(), presets: Default::default() };
         let n = new_doc.unsaved();
         let mut closed = String::new();
         if into_b {
@@ -245,7 +245,7 @@ impl App {
             self.drop_history_for(Src::A);
             self.clear_doc_transients(Src::A);
             self.clear_nav_transients();
-            self.target = self.target.min(new_doc.edited.sections.len().saturating_sub(1));
+            self.target = new_doc.edited.clamp_target(self.target);
             self.fit_cols(new_doc.edited.sections.len());
             self.doc = Some(new_doc);
             // file B and the base, where they are not like this file (said by the status below only when one closes)

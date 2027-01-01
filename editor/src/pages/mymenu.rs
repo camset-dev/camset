@@ -57,6 +57,7 @@ impl App {
     /// A file without them still opens the page, which says so.
     pub(crate) fn has_mymenu_page(&self) -> bool {
         self.schema.camera.my_menu.as_ref().is_some_and(|m| !m.records.is_empty())
+            && self.doc.as_ref().is_none_or(|d| d.edited.has_live())
     }
 
     /// My Menu's pages as the My Menu page shows them (`MyMenuPlace`), from the live settings. An item is named as

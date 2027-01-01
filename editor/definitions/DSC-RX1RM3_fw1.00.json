@@ -1190,7 +1190,13 @@
    "memory_menu_rows": [
     "Recall Camera Setting"
    ],
+   "card_folders": [
+    "SONY/SETTING/*/CAMSET",
+    "PRIVATE/SONY/SETTING/*/CAMSET",
+    "PRIVATE/SONY/CAMSET"
+   ],
    "card_presets_note": "card M1\u2013M4 presets live as separate settings files on the memory card",
+   "card_presets": {"relative_dir":"..","file_prefix":"CAMPR","digits":2,"file_ext":".DAT","video_system_tags":{"0":"N","1":"P"},"slots_per_mode":4,"slot_prefix":"M","name_prefix":"Card M","standalone_name":"Card Preset","write_blocked_reason":"Card M1\u2013M4 presets live on the memory card rather than inside the camera body: save this preset file to your SD or CFexpress card to recall it on the camera.","memory_signature":"c5cff1411d4730d1"},
    "per_body_label": "Include file name prefix & meter calibration",
    "per_body_hover": "When off (recommended for B-cam cloning), Copy ALL settings preserves per-body file/title prefixes and meter calibration on the destination file.",
    "memories_hud": {"stills_items":[{"caption":"Drive Mode","tile_captions":["Drive Mode"],"keys":["global:0x02b9"]},{"caption":"Focus Mode","tile_captions":["Focus Mode"],"keys":["global:0x037f"]},{"caption":"Focus Area","tile_captions":["Focus Area"],"keys":["global:0x0f70"]},{"caption":"WB","tile_captions":["White Balance"],"keys":["global:0x036b"]},{"caption":"Metering","keys":["global:0x0354"]},{"caption":"DRO","keys":["global:0x0373"]},{"caption":"Profile","keys":["global:0x0053"]},{"caption":"Format","tile_captions":["Image Quality Settings","Slot 1","File Format"],"keys":["global:0x01de"]},{"caption":"Aspect","tile_captions":["Aspect Ratio"],"keys":["global:0x0202"]}],"video_items":[{"caption":"Rec Rate","tile_captions":["Rec Frame Rate"],"keys":["global:0x020a"]},{"caption":"Format","tile_captions":["File Format","Slot 1"],"keys":["global:0x0204"]},{"caption":"Rec Set","tile_captions":["Record Setting"],"keys":["global:0x021e"]},{"caption":"Focus Mode","tile_captions":["Focus Mode"],"keys":["global:0x037f"]},{"caption":"Focus Area","tile_captions":["Focus Area"],"keys":["global:0x0f70"]},{"caption":"WB","tile_captions":["White Balance"],"keys":["global:0x036b"]},{"caption":"Profile","keys":["global:0x0053"]},{"caption":"SteadyShot","keys":["global:0x02fd"]},{"caption":"Metering","keys":["global:0x0354"]}]},

@@ -133,7 +133,7 @@ struct MemoriesLayout {
 impl App {
     /// Whether this camera definition and open file expose memory slots.
     pub(crate) fn has_memories(&self) -> bool {
-        !self.dial_sets().is_empty()
+        !self.dial_sets().is_empty() && self.doc.as_ref().is_none_or(|d| d.edited.has_live())
     }
 
     /// Whether `label` is a camera menu row (`memory_menu_rows` or `text.memory_register_menu`) that opens Memories directly.
@@ -173,24 +173,41 @@ impl App {
         format!("{} Values that differ from the baseline are shaded; your edits are orange with a pencil. Click any editable cell to adjust it.", self.memories_intro())
     }
 
-    /// All shooting-mode memory banks configured in the schema (`(mode_name, sections, is_dial)`), ordered cleanly.
+    /// All shooting-mode memory banks configured in the schema (`(mode_name, sections, is_dial)`), ordered cleanly,
+    /// including any attached memory-card preset slots (`M1`–`M4`) belonging to each shooting mode.
     pub(crate) fn memory_bank_list(&self) -> Vec<(String, Vec<usize>, bool)> {
         let n = self.n_sections();
+        let body_lim = self.schema.camera.body_section_count();
         let dial = self.dial_sets();
         let mut out: Vec<(String, Vec<usize>, bool)> = self.schema.camera.modes()
             .into_iter()
             .map(|(m, secs)| {
-                let valid: Vec<usize> = secs.iter().copied().filter(|&s| s >= 1 && s < n).collect();
+                let mut valid: Vec<usize> = secs.iter().copied().filter(|&s| s >= 1 && s < n && self.doc_has_section(s)).collect();
                 let is_dial = !dial.is_empty() && valid == dial;
+                if body_lim > 0 && n > body_lim {
+                    for s in body_lim..n {
+                        if self.doc_has_section(s) && self.schema.camera.memory_mode(s) == Some(m) && !valid.contains(&s) {
+                            valid.push(s);
+                        }
+                    }
+                }
                 (m.to_string(), valid, is_dial)
             })
             .filter(|(_, secs, _)| !secs.is_empty())
             .collect();
         if out.is_empty() && !dial.is_empty() {
-            out.push(("Memories".into(), dial, true));
+            let mut valid = dial;
+            if body_lim > 0 && n > body_lim {
+                for s in body_lim..n {
+                    if self.doc_has_section(s) && !valid.contains(&s) {
+                        valid.push(s);
+                    }
+                }
+            }
+            out.push(("Memories".into(), valid, true));
         } else if !out.is_empty() {
             let covered: std::collections::BTreeSet<usize> = out.iter().flat_map(|(_, secs, _)| secs.iter().copied()).collect();
-            let extra: Vec<usize> = (1..n).filter(|s| !covered.contains(s)).collect();
+            let extra: Vec<usize> = (1..n).filter(|&s| self.doc_has_section(s) && !covered.contains(&s)).collect();
             if !extra.is_empty() {
                 out.push(("Other Memories".into(), extra, false));
             }
@@ -2026,36 +2043,44 @@ impl App {
             })
             .collect();
 
-        if editable && !rows.is_empty() && data_cols.len() >= 2 {
+        let show_copy_shown = editable && !rows.is_empty() && data_cols.len() >= 2;
+        let show_card_menu = self.schema.camera.card_presets().is_some()
+            && self.doc.as_ref().is_some_and(|d| !d.is_standalone_preset());
+        if show_copy_shown || show_card_menu {
             ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(view_w);
-                let col_specs: Vec<(String, bool)> = data_cols.iter().map(|dc| (dc.name.clone(), true)).collect();
-                let mr = focused_menu_button(ui, format!("Copy shown rows ({}) ▾", rows.len()), |ui| {
-                    if let Some((fi, tis)) = crate::window::widgets::copy_pair_menu_ui(ui, "mem_copy_shown", &col_specs, |_, _| None) {
-                        let from_dc = &data_cols[fi];
-                        let mut total_copied = 0usize;
-                        let mut reminder: Option<String> = None;
-                        for &ti in &tis {
-                            let to_dc = &data_cols[ti];
-                            total_copied += self.copy_group_rows(&rows, from_dc.col, to_dc.col, actions);
-                            if reminder.is_none() {
-                                reminder = self.empty_dest_reminder(to_dc.col);
+                if show_copy_shown {
+                    let col_specs: Vec<(String, bool)> = data_cols.iter().map(|dc| (dc.name.clone(), true)).collect();
+                    let mr = focused_menu_button(ui, format!("Copy shown rows ({}) ▾", rows.len()), |ui| {
+                        if let Some((fi, tis)) = crate::window::widgets::copy_pair_menu_ui(ui, "mem_copy_shown", &col_specs, |_, _| None) {
+                            let from_dc = &data_cols[fi];
+                            let mut total_copied = 0usize;
+                            let mut reminder: Option<String> = None;
+                            for &ti in &tis {
+                                let to_dc = &data_cols[ti];
+                                total_copied += self.copy_group_rows(&rows, from_dc.col, to_dc.col, actions);
+                                if reminder.is_none() {
+                                    reminder = self.empty_dest_reminder(to_dc.col);
+                                }
                             }
+                            let mut msg = if tis.len() == 1 {
+                                format!("{total_copied} row(s) copied from {} into {}", from_dc.name, data_cols[tis[0]].name)
+                            } else {
+                                format!("{total_copied} row(s) copied from {} into {} columns", from_dc.name, tis.len())
+                            };
+                            if let Some(rem) = reminder {
+                                msg.push(' ');
+                                msg.push_str(&rem);
+                            }
+                            self.status = msg;
                         }
-                        let mut msg = if tis.len() == 1 {
-                            format!("{total_copied} row(s) copied from {} into {}", from_dc.name, data_cols[tis[0]].name)
-                        } else {
-                            format!("{total_copied} row(s) copied from {} into {} columns", from_dc.name, tis.len())
-                        };
-                        if let Some(rem) = reminder {
-                            msg.push(' ');
-                            msg.push_str(&rem);
-                        }
-                        self.status = msg;
+                    }).response.on_hover_text("Copy only the currently filtered rows between the shown columns");
+                    if self.register_mem_bar_slot(ui, 3, &mr, None) {
+                        crate::window::widgets::request_open_menu_trigger(ui.ctx(), mr.id);
                     }
-                }).response.on_hover_text("Copy only the currently filtered rows between the shown columns");
-                if self.register_mem_bar_slot(ui, 3, &mr, None) {
-                    crate::window::widgets::request_open_menu_trigger(ui.ctx(), mr.id);
+                }
+                if show_card_menu {
+                    self.memories_card_presets_menu_ui(ui);
                 }
             });
         }
@@ -2085,6 +2110,158 @@ impl App {
             return None;
         }
         Some(rows)
+    }
+
+    /// Toolbar menu for attaching memory-card preset files from a folder or exporting Live / any memory slot
+    /// to a standalone memory-card preset file.
+    fn memories_card_presets_menu_ui(&mut self, ui: &mut egui::Ui) {
+        let Some(cp) = self.schema.camera.card_presets().cloned() else { return };
+        let Some(doc) = self.doc.as_ref() else { return };
+        if doc.is_standalone_preset() {
+            return;
+        }
+        let attached_count = doc.presets.len();
+        let vsys = doc.edited.video_system().map(|(b, _)| b);
+        let editable = self.editable();
+        let max_s = self.n_sections();
+        let sources: Vec<(usize, String, Option<String>)> = (0..max_s)
+            .filter(|&s| self.doc_has_section(s))
+            .map(|s| (s, self.schema.camera.target_name(s), self.schema.camera.memory_mode(s).map(str::to_string)))
+            .collect();
+        let total_slots = self.schema.camera.total_card_preset_slots();
+        let targets: Vec<(u8, String, String, Option<String>)> = (1..=total_slots)
+            .filter_map(|i| {
+                let slot = u8::try_from(i).ok()?;
+                let si = self.schema.camera.card_preset_section(slot)?;
+                Some((
+                    slot,
+                    self.schema.camera.target_name(si),
+                    cp.file_name(slot, vsys),
+                    self.schema.camera.memory_mode(si).map(str::to_string),
+                ))
+            })
+            .collect();
+
+        let btn_lbl = if attached_count > 0 {
+            format!("Card Presets ({attached_count}) ▾")
+        } else {
+            "Card Presets ▾".to_string()
+        };
+        let mr = focused_menu_button(ui, btn_lbl, |ui| {
+            ui.set_min_width(230.0);
+            if ui
+                .button("Load card presets from folder…")
+                .on_hover_text("Attach sibling memory-card preset files from an SD card or folder")
+                .clicked()
+            {
+                let ctx = ui.ctx().clone();
+                self.ask(&ctx, DialogKind::AttachCardPresetsFolder(Src::A), None);
+                ui.close_menu();
+            }
+            if attached_count > 0 {
+                ui.label(
+                    RichText::new(format!(
+                        "{attached_count} card preset{} attached",
+                        if attached_count == 1 { "" } else { "s" }
+                    ))
+                    .small()
+                    .color(tone::weak(ui.visuals())),
+                );
+            }
+            if editable && !sources.is_empty() && !targets.is_empty() {
+                ui.separator();
+                let mut picked_export: Option<(usize, String, u8, String)> = None;
+                crate::window::widgets::focused_submenu_button(ui, "Export slot to card preset", |ui, close| {
+                    let state_id = ui.make_persistent_id("mem_export_card_from_idx");
+                    let mut from_idx = ui
+                        .ctx()
+                        .data(|d| d.get_temp::<usize>(state_id))
+                        .unwrap_or(0)
+                        .min(sources.len() - 1);
+                    ui.set_min_width(400.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.vertical(|ui| {
+                            ui.set_min_width(168.0);
+                            ui.set_max_width(205.0);
+                            ui.label(RichText::new("From").small().strong().color(tone::weak(ui.visuals())));
+                            ui.add_space(2.0);
+                            crate::window::widgets::popup_scroll_area(ui, "mem_export_card_from_scroll", 250.0, |ui| {
+                                for (fi, (_, fnm, _)) in sources.iter().enumerate() {
+                                    let selected = fi == from_idx;
+                                    let shown = if selected { format!("● {fnm}") } else { format!("○ {fnm}") };
+                                    let v = ui.visuals().clone();
+                                    let mut btn = egui::Button::new(shown)
+                                        .min_size(egui::vec2(ui.available_width().max(148.0), 0.0));
+                                    if selected {
+                                        btn = btn.fill(tone::muted_chosen(&v)).stroke(v.widgets.noninteractive.bg_stroke);
+                                    } else {
+                                        btn = btn.fill(egui::Color32::TRANSPARENT).stroke(egui::Stroke::NONE);
+                                    }
+                                    let resp = ui.add(btn);
+                                    if resp.has_focus() {
+                                        crate::window::widgets::paint_focus_ring(ui, &resp);
+                                    }
+                                    if resp.clicked() {
+                                        from_idx = fi;
+                                        ui.ctx().data_mut(|d| d.insert_temp(state_id, fi));
+                                    }
+                                }
+                            });
+                        });
+                        ui.separator();
+                        ui.vertical(|ui| {
+                            ui.set_min_width(210.0);
+                            ui.label(RichText::new("Export as").small().strong().color(tone::weak(ui.visuals())));
+                            ui.add_space(2.0);
+                            let (from_sec, ref from_lbl, ref from_mode) = sources[from_idx];
+                            let has_mode_match = from_mode
+                                .as_ref()
+                                .is_some_and(|fm| targets.iter().any(|(_, _, _, tm)| tm.as_ref() == Some(fm)));
+                            crate::window::widgets::popup_scroll_area(ui, "mem_export_card_to_scroll", 250.0, |ui| {
+                                for (slot, slot_lbl, fname, t_mode) in &targets {
+                                    if has_mode_match && t_mode != from_mode {
+                                        continue;
+                                    }
+                                    let resp = ui
+                                        .add(
+                                            egui::Button::new(format!("→ {slot_lbl} ({fname})"))
+                                                .min_size(egui::vec2(ui.available_width().max(190.0), 0.0)),
+                                        )
+                                        .on_hover_text(format!("Save {from_lbl} as {fname}"));
+                                    if resp.has_focus() {
+                                        crate::window::widgets::paint_focus_ring(ui, &resp);
+                                    }
+                                    if resp.clicked() {
+                                        picked_export = Some((from_sec, from_lbl.clone(), *slot, fname.clone()));
+                                        *close = true;
+                                        ui.close_menu();
+                                    }
+                                }
+                            });
+                        });
+                    });
+                });
+                if let Some((from_section, from_lbl, slot, fname)) = picked_export {
+                    let ctx = ui.ctx().clone();
+                    self.ask_titled(
+                        &ctx,
+                        DialogKind::ExportCardPreset {
+                            src: Src::A,
+                            from_section,
+                            slot,
+                        },
+                        Some(fname),
+                        Some(format!("Export {from_lbl} to card preset")),
+                    );
+                }
+            }
+        })
+        .response
+        .on_hover_text("Attach memory-card preset files from an SD card folder, or export any slot as a card preset file");
+        if self.register_mem_bar_slot(ui, 3, &mr, None) {
+            crate::window::widgets::request_open_menu_trigger(ui.ctx(), mr.id);
+        }
     }
 
     /// Memories settings table body with collapsible group headers, inline pickers, context menus, and transfer gutters.

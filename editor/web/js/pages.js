@@ -590,18 +590,102 @@ function drawMemories(j) {
     });
   };
   const allShownKeys = j.groups.flatMap((g) => g.rows.map((r) => r.key));
-  if (j.editable && !isCompare && visibleCols.length >= 2 && allShownKeys.length) {
-    const copyShownBtn = el("button", {
-      class: "small",
-      type: "button",
-      "aria-haspopup": "menu",
-      title: `Copy only the ${allShownKeys.length} shown rows between Live and shown memory slots`,
-      onclick: (e) => {
-        e.stopPropagation();
-        openMemCopyMenu(e.currentTarget, allShownKeys, "");
-      },
-    }, `Copy shown rows (${allShownKeys.length}) ▾`);
-    kids.push(el("div", { class: "mem-actions" }, copyShownBtn));
+  const canCopyShown = j.editable && !isCompare && visibleCols.length >= 2 && allShownKeys.length > 0;
+  const cardTargets = Array.isArray(j.card_preset_targets) ? j.card_preset_targets : [];
+  const canExportCard = j.editable && cardTargets.length > 0;
+  if (canCopyShown || canExportCard) {
+    const actRow = el("div", { class: "mem-actions" });
+    if (canCopyShown) {
+      actRow.append(el("button", {
+        class: "small",
+        type: "button",
+        "aria-haspopup": "menu",
+        title: `Copy only the ${allShownKeys.length} shown rows between Live and shown memory slots`,
+        onclick: (e) => {
+          e.stopPropagation();
+          openMemCopyMenu(e.currentTarget, allShownKeys, "");
+        },
+      }, `Copy shown rows (${allShownKeys.length}) ▾`));
+    }
+    if (canExportCard) {
+      const secModeMap = new Map();
+      if (Array.isArray(j.banks)) {
+        for (const b of j.banks) {
+          for (const s of (b.sections || [])) {
+            if (b.mode) secModeMap.set(s, b.mode);
+          }
+        }
+      }
+      const exportSources = [[0, "Live settings"], ...allCols];
+      const openExportPresetMenu = (btn) => {
+        if (cmpMenuBox && cmpMenuFrom === btn) { cmpHideMenu(true); return; }
+        cmpHideMenu();
+        let fromIdx = 0;
+        const box = el("div", { class: "cmp-menu copy-split-menu", role: "menu" });
+        const renderExport = (focusCol = null) => {
+          const fromList = el("div", { class: "copy-split-list", "data-split-col": "from" });
+          exportSources.forEach(([sec, nm], fi) => {
+            const active = fi === fromIdx;
+            fromList.append(el("button", {
+              type: "button",
+              role: "menuitemradio",
+              class: active ? "on" : null,
+              "aria-checked": String(active),
+              onclick: (ev) => { ev.stopPropagation(); fromIdx = fi; renderExport("from"); },
+            }, el("span", { class: "menu-lbl" }, `${active ? "●" : "○"} ${nm}`)));
+          });
+          const toList = el("div", { class: "copy-split-list", "data-split-col": "to" });
+          const [fromSec] = exportSources[fromIdx] || [0];
+          const fromMode = fromSec > 0 ? (secModeMap.get(fromSec) || null) : null;
+          const matchingTargets = fromMode ? cardTargets.filter((t) => !t.mode || t.mode === fromMode) : cardTargets;
+          for (const t of (matchingTargets.length ? matchingTargets : cardTargets)) {
+            toList.append(el("button", {
+              type: "button",
+              role: "menuitem",
+              title: `Download ${t.name} (${t.file})`,
+              onclick: () => {
+                cmpHideMenu(true);
+                downloadAnswer("export_card_preset", { from: fromSec, slot: t.slot }, t.file);
+              },
+            }, el("span", { class: "menu-lbl" }, `→ ${t.name} (${t.file})`)));
+          }
+          box.replaceChildren(el("div", { class: "copy-split-cols" },
+            el("div", { class: "copy-split-col" }, el("div", { class: "small weak strong" }, "From"), fromList),
+            el("div", { class: "copy-split-sep" }),
+            el("div", { class: "copy-split-col" }, el("div", { class: "small weak strong" }, "Export as"), toList)));
+          if (focusCol === "from") {
+            const fb = fromList.querySelector('button[aria-checked="true"]') || fromList.querySelector("button:not(:disabled)");
+            if (fb) fb.focus({ preventScroll: true });
+          } else if (focusCol === "to") {
+            const tb = toList.querySelector("button:not(:disabled)");
+            if (tb) tb.focus({ preventScroll: true });
+          }
+        };
+        renderExport();
+        document.body.append(box);
+        const r = btn.getBoundingClientRect();
+        placeAt(box, r.left, r.bottom + 2);
+        const firstTo = box.querySelector('[data-split-col="to"] button:not(:disabled)');
+        if (firstTo) firstTo.focus({ preventScroll: true });
+        cmpMenuBox = box;
+        cmpMenuAt = Date.now();
+        cmpMenuFrom = btn;
+        btn.setAttribute("aria-expanded", "true");
+        syncWebPopupOpenClass();
+      };
+      actRow.append(el("button", {
+        class: "small",
+        type: "button",
+        "data-ctl": "mem-export-card-preset",
+        "aria-haspopup": "menu",
+        title: "Download Live or any memory slot as a standalone memory-card preset file",
+        onclick: (e) => {
+          e.stopPropagation();
+          openExportPresetMenu(e.currentTarget);
+        },
+      }, "Export card preset ▾"));
+    }
+    kids.push(actRow);
   }
   const body = el("tbody");
   for (const g of j.groups) {

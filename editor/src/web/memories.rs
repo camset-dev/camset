@@ -41,7 +41,9 @@ impl App {
         let WebMemoriesQuery { q, all, only_diff, diff_filter, bank, selected, slots, tab_filter, tabs_filter, keep } = query;
         let cam = &self.schema.camera;
         let dial = self.dial_sets();
-        let others: Vec<usize> = (1..self.n_sections()).filter(|s| !dial.contains(s)).collect();
+        let others: Vec<usize> = (1..self.n_sections())
+            .filter(|s| self.doc_has_section(*s) && !dial.contains(s))
+            .collect();
         let banks_list = self.memory_bank_list();
         let dial_hint = cam.text.memory_dial_hint.clone().filter(|t| !t.is_empty());
         let register_menu = cam.text.memory_register_menu.clone().filter(|t| !t.is_empty());
@@ -63,7 +65,11 @@ impl App {
         let mut mode_hint: Option<&str> = None;
 
         if let Some(ref req_slots) = slots {
-            let req_mems: Vec<usize> = req_slots.iter().copied().filter(|&s| s >= 1 && s < self.n_sections()).collect();
+            let req_mems: Vec<usize> = req_slots
+                .iter()
+                .copied()
+                .filter(|&s| s >= 1 && s < self.n_sections() && self.doc_has_section(s))
+                .collect();
             if !req_mems.is_empty() {
                 let single_hit = banks_list.iter().find(|b| req_mems.iter().all(|s| b.1.contains(s)));
                 if let Some(b) = single_hit {
@@ -340,6 +346,24 @@ impl App {
         out["live_only_label"] = json!(cam.short_name(0));
         out["live_summary"] = live_summary.unwrap_or(Value::Null);
         out["summary"] = json!(summary_cards);
+        out["card_preset_targets"] = match (cam.card_presets(), self.doc.as_ref().filter(|d| !d.is_standalone_preset())) {
+            (Some(cp), Some(d)) => {
+                let vsys = d.edited.video_system().map(|(b, _)| b);
+                let total = cam.total_card_preset_slots();
+                json!((1..=total).filter_map(|i| {
+                    let slot = u8::try_from(i).ok()?;
+                    let si = cam.card_preset_section(slot)?;
+                    Some(json!({
+                        "slot": slot,
+                        "section": si,
+                        "mode": cam.memory_mode(si),
+                        "name": cam.target_name(si),
+                        "file": cp.file_name(slot, vsys),
+                    }))
+                }).collect::<Vec<_>>())
+            }
+            _ => Value::Null,
+        };
         out
     }
 
@@ -347,9 +371,12 @@ impl App {
     /// `register_words`): each dial memory's section, buttons and hovers; `narrowed`: a search or a tab narrows the
     /// rows shown, which the hovers say does not narrow the copy.
     pub(super) fn web_whole_sets(&self, narrowed: bool) -> Vec<Value> {
+        if !self.doc_has_section(0) {
+            return Vec::new();
+        }
         let every = self.whole_set_note(narrowed);
         let max_s = self.n_sections();
-        (1..max_s).map(|m| {
+        (1..max_s).filter(|&m| self.doc_has_section(m)).map(|m| {
             let (recall, recall_tip, _) = self.recall_words(m, &every, "");
             let (register, register_tip, _) = self.register_words(m, &every, "");
             let empty = self.col_is_unedited_empty(Col::a(m));
@@ -371,7 +398,11 @@ impl App {
             return WebReply::error(409, &self.view_only_why(true));
         }
         let allow_any = body["slot_any"].as_bool() == Some(true) && body["shown"].as_bool() != Some(true);
-        let Some(m) = body["memory"].as_u64().map(|m| m as usize).filter(|&m| m >= 1 && m < self.n_sections() && (allow_any || self.dial_sets().contains(&m))) else {
+        let Some(m) = body["memory"]
+            .as_u64()
+            .map(|m| m as usize)
+            .filter(|&m| m >= 1 && m < self.n_sections() && self.doc_has_section(m) && (allow_any || self.dial_sets().contains(&m)))
+        else {
             return WebReply::error(400, "Not one of the camera's memories.");
         };
         if recall && self.col_is_unedited_empty(Col::a(m)) {
@@ -423,7 +454,7 @@ impl App {
     pub(super) fn web_memory_copy(&mut self, body: &Value, from: &str) -> WebReply {
         let section = |k: &str| body[k].as_u64().map_or(usize::MAX, |v| v as usize);
         let (a, b) = (section("from"), section("to"));
-        let memory = |s: usize| s >= 1 && s < self.n_sections();
+        let memory = |s: usize| s >= 1 && s < self.n_sections() && self.doc_has_section(s);
         let pair_allowed = body["pair"].as_bool() == Some(true) && a != b && memory(a) && memory(b);
         if !(pair_allowed || a == 0 && memory(b) || b == 0 && memory(a)) {
             return WebReply::error(400, "A value goes between the live settings and one memory.");

@@ -298,15 +298,24 @@ FILE_NAME = re.compile(r"[\w.-]*\.(?:DAT|png|jpg)\b", re.IGNORECASE)
 OWN_FILE_NAMES = ("sample", "save_name")
 
 
+def _without_own_file_names(cam: dict) -> dict:
+    out = {k: v for k, v in cam.items() if k not in OWN_FILE_NAMES}
+    ui = out.get("ui")
+    if isinstance(ui, dict) and isinstance(ui.get("card_presets"), dict) and "file_ext" in ui["card_presets"]:
+        cp = {k: v for k, v in ui["card_presets"].items() if k != "file_ext"}
+        out["ui"] = {**ui, "card_presets": cp}
+    return out
+
+
 def file_names(doc, camera: str | None = "camera") -> list:
     """Every download's or frame's file name (FILE_NAME) in the JSON document `doc`, in order, but the camera's own
-    file names (OWN_FILE_NAMES) in its camera section: `camera` names that section's key in `doc` (a definition's
-    "camera"), or None for a camera file, whose own top level it is."""
+    file names (OWN_FILE_NAMES and ui.card_presets.file_ext) in its camera section: `camera` names that section's key
+    in `doc` (a definition's "camera"), or None for a camera file, whose own top level it is."""
     if isinstance(doc, dict):
         if camera is None:
-            doc = {k: v for k, v in doc.items() if k not in OWN_FILE_NAMES}
+            doc = _without_own_file_names(doc)
         elif isinstance(doc.get(camera), dict):
-            doc = {**doc, camera: {k: v for k, v in doc[camera].items() if k not in OWN_FILE_NAMES}}
+            doc = {**doc, camera: _without_own_file_names(doc[camera])}
     return FILE_NAME.findall(json.dumps(doc, ensure_ascii=False))
 
 

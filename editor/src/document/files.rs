@@ -275,7 +275,13 @@ fn sync_folder(p: &Path) {
 
 /// The volumes a camera card may be mounted as: /Volumes/* on macOS, /media/$USER/*, /run/media/$USER/* and
 /// /media/* on Linux, the drive letters D: to Z: on Windows.
+/// Never touches physical removable volumes under `#[cfg(test)]` (or `CAMSET_NO_CARD_SCAN`), keeping tests
+/// deterministic and avoiding headless macOS TCC removable-volume permission prompts; skips symlinks such as
+/// `/Volumes/Macintosh HD -> /`.
 fn card_volumes() -> Vec<PathBuf> {
+    if cfg!(test) || std::env::var_os("CAMSET_NO_CARD_SCAN").is_some() {
+        return Vec::new();
+    }
     let mut roots: Vec<PathBuf> = Vec::new();
     if cfg!(target_os = "windows") {
         return (b'D'..=b'Z').map(|l| PathBuf::from(format!("{}:\\", l as char))).collect();
@@ -288,17 +294,29 @@ fn card_volumes() -> Vec<PathBuf> {
     parents.push(PathBuf::from("/media"));
     for p in parents {
         if let Ok(rd) = std::fs::read_dir(&p) {
-            roots.extend(rd.flatten().map(|e| e.path()));
+            roots.extend(
+                rd.flatten()
+                    .filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()))
+                    .map(|e| e.path()),
+            );
         }
     }
     roots
 }
 
-/// The settings folders (`rel`, e.g. PRIVATE/SONY/CAMSET) of the camera cards mounted now. On Windows the scan of D:
+/// The settings folders (`rel`, e.g. `SONY/SETTING/*/CAMSET`) of the camera cards mounted now. On Windows the scan of D:
 /// to Z: runs with the system's "There is no disk in the drive" dialog off (`without_drive_dialogs`): an empty card
 /// reader is then a drive with no card, not a question in front of the person.
+#[cfg(test)]
 pub(crate) fn mounted_cards(rel: &str) -> Vec<PathBuf> {
     without_drive_dialogs(|| cards_under(&card_volumes(), rel))
+}
+
+/// Discover mounted card folders matching any pattern in `patterns` (`*` expands any single directory segment).
+/// When `allow_parent_fallback` is true and a pattern's leaf folder (e.g. `CAMSET`) does not exist yet on a card whose
+/// parent settings directory already exists (e.g. a card with only `M1`–`M4` preset files), falls back to that parent.
+pub(crate) fn mounted_cards_any(patterns: &[String], allow_parent_fallback: bool) -> Vec<PathBuf> {
+    without_drive_dialogs(|| cards_under_any(&card_volumes(), patterns, allow_parent_fallback))
 }
 
 /// Run `scan` with this thread's error mode set so that a drive with no disk in it fails quietly instead of asking the
@@ -334,9 +352,71 @@ pub(crate) fn without_drive_dialogs<T>(scan: impl FnOnce() -> T) -> T {
     scan()
 }
 
+/// Expand `/` segments under `root`, supporting `*` as a single-directory wildcard sorted by name.
+fn expand_rel_under(root: &Path, rel: &str) -> Vec<PathBuf> {
+    let segs: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
+    if segs.is_empty() {
+        return Vec::new();
+    }
+    let mut cur = vec![root.to_path_buf()];
+    for seg in segs {
+        let mut next = Vec::new();
+        for dir in cur {
+            if seg == "*" {
+                if let Ok(rd) = std::fs::read_dir(&dir) {
+                    let mut children: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+                    children.sort();
+                    next.extend(children);
+                }
+            } else {
+                let candidate = dir.join(seg);
+                if candidate.is_dir() {
+                    next.push(candidate);
+                }
+            }
+        }
+        cur = next;
+        if cur.is_empty() {
+            break;
+        }
+    }
+    cur
+}
+
 /// The folders `rel` that exist under any of `volumes`.
+#[cfg(test)]
 fn cards_under(volumes: &[PathBuf], rel: &str) -> Vec<PathBuf> {
-    volumes.iter().map(|v| rel.split('/').filter(|p| !p.is_empty()).fold(v.clone(), |d, p| d.join(p))).filter(|d| d.is_dir()).collect()
+    volumes.iter().flat_map(|v| expand_rel_under(v, rel)).collect()
+}
+
+fn cards_under_any(volumes: &[PathBuf], patterns: &[String], allow_parent_fallback: bool) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for pat in patterns {
+        for v in volumes {
+            for hit in expand_rel_under(v, pat) {
+                if !out.contains(&hit) {
+                    out.push(hit);
+                }
+            }
+        }
+    }
+    if out.is_empty() && allow_parent_fallback {
+        for pat in patterns {
+            if let Some((parent_pat, _)) = pat.rsplit_once('/') {
+                if parent_pat.is_empty() {
+                    continue;
+                }
+                for v in volumes {
+                    for hit in expand_rel_under(v, parent_pat) {
+                        if !out.contains(&hit) {
+                            out.push(hit);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// How many settings files (named *.DAT and starting as one of `defs`' containers does, by their first bytes) a
@@ -412,7 +492,7 @@ pub(crate) fn proof_viewer_in(runs: &Path, preferred: Option<&str>) -> Option<Pr
 
 impl App {
     pub(crate) fn proof_viewer(&self) -> Option<ProofViewer> {
-        let fw = self.doc.as_ref().and_then(|d| self.schema.layout(&d.signature).map(|l| l.firmware.as_str())).unwrap_or_else(|| self.schema.firmware());
+        let fw = self.doc.as_ref().and_then(|d| self.schema.checked_layout(&d.edited, &d.signature).map(|l| l.firmware.as_str())).unwrap_or_else(|| self.schema.firmware());
         let pref = (!self.schema.model.is_empty() && !fw.is_empty()).then(|| format!("{}_fw{fw}", self.schema.model));
         let key = pref.clone().unwrap_or_default();
         if let Some((at, ref cached_key, ref cached_val)) = *self.caches.proof_viewer_cache.borrow() {
@@ -645,6 +725,32 @@ pub(crate) mod card_tests {
         std::fs::create_dir_all(viewer.parent().unwrap()).unwrap();
         std::fs::write(&viewer, "<html></html>").unwrap();
         assert_eq!(proof_viewer_in(&root, Some("ILCE-1M2_fw4.00")), Some(ProofViewer::Ready { camera: "ILCE-1M2_fw4.00".into(), path: plain_path(&viewer) }));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cards_found_across_wildcard_setting_folders_and_preset_parent_fallback() {
+        let root = scratch("wildcard_cards");
+        let card_a = root.join("CARD_A");
+        let card_b = root.join("CARD_B");
+        let card_c = root.join("CARD_C");
+        let card_d = root.join("CARD_D");
+        let dir_a = card_a.join("SONY").join("SETTING").join("1M2").join("CAMSET");
+        let dir_b = card_b.join("PRIVATE").join("SONY").join("SETTING").join("7M5").join("CAMSET");
+        let dir_c = card_c.join("PRIVATE").join("SONY").join("CAMSET");
+        let dir_d_parent = card_d.join("SONY").join("SETTING").join("1M2");
+        for d in [&dir_a, &dir_b, &dir_c, &dir_d_parent] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let patterns = vec![
+            "SONY/SETTING/*/CAMSET".to_string(),
+            "PRIVATE/SONY/SETTING/*/CAMSET".to_string(),
+            "PRIVATE/SONY/CAMSET".to_string(),
+        ];
+        let found = cards_under_any(&[card_a, card_b, card_c, card_d.clone()], &patterns, false);
+        assert_eq!(found, vec![dir_a, dir_b, dir_c]);
+        assert!(cards_under_any(std::slice::from_ref(&card_d), &patterns, false).is_empty());
+        assert_eq!(cards_under_any(&[card_d], &patterns, true), vec![dir_d_parent]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

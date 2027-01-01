@@ -17,7 +17,7 @@ enum Verb {
 pub(crate) type Filter = (&'static str, &'static [&'static str]);
 
 /// The files the dialogs that open or save camera settings list.
-const DAT_FILTER: Filter = ("Settings files (CAMSET*.DAT)", &["DAT", "dat"]);
+const DAT_FILTER: Filter = ("Settings files (*.DAT)", &["DAT", "dat"]);
 
 /// The files the dialogs that open or save encrypted FTP transfer settings list.
 const FTP_DAT_FILTER: Filter = ("FTP settings files (FTPSET*.DAT)", &["DAT", "dat"]);
@@ -57,6 +57,10 @@ pub(crate) enum DialogKind {
     OpenBase,
     /// Save As and Save A/B As: the edited file, named by which side and the path it was opened from.
     SaveAs(Src, PathBuf),
+    /// Attach sibling memory-card preset files (`M1`–`M4`) from a folder alongside an open settings file.
+    AttachCardPresetsFolder(Src),
+    /// Export a memory slot or Live into a standalone memory-card preset file (`M1`–`M4`).
+    ExportCardPreset { src: Src, from_section: usize, slot: u8 },
     /// Open an encrypted FTP transfer settings file (FTPSET*.DAT).
     OpenFtp,
     /// Save an encrypted FTP transfer settings file (FTPSET*.DAT).
@@ -80,6 +84,8 @@ impl DialogKind {
             DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase => (Verb::Open, Some(DAT_FILTER)),
             DialogKind::OpenFtp => (Verb::Open, Some(FTP_DAT_FILTER)),
             DialogKind::SaveAs(_, _) => (Verb::Save, Some(DAT_FILTER)),
+            DialogKind::AttachCardPresetsFolder(_) => (Verb::Folder, None),
+            DialogKind::ExportCardPreset { .. } => (Verb::Save, Some(DAT_FILTER)),
             DialogKind::SaveFtp => (Verb::Save, Some(FTP_DAT_FILTER)),
             DialogKind::ExportCsv => (Verb::Save, Some(("CSV", &["csv"]))),
             DialogKind::ExportLayout(_) => (Verb::Save, None),
@@ -209,6 +215,24 @@ impl App {
                     self.status = "Not saved: another file was opened while the Save As dialog was open".into();
                 }
             }
+            DialogKind::AttachCardPresetsFolder(src) => {
+                if let Some(dir) = path {
+                    let count = self.attach_card_presets_from_dir(src, &dir);
+                    if count > 0 {
+                        self.status = format!("Loaded {count} card preset {} from {}", if count == 1 { "file" } else { "files" }, dir.display());
+                    } else {
+                        self.status = format!("No matching card preset files for this camera and firmware were found in {}", dir.display());
+                    }
+                }
+            }
+            DialogKind::ExportCardPreset { src, from_section, slot } => {
+                if let Some(dest) = path {
+                    match self.export_section_as_card_preset(src, from_section, slot, &dest) {
+                        Ok(msg) => self.status = msg,
+                        Err(err) => self.status = err,
+                    }
+                }
+            }
             DialogKind::OpenFtp => {
                 if let Some(p) = path {
                     self.guard(Replace::OpenFtp(p));
@@ -255,9 +279,21 @@ impl App {
     pub(crate) fn start_dir(&self, kind: &DialogKind) -> Option<PathBuf> {
         let last = || self.prefs.recent.iter().map(PathBuf::from).filter_map(|p| p.parent().map(Path::to_path_buf))
             .find(|d| d.is_dir() && !Self::is_own_folder(d));
-        let card = || mounted_cards(&self.card_folder()).into_iter().next();
+        let patterns = self.card_folder_patterns();
+        let card = || mounted_cards_any(&patterns, false).into_iter().next();
+        let card_or_parent = || mounted_cards_any(&patterns, true).into_iter().next();
         match kind {
-            DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase | DialogKind::OpenFtp => card().or_else(last),
+            DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase => card_or_parent().or_else(last),
+            DialogKind::OpenFtp => card().or_else(last),
+            DialogKind::AttachCardPresetsFolder(src) | DialogKind::ExportCardPreset { src, .. } => {
+                let preset_parent = self.doc_for(*src)
+                    .and_then(|d| self.preset_dir_for_doc_path(&d.path))
+                    .filter(|d| d.is_dir() && !Self::is_own_folder(d));
+                preset_parent
+                    .or_else(|| card_or_parent().and_then(|c| self.preset_dir_for_card_dir(&c)))
+                    .or_else(card_or_parent)
+                    .or_else(last)
+            }
             DialogKind::SaveFtp => self.ftp.ftp_doc.as_ref().and_then(|d| d.path.parent()).filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
             DialogKind::SaveAs(_, from) => from.parent().filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
             DialogKind::SdkZip | DialogKind::SdkFolder => camset_editor::schema::home_dir()

@@ -96,7 +96,8 @@ impl App {
     fn web_answer_menu_edit(&mut self, action: &str, target: usize, target_src: Src, menu: Option<&str>, peer: &str, body: &Value, from: &str) -> WebReply {
         match action {
             "state" => {
-                let t = if self.shown_sections().contains(&target) { target } else { 0 };
+                let avail = self.shown_sections();
+                let t = if avail.contains(&target) { target } else { avail.first().copied().unwrap_or(0) };
                 let m = self.web_menu(body, t);
                 let ftp_allowed = self.web_ftp_allowed_for_peer(peer);
                 let poll_sig = format!("{}:{ftp_allowed}", self.web_poll_sig(t, m.as_deref()));
@@ -267,7 +268,11 @@ impl App {
             "changes" => WebReply::json(self.web_changes()),
             "changelog" => WebReply::json(json!({ "blocks": changelog_blocks(CHANGELOG) })),
             "mymenu_page" if !self.has_mymenu_page() => WebReply::error(409, &format!("This camera's definition has no {}.", self.schema.camera.text.my_menu_name())),
-            "mymenu_page" => WebReply::json(self.web_mymenu(if self.shown_sections().contains(&target) { target } else { 0 }, menu)),
+            "mymenu_page" => {
+                let avail = self.shown_sections();
+                let t = if avail.contains(&target) { target } else { avail.first().copied().unwrap_or(0) };
+                WebReply::json(self.web_mymenu(t, menu))
+            }
             "mymenu" | "mymenu_slot" => self.web_answer_mymenu(action, body, from),
             "pp_copy" | "pp_reset" => {
                 if !self.editable() {
@@ -416,8 +421,12 @@ impl App {
 
     fn web_answer_memories_compare(&mut self, action: &str, menu: Option<&str>, body: &Value, from: &str) -> WebReply {
         match action {
-            "memories" | "recall" | "register" | "memory_copy" if self.dial_sets().is_empty() => {
-                WebReply::error(409, "This camera's definition names no mode-dial memories.")
+            "memories" | "recall" | "register" | "memory_copy" if !self.has_memories() => {
+                WebReply::error(409, if self.dial_sets().is_empty() {
+                    "This camera's definition names no mode-dial memories."
+                } else {
+                    "This preset file holds a single memory slot with no live settings: edit it in the menu tabs or compare it in Compare."
+                })
             }
             "memories" => WebReply::json(self.web_memories(memories::WebMemoriesQuery {
                 q: body["q"].as_str().unwrap_or(""),
@@ -1172,6 +1181,28 @@ impl App {
                 self.status = format!("File downloaded {from}");
                 if sample { self.status += &format!(". {SAMPLE_NOT_FOR_A_CAMERA}"); }
                 WebReply { status: 200, content_type: "application/octet-stream", body: bytes, download: Some(name), keep: false }
+            }
+            "export_card_preset" => {
+                let src = match Self::web_write_src(body) { Ok(s) => s, Err(e) => return e };
+                if self.doc_for(src).is_none() {
+                    return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file is open." });
+                }
+                if !self.can_save_as_for(src) {
+                    let why = self.with_active_src(src, |a| a.view_only_cause(true));
+                    return WebReply::error(409, &format!("Not exported: this file is view only, as {why}"));
+                }
+                let from_sec = body["from"].as_u64().map(|n| n as usize).unwrap_or(0);
+                let Some(slot) = body["slot"].as_u64().and_then(|n| u8::try_from(n).ok()) else {
+                    return WebReply::error(400, "Choose a card preset slot.");
+                };
+                let (bytes, fname, slot_label) = match self.build_card_preset_bytes(src, from_sec, slot) {
+                    Ok((b, fnm, lbl, ..)) => (b, fnm, lbl),
+                    Err(why) => return WebReply::error(400, &why),
+                };
+                let sample = self.doc_for(src).is_some_and(|d| d.source == Source::Sample || self.defs.is_sample(&d.edited));
+                self.status = format!("Exported {slot_label} ({fname}) {from}");
+                if sample { self.status += &format!(". {SAMPLE_NOT_FOR_A_CAMERA}"); }
+                WebReply { status: 200, content_type: "application/octet-stream", body: bytes, download: Some(safe_name(&fname)), keep: false }
             }
             "open" => {
                 if let Some(reply) = self.web_try_ftp_open(r) {

@@ -91,7 +91,7 @@ impl App {
                 }
             }
             Match::Near { file_fw } => format!("Opened {shown} with the {} firmware {} definition: this file says firmware {file_fw}, so editing is off. {read_only}", s.model, s.firmware()),
-            Match::Exact if s.layout(signature).is_some() && s.camera.knows(c) => {
+            Match::Exact if s.checked_layout(c, signature).is_some() => {
                 if s.is_unverified_draft() {
                     format!("Opened {shown} ({model} firmware {}{video}, saved {}) — unverified draft — view-only until unlocked.", c.firmware(), self.stamp_words(&c.timestamp()))
                 } else if s.is_mixed_draft() {
@@ -268,12 +268,13 @@ impl App {
             self.cmp_mem.mem_selected_slots = None;
         } else if self.cmp_mem.mem_cols.is_some() {
             let max_s = self.n_sections();
+            let present: Vec<bool> = (0..max_s).map(|s| self.doc_has_section(s)).collect();
             let valid_modes: Vec<String> = self.memory_bank_list().into_iter().map(|b| b.0).collect();
             if let Some(ref mut cols) = self.cmp_mem.mem_cols {
                 let had_some = !cols.is_empty();
                 cols.retain(|mc| match mc {
                     crate::pages::memories::MemCol::Live(m) => valid_modes.iter().any(|vm| vm == m),
-                    crate::pages::memories::MemCol::Slot(s) => *s >= 1 && *s < max_s,
+                    crate::pages::memories::MemCol::Slot(s) => *s >= 1 && present.get(*s).copied().unwrap_or(false),
                 });
                 if had_some && cols.is_empty() {
                     self.cmp_mem.mem_cols = None;
@@ -441,8 +442,8 @@ impl App {
                 b.baseline = baseline;
                 b.edited = c;
             }
-            b.how = match def.layout(&b.signature) {
-                Some(_) if def.camera.knows(&b.edited) => Match::Exact,
+            b.how = match def.checked_layout(&b.edited, &b.signature) {
+                Some(_) => Match::Exact,
                 _ if def.model == b.edited.model() => Match::Near { file_fw: b.edited.firmware().to_string() },
                 _ => Match::None,
             };

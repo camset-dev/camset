@@ -211,7 +211,7 @@ impl App {
         mut describe_resp_out: Option<&mut Option<egui::Response>>,
     ) -> Option<String> {
         let is_rtl = ui.layout().prefer_right_to_left();
-        let unknown = self.schema.layout(signature).filter(|_| self.schema.camera.knows(c) && c.checksums_ok()).is_none();
+        let unknown = self.schema.checked_layout(c, signature).filter(|_| c.checksums_ok()).is_none();
         let mut export_clicked = false;
 
         let mut render_export = |ui: &mut egui::Ui| -> bool {
@@ -232,7 +232,7 @@ impl App {
         // the video system the file was saved under, after the firmware, where the block says where it is
         let (video, video_tip) = video_badge(c);
 
-        match self.schema.layout(signature).filter(|_| self.schema.camera.knows(c)) {
+        match self.schema.checked_layout(c, signature) {
             _ if !c.checksums_ok() => {
                 let info = if self.expert_tech_details() {
                     let which = if c.header_checksum_ok() { "trailer checksum".to_string() } else { Self::header_checksum_name(c) };
@@ -560,7 +560,9 @@ impl App {
                 }
                 ui.label("Editing:");
                 let editing = self.editing_sets();
-                let others: Vec<usize> = (1..self.n_sections()).filter(|s| !editing.contains(s)).collect();
+                let others: Vec<usize> = (1..self.n_sections())
+                    .filter(|&s| self.doc.as_ref().is_none_or(|d| d.edited.has_section(s)) && !editing.contains(&s))
+                    .collect();
                 for s in editing {
                     let lbl = self.schema.camera.target_name(s);
                     let tip = self.section_tooltip(s);

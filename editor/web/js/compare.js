@@ -764,9 +764,14 @@ function cmpToggleSlots(j, sources, slots, { solo = false, multiFile = false, pe
     if (t[1] === sec && cm === (mode || null)) return true;
     return sec === 0 && t[1] === 0 && !cm && !!mode && unpinnedMenu === mode;
   };
+  const srcHasSec = (s, sec) => {
+    const fObj = j && j.files && j.files[s];
+    return !fObj || !Array.isArray(fObj.present_sections) || fObj.present_sections.includes(sec);
+  };
   const targets = [];
   for (const src of sources) {
     for (const [sec, mode] of slots) {
+      if (!srcHasSec(src, sec)) continue;
       targets.push(mode ? [src, sec, mode] : [src, sec]);
     }
   }
@@ -899,20 +904,25 @@ function cmpPicker(j, perModeLive = true) {
     });
   };
   const buildToggles = (src, letter, isAll) => {
+    const fObj = !isAll && j && j.files && j.files[src];
+    const srcHas = fObj && Array.isArray(fObj.present_sections) ? new Set(fObj.present_sections) : null;
+    const keepSec = (sec) => !srcHas || srcHas.has(sec);
     let toggles;
     if (groups.length) {
       toggles = [];
-      if (standaloneLive && secMap.has(0)) {
+      if (standaloneLive && secMap.has(0) && keepSec(0)) {
         const [short, long] = secMap.get(0);
         toggles.push(mkSecBtn(src, letter, 0, short, long, short, isAll));
       }
       for (const g of groups) {
-        const items = (g.sections || []).filter(([sec]) => secMap.has(sec));
-        if (!g.liveMenu && !items.length) continue;
+        const items = (g.sections || []).filter(([sec]) => secMap.has(sec) && keepSec(sec));
+        const hasLive = !!g.liveMenu && keepSec(0);
+        if (!hasLive && !items.length) continue;
         if (g.mode) {
+          const gEff = hasLive === !!g.liveMenu ? g : { ...g, liveMenu: null };
           toggles.push(el("span", { class: "cmp-pick-grp" },
-            mkModeLabel(src, letter, g, items, isAll),
-            g.liveMenu ? mkLiveBtn(src, letter, g.liveMenu, isAll) : null,
+            mkModeLabel(src, letter, gEff, items, isAll),
+            hasLive ? mkLiveBtn(src, letter, g.liveMenu, isAll) : null,
             ...items.map(([sec, slotLbl]) => {
               const [short, long] = secMap.get(sec);
               return mkSecBtn(src, letter, sec, short, long, slotLbl, isAll);
@@ -920,12 +930,12 @@ function cmpPicker(j, perModeLive = true) {
         } else {
           for (const [sec] of items) {
             const [short, long] = secMap.get(sec);
-            toggles.push(mkSecBtn(src, letter, sec, short, long, short, isAll));
+            toggles.push(el("span", { class: "cmp-pick-grp" }, mkSecBtn(src, letter, sec, short, long, short, isAll)));
           }
         }
       }
     } else {
-      toggles = secs.map(([sec, short, long]) => mkSecBtn(src, letter, sec, short, long, short, isAll));
+      toggles = secs.filter(([sec]) => keepSec(sec)).map(([sec, short, long]) => mkSecBtn(src, letter, sec, short, long, short, isAll));
     }
     return toggles;
   };

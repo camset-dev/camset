@@ -739,6 +739,14 @@ pub struct Section {
     index: std::sync::Arc<[(u16, u16)]>,
 }
 
+impl PartialEq for Section {
+    fn eq(&self, other: &Self) -> bool {
+        self.records == other.records
+    }
+}
+
+impl Eq for Section {}
+
 impl Section {
     fn build_index(records: &[Record]) -> std::sync::Arc<[(u16, u16)]> {
         if records.len() > u16::MAX as usize {
@@ -796,6 +804,19 @@ impl Section {
     }
 }
 
+/// Physical backing mode of a `CamSet` held in memory.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum CamSetBacking {
+    /// Normal container as framed from disk: every section in `sections` belongs to the file.
+    #[default]
+    Raw,
+    /// Full settings file (`0..body_sections`) with optional attached card-preset sections (`body_sections..`).
+    WithAttachedPresets { body_sections: usize },
+    /// Standalone 1-section card-preset file whose single section sits at logical `section` (`>= 1`)
+    /// while `0..section` hold empty placeholder sections so `section == 0` stays reserved for Live.
+    StandalonePreset { section: usize, slot: Option<u8> },
+}
+
 /// A settings file read through its definition's container block: the header as read, the records of each section,
 /// and the bytes after the records (the trailer checksum's site and anything beside it), with whether each checksum
 /// held when it was read.
@@ -807,6 +828,7 @@ pub struct CamSet {
     format: Arc<FileFormat>,
     header_ok: bool,
     trailer_ok: bool,
+    backing: CamSetBacking,
 }
 
 /// Magic prefix of Sony's older pre-record ~9 KB settings files (`SON?!`), which have no numbered records.
@@ -896,7 +918,7 @@ impl CamSet {
             _ => e,
         })?;
         let (header_ok, trailer_ok) = (check(&f.header_checksum).is_some_and(|(s, c)| s == c), trailer.is_some_and(|(s, c)| s == c));
-        Ok(CamSet { header: d[..start].to_vec(), sections: framed, tail: d[end..].to_vec(), format: format.clone(), header_ok, trailer_ok })
+        Ok(CamSet { header: d[..start].to_vec(), sections: framed, tail: d[end..].to_vec(), format: format.clone(), header_ok, trailer_ok, backing: CamSetBacking::Raw })
     }
 
     /// The sections between `start` and `end`, framed as the vocabulary's one framing says: a u32 record count, then
@@ -946,11 +968,107 @@ impl CamSet {
         Ok(c)
     }
 
+    /// Physical file sections serialized and hashed for this file's container.
+    pub fn physical_sections(&self) -> &[Section] {
+        match self.backing {
+            CamSetBacking::Raw => &self.sections,
+            CamSetBacking::WithAttachedPresets { body_sections } => {
+                &self.sections[..body_sections.min(self.sections.len())]
+            }
+            CamSetBacking::StandalonePreset { section, .. } => {
+                self.sections.get(section..=section).unwrap_or(&[])
+            }
+        }
+    }
+
+    pub fn backing(&self) -> &CamSetBacking {
+        &self.backing
+    }
+
+    pub fn is_standalone_preset(&self) -> bool {
+        matches!(self.backing, CamSetBacking::StandalonePreset { .. })
+    }
+
+    pub fn standalone_preset_slot(&self) -> Option<u8> {
+        match self.backing {
+            CamSetBacking::StandalonePreset { slot, .. } => slot,
+            _ => None,
+        }
+    }
+
+    pub fn standalone_preset_section(&self) -> Option<usize> {
+        match self.backing {
+            CamSetBacking::StandalonePreset { section, .. } => Some(section),
+            _ => None,
+        }
+    }
+
+    pub fn has_section(&self, si: usize) -> bool {
+        self.sections.get(si).is_some_and(|s| !s.records.is_empty())
+    }
+
+    pub fn has_live(&self) -> bool {
+        self.has_section(0)
+    }
+
+    pub fn first_present_section(&self) -> usize {
+        self.sections.iter().position(|s| !s.records.is_empty()).unwrap_or(0)
+    }
+
+    pub fn clamp_target(&self, target: usize) -> usize {
+        if self.has_section(target) { target } else { self.first_present_section() }
+    }
+
+    /// Promote a raw 1-section card preset file to logical `section` (`>= 1`) with empty placeholders at `0..section`.
+    pub fn into_standalone_preset(mut self, logical_section: usize, slot: Option<u8>) -> Self {
+        if self.sections.len() == 1 && logical_section >= 1 {
+            let preset = self.sections.remove(0);
+            let mut secs = vec![Section::new(Vec::new()); logical_section + 1];
+            secs[logical_section] = preset;
+            self.sections = secs;
+            self.backing = CamSetBacking::StandalonePreset { section: logical_section, slot };
+        }
+        self
+    }
+
+    /// Reserve attached card-preset slots `body_sections..total_sections` on a full `CamSet`.
+    pub fn ensure_preset_capacity(&mut self, body_sections: usize, total_sections: usize) {
+        if matches!(self.backing, CamSetBacking::StandalonePreset { .. }) {
+            return;
+        }
+        self.backing = CamSetBacking::WithAttachedPresets { body_sections };
+        if self.sections.len() < total_sections {
+            self.sections.resize_with(total_sections, || Section::new(Vec::new()));
+        }
+    }
+
+    /// Serialize a single logical `section` into a complete 1-section preset file with recomputed checksums.
+    pub fn single_section_bytes(&self, header: &[u8], section: usize, tail: &[u8]) -> Option<Vec<u8>> {
+        let sec = self.sections.get(section)?.clone();
+        if sec.records.is_empty() {
+            return None;
+        }
+        let tmp = CamSet {
+            header: header.to_vec(),
+            sections: vec![sec],
+            tail: tail.to_vec(),
+            format: self.format.clone(),
+            header_ok: true,
+            trailer_ok: true,
+            backing: CamSetBacking::Raw,
+        };
+        Some(tmp.to_bytes())
+    }
+
+    pub fn tail_bytes(&self) -> &[u8] {
+        &self.tail
+    }
+
     /// The file's bytes, both checksums worked out again at the block's sites.
     pub fn to_bytes(&self) -> Vec<u8> {
         let f = &*self.format;
         let mut out = self.header.clone();
-        for s in &self.sections {
+        for s in self.physical_sections() {
             out.extend_from_slice(&(s.records.len() as u32).to_le_bytes());
             for r in &s.records {
                 out.extend_from_slice(&r.id.to_le_bytes());
@@ -1025,23 +1143,34 @@ impl CamSet {
 
     /// Where each record of a section starts in the file, by the block's framing.
     pub fn record_offsets(&self, section: usize) -> Vec<usize> {
+        let Some(s) = self.sections.get(section) else { return Vec::new() };
+        if s.records.is_empty() {
+            return Vec::new();
+        }
         let mut off = self.header.len();
-        for s in self.sections.iter().take(section) {
-            off += 4 + s.records.iter().map(|r| 8 + r.value.len()).sum::<usize>();
+        match self.backing {
+            CamSetBacking::StandalonePreset { section: only, .. } => {
+                if section != only {
+                    return Vec::new();
+                }
+            }
+            CamSetBacking::WithAttachedPresets { body_sections } if section >= body_sections => {}
+            _ => {
+                for prev in self.sections.iter().take(section) {
+                    off += 4 + prev.records.iter().map(|r| 8 + r.value.len()).sum::<usize>();
+                }
+            }
         }
         off += 4;
-        let Some(s) = self.sections.get(section) else { return Vec::new() };
         s.records.iter().map(|r| { let at = off; off += 8 + r.value.len(); at }).collect()
     }
 
-    /// Record layout fingerprint: section sizes. The editor only edits layouts it knows.
+    /// Record layout fingerprint: physical section sizes. The editor only edits layouts it knows.
     pub fn layout(&self) -> Vec<usize> {
-        self.sections.iter().map(|s| s.records.len()).collect()
+        self.physical_sections().iter().map(|s| s.records.len()).collect()
     }
-    /// Fingerprint of the record layout (the block's `signature`, FNV-1a 64): the model, the first two firmware bytes
-    /// and every record's id and shape in order. A firmware update that adds, removes, reorders or resizes records
-    /// changes it. Must match kit/tools/identify.py.
-    pub fn layout_signature(&self) -> String {
+
+    fn signature_over_sections(&self, secs: &[&Section]) -> String {
         match self.format.signature {
             SignatureKind::Fnv1a64 => {
                 let mut h: u64 = 0xcbf29ce484222325;
@@ -1054,7 +1183,7 @@ impl CamSet {
                 feed(self.model().as_bytes());
                 let fw = self.firmware_bytes();
                 feed(&fw[..fw.len().min(2)]);
-                for s in &self.sections {
+                for s in secs {
                     feed(&(s.records.len() as u32).to_le_bytes());
                     for r in &s.records {
                         feed(&r.id.to_le_bytes());
@@ -1065,6 +1194,20 @@ impl CamSet {
                 format!("{h:016x}")
             }
         }
+    }
+
+    /// Fingerprint of the record layout (the block's `signature`, FNV-1a 64): the model, the first two firmware bytes
+    /// and every physical record's id and shape in order. A firmware update that adds, removes, reorders or resizes
+    /// records changes it. Must match kit/tools/identify.py.
+    pub fn layout_signature(&self) -> String {
+        let refs: Vec<&Section> = self.physical_sections().iter().collect();
+        self.signature_over_sections(&refs)
+    }
+
+    /// Single-section layout fingerprint for `section` (matching a 1-section card-preset file's `layout_signature`).
+    pub fn section_layout_signature(&self, section: usize) -> Option<String> {
+        let sec = self.sections.get(section).filter(|s| !s.records.is_empty())?;
+        Some(self.signature_over_sections(&[sec]))
     }
 
     /// The magic bytes the file starts with, as its block names them.

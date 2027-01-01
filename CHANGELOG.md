@@ -7,6 +7,7 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ### The editor
 
+- Memory-card M1 to M4 preset files (CAMPR01N to CAMPR16N and P): Supports Sony M1 to M4 memory-card preset files across Edit, Memories, and Compare on Desktop and Web across all 17 camera definitions, auto-discovering sibling CAMPR files in SONY/SETTING/<MODEL>/ when opening a card CAMSET file so M1 to M4 appear alongside Live and 1 to 3 per shooting-mode bank with full HUD summary cards, in-place saving, and row or group transfers, supporting standalone CAMPR file editing and side-by-side comparison while blocking direct USB or LAN camera upload, adding Card Presets folder attachment and Export slot to card preset actions on Desktop and Web, and expanding mounted-card discovery to SONY/SETTING/*/CAMSET as well as PRIVATE/SONY/CAMSET.
 - Sony RX1R III (DSC-RX1RM3, firmware 1.00): Adds the live-mirror Memory 3 aperture setting proved across all 22 lens stops from F2 to F22 (455 camera-proved settings total).
 
 ## 0.7.6 (2027-01-01)

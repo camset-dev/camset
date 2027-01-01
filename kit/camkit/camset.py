@@ -712,6 +712,17 @@ class Camset:
         """The record layout's fingerprint, the block's signature (fnv1a64): FNV-1a 64 over the model, the first two
         firmware bytes, and each section's record count and each record's id and shape. The editor's
         CamSet::layout_signature computes the same."""
+        return self._signature_over(self.block.frame(self.data))
+
+    def section_signature(self, section: int) -> str | None:
+        """The single-section FNV-1a 64 layout fingerprint for `section` (matching a 1-section CAMPR*.DAT file's
+        Camset.signature() and the editor's CamSet::section_layout_signature)."""
+        framed = self.block.frame(self.data)
+        if section < 0 or section >= len(framed):
+            return None
+        return self._signature_over([framed[section]])
+
+    def _signature_over(self, sections: list) -> str:
         h = 0xCBF29CE484222325
 
         def feed(bs):
@@ -721,7 +732,7 @@ class Camset:
                 h = (h * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
         feed(self.model.encode("ascii", "replace"))
         feed(self.block.firmware_bytes(self.data)[:2])
-        for sec in self.block.frame(self.data):           # every record as framed, a repeated id too
+        for sec in sections:                              # every record as framed, a repeated id too
             feed(len(sec).to_bytes(4, "little"))
             for rid, size, count, _ in sec:
                 feed(rid.to_bytes(2, "little") + size.to_bytes(2, "little") + count.to_bytes(2, "little"))

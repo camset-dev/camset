@@ -734,16 +734,26 @@ impl App {
         let src = self.undo_src;
         let who = if src == Src::B { "File B" } else { "File A" };
         let (Some((sent_path, sent)), Some(d)) = (&self.link_ui.sent, self.doc.as_mut()) else { return Vec::new() };
-        let same = Self::same_records(&d.edited, sent);
-        let had = d.changes().len();
-        let fits = back.sections.len() == d.edited.sections.len() && back.model() == d.edited.model() && back.layout_signature() == d.signature;
+        let body_lim = d.body_section_limit();
+        let same = d.edited.physical_sections() == sent.physical_sections();
+        let had = d.changes_rc().iter().filter(|&&(si, _)| si < body_lim).count();
+        let fits = back.sections.len() == body_lim && back.model() == d.edited.model() && back.layout_signature() == d.signature;
         let undo = if self.link_ui.last_send_skipped_pre_read { "" } else { " ↩ Put the camera back undoes this write." };
         if let Source::Camera { camera_name: prev_name, serial: prev_serial, .. } = &d.source {
             if fits {
                 if camera_name.is_empty() { camera_name = prev_name.clone(); }
                 if serial.is_empty() { serial = prev_serial.clone(); }
                 let volatile = &self.schema.camera.volatile_records;
-                if same { d.edited = back.clone(); } else { Self::carry_volatile(&mut d.edited, &back, volatile); }
+                if same {
+                    for (si, sec) in back.sections.iter().cloned().enumerate() {
+                        if si < d.edited.sections.len() {
+                            d.edited.sections[si] = sec;
+                        }
+                    }
+                    d.edited.header = back.header.clone();
+                } else {
+                    Self::carry_volatile(&mut d.edited, &back, volatile);
+                }
                 for step in self.undo.iter_mut().chain(self.redo.iter_mut()) {
                     if step.src == src {
                         Self::carry_volatile(&mut step.snapshot, &back, volatile);
@@ -751,8 +761,16 @@ impl App {
                 }
                 d.signature = back.layout_signature();
                 // what the camera holds now is what it wrote: the baseline the edits are judged against, as after a read
-                d.baseline = back.clone();
-                d.original = back;
+                for (si, sec) in back.sections.into_iter().enumerate() {
+                    if si < d.baseline.sections.len() {
+                        d.baseline.sections[si] = sec.clone();
+                    }
+                    if si < d.original.sections.len() {
+                        d.original.sections[si] = sec;
+                    }
+                }
+                d.baseline.header = back.header.clone();
+                d.original.header = back.header;
                 d.recovered = 0;   // recovered edits the file as opened did not show: the camera holds them now
                 d.path = p.to_path_buf();
                 d.source = Source::Camera { link, read_at: now.to_string(), camera_name, serial };

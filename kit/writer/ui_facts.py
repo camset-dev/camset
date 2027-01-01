@@ -3728,8 +3728,44 @@ def attach_ui_facts(doc: dict) -> dict:
                 if hit_m:
                     parts = [p for p in ("MENU", hit_m.get("tab") or "", hit_m.get("group") or "", mem_reg) if p]
                     ui["memory_register_path"] = " → ".join(parts)
+        if cam.get("file"):
+            ui["card_folders"] = [
+                "SONY/SETTING/*/CAMSET",
+                "PRIVATE/SONY/SETTING/*/CAMSET",
+                "PRIVATE/SONY/CAMSET",
+            ]
         if cam.get("memory_sets"):
             ui["card_presets_note"] = "card M1–M4 presets live as separate settings files on the memory card"
+            sec_counts = cam.get("section_counts") or []
+            if len(sec_counts) >= 2:
+                cp: dict = {
+                    "relative_dir": "..",
+                    "file_prefix": "CAMPR",
+                    "digits": 2,
+                    "file_ext": ".DAT",
+                    "video_system_tags": {"0": "N", "1": "P"},
+                    "slots_per_mode": 4,
+                    "slot_prefix": "M",
+                    "name_prefix": "Card M",
+                    "standalone_name": "Card Preset",
+                    "write_blocked_reason": (
+                        "Card M1–M4 presets live on the memory card rather than inside the camera body: "
+                        "save this preset file to your SD or CFexpress card to recall it on the camera."
+                    ),
+                }
+                sample_name = (cam.get("sample") or "").strip()
+                if sample_name:
+                    from camkit import ROOT as _ROOT
+                    from camkit import camset as _camset
+                    sample_p = _ROOT / "editor" / "definitions" / sample_name
+                    if sample_p.is_file():
+                        try:
+                            mem_sig = _camset.read(sample_p).section_signature(1)
+                            if mem_sig:
+                                cp["memory_signature"] = mem_sig
+                        except Exception:
+                            pass
+                ui["card_presets"] = cp
         if any(s.get("per_body") for s in settings):
             ui["per_body_label"] = "Include file name prefix & meter calibration"
             ui["per_body_hover"] = (

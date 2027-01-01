@@ -359,7 +359,53 @@ impl Definitions {
         Self::intern_value_tables(&mut list);
         (self.list, self.rejected, self.misnamed) = (list, rejected, misnamed);
         self.cached_samples = Self::collect_samples(&self.list);
+        self.populate_missing_memory_signatures();
         self.sample_marks = self.read_sample_marks();
+    }
+
+    /// Populate `camera.ui.card_presets.memory_signature` from the definition's sample `.DAT` when a user-added
+    /// definition omits it.
+    fn populate_missing_memory_signatures(&mut self) {
+        let samples = self.samples();
+        for (i, p) in samples {
+            let needs = self.list[i]
+                .camera
+                .ui
+                .as_ref()
+                .and_then(|u| u.card_presets.as_ref())
+                .is_some_and(|cp| cp.memory_signature.is_none());
+            if !needs {
+                continue;
+            }
+            let Some(block) = self.list[i].camera.file.clone() else { continue };
+            let Ok(bytes) = std::fs::read(&p) else { continue };
+            let Ok(cs) = CamSet::read(&bytes, &Arc::new(block)) else { continue };
+            if let Some(sig) = cs.section_layout_signature(1) {
+                if let Some(cp) = self.list[i].camera.ui.as_mut().and_then(|u| u.card_presets.as_mut()) {
+                    cp.memory_signature = Some(sig);
+                }
+            }
+        }
+    }
+
+    /// Candidate relative folder patterns on a mounted memory card across active definitions.
+    pub fn card_folders(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for s in self.in_use() {
+            if let Some(ui) = &s.camera.ui {
+                for f in &ui.card_folders {
+                    if !f.is_empty() && !out.contains(f) {
+                        out.push(f.clone());
+                    }
+                }
+            }
+            if let Some(f) = s.camera.text.card_folder.as_ref().filter(|f| !f.is_empty()) {
+                if !out.contains(f) {
+                    out.push(f.clone());
+                }
+            }
+        }
+        out
     }
 
     /// Intern identical non-empty option lists across all loaded schemas into shared `Arc` allocations.
@@ -726,8 +772,31 @@ impl Schema {
             }
         }
         s.check()?;
+        s.expand_card_preset_unproved_sets();
         s.refresh_counts();
         Ok(s)
+    }
+
+    /// Extend per-mode-bank `unproved_sets` onto matching logical card-preset sections (`M1`–`M4`) so proof badges
+    /// and edit guards behave identically on card presets and in-body memories of the same shooting mode.
+    fn expand_card_preset_unproved_sets(&mut self) {
+        let base = self.camera.body_section_count();
+        let total = self.camera.total_card_preset_slots();
+        if base == 0 || total == 0 {
+            return;
+        }
+        let mappings: Vec<(usize, usize)> = (base..(base + total))
+            .map(|si| (si, self.camera.representative_body_section(si)))
+            .collect();
+        for st in &mut self.settings {
+            if let Some(u) = &mut st.unproved_sets {
+                for &(card_si, rep_body_si) in &mappings {
+                    if u.sets.contains(&rep_body_si) && !u.sets.contains(&card_si) {
+                        u.sets.push(card_si);
+                    }
+                }
+            }
+        }
     }
 
     /// A definition file read and checked (`from_text`); Err says why it cannot be used, in plain words.
@@ -1091,6 +1160,24 @@ impl Schema {
 
     pub fn layout(&self, signature: &str) -> Option<&Layout> {
         self.layouts.iter().find(|l| l.signature == signature)
+    }
+
+    pub fn preset_layout(&self, signature: &str) -> Option<&Layout> {
+        let mem_sig = self.camera.card_presets()?.memory_signature.as_deref()?;
+        (mem_sig == signature).then(|| self.layouts.first()).flatten()
+    }
+
+    /// Match `c` and `signature` against either the full-file layout or the 1-section card-preset layout.
+    pub fn checked_layout(&self, c: &CamSet, signature: &str) -> Option<&Layout> {
+        if self.camera.knows(c) {
+            if let Some(l) = self.layout(signature) {
+                return Some(l);
+            }
+        }
+        if self.camera.knows_preset(c) {
+            return self.preset_layout(signature);
+        }
+        None
     }
 
     pub fn find(&self, area_is_set: bool, id: u16) -> Option<&Setting> {

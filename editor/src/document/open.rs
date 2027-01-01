@@ -13,6 +13,15 @@ pub(crate) enum Source {
 
 pub(crate) type ChangesCache = std::cell::RefCell<Option<(u64, std::rc::Rc<[(usize, u16)]>)>>;
 
+/// Physical file metadata for an attached sibling memory-card preset (`M1`–`M4`) loaded alongside an open `CAMSET`.
+#[derive(Clone, Debug)]
+pub(crate) struct AttachedPreset {
+    pub(crate) slot: u8,
+    pub(crate) path: PathBuf,
+    pub(crate) header: Vec<u8>,
+    pub(crate) tail: Vec<u8>,
+}
+
 pub(crate) struct Doc {
     pub(crate) path: PathBuf,
     pub(crate) original: CamSet,
@@ -49,6 +58,8 @@ pub(crate) struct Doc {
     pub(crate) recovered: usize,
     /// Cached changed `(section, id)` pairs keyed by `self.rev` so per-frame UI bars never rescan ~10k records.
     pub(crate) changes_cache: ChangesCache,
+    /// Attached sibling card-preset files (`M1`–`M4`) keyed by logical section index (`>= camera.body_section_count()`).
+    pub(crate) presets: std::collections::BTreeMap<usize, AttachedPreset>,
 }
 
 /// A number for each file opened, never the same twice in a run.
@@ -144,7 +155,42 @@ impl Doc {
             saved: false,
             recovered: 0,
             changes_cache: Default::default(),
+            presets: Default::default(),
         }
+    }
+
+    pub(crate) fn is_standalone_preset(&self) -> bool {
+        self.edited.is_standalone_preset()
+    }
+
+    pub(crate) fn body_section_limit(&self) -> usize {
+        match self.edited.backing() {
+            camset::CamSetBacking::WithAttachedPresets { body_sections } => *body_sections,
+            camset::CamSetBacking::StandalonePreset { .. } => 0,
+            camset::CamSetBacking::Raw => self.edited.sections.len(),
+        }
+    }
+
+    pub(crate) fn has_body_changes(&self) -> bool {
+        if self.is_standalone_preset() {
+            return self.changes_len() > 0;
+        }
+        let lim = self.body_section_limit();
+        self.changes_rc().iter().any(|&(si, _)| si < lim)
+    }
+
+    pub(crate) fn dirty_preset_sections(&self) -> Vec<usize> {
+        self.presets
+            .keys()
+            .copied()
+            .filter(|&si| {
+                self.original
+                    .sections
+                    .get(si)
+                    .zip(self.edited.sections.get(si))
+                    .is_some_and(|(a, b)| a.records() != b.records())
+            })
+            .collect()
     }
     pub(crate) fn value(&self, section: usize, slot: Slot) -> Option<i64> {
         self.edited.sections.get(section)?.get(slot.0)?.get(slot.1)
@@ -272,19 +318,23 @@ impl App {
         match read {
             Ok((bytes, o)) => {
                 Self::keep_original(&path, &bytes);
-                let c = o.set;
-                let signature = c.layout_signature();
                 self.adopt(o.def);
+                let (c, presets) = self.prepare_opened_camset(&path, o.set, true);
+                let signature = c.layout_signature();
                 self.drop_history_for(Src::A);
                 self.clear_doc_transients(Src::A);
                 self.clear_nav_transients();
                 self.prefs.remember(&path);
                 self.status = self.opened_words(&path.display().to_string(), &c, &signature, &o.how);
+                if !presets.is_empty() {
+                    self.status += &format!(" ({} card preset{} attached)", presets.len(), if presets.len() == 1 { "" } else { "s" });
+                }
                 let note = self.mirror_note(&c);
                 self.status += &note;
-                self.target = self.target.min(c.sections.len().saturating_sub(1));
-                self.fit_cols(c.sections.len());
-                self.doc = Some(Doc { path, original: c.clone(), baseline: c.clone(), edited: c, signature, source: Source::Disk, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, opened: next_open(), rev: next_open(), saved: false, recovered: 0, changes_cache: Default::default() });
+                self.target = c.clamp_target(self.target);
+                let n_secs = c.sections.len();
+                self.doc = Some(Doc { path, original: c.clone(), baseline: c.clone(), edited: c, signature, source: Source::Disk, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, opened: next_open(), rev: next_open(), saved: false, recovered: 0, changes_cache: Default::default(), presets });
+                self.fit_cols(n_secs);
                 self.apply_open_fold_policy();
                 *self.caches.menus_cache.borrow_mut() = Default::default();
                 self.close_unlike_compare();
@@ -352,9 +402,9 @@ impl App {
                 } else {
                     "Sample camera opened: explore and edit freely; it is not your camera, so it cannot be written to one.".into()
                 };
-                self.target = self.target.min(c.sections.len().saturating_sub(1));
+                self.target = c.clamp_target(self.target);
                 self.fit_cols(c.sections.len());
-                self.doc = Some(Doc { path: PathBuf::from(label), original: c.clone(), baseline: c.clone(), edited: c, signature, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, source: Source::Sample, opened: next_open(), rev: next_open(), saved: false, recovered: 0, changes_cache: Default::default() });
+                self.doc = Some(Doc { path: PathBuf::from(label), original: c.clone(), baseline: c.clone(), edited: c, signature, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, source: Source::Sample, opened: next_open(), rev: next_open(), saved: false, recovered: 0, changes_cache: Default::default(), presets: Default::default() });
                 self.apply_open_fold_policy();
                 *self.caches.menus_cache.borrow_mut() = Default::default();
                 self.close_unlike_compare();
@@ -691,11 +741,13 @@ impl App {
         }
     }
 
-    /// Whether `src` can be quick-saved in place (`doc.saved == true`, editable working copy with unsaved edits,
-    /// not in the editor's private backups/camera folders).
+    /// Whether `src` can be quick-saved in place (`doc.saved == true`, standalone card preset, or attached card-preset-only
+    /// edits, editable working copy with unsaved edits, not in the editor's private backups/camera folders).
     pub(crate) fn can_quick_save_for(&self, src: Src) -> bool {
         self.doc_for(src).is_some_and(|d| {
-            d.saved
+            let preset_in_place = matches!(d.source, Source::Disk)
+                && (d.is_standalone_preset() || (!d.has_body_changes() && !d.dirty_preset_sections().is_empty()));
+            (d.saved || preset_in_place)
                 && self.doc_editable(d)
                 && d.unsaved() > 0
                 && !d.path.parent().is_some_and(Self::is_own_folder)
@@ -807,9 +859,19 @@ impl App {
     }
 
     /// The name offered when saving the edited file.
-    /// As the camera's definition says (`save_name`: the opened file's name cut short, upper case, and a suffix);
-    /// without it, the opened file's own name.
+    /// Standalone card presets keep their exact preset filename (`CAMPR01N.DAT` etc.), since the camera only recalls
+    /// fixed card-preset filenames; full settings files use `save_name` when configured.
     pub(crate) fn suggested_name(&self, doc: &Doc) -> String {
+        if doc.is_standalone_preset() {
+            if let Some(cp) = self.schema.camera.card_presets() {
+                if let Some(slot) = doc.edited.standalone_preset_slot() {
+                    return cp.file_name(slot, doc.edited.video_system().map(|(b, _)| b));
+                }
+            }
+            if let Some(f) = doc.path.file_name().map(|f| f.to_string_lossy().to_string()).filter(|f| f.to_ascii_uppercase().ends_with(".DAT")) {
+                return f;
+            }
+        }
         let stem = doc.path.file_stem().map(|s| s.to_string_lossy().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "SETTINGS".into());
         match self.schema.camera.save_name.as_ref().filter(|n| n.stem_chars > 0) {
             Some(n) => format!("{}{}", stem.chars().take(n.stem_chars).collect::<String>().to_uppercase(), n.suffix),
@@ -820,14 +882,20 @@ impl App {
     /// Ask where to save the active file (`self.undo_src`: A or B); `save_to_for` writes it.
     pub(crate) fn save_file_dialog(&mut self, ctx: &egui::Context) {
         let Some(doc) = &self.doc else { return };
+        let is_preset = doc.is_standalone_preset();
         let from = doc.path.clone();
         let kind = DialogKind::SaveAs(self.undo_src, from);
         let dir = self.start_dir(&kind);
-        let suggested = dir.as_deref().and_then(|d| self.free_card_name(d)).unwrap_or_else(|| self.suggested_name(doc));
-        let held = dir.as_deref().map_or(0, |d| settings_files_in(d, &self.defs));
+        let suggested = if is_preset {
+            self.suggested_name(doc)
+        } else {
+            dir.as_deref().and_then(|d| self.free_card_name(d)).unwrap_or_else(|| self.suggested_name(doc))
+        };
+        let held = if is_preset { 0 } else { dir.as_deref().map_or(0, |d| settings_files_in(d, &self.defs)) };
         let folder = self.card_folder();
         let prefix = if self.undo_src == Src::B { "Save B As" } else { "Save As" };
-        let (note, title) = match self.schema.camera.text.max_settings_files_on_card {
+        let limit_opt = if is_preset { None } else { self.schema.camera.text.max_settings_files_on_card };
+        let (note, title) = match limit_opt {
             Some(limit) if held >= limit => (
                 format!("⚠ The camera lists at most {limit} settings files in {folder}, and the folder offered holds {held} already: a new one there would not show in the camera's list. Remove one from the card first, or save it elsewhere."),
                 format!("{prefix}: that folder holds {held} settings files; the camera lists {limit}"),
@@ -884,8 +952,23 @@ impl App {
             self.status = format!("Not saved: this file is view only, as {}", self.view_only_cause(false));
             return (false, None);
         }
-        // the file the edits came from, however the dialog names it, is never written over (a file Save As made is)
-        if same_file(&p, &doc.path) && !doc.saved {
+        // When only attached sibling card presets changed (the main CAMSET file has 0 body changes and is saving to
+        // its own path), write only the dirty attached preset files without overwriting the untouched CAMSET file.
+        if same_file(&p, &doc.path) && !doc.is_standalone_preset() && !doc.has_body_changes() && !doc.dirty_preset_sections().is_empty() {
+            match self.write_dirty_attached_presets(None) {
+                Ok(count) => {
+                    self.status = format!("Saved {count} card preset {}", if count == 1 { "file" } else { "files" });
+                    return (true, then);
+                }
+                Err(err) => {
+                    self.status = err;
+                    return (false, None);
+                }
+            }
+        }
+        // the file the edits came from, however the dialog names it, is never written over (a file Save As made or a
+        // standalone card preset whose original is already backed up in originals_dir is)
+        if same_file(&p, &doc.path) && !doc.saved && !doc.is_standalone_preset() {
             self.status = "Refusing to overwrite the opened file; choose a new name".into();
             return (false, None);
         }
@@ -911,10 +994,31 @@ impl App {
         match CamSet::parse(&bytes, doc.edited.format()) {
             Ok(written) => match write_atomic(&p, &bytes) {
                 Ok(_) => {
+                    let is_preset = self.doc.as_ref().is_some_and(Doc::is_standalone_preset);
+                    let preset_saved = if !is_preset && self.doc.as_ref().is_some_and(|d| !d.dirty_preset_sections().is_empty()) {
+                        match self.write_dirty_attached_presets(Some(&p)) {
+                            Ok(n) => Some(Ok(n)),
+                            Err(e) => Some(Err(e)),
+                        }
+                    } else {
+                        None
+                    };
                     // the window works on the saved file now: its edits are saved, and Undo still steps back through them
                     if let Some(d) = &mut self.doc {
                         d.path = p.clone();
-                        d.original = written;
+                        if is_preset {
+                            let slot = d.edited.standalone_preset_slot();
+                            let sec = d.edited.standalone_preset_section().unwrap_or(1);
+                            d.original = written.into_standalone_preset(sec, slot);
+                        } else {
+                            let body_lim = d.body_section_limit();
+                            for (si, sec) in written.sections.into_iter().enumerate() {
+                                if si < body_lim && si < d.original.sections.len() {
+                                    d.original.sections[si] = sec;
+                                }
+                            }
+                            d.original.header = d.edited.header.clone();
+                        }
                         d.rev = next_open();
                         d.saved = true;
                         d.recovered = 0;
@@ -924,12 +1028,23 @@ impl App {
                     let folder = p.parent().map(|d| d.display().to_string()).unwrap_or_default();
                     let label = if self.undo_src == Src::B { "Saved B as" } else { "Saved as" };
                     self.status = format!("{label} {} in {folder}", p.file_name().unwrap_or_default().to_string_lossy());
+                    match preset_saved {
+                        Some(Ok(n)) if n > 0 => {
+                            self.status += &format!(" (plus {n} card preset {})", if n == 1 { "file" } else { "files" });
+                        }
+                        Some(Err(err)) => {
+                            self.status += &format!(" (card preset save error: {err})");
+                        }
+                        _ => {}
+                    }
                     if self.is_sample_doc() { self.status += &format!(". {SAMPLE_NOT_FOR_A_CAMERA}"); }
-                    // The camera's Load list shows a limited number of settings files; extra ones are silently hidden.
-                    let limit = self.schema.camera.text.max_settings_files_on_card;
-                    let n = p.parent().map_or(0, |d| settings_files_in(d, &self.defs));
-                    if let Some(limit) = limit.filter(|l| n > *l) {
-                        self.status += &format!(" (warning: {n} settings files in that folder; the camera lists only {limit})");
+                    if !is_preset {
+                        // The camera's Load list shows a limited number of settings files; extra ones are silently hidden.
+                        let limit = self.schema.camera.text.max_settings_files_on_card;
+                        let n = p.parent().map_or(0, |d| settings_files_in(d, &self.defs));
+                        if let Some(limit) = limit.filter(|l| n > *l) {
+                            self.status += &format!(" (warning: {n} settings files in that folder; the camera lists only {limit})");
+                        }
                     }
                     (true, then)
                 }
@@ -949,7 +1064,379 @@ impl App {
 
     /// The folder on the card that holds the settings files ("CAMSET" unless the camera definition names another).
     pub(crate) fn card_folder(&self) -> String {
-        self.schema.camera.text.card_folder.clone().filter(|f| !f.is_empty()).unwrap_or_else(|| "CAMSET".into())
+        self.schema
+            .camera
+            .text
+            .card_folder
+            .clone()
+            .filter(|f| !f.is_empty())
+            .or_else(|| self.schema.camera.ui.as_ref().and_then(|u| u.card_folders.first().cloned()))
+            .unwrap_or_else(|| "CAMSET".into())
+    }
+
+    /// Ordered card folder search patterns (`*` wildcard segments supported), falling back across all loaded definitions
+    /// when no file is open yet.
+    pub(crate) fn card_folder_patterns(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        if let Some(f) = self.schema.camera.text.card_folder.as_ref().filter(|f| !f.is_empty()) {
+            out.push(f.clone());
+        }
+        if let Some(ui) = &self.schema.camera.ui {
+            for f in &ui.card_folders {
+                if !f.is_empty() && !out.contains(f) {
+                    out.push(f.clone());
+                }
+            }
+        }
+        for f in self.defs.card_folders() {
+            if !out.contains(&f) {
+                out.push(f);
+            }
+        }
+        if out.is_empty() {
+            out.push("CAMSET".into());
+        }
+        out
+    }
+
+    /// Resolve the sibling card-preset folder (e.g. `../` from `.../CAMSET/CAMSET01.DAT`) for `doc_path`.
+    pub(crate) fn preset_dir_for_doc_path(&self, doc_path: &Path) -> Option<PathBuf> {
+        let dir = doc_path.parent()?;
+        self.preset_dir_for_card_dir(dir)
+    }
+
+    pub(crate) fn preset_dir_for_card_dir(&self, dir: &Path) -> Option<PathBuf> {
+        let rel = self.schema.camera.card_presets().map(|cp| cp.relative_dir.as_str()).unwrap_or("..");
+        if rel == ".." {
+            let leaf_name = self.card_folder().rsplit('/').next().unwrap_or("").to_ascii_uppercase();
+            if !leaf_name.is_empty()
+                && dir.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(&leaf_name))
+            {
+                return dir.parent().map(Path::to_path_buf);
+            }
+            return Some(dir.to_path_buf());
+        }
+        Some(dir.join(rel))
+    }
+
+    /// Prepare an opened `CamSet` against `self.schema`: promote standalone 1-section preset files to their logical
+    /// card-preset section, or auto-attach sibling `M1`–`M4` card presets alongside a full disk `CAMSET` file.
+    pub(crate) fn prepare_opened_camset(
+        &self,
+        path: &Path,
+        mut c: CamSet,
+        attach_siblings: bool,
+    ) -> (CamSet, std::collections::BTreeMap<usize, AttachedPreset>) {
+        if self.schema.camera.knows_preset(&c) && c.sections.len() == 1 {
+            let fname = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let parsed_slot = self.schema.camera.card_presets().and_then(|cp| cp.parse_file_name(&fname)).map(|(s, _)| s);
+            let logical_si = parsed_slot
+                .and_then(|s| self.schema.camera.card_preset_section(s))
+                .unwrap_or_else(|| self.schema.camera.body_section_count().max(1));
+            return (c.into_standalone_preset(logical_si, parsed_slot), Default::default());
+        }
+        let mut presets = std::collections::BTreeMap::new();
+        if attach_siblings
+            && self.schema.camera.knows(&c)
+            && !path.parent().is_some_and(Self::is_own_folder)
+        {
+            if let Some(parent) = path.parent() {
+                let mut candidate_dirs = Vec::new();
+                if let Some(rel) = self.schema.camera.card_presets().map(|cp| cp.relative_dir.as_str()) {
+                    let rel_dir = if rel == ".." {
+                        parent.parent().map(Path::to_path_buf)
+                    } else {
+                        Some(parent.join(rel))
+                    };
+                    if let Some(d) = rel_dir.filter(|d| d.is_dir() && !Self::is_own_folder(d)) {
+                        candidate_dirs.push(d);
+                    }
+                }
+                if parent.is_dir() && !candidate_dirs.iter().any(|d| d == parent) {
+                    candidate_dirs.push(parent.to_path_buf());
+                }
+                for dir in candidate_dirs {
+                    self.collect_card_presets_in_dir(&dir, &mut c, &mut presets);
+                    if !presets.is_empty() {
+                        break;
+                    }
+                }
+            }
+        }
+        (c, presets)
+    }
+
+    fn collect_card_presets_in_dir(
+        &self,
+        dir: &Path,
+        c: &mut CamSet,
+        presets: &mut std::collections::BTreeMap<usize, AttachedPreset>,
+    ) -> usize {
+        collect_presets_with_schema(&self.schema, dir, c, presets)
+    }
+
+    /// Attach card-preset files from `dir` (searching `dir` directly, `dir/..`, and any card folder patterns under `dir`)
+    /// into the open document on `src`.
+    pub(crate) fn attach_card_presets_from_dir(&mut self, src: Src, dir: &Path) -> usize {
+        let mut candidate_dirs = vec![dir.to_path_buf()];
+        for pat in self.card_folder_patterns() {
+            if let Some((parent_pat, _)) = pat.rsplit_once('/') {
+                for v in [dir.to_path_buf()] {
+                    let segs: Vec<&str> = parent_pat.split('/').filter(|s| !s.is_empty()).collect();
+                    let mut cur = vec![v];
+                    for seg in segs {
+                        let mut next = Vec::new();
+                        for d in cur {
+                            if seg == "*" {
+                                if let Ok(rd) = std::fs::read_dir(&d) {
+                                    let mut ch: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+                                    ch.sort();
+                                    next.extend(ch);
+                                }
+                            } else {
+                                let cand = d.join(seg);
+                                if cand.is_dir() {
+                                    next.push(cand);
+                                }
+                            }
+                        }
+                        cur = next;
+                    }
+                    for hit in cur {
+                        if !candidate_dirs.contains(&hit) {
+                            candidate_dirs.push(hit);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(p) = dir.parent().filter(|p| p.is_dir() && !Self::is_own_folder(p)) {
+            let pb = p.to_path_buf();
+            if !candidate_dirs.contains(&pb) {
+                candidate_dirs.push(pb);
+            }
+        }
+        let schema = self.schema.clone();
+        let Some(doc) = self.doc_for_mut(src) else { return 0 };
+        if doc.is_standalone_preset() {
+            return 0;
+        }
+        let mut tmp_c = doc.edited.clone();
+        let mut new_map = std::collections::BTreeMap::new();
+        let mut total_loaded = 0usize;
+        for cand in candidate_dirs {
+            let before = new_map.len();
+            // Collect using temporary cloned CamSet, then apply to original/baseline/edited for newly attached slots
+            let _ = (&schema, before);
+            let added = {
+                let mut helper_presets = new_map.clone();
+                let count = collect_presets_with_schema(&schema, &cand, &mut tmp_c, &mut helper_presets);
+                new_map = helper_presets;
+                count
+            };
+            total_loaded += added;
+            if total_loaded > 0 {
+                break;
+            }
+        }
+        if total_loaded > 0 {
+            let body = schema.camera.body_section_count();
+            let cap = body + schema.camera.total_card_preset_slots();
+            if let Some(doc) = self.doc_for_mut(src) {
+                doc.original.ensure_preset_capacity(body, cap);
+                doc.baseline.ensure_preset_capacity(body, cap);
+                doc.edited.ensure_preset_capacity(body, cap);
+                for (si, ap) in new_map {
+                    let sec = tmp_c.sections[si].clone();
+                    doc.original.sections[si] = sec.clone();
+                    doc.baseline.sections[si] = sec.clone();
+                    doc.edited.sections[si] = sec;
+                    doc.presets.insert(si, ap);
+                }
+                doc.rev = next_open();
+            }
+            *self.caches.menus_cache.borrow_mut() = Default::default();
+        }
+        total_loaded
+    }
+
+    fn write_dirty_attached_presets(&mut self, main_save_dest: Option<&Path>) -> Result<usize, String> {
+        let Some(doc) = &self.doc else { return Ok(0) };
+        let dirty = doc.dirty_preset_sections();
+        if dirty.is_empty() {
+            return Ok(0);
+        }
+        let override_dir = main_save_dest.and_then(|p| self.preset_dir_for_doc_path(p));
+        let mut writes: Vec<(usize, PathBuf, Vec<u8>)> = Vec::new();
+        for si in dirty {
+            let Some(ap) = doc.presets.get(&si) else { continue };
+            let dest = match &override_dir {
+                Some(d) if d.is_dir() && !Self::is_own_folder(d) => {
+                    let fname = ap.path.file_name().map(|n| n.to_os_string()).unwrap_or_else(|| "PRESET.DAT".into());
+                    d.join(fname)
+                }
+                _ => ap.path.clone(),
+            };
+            if dest.parent().is_some_and(Self::is_own_folder) {
+                return Err("Those folders hold the editor's backups; save card presets to another folder".into());
+            }
+            let bytes = doc
+                .edited
+                .single_section_bytes(&ap.header, si, &ap.tail)
+                .ok_or_else(|| format!("Not saved: card preset slot {} has no records.", ap.slot))?;
+            CamSet::parse(&bytes, doc.edited.format())
+                .map_err(|e| format!("Not saved: edited card preset did not validate ({e})."))?;
+            writes.push((si, dest, bytes));
+        }
+        let count = writes.len();
+        for (si, dest, bytes) in writes {
+            if self.prefs.backup_on_save && dest.is_file() {
+                if let Ok(existing) = std::fs::read(&dest) {
+                    let _ = keep_copy(&Self::originals_dir(), &dest, &existing);
+                }
+            }
+            write_atomic(&dest, &bytes).map_err(|e| format!("Not saved ({}): {}", dest.display(), io_words(&e, true)))?;
+            if let Some(d) = &mut self.doc {
+                if let Some(sec) = d.edited.sections.get(si).cloned() {
+                    if si < d.original.sections.len() {
+                        d.original.sections[si] = sec;
+                    }
+                }
+                if let Some(ap) = d.presets.get_mut(&si) {
+                    ap.path = dest;
+                }
+                d.rev = next_open();
+            }
+        }
+        Ok(count)
+    }
+
+    /// Build the 1-section standalone card-preset bytes, canonical filename, slot display label, and section/framing
+    /// components from `from_section` (`0` = Live or `>= 1` = memory/card slot) of `src` for card preset `slot`.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn build_card_preset_bytes(
+        &self,
+        src: Src,
+        from_section: usize,
+        slot: u8,
+    ) -> Result<(Vec<u8>, String, String, usize, camset::Section, Vec<u8>, Vec<u8>), String> {
+        let cp = self
+            .schema
+            .camera
+            .card_presets()
+            .ok_or_else(|| "This camera definition does not configure memory-card presets.".to_string())?;
+        let Some(target_si) = self.schema.camera.card_preset_section(slot) else {
+            return Err("Invalid card preset slot for this camera.".into());
+        };
+        let rep_body_si = self.schema.camera.representative_body_section(target_si);
+        let doc = self.doc_for(src).ok_or_else(|| "No file is open.".to_string())?;
+        if !doc.edited.has_section(from_section) {
+            return Err("The chosen source slot is not present in this file.".into());
+        }
+        let same_mode = from_section >= 1
+            && doc.edited.has_section(from_section)
+            && self.schema.camera.memory_mode(from_section) == self.schema.camera.memory_mode(target_si);
+        let base_sec_idx = if same_mode {
+            from_section
+        } else if doc.edited.has_section(rep_body_si) {
+            rep_body_si
+        } else if from_section >= 1 && doc.edited.has_section(from_section) {
+            from_section
+        } else {
+            doc.edited
+                .sections
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find(|(_, s)| !s.records().is_empty())
+                .map(|(i, _)| i)
+                .ok_or_else(|| "This file holds no memory section template to export.".to_string())?
+        };
+        let mut built_sec = doc.edited.sections[base_sec_idx].clone();
+        if !same_mode && doc.edited.has_section(from_section) {
+            let src_sec = &doc.edited.sections[from_section];
+            for st in &self.schema.settings {
+                if st.in_sets && st.area == "global" {
+                    if let Some(v) = src_sec.get(st.id).and_then(|r| r.get(st.index)) {
+                        if let Some(dst_r) = built_sec.get_mut(st.id) {
+                            let _ = dst_r.put(st.index, v);
+                        }
+                    }
+                }
+            }
+        }
+        // Mark the exported card preset slot as Registered (`memory_filled.filled_values[0]`) so the camera recalls it.
+        if let Some(mf) = self.schema.camera.ui.as_ref().and_then(|u| u.memory_filled.as_ref()) {
+            if let (Some(mf_key), Some(&reg_val)) = (mf.key.as_deref(), mf.filled_values.first()) {
+                if let Some(st) = self.index_of_key(mf_key).map(|i| &self.schema.settings[i]) {
+                    if let Some(dst_r) = built_sec.get_mut(st.id) {
+                        let _ = dst_r.put(st.index, reg_val);
+                    }
+                }
+            }
+        }
+        let header = doc.edited.header.clone();
+        let tail = doc.edited.tail_bytes().to_vec();
+        let fmt = doc.edited.format().clone();
+        let vsys = doc.edited.video_system().map(|(b, _)| b);
+        let file_name = cp.file_name(slot, vsys);
+        let slot_label = self.schema.camera.target_name(target_si);
+
+        let mut tmp = doc.edited.clone();
+        let body = self.schema.camera.body_section_count();
+        let cap = body + self.schema.camera.total_card_preset_slots();
+        tmp.ensure_preset_capacity(body, cap);
+        tmp.sections[target_si] = built_sec.clone();
+        let bytes = tmp
+            .single_section_bytes(&header, target_si, &tail)
+            .ok_or_else(|| "Could not build card preset bytes.".to_string())?;
+        CamSet::parse(&bytes, &fmt).map_err(|e| format!("Exported card preset failed checksum validation: {e}"))?;
+        Ok((bytes, file_name, slot_label, target_si, built_sec, header, tail))
+    }
+
+    /// Export `from_section` (`0` = Live or `>= 1` = memory/card slot) of `src` into a standalone 1-section card-preset
+    /// file at `dest`, and attach it into `src` if `src` is a full `CAMSET` document.
+    pub(crate) fn export_section_as_card_preset(
+        &mut self,
+        src: Src,
+        from_section: usize,
+        slot: u8,
+        dest: &Path,
+    ) -> Result<String, String> {
+        if dest.parent().is_some_and(Self::is_own_folder) {
+            return Err("Those folders hold the editor's backups; export to another folder.".into());
+        }
+        let (bytes, _file_name, slot_label, target_si, built_sec, header, tail) =
+            self.build_card_preset_bytes(src, from_section, slot)?;
+        if self.prefs.backup_on_save && dest.is_file() {
+            if let Ok(existing) = std::fs::read(dest) {
+                let _ = keep_copy(&Self::originals_dir(), dest, &existing);
+            }
+        }
+        write_atomic(dest, &bytes).map_err(|e| format!("Could not write {}: {}", dest.display(), io_words(&e, true)))?;
+
+        // Attach into the open full `CAMSET` document so Memories and Compare immediately show it!
+        let body = self.schema.camera.body_section_count();
+        let cap = body + self.schema.camera.total_card_preset_slots();
+        if let Some(doc) = self.doc_for_mut(src) {
+            if !doc.is_standalone_preset() {
+                doc.original.ensure_preset_capacity(body, cap);
+                doc.baseline.ensure_preset_capacity(body, cap);
+                doc.edited.ensure_preset_capacity(body, cap);
+                doc.original.sections[target_si] = built_sec.clone();
+                doc.baseline.sections[target_si] = built_sec.clone();
+                doc.edited.sections[target_si] = built_sec;
+                doc.presets.insert(target_si, AttachedPreset {
+                    slot,
+                    path: dest.to_path_buf(),
+                    header,
+                    tail,
+                });
+                doc.rev = next_open();
+            }
+        }
+        *self.caches.menus_cache.borrow_mut() = Default::default();
+        Ok(format!("Exported {slot_label} to {}", dest.display()))
     }
 
     /// The camera's name for its settings file number `n` ("CAMSETnn.DAT" unless the camera definition names
@@ -1121,6 +1608,72 @@ impl App {
         self.remember_session();
         self.status = format!("Closed file B ({name})");
     }
+}
+
+fn collect_presets_with_schema(
+    schema: &Schema,
+    dir: &Path,
+    c: &mut CamSet,
+    presets: &mut std::collections::BTreeMap<usize, AttachedPreset>,
+) -> usize {
+    let Some(cp) = schema.camera.card_presets() else { return 0 };
+    let total = schema.camera.total_card_preset_slots();
+    let body = schema.camera.body_section_count();
+    if total == 0 || body == 0 {
+        return 0;
+    }
+    let vsys = c.video_system().map(|(b, _)| b);
+    let preferred_tag = cp.video_tag(vsys);
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    let mut entries: Vec<(u8, String, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if !p.is_file() {
+                return None;
+            }
+            let name = p.file_name()?.to_string_lossy().to_string();
+            let (slot, tag_opt) = cp.parse_file_name(&name)?;
+            if (slot as usize) > total {
+                return None;
+            }
+            Some((slot, tag_opt.unwrap_or_default(), p))
+        })
+        .collect();
+    entries.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| (b.1 == preferred_tag).cmp(&(a.1 == preferred_tag)))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    let mut added = 0usize;
+    for (slot, _tag, p_path) in entries {
+        let Some(si) = schema.camera.card_preset_section(slot) else { continue };
+        if presets.contains_key(&si) {
+            continue;
+        }
+        let Ok(p_bytes) = camset_editor::schema::read_bytes_bounded(&p_path, camset_editor::schema::MAX_DAT_BYTES) else {
+            continue;
+        };
+        let Ok(mut p_cs) = CamSet::read(&p_bytes, c.format()) else { continue };
+        if !p_cs.checksums_ok() || p_cs.sections.len() != 1 || p_cs.model() != c.model() {
+            continue;
+        }
+        if schema.checked_layout(&p_cs, &p_cs.layout_signature()).is_none() {
+            continue;
+        }
+        App::keep_original(&p_path, &p_bytes);
+        c.ensure_preset_capacity(body, body + total);
+        c.sections[si] = p_cs.sections.remove(0);
+        let tail = p_cs.tail_bytes().to_vec();
+        presets.insert(si, AttachedPreset {
+            slot,
+            path: p_path,
+            header: p_cs.header,
+            tail,
+        });
+        added += 1;
+    }
+    added
 }
 
 #[cfg(test)]
@@ -1393,5 +1946,218 @@ pub(crate) mod file_menu_tests {
         assert!(matches!(app.cmp_mem.three_filter, ThreeFilter::All));
 
         crate::test_support::done(&dir, &user);
+    }
+
+    #[test]
+    fn fleet_17_definitions_support_standalone_and_attached_card_presets() {
+        let dir = std::env::temp_dir().join(format!("camset_fleet_card_presets_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        let samples = app.defs.samples();
+        assert!(samples.len() >= 17, "expected at least 17 shipped samples, found {}", samples.len());
+
+        for (def_idx, sample_path) in samples {
+            let schema = app.defs.list[def_idx].clone();
+            let model_tag = format!("{}_fw{}", schema.model, schema.firmware());
+            let cp = schema
+                .camera
+                .card_presets()
+                .unwrap_or_else(|| panic!("{model_tag}: missing camera.ui.card_presets"))
+                .clone();
+            let mem_sig = cp
+                .memory_signature
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| panic!("{model_tag}: missing card_presets.memory_signature"));
+
+            let raw_bytes = std::fs::read(&sample_path).unwrap();
+            let opened = app.defs.open(&raw_bytes, true).unwrap_or_else(|e| panic!("{model_tag}: {e}"));
+            let cs = opened.set;
+            assert!(cs.sections.len() >= 2, "{model_tag}: sample needs at least 1 memory section");
+            assert_eq!(
+                cs.section_layout_signature(1).as_deref(),
+                Some(mem_sig),
+                "{model_tag}: section_layout_signature(1) must match card_presets.memory_signature"
+            );
+            let expected_slots = schema.camera.memory_bank_count() * cp.slots_per_mode.max(1);
+            assert_eq!(schema.camera.total_card_preset_slots(), expected_slots, "{model_tag}");
+            assert!(expected_slots >= 4, "{model_tag}");
+
+            // Build a standalone 1-section preset file (`CAMPR01N.DAT` or `CAMPR01P.DAT`) from section 1.
+            let vsys = cs.video_system().map(|(b, _)| b);
+            let fname = cp.file_name(1, vsys);
+            let preset_bytes = cs
+                .single_section_bytes(&cs.header, 1, cs.tail_bytes())
+                .unwrap_or_else(|| panic!("{model_tag}: single_section_bytes(1)"));
+            let model_dir = dir.join(&model_tag);
+            std::fs::create_dir_all(&model_dir).unwrap();
+            let preset_path = model_dir.join(&fname);
+            std::fs::write(&preset_path, &preset_bytes).unwrap();
+
+            app.open_now(preset_path.clone())
+                .unwrap_or_else(|e| panic!("{model_tag} ({fname}): {e}"));
+            let doc = app.doc.as_ref().unwrap();
+            assert!(doc.is_standalone_preset(), "{model_tag}");
+            assert!(!doc.edited.has_live(), "{model_tag}: standalone preset has no Live section 0");
+            let expected_si = schema.camera.body_section_count();
+            assert_eq!(app.target, expected_si, "{model_tag}: target should land on logical preset section");
+            assert!(!app.has_memories(), "{model_tag}: standalone 1-slot preset hides Memories overview");
+            assert!(app.send_blocked_for(Src::A).is_some(), "{model_tag}: direct camera upload must be blocked");
+            assert_eq!(app.suggested_name(doc), fname, "{model_tag}: save name must preserve preset filename");
+            let round_trip = doc.edited.to_bytes();
+            assert_eq!(round_trip, preset_bytes, "{model_tag}: standalone preset to_bytes() must round-trip identically");
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sdcard_hierarchy_auto_discovers_m1_to_m4_per_mode_saves_in_place_exports_and_compares() {
+        use crate::web::tests::answer;
+        use serde_json::{json, Value};
+
+        let dir = std::env::temp_dir().join(format!("camset_sdcard_presets_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let setting_dir = dir.join("SONY").join("SETTING").join("1M2");
+        let camset_dir = setting_dir.join("CAMSET");
+        std::fs::create_dir_all(&camset_dir).unwrap();
+
+        let sample_bytes = crate::test_support::camera_file();
+        let camset01 = camset_dir.join("CAMSET01.DAT");
+        std::fs::write(&camset01, &sample_bytes).unwrap();
+
+        let mut app = App::new(vec![], Prefs::default());
+        app.recovered.clear();
+        let parsed = app.defs.open(&sample_bytes, false).unwrap().set;
+        let vsys = parsed.video_system().map(|(b, _)| b);
+        let campr01 = setting_dir.join(if vsys == Some(1) { "CAMPR01P.DAT" } else { "CAMPR01N.DAT" });
+        let campr05 = setting_dir.join(if vsys == Some(1) { "CAMPR05P.DAT" } else { "CAMPR05N.DAT" });
+        let bytes_stills_m1 = parsed.single_section_bytes(&parsed.header, 1, parsed.tail_bytes()).unwrap();
+        let bytes_movie_m1 = parsed.single_section_bytes(&parsed.header, 4, parsed.tail_bytes()).unwrap();
+        std::fs::write(&campr01, &bytes_stills_m1).unwrap();
+        std::fs::write(&campr05, &bytes_movie_m1).unwrap();
+
+        // Opening `SONY/SETTING/1M2/CAMSET/CAMSET01.DAT` auto-discovers `../CAMPR01N.DAT` (section 13, Stills M1)
+        // and `../CAMPR05N.DAT` (section 17, Movie M1).
+        app.open_now(camset01.clone()).unwrap();
+        assert_eq!(app.doc.as_ref().unwrap().presets.len(), 2);
+        assert!(app.doc_has_section(13) && !app.doc_has_section(14) && app.doc_has_section(17));
+        assert_eq!(app.schema.camera.memory_mode(13), Some("Stills"));
+        assert_eq!(app.schema.camera.memory_mode(17), Some("Movie"));
+
+        let banks = app.memory_bank_list();
+        let stills_bank = banks.iter().find(|b| b.0 == "Stills").expect("Stills bank");
+        let movie_bank = banks.iter().find(|b| b.0 == "Movie").expect("Movie bank");
+        assert_eq!(stills_bank.1, vec![1, 2, 3, 13], "Stills bank includes 1..3 + attached Stills M1 (13)");
+        assert_eq!(movie_bank.1, vec![4, 5, 6, 17], "Movie bank includes 4..6 + attached Movie M1 (17)");
+
+        // Web Memories API includes card preset slots per mode and 16 export targets.
+        let mem_rep = answer(&mut app, "memories", json!({}));
+        assert_eq!(mem_rep.status, 200);
+        let mem_json: Value = serde_json::from_slice(&mem_rep.body).unwrap();
+        assert_eq!(mem_json["card_preset_targets"].as_array().map(Vec::len), Some(16));
+
+        // Edit a setting inside attached `Stills · Card M1` (section 13) ONLY; quick-save writes `CAMPR01N.DAT`
+        // in place without touching `CAMSET01.DAT`!
+        let s = app
+            .schema
+            .settings
+            .iter()
+            .find(|x| {
+                x.in_sets
+                    && x.area == "global"
+                    && x.scalar
+                    && x.range.is_none()
+                    && x.text.is_none()
+                    && x.copies.is_empty()
+                    && x.copy_of.is_none()
+                    && x.proved.is_some()
+                    && x.offered(false).len() >= 2
+                    && app.shape_ok_in(x, 13)
+                    && app.locked_why(x, 13).is_none()
+            })
+            .cloned()
+            .expect("editable memory setting");
+        let v0 = app.col_value(Col::a(13), &s).unwrap();
+        let v1 = s.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != v0).unwrap();
+        app.copy_txn.last_edit = None;
+        assert!(app.apply(vec![Action::Set(13, s.slot(), v1)]).is_none());
+        assert!(!app.doc.as_ref().unwrap().has_body_changes());
+        assert_eq!(app.doc.as_ref().unwrap().dirty_preset_sections(), vec![13]);
+        assert!(app.can_quick_save_for(Src::A), "attached preset-only edits allow direct quick-save");
+
+        let ctx = egui::Context::default();
+        app.save_for(Src::A, &ctx);
+        assert_eq!(app.unsaved_for(Src::A), 0, "status: {}", app.status);
+        assert_eq!(std::fs::read(&camset01).unwrap(), sample_bytes, "untouched CAMSET01.DAT must not be overwritten");
+        let saved_campr01 = std::fs::read(&campr01).unwrap();
+        assert_ne!(saved_campr01, bytes_stills_m1, "CAMPR01N.DAT updated on disk");
+        let reparsed_p1 = app.defs.open(&saved_campr01, false).unwrap().set;
+        assert!(reparsed_p1.checksums_ok() && reparsed_p1.sections.len() == 1);
+        assert_eq!(reparsed_p1.sections[0].get(s.id).and_then(|r| r.get(s.index)), Some(v1));
+
+        // Export Live (0) to `Stills · Card M2` (`slot = 2`, section 14 -> `CAMPR02N.DAT`) and verify immediate attach.
+        let campr02 = setting_dir.join(if vsys == Some(1) { "CAMPR02P.DAT" } else { "CAMPR02N.DAT" });
+        let msg = app.export_section_as_card_preset(Src::A, 0, 2, &campr02).unwrap();
+        assert!(msg.contains("Card M2") && campr02.is_file(), "{msg}");
+        assert_eq!(app.doc.as_ref().unwrap().presets.len(), 3);
+        assert!(app.doc_has_section(14));
+        assert!(!app.section_memory_empty(Src::A, 14), "exported card preset is marked registered");
+
+        // Web `export_card_preset` downloads a valid 1-section Movie card preset (`slot = 6` -> `CAMPR06N.DAT`).
+        let exp_rep = answer(&mut app, "export_card_preset", json!({ "from": 0, "slot": 6 }));
+        assert_eq!(exp_rep.status, 200);
+        let expected_dl = if vsys == Some(1) { "CAMPR06P.DAT" } else { "CAMPR06N.DAT" };
+        assert_eq!(exp_rep.download.as_deref(), Some(expected_dl));
+        let dl_cs = app.defs.open(&exp_rep.body, false).unwrap().set;
+        assert!(dl_cs.checksums_ok() && dl_cs.sections.len() == 1);
+
+        // Open standalone `CAMPR01N.DAT` as File B in Compare, compare against File A's Still Memory 1 (`Col::a(1)`),
+        // copy a row from A into B (`Col::b(13)`), and quick-save File B in place!
+        app.open_compare_now(campr01.clone()).unwrap();
+        assert!(app.compare.as_ref().unwrap().is_standalone_preset());
+        assert!(app.src_has_section(Src::B, 13) && !app.src_has_section(Src::B, 0));
+        let cmp_rep = answer(
+            &mut app,
+            "compare",
+            json!({
+                "cols": [["a", 1], ["b", 13]],
+                "diff_filter": "all"
+            }),
+        );
+        assert_eq!(cmp_rep.status, 200);
+        let va1 = app.col_value(Col::a(1), &s).unwrap();
+        assert_ne!(va1, v1);
+        app.copy_txn.last_edit = None;
+        let copy_acts = app.copy_row(std::slice::from_ref(&s), Col::a(1), Col::b(13));
+        assert!(!copy_acts.is_empty());
+        assert!(app.apply(copy_acts).is_none());
+        assert!(app.can_quick_save_for(Src::B));
+        app.save_for(Src::B, &ctx);
+        assert_eq!(app.unsaved_for(Src::B), 0);
+        let reparsed_b = app.defs.open(&std::fs::read(&campr01).unwrap(), false).unwrap().set;
+        assert_eq!(reparsed_b.sections[0].get(s.id).and_then(|r| r.get(s.index)), Some(va1));
+
+        // Optional local verification on a temporary copy of git-ignored `private/camsets/camset_sdcard` if present.
+        let priv_camset = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("private/camsets/camset_sdcard/SONY/SETTING/1M2/CAMSET/CAMSET01.DAT");
+        if priv_camset.is_file() {
+            let mut priv_app = App::new(vec![], Prefs::default());
+            priv_app.recovered.clear();
+            priv_app.open_now(priv_camset).unwrap();
+            assert_eq!(priv_app.doc.as_ref().unwrap().presets.len(), 16);
+            let pbanks = priv_app.memory_bank_list();
+            assert_eq!(pbanks.len(), 4);
+            for (_, secs, _) in &pbanks {
+                assert_eq!(secs.len(), 7, "3 in-body + 4 card M1..M4 slots per shooting mode");
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

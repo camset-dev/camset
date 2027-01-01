@@ -44,7 +44,7 @@ impl App {
                 Some(self.mode_index(name)?)
             }
         };
-        (self.set_for(src).is_some() && section < self.n_sections_for(src)).then_some(Col::with_mode(src, section, mode))
+        self.src_has_section(src, section).then_some(Col::with_mode(src, section, mode))
     }
 
     /// A column's file as the page names it.
@@ -66,7 +66,7 @@ impl App {
     pub(super) fn web_cols(&self, body: &Value) -> Result<Vec<Col>, WebReply> {
         match body.get("cols") {
             None | Some(Value::Null) => {
-                Ok(self.cols.iter().copied().filter(|c| self.set_for(c.src).is_some() && c.section < self.n_sections_for(c.src)).collect())
+                Ok(self.cols.iter().copied().filter(|c| self.set_for(c.src).is_some() && c.section < self.n_sections_for(c.src) && self.src_has_section(c.src, c.section)).collect())
             }
             Some(Value::Array(list)) => {
                 if list.len() > Self::MAX_WEB_COLS {
@@ -113,7 +113,7 @@ impl App {
                 "opened": d.opened,
                 "model": d.edited.model(),
                 "model_words": self.camset_model_words(&d.edited),
-                "firmware": self.schema.layout(&d.signature).map(|l| l.firmware.clone()),
+                "firmware": self.schema.checked_layout(&d.edited, &d.signature).map(|l| l.firmware.clone()),
                 "badge": self.web_badge(&d.edited, &d.signature, d.unchecked_ok),
                 "editable": editable,
                 "can_save": self.can_save_for(src),
@@ -127,6 +127,7 @@ impl App {
                 "edit_draft": self.offers_edit_draft(d),
                 "draft_editing": !self.expert_unlock_edits() && self.draft_unlocked_for_doc(d),
                 "unlock": self.web_unlock_info(d),
+                "present_sections": (0..d.edited.sections.len()).filter(|&s| d.edited.has_section(s)).collect::<Vec<_>>(),
                 "sample_words": (d.source == Source::Sample || self.defs.is_sample(&d.edited)).then_some(SAMPLE_NOT_FOR_A_CAMERA),
             })
         });
@@ -134,6 +135,7 @@ impl App {
             "name": p.file_name().unwrap_or_default().to_string_lossy(),
             "saved": self.stamp_words(&c.timestamp()), "model": c.model(),
             "badge": self.web_badge(c, &c.layout_signature(), false),
+            "present_sections": (0..c.sections.len()).filter(|&s| c.has_section(s)).collect::<Vec<_>>(),
         }));
         json!({
             "a": side(Src::A, self.doc.as_ref()),
@@ -185,7 +187,7 @@ impl App {
         for src in [Src::Base, Src::A, Src::B] {
             if self.set_for(src).is_some() {
                 let max_s = self.n_sections_for(src);
-                let emp: Vec<usize> = (1..max_s).filter(|&s| self.section_memory_empty(src, s)).collect();
+                let emp: Vec<usize> = (1..max_s).filter(|&s| self.src_has_section(src, s) && self.section_memory_empty(src, s)).collect();
                 if !emp.is_empty() {
                     empty_sections.insert(Self::web_src(src).to_string(), json!(emp));
                 }

@@ -130,7 +130,7 @@ impl App {
         let unpinned_mi = if has_mode_live || has_cross_mode_mem { def_umi } else { None };
         let mut cols: Vec<Col> = Vec::new();
         for mut c in raw {
-            if !open.contains(&c.src) || c.section >= self.n_sections_for(c.src) {
+            if !open.contains(&c.src) || c.section >= self.n_sections_for(c.src) || !self.src_has_section(c.src, c.section) {
                 continue;
             }
             if c.section == 0 && c.mode.is_none() {
@@ -174,7 +174,7 @@ impl App {
         for &src in sources {
             let max_sec = self.n_sections_for(src);
             for &(sec, mode) in slots {
-                if sec < max_sec {
+                if sec < max_sec && self.src_has_section(src, sec) {
                     raw.push(Col::with_mode(src, sec, mode));
                 }
             }
@@ -204,7 +204,7 @@ impl App {
                 "base" => Src::Base,
                 _ => continue,
             };
-            if self.set_for(src).is_none() || sc.section >= self.n_sections_for(src) {
+            if self.set_for(src).is_none() || sc.section >= self.n_sections_for(src) || !self.src_has_section(src, sc.section) {
                 continue;
             }
             let mode = match sc.mode.as_deref() {
@@ -285,18 +285,15 @@ impl App {
             }
             sec == 0 && col.section == 0 && col.mode.is_none() && unpinned_mi == mode && mode.is_some()
         };
-        let target_cols: Vec<Col> = sources
-            .iter()
-            .copied()
-            .flat_map(|src| {
-                let max_sec = self.n_sections_for(src);
-                slots
-                    .iter()
-                    .copied()
-                    .filter(move |&(sec, _)| sec < max_sec)
-                    .map(move |(sec, mode)| Col::with_mode(src, sec, mode))
-            })
-            .collect();
+        let mut target_cols: Vec<Col> = Vec::new();
+        for &src in sources {
+            let max_sec = self.n_sections_for(src);
+            for &(sec, mode) in slots {
+                if sec < max_sec && self.src_has_section(src, sec) {
+                    target_cols.push(Col::with_mode(src, sec, mode));
+                }
+            }
+        }
         if target_cols.is_empty() {
             return;
         }
@@ -452,7 +449,7 @@ impl App {
         let grp_on = !slots.is_empty()
             && sources.iter().all(|&src| {
                 let max_sec = self.n_sections_for(src);
-                let avail_slots: Vec<_> = slots.iter().copied().filter(|&(sec, _)| sec < max_sec).collect();
+                let avail_slots: Vec<_> = slots.iter().copied().filter(|&(sec, _)| sec < max_sec && self.src_has_section(src, sec)).collect();
                 !avail_slots.is_empty()
                     && avail_slots.iter().all(|&(sec, mode_i)| {
                         self.cols.contains(&Col::with_mode(src, sec, mode_i))
@@ -568,7 +565,7 @@ impl App {
                                     }
                                     for (section, slot_lbl) in &g.sections {
                                         let full_short = self.schema.camera.short_name(*section);
-                                        let avail_srcs: Vec<Src> = sources.iter().copied().filter(|&s| *section < self.n_sections_for(s)).collect();
+                                        let avail_srcs: Vec<Src> = sources.iter().copied().filter(|&s| self.src_has_section(s, *section)).collect();
                                         let on = !avail_srcs.is_empty() && avail_srcs.iter().all(|&s| self.cols.contains(&Col::with_mode(s, *section, None)));
                                         let all_empty = !avail_srcs.is_empty() && avail_srcs.iter().all(|&s| self.section_memory_empty(s, *section));
                                         let a11y = format!("All files {full_short}");
@@ -594,7 +591,7 @@ impl App {
                             None => {
                                 for (section, short) in &g.sections {
                                     let full_short = self.schema.camera.short_name(*section);
-                                    let on = sources.iter().filter(|&&s| *section < self.n_sections_for(s)).all(|&s| self.cols.contains(&Col::with_mode(s, *section, None)));
+                                    let on = sources.iter().filter(|&&s| self.src_has_section(s, *section)).all(|&s| self.cols.contains(&Col::with_mode(s, *section, None)));
                                     let a11y = format!("All files {full_short}");
                                     let r = named(crate::window::widgets::toolbar_toggle_button(ui, on, short, None), &a11y)
                                         .on_hover_text(format!("Toggle {full_short} across all open files\nAlt-click (or Solo): show only these"));
@@ -614,8 +611,7 @@ impl App {
         for (src, full_label) in src_labels {
             let row_idx = cur_bar_row;
             cur_bar_row += 1;
-            let max_sec = self.n_sections_for(src);
-            let avail: Vec<usize> = sections.iter().copied().filter(|&s| s < max_sec).collect();
+            let avail: Vec<usize> = sections.iter().copied().filter(|&s| self.src_has_section(src, s)).collect();
             let (standalone_live, groups) = self.schema.camera.compare_mode_groups(&avail, &menus, per_mode_live);
             let unpinned_mi = if standalone_live { None } else { self.unpinned_live_menu_idx() };
             let represented_menus: Vec<usize> = groups.iter().filter_map(|g| g.live_menu.as_ref().map(|(i, _)| *i)).collect();
@@ -2031,14 +2027,18 @@ impl App {
                     .on_hover_text(pb_hover);
             }
             // Whole-set Recall / Register actions for all memory slots (dial & non-dial banks) in File A.
-            if self.editable_src(Src::A) && self.n_sections_for(Src::A) > 1 {
+            if self.editable_src(Src::A)
+                && self.src_has_section(Src::A, 0)
+                && (1..self.n_sections_for(Src::A)).any(|s| self.src_has_section(Src::A, s))
+            {
                 ui.separator();
                 let whole_title = if self.letters_in_use() { "Whole memory sets (File A)" } else { "Whole memory sets" };
                 crate::window::widgets::focused_submenu_button(ui, whole_title, |ui, close| {
                     let max_s = self.n_sections_for(Src::A);
+                    let present_a: Vec<usize> = (1..max_s).filter(|&s| self.src_has_section(Src::A, s)).collect();
                     let empty_tip = self.empty_memory_slot_tip();
                     crate::window::widgets::popup_scroll_area(ui, "cmp_whole_mem_sets", 260.0, |ui| {
-                        for sec in 1..max_s {
+                        for sec in present_a {
                             let (recall_lbl, recall_tip, recall_said) = self.recall_words(sec, "", "");
                             let (reg_lbl, reg_tip, reg_said) = self.register_words(sec, "", "");
                             let empty_unedited = self.col_is_unedited_empty(Col::a(sec));

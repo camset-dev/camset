@@ -639,12 +639,31 @@ impl App {
         let Some(c) = self.set_for(src) else { return Vec::new() };
         let n = c.sections.len().max(1);
         if self.expert_all_memories() {
-            return (0..n).collect();
+            return (0..n).filter(|&s| c.has_section(s)).collect();
         }
-        let mut v: Vec<usize> = std::iter::once(0)
-            .chain(self.dial_sets_up_to(n))
-            .chain(self.menus().iter().flat_map(|m| self.menu_sets(Some(&m.name))).filter(|s| *s < n))
+        let body_lim = self.schema.camera.body_section_count();
+        let card_start = if body_lim > 0 { body_lim } else { n };
+        let menu_modes: Vec<&str> = self
+            .menus()
+            .iter()
+            .flat_map(|m| m.modes.iter().map(String::as_str))
             .collect();
+        let mut v: Vec<usize> = std::iter::once(0)
+            .filter(|&s| c.has_section(s))
+            .chain(self.schema.camera.dial().iter().copied().filter(|&s| s < n && c.has_section(s)))
+            .chain((1..n).filter(|&s| {
+                c.has_section(s)
+                    && (s >= card_start
+                        || self
+                            .schema
+                            .camera
+                            .memory_mode(s)
+                            .is_some_and(|mm| menu_modes.contains(&mm)))
+            }))
+            .collect();
+        if v.is_empty() {
+            v.extend((0..n).filter(|&s| c.has_section(s)));
+        }
         v.sort_unstable();
         v.dedup();
         v
@@ -867,7 +886,7 @@ impl App {
                 "source": source, "link": link, "read_at": read_at, "camera_name": camera_name,
                 "model": d.edited.model(),
                 "model_words": self.camset_model_words(&d.edited),
-                "firmware": self.schema.layout(&d.signature).map(|l| l.firmware.clone()),
+                "firmware": self.schema.checked_layout(&d.edited, &d.signature).map(|l| l.firmware.clone()),
                 "video_system": d.edited.video_system().and_then(|(_, s)| s),
                 "badge": badge,
                 // the definition the file is read with: model, firmware, built-in or yours (and how it was picked)
@@ -1194,7 +1213,24 @@ impl App {
                 out["widest_mid_row"] = br;
             }
         }
-        out["memory_modes"] = json!(self.schema.camera.modes().into_iter().map(|(m, secs)| json!([m, secs])).collect::<Vec<_>>());
+        let body_lim = self.schema.camera.body_section_count();
+        let card_cap = if body_lim > 0 {
+            body_lim + self.schema.camera.total_card_preset_slots()
+        } else {
+            0
+        };
+        out["memory_modes"] = json!(self.schema.camera.modes().into_iter().map(|(m, secs)| {
+            let mut all_secs = secs.to_vec();
+            for s in body_lim..card_cap {
+                let any_present = [Src::A, Src::B, Src::Base]
+                    .into_iter()
+                    .any(|src| self.src_has_section(src, s));
+                if any_present && self.schema.camera.memory_mode(s) == Some(m) && !all_secs.contains(&s) {
+                    all_secs.push(s);
+                }
+            }
+            json!([m, all_secs])
+        }).collect::<Vec<_>>());
         out["empty_slot_tip"] = json!(self.empty_memory_slot_tip());
         out["memory_register_path"] = json!(self.memory_register_breadcrumb());
         let ui_ref = self.schema.camera.ui.as_ref();
@@ -1236,8 +1272,20 @@ impl App {
         let shown_src = if self.doc.is_some() { Src::A } else { Src::B };
         if self.set_for(shown_src).is_some() {
             let n_secs = self.n_sections_for(shown_src);
+            let max_secs = [Src::A, Src::B, Src::Base]
+                .into_iter()
+                .map(|s| self.n_sections_for(s))
+                .max()
+                .unwrap_or(n_secs);
+            let all_col_sets: Vec<usize> = (0..max_secs)
+                .filter(|&si| {
+                    [Src::A, Src::B, Src::Base]
+                        .into_iter()
+                        .any(|s| self.src_has_section(s, si))
+                })
+                .collect();
             out["n_sections"] = json!(n_secs);
-            out["all_column_sets"] = json!((0..n_secs).collect::<Vec<_>>());
+            out["all_column_sets"] = json!(all_col_sets);
         }
         if let Some(m) = menu {
             out["menus"] = json!(self.menus().iter().map(|x| {
@@ -1328,9 +1376,9 @@ impl App {
         let saved = self.stamp_words(&c.timestamp());
         // the video system the file was saved under, after the firmware, as the window's badge says it
         let (video, video_tip) = video_badge(c);
-        let describe_support = self.schema.layout(signature).filter(|_| self.schema.camera.knows(c) && c.checksums_ok()).is_none();
+        let describe_support = self.schema.checked_layout(c, signature).filter(|_| c.checksums_ok()).is_none();
         let layout = if self.expert_tech_details() { format!(" (layout {signature})") } else { String::new() };
-        let mut badge = match self.schema.layout(signature).filter(|_| self.schema.camera.knows(c)) {
+        let mut badge = match self.schema.checked_layout(c, signature) {
             _ if !c.checksums_ok() => json!({ "kind": "bad", "text": "⚠ file looks damaged: view only",
                 "tip": format!("{} · saved {saved}\nThis settings file appears corrupted or incomplete, so it is open as view-only.", c.model()) }),
             Some(l) if self.schema.is_unverified_draft() => json!({ "kind": "warn", "text": format!("⚠ draft firmware {}{video}", l.firmware),

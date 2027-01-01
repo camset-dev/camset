@@ -201,11 +201,16 @@ pub(crate) type RowsKey = (
 const ROWS_KEPT: usize = 48;
 
 impl App {
-    /// Columns kept to the `n` sections a file holds and valid menu indices, without doubles.
+    /// Columns kept to the present sections a file holds and valid menu indices, without doubles.
     pub(crate) fn fit_cols(&mut self, n: usize) {
         let n_menus = self.schema.camera.menu_list().len();
-        for col in &mut self.cols {
-            col.section = col.section.min(n.saturating_sub(1));
+        let mut old_cols = std::mem::take(&mut self.cols);
+        for col in &mut old_cols {
+            if let Some(cs) = self.set_for(col.src) {
+                col.section = cs.clamp_target(col.section);
+            } else {
+                col.section = col.section.min(n.saturating_sub(1));
+            }
             if let Some(mi) = col.mode {
                 if n_menus < 2 || mi >= n_menus {
                     col.mode = None;
@@ -213,7 +218,8 @@ impl App {
             }
         }
         let mut seen: Vec<Col> = Vec::new();
-        self.cols.retain(|c| if seen.contains(c) { false } else { seen.push(*c); true });
+        old_cols.retain(|c| if seen.contains(c) { false } else { seen.push(*c); true });
+        self.cols = old_cols;
     }
 
     /// Why file `c` cannot be compared with file A (or B, if only B is open), as file B or as the base (`what` names
@@ -384,20 +390,35 @@ impl App {
                 if self.doc.is_none() {
                     self.adopt(o.def);
                 }
+                let attach = matches!(source, Source::Disk);
+                let (c, presets) = self.prepare_opened_camset(&path, c, attach);
                 self.status = format!("Comparing with {} (saved {})", path.display(), self.stamp_words(&c.timestamp()));
+                if !presets.is_empty() {
+                    self.status += &format!(" ({} card preset{} attached)", presets.len(), if presets.len() == 1 { "" } else { "s" });
+                }
                 self.prefs.remember(&path);
                 let mut doc = Doc::for_compare(path, c);
+                doc.presets = presets;
                 doc.source = source;
                 doc.how = o.how;
                 self.drop_history_for(Src::B);
                 self.clear_doc_transients(Src::B);
                 self.compare = Some(doc);
-                let n_sec = self.doc.as_ref().or(self.compare.as_ref()).map_or(1, |d| d.edited.sections.len());
-                self.target = self.target.min(n_sec.saturating_sub(1));
+                if let Some(a) = &self.doc {
+                    self.target = a.edited.clamp_target(self.target);
+                } else if let Some(b) = &self.compare {
+                    self.target = b.edited.clamp_target(self.target);
+                }
                 let mut cols = Vec::new();
-                if self.base.is_some() { cols.push(Col::base(self.target)); }
-                if self.doc.is_some() { cols.push(Col::a(self.target)); }
-                cols.push(Col::b(self.target));
+                if let Some((_, base_cs)) = &self.base {
+                    cols.push(Col::base(base_cs.clamp_target(self.target)));
+                }
+                if let Some(a) = &self.doc {
+                    cols.push(Col::a(a.edited.clamp_target(self.target)));
+                }
+                if let Some(b) = &self.compare {
+                    cols.push(Col::b(b.edited.clamp_target(self.target)));
+                }
                 self.cols = cols;
                 self.cmp_mem.matrix_only_diff = self.prefs.matrix_only_diff;
                 self.cmp_mem.matrix_only_same = false;
@@ -429,14 +450,23 @@ impl App {
                     self.status = why;
                     return;
                 }
+                let (c, _) = self.prepare_opened_camset(&path, c, false);
                 self.status = format!("Three-way compare against base {} (saved {})", path.display(), self.stamp_words(&c.timestamp()));
                 self.prefs.remember(&path);
+                let base_sec = c.clamp_target(self.cols.first().map(|col| col.section).unwrap_or(self.target));
                 self.base = Some((path, c));
                 self.cols.retain(|c| c.src != Src::Base);
-                let section = self.cols.first().map(|c| c.section).unwrap_or(self.target);
-                self.cols.insert(0, Col::base(section));
-                if self.doc.is_some() && !self.cols.iter().any(|c| c.src == Src::A) { self.cols.push(Col::a(section)); }
-                if self.compare.is_some() && !self.cols.iter().any(|c| c.src == Src::B) { self.cols.push(Col::b(section)); }
+                self.cols.insert(0, Col::base(base_sec));
+                if let Some(a) = &self.doc {
+                    if !self.cols.iter().any(|c| c.src == Src::A) {
+                        self.cols.push(Col::a(a.edited.clamp_target(base_sec)));
+                    }
+                }
+                if let Some(b) = &self.compare {
+                    if !self.cols.iter().any(|c| c.src == Src::B) {
+                        self.cols.push(Col::b(b.edited.clamp_target(base_sec)));
+                    }
+                }
                 self.cmp_mem.matrix_only_diff = self.prefs.matrix_only_diff;
                 self.cmp_mem.matrix_only_same = false;
                 self.mode = Mode::Compare;
@@ -555,8 +585,8 @@ impl App {
 
     /// Firmware version string for `c` (matched definition layout firmware when verified, else raw header).
     pub(crate) fn camset_firmware_words(&self, c: &CamSet, sig: &str) -> String {
-        self.schema.layout(sig)
-            .filter(|_| self.schema.camera.knows(c) && c.checksums_ok())
+        self.schema.checked_layout(c, sig)
+            .filter(|_| c.checksums_ok())
             .map(|l| l.firmware.clone())
             .unwrap_or_else(|| c.firmware())
     }
@@ -732,13 +762,13 @@ impl App {
             d.edited.model() != self.schema.model
                 || d.override_def.is_some()
                 || self.compare.as_ref().is_some_and(|b| b.override_def.is_some())
-                || (matches!(d.how, Match::Exact) && self.schema.layout(&d.signature).is_none())
+                || (matches!(d.how, Match::Exact) && self.schema.checked_layout(&d.edited, &d.signature).is_none())
         });
         if need_repick {
             self.repick();
         }
         let n_sec = self.doc.as_ref().map_or(1, |d| d.edited.sections.len().max(1));
-        self.target = self.target.min(n_sec - 1);
+        self.target = self.doc.as_ref().map_or(0, |d| d.edited.clamp_target(self.target));
         self.fit_cols(n_sec);
         self.remember_session();
         self.status = if had_a {

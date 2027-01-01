@@ -1718,6 +1718,79 @@
      "type": "string",
      "description": "Plain-language note explaining how card memory presets are stored separately from this settings file."
     },
+    "card_folders": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     },
+     "description": "Candidate relative folder patterns on a mounted memory card where settings files live ('*' matches any single folder segment)."
+    },
+    "card_presets": {
+     "type": "object",
+     "additionalProperties": false,
+     "description": "Declarative rules for memory-card preset files (M1-M4 per shooting mode) stored beside the settings folder.",
+     "properties": {
+      "relative_dir": {
+       "type": "string",
+       "minLength": 1
+      },
+      "file_prefix": {
+       "type": "string",
+       "minLength": 1
+      },
+      "digits": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "file_ext": {
+       "type": "string",
+       "minLength": 1
+      },
+      "video_system_tags": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+       }
+      },
+      "slots_per_mode": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "slot_prefix": {
+       "type": "string",
+       "minLength": 1
+      },
+      "name_prefix": {
+       "type": "string",
+       "minLength": 1
+      },
+      "standalone_name": {
+       "type": "string",
+       "minLength": 1
+      },
+      "write_blocked_reason": {
+       "type": "string",
+       "minLength": 1
+      },
+      "memory_signature": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{16}$"
+      }
+     },
+     "required": [
+      "relative_dir",
+      "file_prefix",
+      "digits",
+      "file_ext",
+      "slots_per_mode",
+      "slot_prefix",
+      "name_prefix",
+      "standalone_name",
+      "write_blocked_reason"
+     ]
+    },
     "per_body_label": {
      "type": "string",
      "description": "Checkbox label in Compare for including per-body identity and meter-calibration settings during Copy ALL."

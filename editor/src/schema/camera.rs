@@ -86,6 +86,8 @@ pub struct CameraUi {
     pub memory_menu_rows: Vec<String>,
     pub memory_register_path: Option<String>,
     pub card_presets_note: Option<String>,
+    pub card_folders: Vec<String>,
+    pub card_presets: Option<CardPresetsUiSpec>,
     pub per_body_label: Option<String>,
     pub per_body_hover: Option<String>,
     pub tab_icons: std::collections::BTreeMap<String, String>,
@@ -109,6 +111,60 @@ pub struct CameraUi {
     pub dedup_twins: Vec<DedupTwinSpec>,
     pub diagnostics: Option<DiagnosticsUiSpec>,
     pub panels: Vec<UiPanelSpec>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct CardPresetsUiSpec {
+    pub relative_dir: String,
+    pub file_prefix: String,
+    pub digits: usize,
+    pub file_ext: String,
+    pub video_system_tags: std::collections::BTreeMap<String, String>,
+    pub slots_per_mode: usize,
+    pub slot_prefix: String,
+    pub name_prefix: String,
+    pub standalone_name: String,
+    pub write_blocked_reason: String,
+    pub memory_signature: Option<String>,
+}
+
+impl CardPresetsUiSpec {
+    /// Video system suffix tag (e.g. `"N"` or `"P"`) for stored header video-system byte `vsys`.
+    pub fn video_tag(&self, vsys: Option<u8>) -> String {
+        if let Some(b) = vsys {
+            if let Some(t) = self.video_system_tags.get(&b.to_string()) {
+                return t.clone();
+            }
+        }
+        self.video_system_tags.values().next().cloned().unwrap_or_default()
+    }
+
+    /// Canonical filename for 1-based card preset `slot` (`1..=total_slots`) and video-system byte.
+    pub fn file_name(&self, slot: u8, vsys: Option<u8>) -> String {
+        let width = self.digits.max(2);
+        let tag = self.video_tag(vsys);
+        format!("{}{slot:0width$}{tag}{}", self.file_prefix, self.file_ext)
+    }
+
+    /// Parse `(slot_1_based, optional_video_tag)` from a card-preset filename (case-insensitive).
+    pub fn parse_file_name(&self, file_name: &str) -> Option<(u8, Option<String>)> {
+        let upper = file_name.to_ascii_uppercase();
+        let pref = self.file_prefix.to_ascii_uppercase();
+        let ext = self.file_ext.to_ascii_uppercase();
+        let inner = upper.strip_prefix(&pref)?.strip_suffix(&ext)?;
+        let d = self.digits.max(1);
+        if inner.len() < d || !inner[..d].bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let slot: u8 = inner[..d].parse().ok().filter(|&s| s >= 1)?;
+        let rem = &inner[d..];
+        if rem.is_empty() {
+            return if self.video_system_tags.is_empty() { Some((slot, None)) } else { None };
+        }
+        let matched = self.video_system_tags.values().find(|t| t.eq_ignore_ascii_case(rem))?;
+        Some((slot, Some(matched.clone())))
+    }
 }
 
 /// Body-specific diagnostic wording for camera link prompts and failure causes (`camera.ui.diagnostics`).
@@ -1029,10 +1085,88 @@ impl Camera {
     pub fn is_dial(&self, section: usize) -> bool {
         self.dial().contains(&section)
     }
-    /// Display name of a file section: live settings, a dial memory or another memory set.
+    pub fn body_section_count(&self) -> usize {
+        self.section_counts.len()
+    }
+
+    pub fn card_presets(&self) -> Option<&CardPresetsUiSpec> {
+        self.ui.as_ref()?.card_presets.as_ref()
+    }
+
+    pub fn memory_bank_count(&self) -> usize {
+        let m = self.modes().len();
+        if m > 0 {
+            m
+        } else if self.section_counts.len() > 1 {
+            1
+        } else {
+            0
+        }
+    }
+
+    pub fn total_card_preset_slots(&self) -> usize {
+        self.card_presets().map_or(0, |cp| self.memory_bank_count() * cp.slots_per_mode.max(1))
+    }
+
+    /// Logical section index (`>= body_section_count()`) for 1-based card preset `slot` (`1..=total_card_preset_slots`).
+    pub fn card_preset_section(&self, slot: u8) -> Option<usize> {
+        let total = self.total_card_preset_slots();
+        let idx = (slot as usize).checked_sub(1)?;
+        (idx < total && !self.section_counts.is_empty()).then(|| self.section_counts.len() + idx)
+    }
+
+    /// If `section` is a logical card-preset section, returns `(slot_1_based, bank_idx_0_based, idx_in_bank_1_based)`.
+    pub fn card_preset_slot(&self, section: usize) -> Option<(u8, usize, usize)> {
+        let cp = self.card_presets()?;
+        let base = self.section_counts.len();
+        if base == 0 || section < base {
+            return None;
+        }
+        let rel = section - base;
+        let total = self.total_card_preset_slots();
+        if rel >= total {
+            return None;
+        }
+        let spm = cp.slots_per_mode.max(1);
+        let slot = u8::try_from(rel + 1).ok()?;
+        Some((slot, rel / spm, (rel % spm) + 1))
+    }
+
+    pub fn is_card_preset_section(&self, section: usize) -> bool {
+        self.card_preset_slot(section).is_some()
+            || (!self.section_counts.is_empty() && section >= self.section_counts.len())
+    }
+
+    /// Map a card-preset logical `section` back to its mode bank's representative in-body section (`1, 4, 7, 10...`)
+    /// so per-set metadata (`unproved_sets`, mode lookups) applies identically to card presets of that bank.
+    pub fn representative_body_section(&self, section: usize) -> usize {
+        if let Some((_, bank_idx, _)) = self.card_preset_slot(section) {
+            if let Some((_, secs)) = self.modes().get(bank_idx) {
+                if let Some(&first) = secs.first() {
+                    return first;
+                }
+            }
+            return 1;
+        }
+        if !self.section_counts.is_empty() && section >= self.section_counts.len() {
+            return 1;
+        }
+        section
+    }
+
+    /// Display name of a file section: live settings, a dial memory, another memory set, or a card preset (`M1`–`M4`).
     pub fn target_name(&self, section: usize) -> String {
         if section == 0 {
             return "Live settings".into();
+        }
+        if let (Some(cp), Some((_, bank_idx, idx_in_bank))) = (self.card_presets(), self.card_preset_slot(section)) {
+            if let Some((mode_name, _)) = self.modes().get(bank_idx) {
+                return format!("{mode_name} · {}{idx_in_bank}", cp.name_prefix);
+            }
+            return format!("{}{idx_in_bank}", cp.name_prefix);
+        }
+        if let Some(cp) = self.card_presets().filter(|_| !self.section_counts.is_empty() && section >= self.section_counts.len()) {
+            return cp.standalone_name.clone();
         }
         match &self.memory_sets {
             Some(m) => m.names.get(&section.to_string()).cloned()
@@ -1040,9 +1174,23 @@ impl Camera {
             None => format!("Set {section}"),
         }
     }
-    /// Short column label: Live, else the definition's (`memory_sets.short_names`), else `<n>` for dial memories and
-    /// `S<n>` for the other sets.
+    /// Short column label: Live, else the definition's (`memory_sets.short_names`), card preset (`Still M1` / `M1`),
+    /// `<n>` for dial memories, or `S<n>` for the other sets.
     pub fn short_name(&self, section: usize) -> String {
+        if let (Some(cp), Some((_, bank_idx, idx_in_bank))) = (self.card_presets(), self.card_preset_slot(section)) {
+            if let Some((mode_name, secs)) = self.modes().get(bank_idx) {
+                let bank_prefix = secs.first()
+                    .map(|&s| self.short_name(s))
+                    .and_then(|sn| sn.rsplit_once(' ').map(|(p, _)| p.to_string()))
+                    .filter(|p| !p.is_empty())
+                    .unwrap_or_else(|| (*mode_name).to_string());
+                return format!("{bank_prefix} {}{idx_in_bank}", cp.slot_prefix);
+            }
+            return format!("{}{idx_in_bank}", cp.slot_prefix);
+        }
+        if let Some(cp) = self.card_presets().filter(|_| !self.section_counts.is_empty() && section >= self.section_counts.len()) {
+            return cp.standalone_name.clone();
+        }
         if let Some(s) = self.memory_sets.as_ref().and_then(|m| m.short_names.get(&section.to_string())).filter(|s| !s.is_empty()) {
             return s.clone();
         }
@@ -1053,11 +1201,14 @@ impl Camera {
         }
     }
 
-    /// The shooting mode of a memory set (1 = the first): the mode `memory_sets.modes` lists it under. The live
-    /// settings' mode is in the file itself (`live_mode`), so it is None here for set 0, as for a set no mode lists.
+    /// The shooting mode of a memory set (1 = the first) or card preset: the mode `memory_sets.modes` lists it under.
+    /// The live settings' mode is in the file itself (`live_mode`), so it is None here for set 0, as for a set no mode lists.
     pub fn memory_mode(&self, section: usize) -> Option<&str> {
         if section == 0 {
             return None;
+        }
+        if let Some((_, bank_idx, _)) = self.card_preset_slot(section) {
+            return self.modes().into_iter().nth(bank_idx).map(|(m, _)| m);
         }
         self.memory_sets.as_ref()?.modes.iter().find(|(_, sets)| sets.contains(&section)).map(|(m, _)| m.as_str())
     }
@@ -1100,7 +1251,7 @@ impl Camera {
         let mut covered: std::collections::HashSet<usize> = std::collections::HashSet::new();
         for (mode, mode_secs) in self.modes() {
             let picked: Vec<usize> = sections.iter().copied()
-                .filter(|&s| s != 0 && mode_secs.contains(&s))
+                .filter(|&s| s != 0 && (mode_secs.contains(&s) || self.memory_mode(s) == Some(mode)))
                 .collect();
             if !picked.is_empty() {
                 for &s in &picked {
@@ -1224,8 +1375,11 @@ impl Camera {
         (false, out)
     }
 
-    /// Compact slot label inside a labeled shooting-mode group (`"Still 1"` -> `"1"`, fallback to 1-based mode index).
+    /// Compact slot label inside a labeled shooting-mode group (`"Still 1"` -> `"1"`, `"Still M1"` -> `"M1"`).
     pub fn slot_in_mode_label(&self, mode: &str, section: usize) -> String {
+        if let (Some(cp), Some((_, _, idx_in_bank))) = (self.card_presets(), self.card_preset_slot(section)) {
+            return format!("{}{idx_in_bank}", cp.slot_prefix);
+        }
         let short = self.short_name(section);
         if let Some((_, tail)) = short.rsplit_once(' ') {
             if !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()) {
@@ -1342,10 +1496,21 @@ impl Camera {
         let m = self.modes();
         Some((m.first()?.0.to_string(), m.get(1)?.0.to_string()))
     }
-    /// Whether a file matches this camera's model and section sizes. Parts the definition leaves out are not checked
+    /// Whether a file matches this camera's model and full-body section sizes. Parts the definition leaves out are not checked
     /// (the layout signature still has to match); the container is, as the file is read with the block.
     pub fn knows(&self, c: &crate::camset::CamSet) -> bool {
         c.is_known_layout_for(self.model.as_deref(), &self.section_counts)
+    }
+
+    /// Whether `c` is a 1-section card-preset file matching this camera's model and memory-section record count.
+    pub fn knows_preset(&self, c: &crate::camset::CamSet) -> bool {
+        self.model.as_deref().is_none_or(|m| c.model() == m)
+            && self.section_counts.get(1).is_some_and(|&n| c.layout() == [n])
+    }
+
+    /// Whether `c` matches either the full settings layout or the 1-section card-preset layout of this camera.
+    pub fn knows_any(&self, c: &crate::camset::CamSet) -> bool {
+        self.knows(c) || self.knows_preset(c)
     }
     /// Messages for every link record that would cut `link` ("network" or "usb"), given the
     /// live value of a record.

@@ -274,6 +274,14 @@ impl App {
         self.doc.as_ref().map_or(1, |d| d.edited.sections.len().max(1))
     }
 
+    pub(crate) fn doc_has_section(&self, s: usize) -> bool {
+        self.doc.as_ref().is_none_or(|d| d.edited.has_section(s))
+    }
+
+    pub(crate) fn src_has_section(&self, src: Src, s: usize) -> bool {
+        self.set_for(src).is_some_and(|c| c.has_section(s))
+    }
+
     /// The primary memories the camera definition names that this file holds: `memory_sets.dial` when the camera
     /// has mode-dial memory positions, else the non-live columns of `memory_sets.default_columns` (or the first
     /// mode's memory sets) on cameras without mode-dial memory positions.
@@ -282,40 +290,56 @@ impl App {
     }
 
     pub(crate) fn dial_sets_up_to(&self, n: usize) -> Vec<usize> {
-        let dial: Vec<usize> = self.schema.camera.dial().iter().copied().filter(|&s| s >= 1 && s < n).collect();
+        let keep = |s: usize| s >= 1 && s < n && self.doc_has_section(s);
+        let dial: Vec<usize> = self.schema.camera.dial().iter().copied().filter(|&s| keep(s)).collect();
         if !dial.is_empty() {
             return dial;
         }
         if let Some(ms) = self.schema.camera.memory_sets.as_ref() {
-            let cols: Vec<usize> = ms.default_columns.iter().copied().filter(|&s| s >= 1 && s < n).collect();
+            let cols: Vec<usize> = ms.default_columns.iter().copied().filter(|&s| keep(s)).collect();
             if !cols.is_empty() {
                 return cols;
             }
             if let Some((_, secs)) = self.schema.camera.modes().first() {
-                let first_mode: Vec<usize> = secs.iter().copied().filter(|&s| s >= 1 && s < n).collect();
+                let first_mode: Vec<usize> = secs.iter().copied().filter(|&s| keep(s)).collect();
                 if !first_mode.is_empty() {
                     return first_mode;
                 }
             }
             let mut named: Vec<usize> = ms.names.keys()
                 .filter_map(|k| k.parse::<usize>().ok())
-                .filter(|&s| s >= 1 && s < n)
+                .filter(|&s| keep(s))
                 .collect();
             named.sort_unstable();
             if !named.is_empty() {
                 return named;
             }
         }
-        (1..n).collect()
+        let body_lim = self.schema.camera.body_section_count().max(n);
+        (1..n.min(body_lim)).filter(|&s| keep(s)).collect()
     }
 
     /// Sections offered as columns and as sets to edit: the live settings and the dial memories, and where the Menu
-    /// shows the camera's menus the memory sets of each menu's modes (`menu_sets`); every set in expert mode.
+    /// shows the camera's menus the memory sets of each menu's modes (`menu_sets`); every present set in expert mode.
+    pub(crate) fn attached_card_preset_sections(&self) -> Vec<usize> {
+        let body_lim = self.schema.camera.body_section_count();
+        if body_lim == 0 || self.n_sections() <= body_lim {
+            return Vec::new();
+        }
+        (body_lim..self.n_sections())
+            .filter(|&s| self.doc_has_section(s))
+            .collect()
+    }
+
     pub(crate) fn shown_sections(&self) -> Vec<usize> {
         if self.expert_all_memories() {
-            return (0..self.n_sections()).collect();
+            return (0..self.n_sections()).filter(|&s| self.doc_has_section(s)).collect();
         }
-        let mut v: Vec<usize> = std::iter::once(0).chain(self.dial_sets()).collect();
+        let mut v: Vec<usize> = std::iter::once(0)
+            .filter(|&s| self.doc_has_section(s))
+            .chain(self.dial_sets())
+            .chain(self.attached_card_preset_sections())
+            .collect();
         for m in self.menus() {
             v.extend(self.menu_sets(Some(&m.name)));
         }
@@ -2191,21 +2215,25 @@ impl App {
     /// shared 1–3 dial memories on FX3/a1/a7S III), those dial memories stay offered in every mode menu; every set in
     /// Expert mode; without a menu, the live settings and the dial's memories, as before menus.
     pub(crate) fn menu_sets(&self, menu: Option<&str>) -> Vec<usize> {
+        let live_iter = std::iter::once(0).filter(|&s| self.doc_has_section(s));
         if self.expert_all_memories() {
-            return (0..self.n_sections()).collect();
+            return (0..self.n_sections()).filter(|&s| self.doc_has_section(s)).collect();
         }
         match menu.and_then(|m| self.menu_named(m)) {
             Some(m) => {
                 let matching: Vec<usize> = (1..self.n_sections())
-                    .filter(|&s| self.schema.camera.memory_mode(s).is_some_and(|x| m.modes.iter().any(|y| y == x)))
+                    .filter(|&s| self.doc_has_section(s) && self.schema.camera.memory_mode(s).is_some_and(|x| m.modes.iter().any(|y| y == x)))
                     .collect();
                 if matching.is_empty() && self.schema.camera.memory_sets.as_ref().is_some_and(|ms| ms.modes.len() <= 1) {
-                    std::iter::once(0).chain(self.dial_sets()).collect()
+                    live_iter
+                        .chain(self.dial_sets())
+                        .chain(self.attached_card_preset_sections())
+                        .collect()
                 } else {
-                    std::iter::once(0).chain(matching).collect()
+                    live_iter.chain(matching).collect()
                 }
             }
-            None => std::iter::once(0).chain(self.dial_sets()).collect(),
+            None => live_iter.chain(self.dial_sets()).collect(),
         }
     }
 
@@ -2555,13 +2583,34 @@ impl App {
         match menu.filter(|m| !self.expert_all_memories() && self.menu_named(m).is_some()) {
             Some(m) => {
                 let mut v = self.menu_sets(Some(m));
-                if !v.contains(&target) && target < self.n_sections() {
+                if !v.contains(&target) && target < self.n_sections() && self.doc_has_section(target) {
                     v.push(target);
                     v.sort_unstable();
                 }
                 v
             }
-            None => std::iter::once(0).chain(self.dial_sets()).collect(),
+            None => {
+                let mut v: Vec<usize> = std::iter::once(0)
+                    .filter(|&s| self.doc_has_section(s))
+                    .chain(self.dial_sets())
+                    .collect();
+                if !self.expert_all_memories() {
+                    for s in self.attached_card_preset_sections() {
+                        if !v.contains(&s) {
+                            v.push(s);
+                        }
+                    }
+                }
+                if (v.is_empty() || !self.expert_all_memories())
+                    && !v.contains(&target)
+                    && target < self.n_sections()
+                    && self.doc_has_section(target)
+                {
+                    v.push(target);
+                    v.sort_unstable();
+                }
+                v
+            }
         }
     }
 
@@ -2578,13 +2627,15 @@ impl App {
     /// All sections a Compare column can inspect (`Live` 0, dial memories `M1–M3`, and extra memories `S4–S12`),
     /// independently of which single shooting-mode menu is active in Edit.
     pub(crate) fn all_compare_sections(&self) -> Vec<usize> {
-        let n = [Src::Base, Src::A, Src::B]
+        let srcs: Vec<Src> = [Src::Base, Src::A, Src::B]
             .into_iter()
             .filter(|&s| self.set_for(s).is_some())
-            .map(|s| self.n_sections_for(s))
-            .max()
-            .unwrap_or_else(|| self.n_sections());
-        (0..n.max(1)).collect()
+            .collect();
+        if srcs.is_empty() {
+            return (0..self.n_sections().max(1)).collect();
+        }
+        let n = srcs.iter().map(|&s| self.n_sections_for(s)).max().unwrap_or(1);
+        (0..n.max(1)).filter(|&sec| srcs.iter().any(|&src| self.src_has_section(src, sec))).collect()
     }
 
     /// The sets the column picker draws a toggle for in menu `menu`, the window's and the page's alike: those it offers

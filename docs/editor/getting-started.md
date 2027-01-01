@@ -21,9 +21,9 @@ Download the latest package from the [Releases page](https://github.com/camset-d
 
 Use the `.DAT` file your camera saves to its memory card — no cables or Sony software needed:
 
-1. **Save a backup on the camera:** Open `MENU > Setup > Reset/Save Settings > Save/Load Settings > Save`. The camera writes `CAMSET01.DAT` (or similar) to `PRIVATE/SONY/CAMSET`. Copy an untouched copy to your computer first.
-2. **Open and edit in Camset:** Click **Open…** (starts in a mounted card's `PRIVATE/SONY/CAMSET`), adjust your settings, and click **Save As…**. Camset never overwrites your original file and picks the next free name (such as `CAMSET02.DAT`).
-3. **Copy back to the card:** Place the new `CAMSET*.DAT` file in `PRIVATE/SONY/CAMSET` on the card. On bodies with a 10-file limit (such as `ILCE-1M2`), the status bar warns if the folder already holds 10 files.
+1. **Save a backup on the camera:** Open `MENU > Setup > Reset/Save Settings > Save/Load Settings > Save`. The camera writes `CAMSET01.DAT` (or similar) to `SONY/SETTING/<MODEL>/CAMSET` or `PRIVATE/SONY/CAMSET` on the card (while **`M1`–`M4`** card presets saved via `Camera Set. Memory` write `CAMPR01N.DAT`–`CAMPR16N.DAT` or `P` one folder above in `SONY/SETTING/<MODEL>/`). Copy an untouched copy to your computer first.
+2. **Open and edit in Camset:** Click **Open…** (starts automatically in a mounted card's `CAMSET` folder), adjust your settings, and click **Save As…**. When sibling `CAMPR*.DAT` card presets sit alongside `CAMSET/`, Camset attaches **`M1`–`M4`** automatically in **Memories** and **Compare**; you can also open any standalone `CAMPR*.DAT` preset file directly. Camset never overwrites an untouched `CAMSET*.DAT` backup and picks the next free name (such as `CAMSET02.DAT`), while preserving exact `CAMPRxxN.DAT` / `CAMPRxxP.DAT` names for card presets.
+3. **Copy back to the card:** Place your `CAMSET*.DAT` file in the card's `CAMSET` folder (`SONY/SETTING/<MODEL>/CAMSET` or `PRIVATE/SONY/CAMSET`), and keep `CAMPR*.DAT` card presets one folder above in `SONY/SETTING/<MODEL>/`. On bodies with a 10-file limit (such as `ILCE-1M2`), the status bar warns if the `CAMSET` folder already holds 10 files.
 4. **Load on the camera:** Open `MENU > Setup > Reset/Save Settings > Save/Load Settings > Load` and choose your new file.
 
 !!! note "Card loads vs direct writes"
@@ -36,7 +36,7 @@ On startup, pick one of three ways to start:
 | Action | What it does |
 | --- | --- |
 | **Read from camera** | Downloads your camera's live settings over USB or network ([Camera link](camera-link.md)). |
-| **Open a settings file** | Opens a `CAMSET*.DAT` file from disk or a memory card. |
+| **Open a settings file** | Opens a `CAMSET*.DAT` full backup (auto-attaching any sibling `CAMPR*.DAT` card presets) or a standalone `CAMPR*.DAT` memory-card preset from disk or a memory card. |
 | **Explore a sample** | Toggles the **Sample cameras** list inline on the welcome screen (beside **Recent files** when present; also under **File > Samples** on desktop or **✨ Samples** in the web toolbar), grouped into **Verified**, **Partly verified**, and **Draft — view-only** models. Never load a sample file onto a real camera. |
 
 **Draft cameras, unchecked firmware, and automatic warnings:**
@@ -47,7 +47,7 @@ On startup, pick one of three ways to start:
 
 ## Workflow: Naming and saving backups on an SD or CFexpress card
 
-1. **Keep the exact folder and file names:** Sony cameras only list files inside `PRIVATE/SONY/CAMSET/` named **`CAMSET01.DAT` through `CAMSET10.DAT`**. Custom filenames on the card (such as `WEDDING.DAT` or `CAMSET11.DAT`) are ignored by the camera's `Save/Load Settings > Load` screen; keep descriptive names on your computer and rename back to `CAMSET01.DAT`–`CAMSET10.DAT` when copying to a card.
+1. **Keep the exact folder and file names:** Sony cameras only list full backups inside `SONY/SETTING/<MODEL>/CAMSET/` (or `PRIVATE/SONY/CAMSET/`) named **`CAMSET01.DAT` through `CAMSET10.DAT`**, and recall **`M1`–`M4`** card presets from `SONY/SETTING/<MODEL>/` named **`CAMPR01N.DAT`–`CAMPR16N.DAT`** (NTSC) or **`CAMPR01P.DAT`–`CAMPR16P.DAT`** (PAL). Custom filenames on the card (such as `WEDDING.DAT` or `CAMSET11.DAT`) are ignored by the camera; keep descriptive names on your computer and use the camera's exact names when copying to a card. Note that standalone `CAMPR*.DAT` card presets are loaded from the memory card via `Recall Camera Set.` rather than written over USB or network `Write to camera`.
 2. **Respect the 10-file card ceiling:** Most Sony bodies read at most 10 files (`CAMSET01.DAT`–`CAMSET10.DAT`) per card. Camset automatically suggests the next free `CAMSET0N.DAT` name and warns if the card folder already holds 10 files.
 3. **First `Save` vs subsequent `Save`:** Pressing **Save** (`Cmd/Ctrl+S`) for the first time on an opened backup opens **Save As…** so your untouched original file is never overwritten (an untouched snapshot is also kept in `originals/`). Subsequent **Save** presses update that new working copy in place.
 

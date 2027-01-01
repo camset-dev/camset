@@ -278,8 +278,9 @@ impl App {
             }
         };
         // every record that differs from the file as opened (edits), or for a write from the camera's copy alone
+        let section_limit = if camera.is_some() { doc.body_section_limit() } else { doc.edited.sections.len() };
         let mut records: Vec<(usize, u16, Vec<usize>, Vec<usize>)> = Vec::new();
-        for (si, sec) in doc.edited.sections.iter().enumerate() {
+        for (si, sec) in doc.edited.sections.iter().enumerate().take(section_limit) {
             for e in sec.records() {
                 let edits = differ(&doc.baseline, si, e);
                 let theirs: Vec<usize> = match camera {
@@ -478,6 +479,15 @@ impl App {
         let Some(d) = self.doc_for(src) else { return Some("No file is open. Read the camera or open a file first.".into()) };
         if d.source == Source::Sample {
             return Some("The sample is not a camera's own file, so it is not written to a camera: read your camera or open your own settings file first.".into());
+        }
+        if d.is_standalone_preset() {
+            return Some(
+                self.schema
+                    .camera
+                    .card_presets()
+                    .map(|cp| cp.write_blocked_reason.clone())
+                    .unwrap_or_else(|| "This preset file lives on the memory card: save it to your card to recall on the camera.".into()),
+            );
         }
         if self.defs.is_sample(&d.edited) {
             return Some(SAMPLE_NOT_WRITTEN.into());
@@ -733,7 +743,7 @@ impl App {
             return Vec::new();
         };
         let mut out = Vec::new();
-        let n = doc.edited.sections.len().min(doc.original.sections.len());
+        let n = doc.edited.sections.len().min(doc.original.sections.len()).min(doc.body_section_limit());
         for si in 1..n {
             let orig = &doc.original.sections[si];
             let cur = &doc.edited.sections[si];

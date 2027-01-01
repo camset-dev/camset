@@ -41,7 +41,7 @@ impl App {
         let valid: Vec<Col> = eff
             .iter()
             .copied()
-            .filter(|c| self.set_for(c.src).is_some() && c.section < self.n_sections_for(c.src))
+            .filter(|c| self.set_for(c.src).is_some() && c.section < self.n_sections_for(c.src) && self.src_has_section(c.src, c.section))
             .collect();
         let active: Vec<Col> = valid.iter().copied().filter(|c| !self.col_is_unedited_empty(*c)).collect();
         if active.is_empty() { valid } else { active }

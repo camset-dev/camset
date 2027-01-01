@@ -1571,7 +1571,7 @@ impl App {
             if let Some(a) = p.last_a.as_ref().map(PathBuf::from).filter(|a| a.exists()) {
                 app.open(a);
                 if app.doc.is_some() {
-                    app.target = p.target.min(app.n_sections().saturating_sub(1));
+                    app.target = app.doc.as_ref().map_or(0, |d| d.edited.clamp_target(p.target));
                     if let Some(b) = p.last_b.as_ref().map(PathBuf::from).filter(|b| b.exists()) {
                         app.open_compare(b);
                         if let Some(x) = p.last_base.as_ref().map(PathBuf::from).filter(|x| x.exists()) {
@@ -1579,7 +1579,7 @@ impl App {
                         }
                     }
                     app.mode = if p.compare_mode { Mode::Compare } else { Mode::Edit };
-                    app.target = p.target.min(app.n_sections().saturating_sub(1));
+                    app.target = app.doc.as_ref().map_or(0, |d| d.edited.clamp_target(p.target));
                     if let Some(v) = p.view.as_deref().and_then(|k| View::from_key(k, p.expert, &app.schema.tabs)) {
                         app.view = v;
                     }

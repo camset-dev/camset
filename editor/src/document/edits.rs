@@ -267,7 +267,7 @@ impl App {
 
     /// The open file's record layout is one the schema was checked on, and both its checksums held under the block.
     pub(crate) fn layout_checked(&self, d: &Doc) -> bool {
-        d.edited.checksums_ok() && self.schema.camera.knows(&d.edited) && self.schema.layout(&d.signature).is_some()
+        d.edited.checksums_ok() && self.schema.checked_layout(&d.edited, &d.signature).is_some()
     }
 
     /// "Edit anyway…" is offered for a file of the definition's model that is not checked, never for one whose
@@ -518,7 +518,14 @@ impl App {
     pub(crate) fn modes(&self) -> Modes {
         let cam = &self.schema.camera;
         let live = cam.live_mode.as_ref().and_then(|lm| self.index_of_key(&lm.key).map(|i| (self.schema.settings[i].slot(), lm.modes.clone())));
-        let sets = cam.memory_sets.as_ref().map(|m| m.modes.iter().flat_map(|(mode, sets)| sets.iter().map(move |&s| (s, mode.clone()))).collect()).unwrap_or_default();
+        let mut sets: std::collections::BTreeMap<usize, String> = cam.memory_sets.as_ref().map(|m| m.modes.iter().flat_map(|(mode, sets)| sets.iter().map(move |&s| (s, mode.clone()))).collect()).unwrap_or_default();
+        let base = cam.body_section_count();
+        let total_card = cam.total_card_preset_slots();
+        for si in base..(base + total_card) {
+            if let Some(m) = cam.memory_mode(si) {
+                sets.insert(si, m.to_string());
+            }
+        }
         Modes { live, sets }
     }
 

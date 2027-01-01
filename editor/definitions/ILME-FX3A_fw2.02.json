@@ -3213,7 +3213,13 @@
     "Recall Camera Setting"
    ],
    "memory_register_path": "MENU \u2192 Shooting \u2192 Shooting Mode \u2192 Camera Set. Memory",
+   "card_folders": [
+    "SONY/SETTING/*/CAMSET",
+    "PRIVATE/SONY/SETTING/*/CAMSET",
+    "PRIVATE/SONY/CAMSET"
+   ],
    "card_presets_note": "card M1\u2013M4 presets live as separate settings files on the memory card",
+   "card_presets": {"relative_dir":"..","file_prefix":"CAMPR","digits":2,"file_ext":".DAT","video_system_tags":{"0":"N","1":"P"},"slots_per_mode":4,"slot_prefix":"M","name_prefix":"Card M","standalone_name":"Card Preset","write_blocked_reason":"Card M1\u2013M4 presets live on the memory card rather than inside the camera body: save this preset file to your SD or CFexpress card to recall it on the camera.","memory_signature":"115c5a6a83711199"},
    "per_body_label": "Include file name prefix & meter calibration",
    "per_body_hover": "When off (recommended for B-cam cloning), Copy ALL settings preserves per-body file/title prefixes and meter calibration on the destination file.",
    "shoot_mode_dial": {"mr_keys":{"Stills":"global:0x0bca","Movie":"global:0x0bca","S&Q":"global:0x0bca"},"badge_prefixes":{"S&Q":"S&Q "}},

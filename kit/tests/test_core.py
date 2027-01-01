@@ -4827,3 +4827,28 @@ def test_older_son_format_gives_clear_error_in_camset_and_identify(tmp_path):
     desc = identify.describe(f)
     assert "SON?!" in desc and "older unnumbered" in desc
     assert "A draft from" not in desc
+
+
+def test_card_presets_and_section_signature_across_all_shipped_definitions():
+    found = definitions.every(evidence=False)
+    assert len(found) >= 17
+    for path, doc in found:
+        cam = doc["camera"]
+        ui = cam.get("ui") or {}
+        assert ui.get("card_folders") == [
+            "SONY/SETTING/*/CAMSET",
+            "PRIVATE/SONY/SETTING/*/CAMSET",
+            "PRIVATE/SONY/CAMSET",
+        ], path.name
+        cp = ui.get("card_presets") or {}
+        assert cp.get("file_prefix") == "CAMPR", path.name
+        assert cp.get("slots_per_mode") == 4, path.name
+        sample_p = definitions.sample(doc)
+        assert sample_p and sample_p.is_file(), path.name
+        cs = camset.read(sample_p)
+        sig1 = cs.section_signature(1)
+        assert sig1 and len(sig1) == 16, path.name
+        assert cp.get("memory_signature") == sig1, path.name
+        for si in range(2, len(cs.sections)):
+            assert cs.section_signature(si) == sig1, f"{path.name} section {si}"
+        assert definitions.evidence_in_public(doc) == [], path.name
