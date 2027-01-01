@@ -711,8 +711,18 @@ def _read_proofs(part: Path, struck: dict | None = None, gone: list | None = Non
             if gone is not None:
                 gone.append(hit)
             continue                       # struck by hand: as if the line were not there (struck_lines)
-        out.append(r)
+        out.append(settled(r, part.parent.name))
     return out
+
+
+def settled(r: dict, camera: str) -> dict:
+    """A proof line without the changes of records declared volatile since it was written (camkit.camset.volatile): a
+    diff made now leaves them out, and a line kept from before the declaration must read the same."""
+    if not isinstance(r.get("changes"), list) or not paths.KEY.match(str(camera)):
+        return r
+    noisy = {f"global:0x{rid:04x}" for section, rid in camset.volatile(camera) if section == 0}
+    kept = [c for c in r["changes"] if re.split(r"[\[@]", str(c.get("key")))[0] not in noisy]
+    return r if len(kept) == len(r["changes"]) else {**r, "changes": kept}
 
 
 def proofs_of(run: Path) -> list:
