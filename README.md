@@ -66,8 +66,8 @@ Recovery steps if needed: [If the camera restarts over and over](docs/editor/bac
   **ILCE-1M2 (α1 II), firmware 4.00** and **ILCE-7M5 (α7 V), firmware 2.00**; settings may be edited directly (unmapped
   records appear only in Expert mode).
 - **Partly verified (`mixed`):** **DSC-RX1RM3 (RX1R III), firmware 1.00** (454 camera-proved settings, camera-only),
-  **ILCE-7RM5 (α7R V), firmware 4.00** (311 settings proved on camera; remaining Draft settings stay view-only outside
-  Expert mode), and **ILCE-1 (α1), firmware 4.00** (109 settings proved on camera; remaining Draft settings stay
+  **ILCE-1 (α1), firmware 4.00** (388 settings proved on camera; remaining Draft settings stay view-only outside
+  Expert mode), and **ILCE-7RM5 (α7R V), firmware 4.00** (311 settings proved on camera; remaining Draft settings stay
   view-only outside Expert mode).
 - **Draft / unverified definitions (`Draft`):** Preliminary definitions not yet verified option-by-option on hardware, bundled for **ILCE-6700** (2.00), **ILCE-7CM2** (2.01), **ILCE-7CR** (2.01),
   **ILCE-7M4** (6.02), **ILCE-7SM3** (5.01), **ILCE-9M3** (4.00), **ILME-FX2** (1.01),
