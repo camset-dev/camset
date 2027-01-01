@@ -2794,3 +2794,28 @@ def test_nested_menu_paths_become_deeper_rows_not_fake_top_rows(camera):
     assert row(led, "Juliet", "Inner")["source"] == "menu"
     sc = row(led, "Echo", "Sensor Cleaning")
     assert sc["source"] == "menu" and sc["status"] == "action, nothing to map"
+
+
+def test_held_table_choice_does_not_credit_other_cells(camera):
+    """A saved assignment produces no record delta. Its label alone cannot locate a setting."""
+    choices = ((0, "Focus"), (1, "Metering"))
+    slots = [setting(f"global:0x{0x500+i:04x}", f"Sierra {i}", ["Sierra"], choices,
+                     tab="Setup", group="G2") for i in range(24)]
+    held = dict(path=["Sierra"], kind="table", cell=[0, 0], index=0, label="Focus",
+                shown="Focus", applied=True, changes=[], opens="picker")
+    with extra_settings(camera, *slots):
+        write_proofs(camera, "kit2_pass2", [held])
+        values = {o["key"]: o["values"] for o in ledger(validity=True).options}
+        assert all(values[s["key"]][0] == "not yet tried" for s in slots)
+
+
+def test_ambiguous_axis_does_not_credit_every_setting(camera):
+    choices = ((0, "Wide"), (1, "Spot"))
+    slots = [setting(f"global:0x{0x500+i:04x}", f"Sierra {i}", ["Sierra"], choices,
+                     tab="Setup", group="G2") for i in range(27)]
+    held = dict(path=["Sierra"], kind="axis", index=0, label="Wide",
+                shown="Wide", applied=True, changes=[])
+    with extra_settings(camera, *slots):
+        write_proofs(camera, "kit2_pass2", [held])
+        values = {o["key"]: o["values"] for o in ledger(validity=True).options}
+        assert all(values[s["key"]][0] == "not yet tried" for s in slots)

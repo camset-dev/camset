@@ -454,7 +454,15 @@ def _facts(led: Ledger, src: Sources, by_key: dict) -> Facts:
         elif not keys and (run, line) not in closing and not p.get("network") and isinstance(label, str):
             # a network row's options are proved in their own order, the saved one anywhere among them: a proof of one
             # that changed nothing may be the saved option chosen again, so none of them counts
-            _option_fact(f, led, e, by_key, label, "choose_nochange", cite)
+            # A picker can end by reselecting its saved assignment. With no delta
+            # the cell cannot be tied to a record element by its label alone.
+            # Keep the row observation without clearing any per-setting work.
+            cell = p.get("kind") == "table" and p.get("cell") is not None
+            # An axis label can also occur on many settings tied to the same row.
+            # Only a unique mapping can support a per-option no-change observation.
+            ambiguous = p.get("kind") == "axis" and len(_pkg()._values_named(led, e, by_key, label)) != 1
+            if not cell and not ambiguous:
+                _option_fact(f, led, e, by_key, label, "choose_nochange", cite)
             f.row(e, "proof_nochange", cite)
         elif keys:
             f.row(e, "proof_changed", cite)
