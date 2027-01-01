@@ -1836,8 +1836,10 @@ function drawOrientationTable(orientations, switchVhNote, lookupFn, editable = t
 
 function webMemoryStorageChip(r) {
   if (r.stored === "sets") {
-    const label = (state && Array.isArray(state.dial) && state.dial.length)
-      ? (state.dial.length === 1 ? `M${state.dial[0]}` : `M${state.dial[0]}–${state.dial[state.dial.length - 1]}`)
+    const dial = state && Array.isArray(state.dial) ? state.dial : [];
+    const slotNum = (x) => Array.isArray(x) ? x[0] : x;
+    const label = dial.length
+      ? (dial.length === 1 ? `Memory ${slotNum(dial[0])}` : `Memories ${slotNum(dial[0])}–${slotNum(dial[dial.length - 1])}`)
       : "In memories";
     return el("span", { class: "weak", title: (state && state.row_hovers && state.row_hovers.sets) || "Registering a memory copies this setting into it. The Memories page shows them side by side." }, label);
   }

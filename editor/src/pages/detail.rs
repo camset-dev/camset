@@ -1035,9 +1035,9 @@ impl App {
             let lbl = if dial.is_empty() {
                 "In memories".to_string()
             } else if dial.len() == 1 {
-                format!("M{}", dial[0])
+                format!("Memory {}", dial[0])
             } else {
-                format!("M{}–{}", dial[0], dial[dial.len() - 1])
+                format!("Memories {}–{}", dial[0], dial[dial.len() - 1])
             };
             Some((lbl, self.memories_hover()))
         } else if s.area == "global" {
