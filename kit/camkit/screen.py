@@ -996,9 +996,10 @@ def _inline_radios(g, o) -> list:
 
 
 def _pick_panel(g, o) -> bool:
-    """The function picker's option panel: a strip at x 341-344 (left of the radios) evenly lighter
+    """The function picker's option panel: a strip at x 342-345 (left of the radios) evenly lighter
     (~34) than the group column's right end (~17); the orange bar is left out."""
-    strip, keep = g[60:420, 341:345], ~o[60:420, 341:345]
+    # The ILCE-1's and the RX1R III's 2 px divider extends through x=341, immediately before the panel.
+    strip, keep = g[60:420, 342:346], ~o[60:420, 342:346]
     if keep.sum() < 400:
         return False
     panel, left = float(np.median(strip[keep])), float(np.median(g[60:420, 331:337]))
