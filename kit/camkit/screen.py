@@ -598,6 +598,15 @@ def features(a: np.ndarray) -> dict:
     sub_cbs = (_checkboxes(g, o, 50)
                if f["left_dark"] > 0.9 and f["tab_sat"] < 8 and f["title_line"] < 0.5 and f["footer_line"] < 0.5 else [])
     f["sub_checklist"] = bool(sub_cbs and len(_inline_radios(g, o)) >= 2)
+    # RX1R III USB OSD: the carousel divider is grey 119 in stills and grey 63 in Movie and S&Q, both under the
+    # bright-divider rule's 140. Keep that rule intact and require the option text, title and both footer controls here.
+    if f["footer_line"] > 0.95 and divider < 0.1:
+        line = g[5:420, 112]
+        f["dim_carousel"] = bool(
+            ((((line >= 58) & (line <= 68)) | ((line >= 114) & (line <= 124))) & (sat[5:420, 112] < 5)
+             & (line - g[5:420, 108] > 30) & (line - g[5:420, 116] > 30)).mean() > 0.95
+            and (g[5:50, 120:] > 150).sum() > 100 and o[55:114, 120:].sum() > 100
+            and (g[430:475, 365:530] > 150).sum() > 300 and (g[430:475, 555:630] > 150).sum() > 300)
     # a slider over a picture: looked for wherever no − and + boxes are drawn, and read before any rule (classify); not by
     # the slider rule's measures, which its level moves (_picture_slider)
     f["picture_slider"] = _picture_slider(a, g, o) if not f["slider_buttons_boxed"] else None
@@ -1503,6 +1512,9 @@ def _classify(f: dict) -> str:
         return "guide"
     if f.get("big6_hud"):
         return "shooting"
+    # the RX1R III's faint divider, before the table: a lit box (White Balance's color temperature) passes for a cell
+    if f.get("dim_carousel") and f["battery"] <= 0.7:
+        return "dialog"
     # after the side list: its bar near the bottom is button-sized
     # Image Quality Settings' Rec. Media Settings button reaches the left edge (x 16), which makes the
     # tab column colourful: a wide button low on the screen is allowed that
