@@ -5,6 +5,10 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+### The editor
+
+- Sony RX1R III (DSC-RX1RM3, firmware 1.00): Adds the live-mirror Memory 3 aperture setting proved across all 22 lens stops from F2 to F22 (455 camera-proved settings total).
+
 ## 0.7.6 (2027-01-01)
 
 Added a partial camera-proved definition and sample for the Sony RX1R III (DSC-RX1RM3, firmware 1.00, 17th shipped camera), promoted the Sony a1 (ILCE-1, firmware 4.00) to partly verified with 388 camera-proved settings, redesigned Memories 1 to 3 to show all three slots side by side with cross-mode Compare parity, multi-select categories, All / Diffs / Same filters, and compact side-by-side From to Copy into transfer menus, simplified Main Shoot Mode rows and moved camera submenus into the right-hand detail pane with remaining UI labels in the definitions, and added support for camera-only partial definitions without a firmware Draft.
