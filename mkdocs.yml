@@ -68,6 +68,7 @@ nav:
       - Decisions: decisions/index.md
       - Releasing: RELEASING.md
       # the model pages: written by kit/tools/build_docs.py from docs/models/*.md; add a page there, not here
+      - "DSC-RX1RM3, firmware 1.00 (Partly verified)": models/DSC-RX1RM3_fw1.00.md
       - "ILCE-1M2, firmware 4.00": models/ILCE-1M2_fw4.00.md
       - "ILCE-1, firmware 4.00 (Partly verified)": models/ILCE-1_fw4.00.md
       - "ILCE-6700, firmware 2.00 (Draft)": models/ILCE-6700_fw2.00.md

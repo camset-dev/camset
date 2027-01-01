@@ -1,0 +1,227 @@
+{
+  "$schema": "../../schemas/camera.schema.json",
+  "_comment": "Camera-specific facts for DSC-RX1RM3 firmware 1.00 (docs/DATA_CONTRACTS.md).",
+  "partial": true,
+  "model": "DSC-RX1RM3",
+  "section_counts": [
+    1437,
+    1060,
+    1060,
+    1060
+  ],
+  "file": {
+    "magic": {
+      "at": "0x00",
+      "bytes": "SONY1"
+    },
+    "model": {
+      "at": "0x05",
+      "to": "0x15",
+      "text": "ascii_nul"
+    },
+    "saved": {
+      "at": "0x15",
+      "to": "0x35",
+      "text": "ascii_nul"
+    },
+    "firmware": {
+      "at": "0x36",
+      "to": "0x38",
+      "decode": "major_minor"
+    },
+    "video_system": {
+      "at": "0x38",
+      "names": {
+        "0": "NTSC",
+        "1": "PAL"
+      }
+    },
+    "header_checksum": {
+      "kind": "shift_sum",
+      "over": [
+        "0x00",
+        "0x39"
+      ],
+      "at": "0x39"
+    },
+    "sections_start": "0x3c",
+    "records": {
+      "count": "u32",
+      "framing": "id_marker_size_count",
+      "marker": "0x02cf",
+      "endian": "le"
+    },
+    "trailer_checksum": {
+      "kind": "byte_sum",
+      "over": [
+        "0x3c",
+        "end-4"
+      ],
+      "at": "end-4"
+    },
+    "signature": "fnv1a64"
+  },
+  "volatile_records": [
+    4113,
+    4115
+  ],
+  "tab_colors": {
+    "Shooting": [
+      202,
+      12,
+      53
+    ],
+    "Exposure/Color": [
+      214,
+      34,
+      158
+    ],
+    "Focus": [
+      160,
+      28,
+      239
+    ],
+    "Playback": [
+      8,
+      120,
+      249
+    ],
+    "Network": [
+      23,
+      165,
+      53
+    ],
+    "Setup": [
+      186,
+      150,
+      8
+    ]
+  },
+  "live_mode": {
+    "key": "global:0x1128",
+    "modes": {
+      "0": "Stills",
+      "1": "Movie",
+      "2": "S&Q"
+    }
+  },
+  "memory_sets": {
+    "dial": [
+      1,
+      2,
+      3
+    ],
+    "modes": {},
+    "names": {
+      "1": "Memory 1",
+      "2": "Memory 2",
+      "3": "Memory 3"
+    },
+    "other_prefix": "Memory set",
+    "short_names": {
+      "1": "1",
+      "2": "2",
+      "3": "3"
+    },
+    "default_columns": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "text": {
+    "memory_dial_hint": "turning the dial to {m}",
+    "memories_title": "Memories {list}"
+  },
+  "personal_records": {
+    "zeroed": [
+      {
+        "what": "Preset Focus/Zoom's registered lens list: each slot's lens name and serial number, and the lens data registered with it",
+        "records": [
+          "0x1784",
+          "0x17a9",
+          "0x178a",
+          "0x1790",
+          "0x1796",
+          "0x179c",
+          "0x1834",
+          "0x183a",
+          "0x17fc",
+          "0x0b7a"
+        ]
+      },
+      {
+        "what": "Parent-Child synchronized release peer MAC/IP addresses and SSH credentials/fingerprints",
+        "records": [
+          "0x1897",
+          "0x18aa",
+          "0x18bd",
+          "0x192f",
+          "0x1942",
+          "0x1955",
+          "0x1968",
+          "0x197d",
+          "0x197e"
+        ]
+      },
+      {
+        "what": "Wired LAN static IP address, subnet mask, gateway and DNS settings",
+        "records": [
+          "0x1a9f",
+          "0x1aa0",
+          "0x1aa1",
+          "0x1aa2",
+          "0x1aa3"
+        ]
+      }
+    ],
+    "defaults": [
+      {
+        "what": "File Name (prefix): three letters an owner chooses, often initials",
+        "record": "0x0b5f",
+        "bytes": "44534300"
+      }
+    ],
+    "not_text": [
+      {
+        "what": "The memory exposure blocks, the live copy and each memory set's: numbers, never text",
+        "records": [
+          "0x0190",
+          "0x0184"
+        ]
+      }
+    ]
+  },
+  "mirrors": [
+    {
+      "what": "The exposure block of each memory (aperture and shutter speed)",
+      "live_record": 400,
+      "set_record": 388,
+      "element_bytes": 320,
+      "first_section": 1,
+      "sections": [
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "not_by_file": {
+    "slot_records": [
+      "0x0240",
+      "0x121c",
+      "0x121e"
+    ],
+    "filled_mark": {
+      "record": "0x0240",
+      "values": [
+        4
+      ]
+    },
+    "known_left": [
+      "global:0x1197"
+    ]
+  },
+  "sample": "DSC-RX1RM3_fw1.00.DAT"
+}

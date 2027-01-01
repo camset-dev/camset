@@ -1587,6 +1587,16 @@
    "help": "Configures the 'D-Range Optimizer / D-Range Optimizer' camera behaviour under 'D-Range Optimizer / D-Range Optimizer'.",
    "affects": "JPEG/HEIF only"
   },
+  "DISP (Screen Disp) Set > Finder :: Finder DISP Mode": {
+   "help": "The display layout the viewfinder uses now. The DISP button steps through the layouts ticked for it.",
+   "guide": "This is what you see on the viewfinder right now, and pressing DISP changes it. Tick only the layouts you switch between, so that you reach each one quickly. A plain layout helps with framing, and the histogram or level helps with exposure and horizons.",
+   "affects": "Viewfinder only"
+  },
+  "DISP (Screen Disp) Set > Monitor :: DISP Mode": {
+   "help": "The display layout the monitor uses now. The DISP button steps through the layouts ticked for it.",
+   "guide": "This is what you see on the monitor right now, and pressing DISP changes it. Tick only the layouts you switch between, so that you reach each one quickly. A plain layout helps with framing, and the histogram or level helps with exposure and horizons.",
+   "affects": "Monitor only"
+  },
   "DISP Mode": {
    "help": "The display layout the monitor uses now; DISP steps through the layouts ticked for the monitor.",
    "affects": "Controls & Dials"
@@ -4993,6 +5003,11 @@
    "guide": "Use Exposure: On when you want clean framing free of clutter yet still glance at shutter, aperture, and ISO at the bottom edge. Switch to Exposure: TimeOut for pure distraction-free composition checks while adjusting lighting.",
    "affects": "Monitor only"
   },
+  "Operation Customize > Focus Ring Rotate": {
+   "help": "Chooses which way the focus ring turns to focus farther away or closer.",
+   "guide": "Set it to match your other lenses, because the wrong direction costs you the moment when you focus by hand. Turn the ring once with focus peaking on to confirm the direction before you shoot.",
+   "affects": "Controls & Dials"
+  },
   "Operation in Vertical Orientati": {
    "help": "Controls whether touch-pad drag positioning works when holding the camera vertically.",
    "guide": "Leave On if you slide your thumb across the darkened rear screen to steer focus while shooting upright portraits through the EVF. Switch Off if your cheek, nose, or glasses keep dragging the focus point away in portrait orientation.",
@@ -7148,6 +7163,21 @@
    "help": "The focal length stabilisation works with when SteadyShot Adjust is Manual, for lenses that do not report it.",
    "affects": "Stabilization"
   },
+  "Step Crop Sht. Settings > Step Crop Shoot. Limit": {
+   "help": "Chooses which crop steps are offered when you switch Step Crop Shooting.",
+   "guide": "Untick a view you never use, so that a button set to Step Crop moves straight between the ones you do. Keeping only 35mm(Off) and 50mm, for example, makes the switch a simple toggle.",
+   "affects": "Controls & Dials"
+  },
+  "Step Crop Sht. Settings > Step Crop Shooting": {
+   "help": "Crops the frame to the view of a 50mm or 70mm lens, or leaves the fixed 35mm lens at its full width.",
+   "guide": "Use 50mm for a natural look at people and street details, and 70mm for tighter portraits when you cannot step closer. A crop keeps only the center of the sensor, so the picture has fewer pixels and shows noise and camera shake sooner. Go back to 35mm(Off) when you may want to reframe later.",
+   "affects": "RAW & JPEG/HEIF",
+   "option_help": {
+    "35mm(Off)": "Uses the full width of the fixed lens, with no crop.",
+    "50mm": "Crops to the view of a 50mm lens.",
+    "70mm": "Crops to the view of a 70mm lens, with the fewest pixels of the three."
+   }
+  },
   "Still Images/Movies": {
    "help": "Filters which images or clips appear in Playback based on Still Images/Movies.",
    "guide": "Isolate Movie clips when reviewing audio sync and framing on a hybrid shoot without scrolling past thousands of burst stills. Flip back to Still Image to rate photos rapidly between setups.",
@@ -7628,6 +7658,11 @@
    "help": "In Flexible Exposure mode, whether the camera sets the shutter speed (Auto) or you do (Manual).",
    "guide": "Choose Manual when you want a locked 180-degree shutter angle for natural cinematic motion blur while aperture or ISO floats. Switch to Auto for run-and-gun transitions between dim interiors and bright sun where speed matters more than strict shutter control.",
    "affects": "Exposure"
+  },
+  "Tv Rotate": {
+   "help": "Reverses the direction the dial turns to change the shutter speed.",
+   "guide": "Choose the direction your other cameras use, so that turning the dial to a faster shutter speed stays a habit. Check it with a glance at the exposure display after you change it.",
+   "affects": "Controls & Dials"
   },
   "USB Connection Mode": {
    "help": "What the camera does when connected to a computer by USB.",
