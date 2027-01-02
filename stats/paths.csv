@@ -499,3 +499,13 @@ date,path,count,uniques
 2027-01-01,/camset-dev/camset/blob/main/docs/formats/sony_camset.ksy,6,2
 2027-01-01,/camset-dev/camset/issues/57,6,2
 2027-01-01,/camset-dev/camset/actions/workflows/editor-ci.yml,6,1
+2027-01-02,/camset-dev/camset,126,35
+2027-01-02,/camset-dev/camset/actions,107,2
+2027-01-02,/camset-dev/camset/pulls,33,4
+2027-01-02,/camset-dev/camset/issues,30,7
+2027-01-02,/camset-dev/camset/releases,15,9
+2027-01-02,/camset-dev/camset/actions/workflows/editor-release.yml,15,1
+2027-01-02,/camset-dev/camset/pull/59,11,1
+2027-01-02,/camset-dev/camset/issues/10,9,4
+2027-01-02,/camset-dev/camset/issues/57,8,3
+2027-01-02,/camset-dev/camset/tree/main/editor/definitions,6,6
