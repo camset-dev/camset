@@ -1142,15 +1142,8 @@ impl App {
         {
             if let Some(parent) = path.parent() {
                 let mut candidate_dirs = Vec::new();
-                if let Some(rel) = self.schema.camera.card_presets().map(|cp| cp.relative_dir.as_str()) {
-                    let rel_dir = if rel == ".." {
-                        parent.parent().map(Path::to_path_buf)
-                    } else {
-                        Some(parent.join(rel))
-                    };
-                    if let Some(d) = rel_dir.filter(|d| d.is_dir() && !Self::is_own_folder(d)) {
-                        candidate_dirs.push(d);
-                    }
+                if let Some(d) = self.preset_dir_for_card_dir(parent).filter(|d| d.is_dir() && !Self::is_own_folder(d)) {
+                    candidate_dirs.push(d);
                 }
                 if parent.is_dir() && !candidate_dirs.iter().any(|d| d == parent) {
                     candidate_dirs.push(parent.to_path_buf());
@@ -2141,6 +2134,27 @@ pub(crate) mod file_menu_tests {
         assert_eq!(app.unsaved_for(Src::B), 0);
         let reparsed_b = app.defs.open(&std::fs::read(&campr01).unwrap(), false).unwrap().set;
         assert_eq!(reparsed_b.sections[0].get(s.id).and_then(|r| r.get(s.index)), Some(va1));
+
+        // Non-`CAMSET` subfolders must NOT pull unrelated `../CAMPR*.DAT` files from their parent folder,
+        // while camera write verification on a document WITH attached presets compares only physical CAMSET sections.
+        let plain_sub = setting_dir.join("arbitrary_folder");
+        std::fs::create_dir_all(&plain_sub).unwrap();
+        let plain_camset = plain_sub.join("CAMSET01.DAT");
+        std::fs::write(&plain_camset, &sample_bytes).unwrap();
+        let mut plain_app = App::new(vec![], Prefs::default());
+        plain_app.recovered.clear();
+        plain_app.open_now(plain_camset).unwrap();
+        assert!(
+            plain_app.doc.as_ref().unwrap().presets.is_empty(),
+            "non-CAMSET subfolder must not auto-attach parent ../CAMPR*.DAT files"
+        );
+
+        let attached_cs = &app.doc.as_ref().unwrap().edited;
+        assert!(attached_cs.sections.len() > 13, "attached presets extend logical sections past 13");
+        let physical_back = app.defs.open(&attached_cs.to_bytes(), false).unwrap().set;
+        assert_eq!(physical_back.sections.len(), 13);
+        assert!(App::same_records(attached_cs, &physical_back));
+        assert!(app.record_diff(attached_cs, &physical_back).is_empty());
 
         // Optional local verification on a temporary copy of git-ignored `private/camsets/camset_sdcard` if present.
         let priv_camset = Path::new(env!("CARGO_MANIFEST_DIR"))

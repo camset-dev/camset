@@ -333,9 +333,11 @@ impl App {
                 match (back, &self.link_ui.sent) {
                     (Ok(back), Some((_, sent))) => {
                         let diffs = self.record_diff(sent, &back);
-                        if sent.sections.len() != back.sections.len() {
+                        let sent_len = sent.physical_sections().len();
+                        let back_len = back.physical_sections().len();
+                        if sent_len != back_len {
                             ok = false;
-                            lines.push((format!("The camera read back {} section(s), while {} were written.", back.sections.len(), sent.sections.len()), true));
+                            lines.push((format!("The camera read back {back_len} section(s), while {sent_len} were written."), true));
                         }
                         if diffs.is_empty() && ok {
                             lines.push((if self.expert_tech_details() { "Every record read back equals the file that was written." } else { "All settings match what was written." }.to_string(), false));
@@ -681,9 +683,11 @@ impl App {
                 .find(|s| s.id == id && if si == 0 { s.area == "global" } else { s.in_sets })
                 .map(|s| s.name.clone()).unwrap_or_else(|| "(unmapped)".into())
         };
-        for si in 0..a.sections.len().max(b.sections.len()) {
-            let x = a.sections.get(si);
-            let y = b.sections.get(si);
+        let a_secs = a.physical_sections();
+        let b_secs = b.physical_sections();
+        for si in 0..a_secs.len().max(b_secs.len()) {
+            let x = a_secs.get(si);
+            let y = b_secs.get(si);
             if let Some(x) = x {
                 for r in x.records() {
                     let other = y.and_then(|y| y.get(r.id));
@@ -703,9 +707,11 @@ impl App {
         out
     }
 
-    /// Whether two files hold the same records, section by section, with the same values (header left out).
+    /// Whether two files hold the same physical-section records, section by section, with the same values (header and attached card presets left out).
     pub(crate) fn same_records(a: &CamSet, b: &CamSet) -> bool {
-        a.sections.len() == b.sections.len() && a.sections.iter().zip(&b.sections).all(|(x, y)| x.records() == y.records())
+        let ax = a.physical_sections();
+        let bx = b.physical_sections();
+        ax.len() == bx.len() && ax.iter().zip(bx).all(|(x, y)| x.records() == y.records())
     }
 
     /// The records the camera changes on every load (`ids`, of the live section) of `to`, made `from`'s.

@@ -1358,6 +1358,7 @@ try {
       })()`);
       if (hasTagFilter) {
         await cdpKey(browser.cdp, "Enter", "Enter", 13, { text: "\r" });
+        await browser.evalJs("new Promise((r) => requestAnimationFrame(r))");
         const afterTagClear = await browser.evalJs(`({
           isBody: document.activeElement === document.body,
           inTarget: !!(document.activeElement?.closest("#ilist") || document.activeElement?.matches('#chips button[aria-pressed="true"]')),

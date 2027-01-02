@@ -1853,8 +1853,14 @@ function clearFilterAndFocus() {
   state.filter = "all";
   chips();
   draw();
-  const target = $("ilist")?.querySelector(".item") || $("chips")?.querySelector('button[aria-pressed="true"]');
-  if (target && target.focus) target.focus({ preventScroll: true });
+  const itemTarget = $("ilist")?.querySelector('.item[aria-current="true"]') || $("ilist")?.querySelector(".item");
+  if (itemTarget && itemTarget.focus) {
+    void itemTarget.offsetWidth;
+    itemTarget.focus({ preventScroll: true });
+  }
+  if (!document.activeElement || document.activeElement === document.body) {
+    $("chips")?.querySelector('button[aria-pressed="true"]')?.focus({ preventScroll: true });
+  }
 }
 
 // the head of the section of a screen's rows no pane of its rail claims, as the build labels it (menu_rows.ALSO_KEPT,
