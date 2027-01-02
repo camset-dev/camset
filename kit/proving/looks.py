@@ -93,6 +93,47 @@ def _scale_end_crop(f, box, scale: int = 3, pad: int = 20, y_max: int | None = N
     return " ".join(ln.text for ln in lines).strip()
 
 
+TILED = ((3, 2), (4, 1), (5, 2))        # a lone number's three readings: (how many times over, enlarged by)
+SCALE_END_BOXES = ((612, 86, 638, 116), (612, 228, 638, 258))      # the scale's top and bottom numbers, without its ticks
+CELL_ICON = 40                  # the px a cell's icon takes at its left, before an unsigned number
+
+
+def lone_number(f, box) -> str:
+    """The short number ("0", "4", "-9") alone in `box` of frame `f`, or "". Apple's OCR returns nothing for a lone
+    digit (the RX1R III's "0" under Fade's, Sharpness' and Clarity's scales, most unsigned cells), but reads the same
+    digit repeated: cut to its light ink, dark on white, it is laid side by side three, four and five times. Only when
+    every reading is that one number over and over, as many times as it was laid, is it read."""
+    import numpy as np
+    from PIL import Image
+
+    got = set()
+    with tempfile.TemporaryDirectory() as d:
+        pages = {}
+        try:
+            arr = getattr(f, "image", None)
+            im = Image.fromarray(arr) if arr is not None else Image.open(f.path)
+            light = np.asarray(im.convert("RGB").crop(box)).min(axis=2)          # orange has no blue: dark
+            ys, xs = np.nonzero(light > 110)
+            if not len(ys):
+                return ""
+            ink = Image.fromarray(255 - light[max(ys.min() - 3, 0):ys.max() + 4, max(xs.min() - 3, 0):xs.max() + 4])
+            for times, scale in TILED:
+                page = Image.new("L", (ink.width * times + 40, ink.height + 40), 255)
+                for i in range(times):
+                    page.paste(ink, (20 + i * ink.width, 20))
+                path = Path(d) / f"lone_{times}.png"
+                page.resize((page.width * scale, page.height * scale), Image.Resampling.BICUBIC).save(path)
+                pages[path] = times
+            lines = ocr.read(list(pages))
+            for path, times in pages.items():
+                t = re.sub(r"\s", "", "".join(ln.text for ln in lines[path])).replace("\u2212", "-")
+                m = re.fullmatch(rf"([+\-]?\d)\1{{{times - 1}}}", t)
+                got.add(m.group(1) if m else "")
+        except Exception:
+            return ""
+    return got.pop() if len(got) == 1 else ""
+
+
 def _reader_scale(f) -> tuple[str, str]:
     """Ask the vision reader for a look panel's vertical scale ends when OCR misses them. Returns ('', '') on fake frames."""
     try:
@@ -138,7 +179,8 @@ def look_cell(cam, known=None, seen=None) -> tuple:
     txt = ocr.text_in(lines, (c[s.field], 350, c[s.field + 1], 404)).strip() if s.field is not None else ""
     m = re.search(r"([+\-±*]?)\s*(\d+)\s*$", txt)
     if m is None and s.field is not None:
-        txt = _scale_end_crop(f, (c[s.field], 350, c[s.field + 1], 404), 3)
+        txt = (lone_number(f, (c[s.field] + CELL_ICON, 362, c[s.field + 1] - 3, 392))
+               or _scale_end_crop(f, (c[s.field], 350, c[s.field + 1], 404), 3))
         m = re.search(r"([+\-±*]?)\s*(\d+)\s*$", txt)
     val = None if not m else int(m.group(2)) * (-1 if m.group(1) == "-" else 1)
     top, bot = (ocr.text_in(lines, b).strip() for b in ((586, 80, 640, 120), (586, 220, 640, 262)))
@@ -159,6 +201,10 @@ def look_cell(cam, known=None, seen=None) -> tuple:
             cropped = _scale_end_crop(f, (560, 220, 640, 340), scale=1, pad=0, y_max=262)
         if scale_end(cropped) is not None:
             bot, lo = cropped, scale_end(cropped)
+    if hi is None and scale_end(alone := lone_number(f, SCALE_END_BOXES[0])) is not None:
+        top, hi = alone, scale_end(alone)
+    if lo is None and scale_end(alone := lone_number(f, SCALE_END_BOXES[1])) is not None:
+        bot, lo = alone, scale_end(alone)
     here = (s.field, s.ticks)
     if s.field is None:
         seen = None                         # no cell lit: no parameter to keep evidence for, or to take it from
