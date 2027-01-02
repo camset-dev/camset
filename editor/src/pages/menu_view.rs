@@ -751,7 +751,7 @@ impl App {
         let now = self.menu_shown();
         let menu_focused = self.workspace_pane_focused(ui.ctx(), Focus::Tabs) && self.nav_rail.menu_bar_focus;
         let scroll_menu_focus = menu_focused
-            && ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::new("tabs_scroll_focus")).unwrap_or(false));
+            && ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("tabs_scroll_focus")).unwrap_or(false));
         let mut pick = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -1002,7 +1002,7 @@ impl App {
         if has_doc || self.ftp.ftp_doc.is_some() {
             let side_rect = ui.max_rect();
             if !self.blocking_modal_open()
-                && !ui.ctx().memory(|m| m.any_popup_open())
+                && !egui::Popup::is_any_open(ui.ctx())
                 && self.primary_press_in_unobscured_rect(ui, side_rect)
             {
                 self.focus = Focus::Tabs;
@@ -1014,7 +1014,7 @@ impl App {
         let focused = self.workspace_pane_focused(ui.ctx(), Focus::Tabs);
         let list_focused = focused && !self.nav_rail.menu_bar_focus;
         let scroll_tabs_focus = list_focused
-            && ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::new("tabs_scroll_focus")).unwrap_or(false));
+            && ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("tabs_scroll_focus")).unwrap_or(false));
         let mut next_mode: Option<RailMode> = None;
         self.rail_open_header(ui, "Menu", ui.visuals().strong_text_color(), true, &mut next_mode);
         Self::rail_separator_strip(ui);
@@ -1220,7 +1220,7 @@ impl App {
         let (_differences, entries) = self.cached_compare_sidebar(&cols, any_mode, bar_menu.as_deref());
         let side_rect = ui.max_rect();
         if !self.blocking_modal_open()
-            && !ui.ctx().memory(|m| m.any_popup_open())
+            && !egui::Popup::is_any_open(ui.ctx())
             && self.primary_press_in_unobscured_rect(ui, side_rect)
         {
             self.focus = Focus::Tabs;
@@ -1370,12 +1370,12 @@ impl App {
                     self.cmp_mem.diff_cursor = None;
                     self.cmp_mem.cmp_head = None;
                     self.keep_or_release_top_mode_focus(ctx);
-                    ctx.data_mut(|d| d.insert_temp(egui::Id::new("tabs_scroll_focus"), true));
+                    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("tabs_scroll_focus"), true));
                 }
             } else if down {
                 self.nav_rail.menu_bar_focus = false;
                 self.keep_or_release_top_mode_focus(ctx);
-                ctx.data_mut(|d| d.insert_temp(egui::Id::new("tabs_scroll_focus"), true));
+                ctx.data_mut(|d| d.insert_temp(egui::Id::unique("tabs_scroll_focus"), true));
             } else if up {
                 self.nav_rail.menu_bar_focus = false;
                 self.enter_top_bar(ctx, TopBarRow::Row1, Focus::Tabs, true);
@@ -1391,7 +1391,7 @@ impl App {
         let step = if down { 1 } else if up { -1 } else { return };
         self.focus = Focus::Tabs;
         self.keep_or_release_top_mode_focus(ctx);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("tabs_scroll_focus"), true));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("tabs_scroll_focus"), true));
         match self.mode {
             Mode::Edit => {
                 let views = self.edit_sidebar_views();
@@ -1756,9 +1756,9 @@ impl App {
 
     /// True when `pos` sits over a floating window (such as Settings) rather than the workspace or a rail flyout.
     pub(crate) fn pointer_over_floating_window(&self, ctx: &egui::Context, pos: egui::Pos2) -> bool {
-        let tabs_fly = egui::Id::new("tabs_flyout");
-        let grp_fly = egui::Id::new("groups_flyout");
-        let grp_cmp_fly = egui::Id::new("groups_compact_flyout");
+        let tabs_fly = egui::Id::unique("tabs_flyout");
+        let grp_fly = egui::Id::unique("groups_flyout");
+        let grp_cmp_fly = egui::Id::unique("groups_compact_flyout");
         ctx.memory(|m| {
             let top = m.layer_ids().filter(|layer| {
                 !matches!(layer.order, egui::Order::Background | egui::Order::Tooltip | egui::Order::Debug)
@@ -1799,7 +1799,7 @@ impl App {
     /// Whether the viewport is wide enough (`>= 1100 pt`) for `AutoExpand` left rails to push inline
     /// instead of floating over the middle pane.
     pub(crate) fn rail_responsive_push(&self, ctx: &egui::Context) -> bool {
-        ctx.screen_rect().width() >= GROUPS_RAIL_AUTO_BREAKPOINT
+        ctx.content_rect().width() >= GROUPS_RAIL_AUTO_BREAKPOINT
     }
 
     /// Whether the left Menu (`Tabs`) column currently occupies full inline width (either `PinnedOpen`,
@@ -1884,9 +1884,11 @@ impl App {
     /// so Detail resizes proportionally to the new available space (capped at `640 pt`).
     fn reset_detail_auto_width(&self, ctx: &egui::Context) {
         if self.prefs.detail_width.is_none() {
-            ctx.data_mut(|d| {
-                d.remove::<egui::containers::panel::PanelState>(egui::Id::new("detail"));
-            });
+            if let Some(detail_id) = self.nav_rail.detail_panel_id {
+                ctx.data_mut(|d| {
+                    d.remove::<egui::containers::panel::PanelState>(detail_id);
+                });
+            }
         }
     }
 
@@ -1898,7 +1900,7 @@ impl App {
         let flat = self.prefs.flat_list;
         let show_hidden = self.expert_hidden_settings();
         let show_no_rec = self.prefs.show_no_record;
-        let style = ctx.style();
+        let style = ctx.global_style();
         let btn_font = egui::TextStyle::Button.resolve(&style);
         let small_font = egui::TextStyle::Small.resolve(&style);
         let cache_key = (
@@ -1915,7 +1917,7 @@ impl App {
             (u64, usize, Option<String>, bool, bool, bool, i32, i32),
             f32,
         );
-        let cache_id = egui::Id::new("widest_middle_items_w_cache");
+        let cache_id = egui::Id::unique("widest_middle_items_w_cache");
         if let Some((k, w)) = ctx.data(|d| d.get_temp::<CacheVal>(cache_id)) {
             if k == cache_key {
                 return Some(w);
@@ -1924,8 +1926,8 @@ impl App {
         let camera_layout = self.camera_layout();
         let rec_media_iq = camera_layout.then(|| self.cached_rec_media_iq()).flatten();
         let mut max_w = 340.0_f32;
-        ctx.fonts(|f| {
-            let text_w = |txt: &str, font: &egui::FontId| -> f32 {
+        ctx.fonts_mut(|f| {
+            let mut text_w = |txt: &str, font: &egui::FontId| -> f32 {
                 f.layout_no_wrap(txt.to_string(), font.clone(), Color32::WHITE).size().x
             };
             for bk in self.bar_keys(false, self.target, menu.as_deref(), "", false) {
@@ -2003,8 +2005,11 @@ impl App {
 
     /// Keep `PanelState("detail")` synced with `detail_panel_bounds_fit(avail, self.prefs.detail_width, widest_mid)`
     /// whenever the user is not actively dragging the splitter, preventing one-way ratcheting on resize/rails/tab switches.
-    pub(crate) fn prepare_detail_panel_bounds(&mut self, ctx: &egui::Context, avail: f32) -> (egui::Id, f32, f32, f32) {
-        let detail_id = egui::Id::new("detail");
+    pub(crate) fn prepare_detail_panel_bounds(&mut self, ui: &egui::Ui, avail: f32) -> (egui::Id, f32, f32, f32) {
+        let ctx = ui.ctx();
+        let detail_id = ui.scope_id().with("detail");
+        self.nav_rail.detail_panel_id = Some(detail_id);
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("camset_detail_panel_id"), detail_id));
         let fit_mid = self
             .nav_rail
             .detail_fit_to_mid
@@ -2021,7 +2026,7 @@ impl App {
         if !dragging {
             let state_drifted = ctx
                 .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(detail_id))
-                .is_some_and(|ps| (ps.rect.width() - def_w).abs() > 1.5);
+                .is_some_and(|ps| (ps.outer_rect.width() - def_w).abs() > 1.5);
             if self.nav_rail.last_detail_layout_sig != Some(sig) || state_drifted {
                 self.nav_rail.last_detail_layout_sig = Some(sig);
                 ctx.data_mut(|d| {
@@ -2092,7 +2097,7 @@ impl App {
     /// Maintain `AutoExpand` keyboard & 200 ms hover-to-expand flyout state (250 ms exit grace) and proportional
     /// auto-Detail resizing on viewport resize. Opening `Menu` holds `Subgroups` open side-by-side beside it.
     pub(crate) fn update_nav_rail_state(&mut self, ctx: &egui::Context, show_left_nav: bool) {
-        let vw = ctx.screen_rect().width();
+        let vw = ctx.content_rect().width();
         if let Some(prev) = self.nav_rail.last_viewport_w {
             if (vw - prev).abs() > 1.0 {
                 self.reset_detail_auto_width(ctx);
@@ -2129,7 +2134,7 @@ impl App {
             .then_some(raw_pos)
             .flatten()
             .filter(|&p| !self.pointer_over_floating_window(ctx, p));
-        let popup_open = ctx.memory(|m| m.any_popup_open());
+        let popup_open = egui::Popup::is_any_open(ctx);
         let step_hover = |auto_mode: bool,
                           enter_rect: Option<egui::Rect>,
                           keep_rect: Option<egui::Rect>,
@@ -2219,7 +2224,7 @@ impl App {
         }
         if self.rail_responsive_push(ctx) {
             let sig_now = (self.tabs_inline_open(ctx), self.groups_inline_open(ctx));
-            let sig_id = egui::Id::new("camset_inline_rail_sig");
+            let sig_id = egui::Id::unique("camset_inline_rail_sig");
             let sig_prev = ctx.data(|d| d.get_temp::<(bool, bool)>(sig_id));
             if sig_prev != Some(sig_now) {
                 ctx.data_mut(|d| d.insert_temp(sig_id, sig_now));
@@ -2241,8 +2246,8 @@ impl App {
             && self.nav_rail.groups_rect.is_some();
         if self.tabs_flyout_open(ctx) {
             if let Some(rail_rect) = self.nav_rail.tabs_rect {
-                let v = ctx.style().visuals.clone();
-                let area_resp = egui::Area::new(egui::Id::new("tabs_flyout"))
+                let v = ctx.global_style().visuals.clone();
+                let area_resp = egui::Area::new(egui::Id::unique("tabs_flyout"))
                     .order(egui::Order::Foreground)
                     .fixed_pos(rail_rect.min)
                     .show(ctx, |ui| {
@@ -2284,13 +2289,13 @@ impl App {
                     let mut pick_group = None;
                     let mut focus_groups = false;
                     let mut next_mode = None;
-                    let v = ctx.style().visuals.clone();
+                    let v = ctx.global_style().visuals.clone();
                     let inner_w = if self.groups_rail_docked_open(ctx) {
                         (rail_rect.width() - 15.0).max(205.0)
                     } else {
                         205.0
                     };
-                    let area_resp = egui::Area::new(egui::Id::new("groups_flyout"))
+                    let area_resp = egui::Area::new(egui::Id::unique("groups_flyout"))
                         .order(egui::Order::Foreground)
                         .fixed_pos(fly_pos)
                         .show(ctx, |ui| {
@@ -2336,8 +2341,8 @@ impl App {
                     let mut pick_group = None;
                     let mut focus_groups = false;
                     let mut next_mode = None;
-                    let v = ctx.style().visuals.clone();
-                    let area_resp = egui::Area::new(egui::Id::new("groups_compact_flyout"))
+                    let v = ctx.global_style().visuals.clone();
+                    let area_resp = egui::Area::new(egui::Id::unique("groups_compact_flyout"))
                         .order(egui::Order::Foreground)
                         .fixed_pos(fly_pos)
                         .show(ctx, |ui| {
@@ -2388,8 +2393,8 @@ impl App {
             return;
         }
         let paint_pill = |id: &str, tile_rect: egui::Rect, rail_right: f32, label: &str| {
-            let v = ctx.style().visuals.clone();
-            egui::Area::new(egui::Id::new(id))
+            let v = ctx.global_style().visuals.clone();
+            egui::Area::new(egui::Id::unique(id))
                 .order(egui::Order::Tooltip)
                 .interactable(false)
                 .fixed_pos(egui::pos2(rail_right + 6.0, tile_rect.center().y - 11.0))
@@ -2768,7 +2773,7 @@ impl App {
                 egui::Stroke::new(1.1_f32, fg),
             );
         }
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
         resp.on_hover_text(tip)
     }
 
@@ -2795,7 +2800,7 @@ impl App {
             }
             ui.painter().line_segment([rot(0.0, 1.0), rot(0.0, 5.5)], egui::Stroke::new(1.35_f32, fg));
         }
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
         resp.on_hover_text(tip)
     }
 
@@ -2809,7 +2814,7 @@ impl App {
             ] {
                 if ui.selectable_label(cur == m, lbl).on_hover_text(tip).clicked() {
                     *next_mode = Some(m);
-                    ui.close_menu();
+                    ui.close();
                 }
             }
         });
@@ -2959,7 +2964,7 @@ impl App {
                 ui.painter().circle_filled(dot, 2.4, tone::edit(v));
             }
         }
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
         resp.on_hover_text(tip)
     }
 
@@ -2992,7 +2997,7 @@ impl App {
                 ui.painter().circle_filled(dot, 2.6, tone::edit(v));
             }
         }
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
         resp.on_hover_text(tip)
     }
 
@@ -3001,7 +3006,7 @@ impl App {
         if !self.tabs_flyout_open(ui.ctx()) {
             let rail_rect = ui.max_rect();
             if !self.blocking_modal_open()
-                && !ui.ctx().memory(|m| m.any_popup_open())
+                && !egui::Popup::is_any_open(ui.ctx())
                 && self.primary_press_in_unobscured_rect(ui, rail_rect)
             {
                 self.focus = Focus::Tabs;
@@ -3144,7 +3149,7 @@ impl App {
         if !self.tabs_flyout_open(ui.ctx()) {
             let rail_rect = ui.max_rect();
             if !self.blocking_modal_open()
-                && !ui.ctx().memory(|m| m.any_popup_open())
+                && !egui::Popup::is_any_open(ui.ctx())
                 && self.primary_press_in_unobscured_rect(ui, rail_rect)
             {
                 self.focus = Focus::Tabs;
@@ -3204,7 +3209,7 @@ impl App {
         if !self.groups_flyout_open(ui.ctx()) {
             let rail_rect = ui.max_rect();
             if !self.blocking_modal_open()
-                && !ui.ctx().memory(|m| m.any_popup_open())
+                && !egui::Popup::is_any_open(ui.ctx())
                 && self.primary_press_in_unobscured_rect(ui, rail_rect)
             {
                 *focus_groups = true;
@@ -3217,7 +3222,7 @@ impl App {
         Self::pane_focus_bar(ui, self.workspace_pane_focused(ui.ctx(), Focus::Groups));
         self.rail_compact_header(ui, false, next_mode);
         Self::rail_separator_strip(ui);
-        let scroll_groups = ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::new("groups_scroll_focus")).unwrap_or(false));
+        let scroll_groups = ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("groups_scroll_focus")).unwrap_or(false));
         let mut pill: Option<(egui::Rect, String)> = None;
         egui::ScrollArea::vertical().id_salt("groups_scroll").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
@@ -3257,7 +3262,7 @@ impl App {
         let group_focused = self.workspace_pane_focused(ui.ctx(), Focus::Groups);
         let rail_rect = ui.max_rect();
         if !self.blocking_modal_open()
-            && !ui.ctx().memory(|m| m.any_popup_open())
+            && !egui::Popup::is_any_open(ui.ctx())
             && self.primary_press_in_unobscured_rect(ui, rail_rect)
         {
             *focus_groups = true;
@@ -3270,7 +3275,7 @@ impl App {
                 let tc = tab_color(&self.schema.camera, tab);
                 if tc == egui::Color32::GRAY { egui::Color32::from_rgb(98, 108, 124) } else { tc }
             };
-            let scroll_groups = ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::new("groups_scroll_focus")).unwrap_or(false));
+            let scroll_groups = ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("groups_scroll_focus")).unwrap_or(false));
             egui::ScrollArea::vertical().id_salt("groups_scroll").auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
                 for (idx, (name, family, rows)) in groups.iter().enumerate() {
@@ -3317,13 +3322,14 @@ impl App {
         let auto_inline = inline_open && !self.groups_rail_docked_open(ui.ctx());
         let hide_docked = !self.rail_responsive_push(ui.ctx()) && self.tabs_flyout_open(ui.ctx());
         let grp_frame = |lx: i8, rx: i8| egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin { left: lx, right: rx, top: 0, bottom: 6 });
+        let groups_panel_id = ui.scope_id().with("groups");
         let resp = if inline_open {
             let panel_id = if auto_inline { "groups_auto_inline" } else { "groups" };
-            egui::SidePanel::left(panel_id).resizable(!auto_inline).default_width(220.0).frame(grp_frame(7, 8)).show_inside(ui, |ui| {
+            egui::Panel::left(panel_id).resizable(!auto_inline).default_size(220.0).frame(grp_frame(7, 8)).show(ui, |ui| {
                 if hide_docked {
                     let w = ui.ctx()
-                        .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("groups")))
-                        .map(|s| (s.rect.width() - 15.0).max(120.0))
+                        .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(groups_panel_id))
+                        .map(|s| (s.outer_rect.width() - 15.0).max(120.0))
                         .unwrap_or(205.0);
                     ui.set_min_width(w);
                 } else {
@@ -3331,11 +3337,11 @@ impl App {
                 }
             })
         } else {
-            egui::SidePanel::left("groups_rail")
+            egui::Panel::left("groups_rail")
                 .resizable(false)
-                .exact_width(42.0)
+                .exact_size(42.0)
                 .frame(grp_frame(7, 7))
-                .show_inside(ui, |ui| {
+                .show(ui, |ui| {
                     if !hide_docked {
                         self.compact_groups_rail(ui, tab, groups, pick_group, focus_groups, &mut next_mode);
                     }
@@ -3348,7 +3354,7 @@ impl App {
         if !hide_docked && !self.blocking_modal_open() && !self.any_popup_or_menu_open(ui.ctx()) {
             let hovered_groups = self.hover_in_unobscured_rect(ui, resp.response.rect);
             if hovered_groups {
-                let dy = ui.input(|i| i.raw_scroll_delta.y);
+                let dy = ui.input(|i| i.smooth_scroll_delta.y);
                 if dy.abs() > 0.01 {
                     self.nav_rail.groups_wheel_accum += dy;
                     if self.nav_rail.groups_wheel_accum.abs() >= 24.0 {
@@ -3391,7 +3397,7 @@ impl App {
             self.item_strip = None;
             self.items_has_grid_row.set(false);
             self.select(None, Some(groups[next_i].clone()), None);
-            ctx.data_mut(|d| d.insert_temp(egui::Id::new("groups_scroll_focus"), true));
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("groups_scroll_focus"), true));
             return true;
         }
         let cam_tabs: Vec<String> = self.cached_edit_entries().into_iter().filter_map(|e| match e.key {
@@ -3421,7 +3427,7 @@ impl App {
         self.items_has_grid_row.set(false);
         self.select(Some(View::Tab(next_tab.clone())), Some(ng), None);
         self.focus = Focus::Groups;
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("groups_scroll_focus"), true));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("groups_scroll_focus"), true));
         true
     }
 

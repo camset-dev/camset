@@ -262,7 +262,7 @@ impl App {
                                                     }
                                                 }
                                                 let opened = self.doc.as_ref().map_or(0, |d| d.opened);
-                                                let buf_id = egui::Id::new(("ub_hex", &s.key, self.target, opened, val));
+                                                let buf_id = egui::Id::unique(("ub_hex", &s.key, self.target, opened, val));
                                                 let mut hex_buf = ui.ctx().data_mut(|d| d.get_temp::<String>(buf_id))
                                                     .unwrap_or_else(|| format!("{:02X}", val & 0xFF));
                                                 let te = ui.add(

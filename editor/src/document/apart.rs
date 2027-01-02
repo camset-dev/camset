@@ -561,7 +561,7 @@ mod apart_tests {
         ctx.enable_accesskit();
         let mut said = Vec::new();
         for _ in 0..2 {
-            let o = ctx.run(egui::RawInput::default(), |ctx| app.untick_window(ctx));
+            let o = ctx.run_pass(egui::RawInput::default(), |ctx| app.untick_window(ctx));
             said = o.platform_output.accesskit_update.map(|t| t.nodes.iter().filter_map(|(_, n)| n.label().map(|l| (l.to_string(), n.role(), n.is_disabled()))).collect::<Vec<_>>()).unwrap_or_default();
         }
         said

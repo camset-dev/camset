@@ -1038,15 +1038,13 @@ pub(crate) mod camera_link_tests {
     /// 660 "Use this one" still shows without scrolling.
     #[test]
     fn found_table_fits_its_windows() {
-        use eframe::App as _;
         use egui::accesskit::Role;
         let mut app = App::new(vec![], Prefs { density: 2, ..Prefs::default() });
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let mut frame = eframe::Frame::_new_kittest();
         let screen = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0))), ..Default::default() };
         // the window sets its style
-        let _ = ctx.run(screen.clone(), |ctx| app.update(ctx, &mut frame));
+        let _ = ctx.run_ui(screen.clone(), |ui| app.run_root_ui(ui));
         // the widest rows: a network camera answered at an address of 15 characters (each digit as wide as any), with
         // its MAC address, and a USB camera with a serial number of 8 digits and no MAC address yet
         let rows = [
@@ -1058,8 +1056,7 @@ pub(crate) mod camera_link_tests {
             let (mut left, mut cams, mut out) = (0.0, Vec::new(), None);
             // the grid sizes its columns on the first frames
             for _ in 0..3 {
-                out = Some(ctx.run(screen.clone(), |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                out = Some(ctx.run_ui(screen.clone(), |root_ui| { egui::CentralPanel::default().show(root_ui, |ui| {
                         ui.allocate_ui(egui::vec2(inside, 600.0), |ui| {
                             ui.set_width(inside);
                             left = ui.max_rect().left();
@@ -1406,25 +1403,22 @@ pub(crate) mod camera_link_tests {
     /// dragged wider or narrower via its header separator.
     #[test]
     fn discovered_grid_columns_are_drag_resizable() {
-        use eframe::App as _;
         use egui::accesskit::{Node, NodeId, Role};
         use std::collections::HashMap;
         let mut app = App::new(vec![], Prefs::default());
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let mut frame = eframe::Frame::_new_kittest();
         let mut screen = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))),
             ..Default::default()
         };
-        let _ = ctx.run(screen.clone(), |ctx| app.update(ctx, &mut frame));
+        let _ = ctx.run_ui(screen.clone(), |ui| app.run_root_ui(ui));
         let rows = [found(r#"{"model":"","connection":"IP","ip":"192.168.1.50","mac":"","ssh":true,"id_type":2,"found":"address"}"#)];
         let mut cams = Vec::new();
         let mut nodes: HashMap<NodeId, Node> = HashMap::new();
         let mut draw = |events: Vec<egui::Event>, map: &mut HashMap<NodeId, Node>| {
             screen.events = events;
-            let out = ctx.run(screen.clone(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let out = ctx.run_ui(screen.clone(), |root_ui| { egui::CentralPanel::default().show(root_ui, |ui| {
                     ui.allocate_ui(egui::vec2(900.0, 400.0), |ui| {
                         ui.set_width(900.0);
                         discovered_grid(ui, "found_drag", &rows, &mut cams, false);

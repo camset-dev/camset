@@ -3,7 +3,7 @@ name = "camset-editor"
 default-run = "camset_editor"
 version = "0.7.6"
 edition = "2024"
-rust-version = "1.88"        # required by locked image 0.25.10 and icu_* 2.4.0
+rust-version = "1.95"        # required by eframe 0.38 and locked transitive crates
 description = "Reads, compares and edits Sony camera settings files (CAMSET .DAT)"
 license = "MIT"
 readme = "../README.md"
@@ -12,17 +12,26 @@ repository = "https://github.com/camset-dev/camset"
 homepage = "https://camset-dev.github.io/camset/"
 
 [dependencies]
-eframe = "0.31"
-egui_extras = "0.31"   # resizable table columns; version-lockstep with eframe 0.31's egui (same author)
+eframe = { version = "0.38", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "glow",
+    "links",
+    "wayland",
+    "x11",
+] }
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
+egui_extras = "0.38"   # resizable table columns; version-lockstep with eframe 0.38's egui (same author)
 ab_glyph = "0.2"       # validates optional OS System UI TTF/TTC font files before loading into egui
 image = { version = "0.25", default-features = false, features = ["png"] }
-rfd = "0.17.2"
-pollster = "1.0"           # waits on a file dialog on its helper thread (rfd's Linux portal backend still takes 0.4: a Linux build has both)
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.157"
+rfd = "0.18.0"
+pollster = "1.0"           # waits on a file dialog on its helper thread
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.158"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-pki-types = { version = "1.10", features = ["std"] }
+rustls-pki-types = { version = "1.16", features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

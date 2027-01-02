@@ -26,13 +26,17 @@ pub(crate) fn discovered_grid(ui: &mut egui::Ui, id: &str, found: &[Discovered],
     let mut out = GridOutcome::default();
     // a table with drag-resizable columns: each starts at its initial width, clips its cell with ellipsis when
     // narrowed, and keeps its dragged widths for the session (egui_extras' own ui.data temp storage)
-    let (body_lh, small_lh) = ui.fonts(|f| (
+    let (body_lh, small_lh) = ui.fonts_mut(|f| (
         f.row_height(&egui::TextStyle::Body.resolve(ui.style())),
         f.row_height(&egui::TextStyle::Small.resolve(ui.style())),
     ));
     let head_h = ui.spacing().interact_size.y.max(body_lh + 4.0);
     let row_h = table_control_row_height(ui);
-    egui::ScrollArea::horizontal().id_salt((id, "scroll")).auto_shrink([false, true]).drag_to_scroll(false).show(ui, |ui| {
+    egui::ScrollArea::horizontal()
+        .id_salt((id, "scroll"))
+        .auto_shrink([false, true])
+        .scroll_source(egui::containers::scroll_area::ScrollSource::SCROLL_BAR | egui::containers::scroll_area::ScrollSource::MOUSE_WHEEL)
+        .show(ui, |ui| {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(12.0, 4.0);
             TableBuilder::new(ui)
@@ -480,9 +484,13 @@ impl App {
             ui.label(RichText::new("Optional custom names; network logins are saved per MAC address.").small().color(tone::weak(ui.visuals())));
             ui.add_space(4.0);
             // a table with drag-resizable columns, as the found cameras' (which says how the widths are kept)
-            let body_lh = ui.fonts(|f| f.row_height(&egui::TextStyle::Body.resolve(ui.style())));
+            let body_lh = ui.fonts_mut(|f| f.row_height(&egui::TextStyle::Body.resolve(ui.style())));
             let row_h = ui.spacing().interact_size.y.max(body_lh + 6.0);
-            egui::ScrollArea::horizontal().id_salt("known_cameras_scroll").auto_shrink([false, true]).drag_to_scroll(false).show(ui, |ui| {
+            egui::ScrollArea::horizontal()
+                .id_salt("known_cameras_scroll")
+                .auto_shrink([false, true])
+                .scroll_source(egui::containers::scroll_area::ScrollSource::SCROLL_BAR | egui::containers::scroll_area::ScrollSource::MOUSE_WHEEL)
+                .show(ui, |ui| {
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(12.0, 4.0);
                     TableBuilder::new(ui)
@@ -1031,7 +1039,7 @@ impl App {
         let mut reconnect = None;
         let mut connect_found = None;
         let mut manage = false;
-        let screen = ctx.screen_rect();
+        let screen = ctx.content_rect();
         let avail = screen.shrink(12.0);
         let max_w = (avail.width() - 16.0).max(320.0);
         let max_h = (avail.height() - 44.0).max(200.0);
@@ -1048,7 +1056,7 @@ impl App {
         };
         let mut inner_w: Option<f32> = None;
         let resp = egui::Window::new("Connect to the camera")
-            .id(egui::Id::new("Connect to the camera"))
+            .id(egui::Id::unique("Connect to the camera"))
             .open(&mut open)
             .resizable([true, false])
             .default_pos(pos)
@@ -1140,12 +1148,12 @@ impl App {
             (3u8, "Read camera into File A", format!("Replace File A with {cam_label}'s current live settings.")),
         ];
         let card_ids: [egui::Id; 3] = [
-            egui::Id::new("connect_read_card_1"),
-            egui::Id::new("connect_read_card_2"),
-            egui::Id::new("connect_read_card_3"),
+            egui::Id::unique("connect_read_card_1"),
+            egui::Id::unique("connect_read_card_2"),
+            egui::Id::unique("connect_read_card_3"),
         ];
-        let cancel_key = egui::Id::new("connect_read_cancel_widget");
-        let sel_key = egui::Id::new("connect_read_sel_idx");
+        let cancel_key = egui::Id::unique("connect_read_cancel_widget");
+        let sel_key = egui::Id::unique("connect_read_sel_idx");
         let cancel_id = ctx.data(|d| d.get_temp::<egui::Id>(cancel_key)).unwrap_or(cancel_key);
         const LOCK_ARROWS_ESC: egui::EventFilter = egui::EventFilter {
             tab: false,

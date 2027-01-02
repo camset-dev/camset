@@ -1875,13 +1875,14 @@ pub(crate) mod file_menu_tests {
         app.review_src = Src::B;
         app.review_in_place = true;
         app.pending = Some((crate::write::Review::Save, Vec::new()));
-        let out_rev = ctx.run(egui::RawInput::default(), |ctx| app.pending_window(ctx));
+        let _ = ctx.run_pass(egui::RawInput::default(), |ctx| app.pending_window(ctx));
+        let out_rev = ctx.run_pass(egui::RawInput::default(), |ctx| app.pending_window(ctx));
         let save_id = out_rev.platform_output.accesskit_update.as_ref()
             .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("Save")))
             .map(|(id, _)| *id)
             .expect("Save button in Before saving file B");
-        let _ = ctx.run(egui::RawInput {
-            events: vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: save_id, data: None })],
+        let _ = ctx.run_pass(egui::RawInput {
+            events: vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: save_id, data: None })],
             ..Default::default()
         }, |ctx| app.pending_window(ctx));
         assert_eq!(app.unsaved_for(Src::B), 0, "Review::Save for B must save File B");

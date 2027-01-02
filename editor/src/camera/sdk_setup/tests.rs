@@ -200,21 +200,19 @@ mod sdk_setup_tests {
 
     #[test]
     fn sdk_setup_window_opens_from_connect_and_closes_on_escape() {
-        use eframe::App as _;
         use egui::accesskit::{Action as Ak, ActionRequest, NodeId};
         let mut app = App::new(vec![], Prefs::default());
         app.link_ui.show_connect = true;
 
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let mut frame = eframe::Frame::_new_kittest();
-        let mut run = |app: &mut App, events: Vec<egui::Event>| {
-            let out = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        let run = |app: &mut App, events: Vec<egui::Event>| {
+            let out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.run_root_ui(ui));
             out.platform_output.accesskit_update
                 .map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string()))).collect::<Vec<_>>())
                 .unwrap_or_default()
         };
-        let click = |target: NodeId| vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target, data: None })];
+        let click = |target: NodeId| vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: target, data: None })];
         let esc = || vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }];
 
         let _ = run(&mut app, vec![]);
@@ -238,7 +236,6 @@ mod sdk_setup_tests {
 
     #[test]
     fn connect_window_starts_compact_and_resizes_cleanly() {
-        use eframe::App as _;
         let mut prefs = Prefs { link: "network".into(), ..Default::default() };
         // Even if an older version saved a huge "connect" width, the redesigned picker starts compact.
         prefs.sub_windows.insert("connect".into(), [40.0, 40.0, 1100.0, 620.0]);
@@ -263,12 +260,11 @@ mod sdk_setup_tests {
         app.link_ui.show_connect = true;
 
         let ctx = egui::Context::default();
-        let mut frame = eframe::Frame::_new_kittest();
         let screen = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1600.0, 1000.0));
-        let mut settle = |app: &mut App| {
+        let settle = |app: &mut App| {
             for _ in 0..4 {
-                let _ = ctx.run(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ctx| {
-                    app.update(ctx, &mut frame);
+                let _ = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |__root_ui| {
+                    app.run_root_ui(__root_ui);
                 });
             }
             app.prefs.sub_windows.get("connect_picker").copied().expect("connect_picker rect recorded")
@@ -291,7 +287,6 @@ mod sdk_setup_tests {
 
     #[test]
     fn connect_buttons_depress_and_fire_on_single_click_without_row_overlay_theft() {
-        use eframe::App as _;
         let dir = std::env::temp_dir().join(format!("camset_conn_btn_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -368,13 +363,12 @@ mod sdk_setup_tests {
             let mut app = make_app();
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
-            let mut frame = eframe::Frame::_new_kittest();
             let mut t = 1.0_f64;
             let mut step = |app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
                 t += 0.05;
-                ctx.run(
+                ctx.run_ui(
                     egui::RawInput { screen_rect: Some(screen), time: Some(t), events, ..Default::default() },
-                    |ctx| app.update(ctx, &mut frame),
+                    |__root_ui| app.run_root_ui(__root_ui),
                 )
             };
 
@@ -413,7 +407,7 @@ mod sdk_setup_tests {
             );
             assert_eq!(
                 active_stroke.color,
-                ctx.style().visuals.widgets.active.bg_stroke.color,
+                ctx.global_style().visuals.widgets.active.bg_stroke.color,
                 "Connect button did not enter active widget visual state on mouse-down"
             );
 
@@ -437,13 +431,12 @@ mod sdk_setup_tests {
             let mut app = make_app();
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
-            let mut frame = eframe::Frame::_new_kittest();
             let mut t = 10.0_f64;
             let mut step = |app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
                 t += 0.05;
-                ctx.run(
+                ctx.run_ui(
                     egui::RawInput { screen_rect: Some(screen), time: Some(t), events, ..Default::default() },
-                    |ctx| app.update(ctx, &mut frame),
+                    |__root_ui| app.run_root_ui(__root_ui),
                 )
             };
 
@@ -473,13 +466,12 @@ mod sdk_setup_tests {
             let mut app = make_app();
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
-            let mut frame = eframe::Frame::_new_kittest();
             let mut t = 20.0_f64;
             let mut step = |app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
                 t += 0.04;
-                ctx.run(
+                ctx.run_ui(
                     egui::RawInput { screen_rect: Some(screen), time: Some(t), events, ..Default::default() },
-                    |ctx| app.update(ctx, &mut frame),
+                    |__root_ui| app.run_root_ui(__root_ui),
                 )
             };
 

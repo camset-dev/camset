@@ -7,28 +7,12 @@
 # without the same three.
 [advisories]
 ignore = [
-    # quick-xml 0.30.0, two high-severity advisories (CVSS 7.5) of 2026-06-29: unbounded memory for namespace
-    # declarations in NsReader (RUSTSEC-2026-0195) and quadratic time on a start tag's duplicate attribute names
-    # (RUSTSEC-2026-0194), both fixed in quick-xml 0.41.0. Only the Linux build takes it in: eframe 0.31.1 >
-    # egui-winit > accesskit_winit > accesskit_unix (the screen reader's link over D-Bus) > atspi-common >
-    # zbus-lockstep > zbus_xml 4.0.0, which atspi-common uses only while it is compiled (the zbus-lockstep-macros
-    # check of its types against the D-Bus interface files it ships) and in its own tests, so the editor never runs
-    # it on anything. A newer eframe whose accessibility crates take quick-xml 0.41 or later clears both (set aside
-    # 2026-11-14).
-    "RUSTSEC-2026-0194",
-    "RUSTSEC-2026-0195",
-    # zbus 4.4.0 and zvariant 4.2.0, four medium-severity advisories (CVSS 5.5) of 2026-12-26 to 2026-12-31 with no 4.x
-    # backports: an unknown D-Bus message header field can disconnect the client from the bus (RUSTSEC-2026-0724, fixed
-    # in zbus >=6.9.0), one message can cut a program off from D-Bus or exhaust memory (RUSTSEC-2026-0740, fixed in
-    # zbus ^5.19.2 or >=6.10.0), untrusted data in zvariant can exhaust memory or trigger a panic (RUSTSEC-2026-0741,
-    # fixed in zvariant >=5.15.2), and a deadlock can stop a D-Bus service from answering calls (RUSTSEC-2026-0752,
-    # fixed in zbus ^5.19.3 or >=6.12.0). Only the Linux desktop build takes them in, via eframe 0.31.1 > egui-winit
-    # 0.31.1 > accesskit_winit 0.23.1 > accesskit_unix 0.13.1 > atspi 0.22.0 / atspi-{common,connection,proxies} 0.6.0
-    # (the local AT-SPI screen-reader accessibility bus; unused on macOS, Windows, and Web). Upgrading eframe to a
-    # release whose accessibility crates take zbus >=6.12.0 (or ^5.19.3) and zvariant >=5.15.2 clears all four (set
-    # aside 2026-12-27 and 2027-01-01).
+    # zbus 5.19.3, one medium-severity advisory (CVSS 5.5) of 2026-12-26 with no 5.x backport: an unknown D-Bus
+    # message header field can disconnect the client from the bus (RUSTSEC-2026-0724, fixed in zbus >=6.9.0; upgrading
+    # to eframe 0.38.1 cleared RUSTSEC-2026-0194, RUSTSEC-2026-0195, RUSTSEC-2026-0740, RUSTSEC-2026-0741, and
+    # RUSTSEC-2026-0752 via quick-xml 0.41.0, zbus 5.19.3, and zvariant 5.15.3). Only the Linux desktop build takes it
+    # in, via eframe 0.38.1 > egui-winit 0.38.1 > accesskit_winit 0.34.1 > accesskit_unix 0.24.2 > atspi 0.29.0 (the
+    # local AT-SPI screen-reader accessibility bus; unused on macOS, Windows, and Web). Upgrading eframe to a release
+    # whose accessibility crates take zbus >=6.9.0 clears it (set aside 2026-12-27, narrowed 2027-01-01).
     "RUSTSEC-2026-0724",
-    "RUSTSEC-2026-0740",
-    "RUSTSEC-2026-0741",
-    "RUSTSEC-2026-0752",
 ]

@@ -342,7 +342,7 @@ impl App {
         let weak = tone::weak(ui.visuals());
         let excluded = self.mymenu_excluded_words();
         let mut chosen = None;
-        let filter_id = egui::Id::new("mymenu_filter");
+        let filter_id = egui::Id::unique("mymenu_filter");
         let mut filter: String = ui.data(|d| d.get_temp(filter_id)).unwrap_or_default();
         ui.horizontal(|ui| {
             ui.add_enabled_ui(enabled, |ui| {
@@ -387,7 +387,7 @@ impl App {
                                 }
                                 if r.clicked() {
                                     chosen = Some(x.code);
-                                    ui.memory_mut(|m| m.close_popup());
+                                    egui::Popup::close_all(ui.ctx());
                                 }
                             }
                             if filt_down {
@@ -404,7 +404,7 @@ impl App {
                             if filt_enter && chosen.is_none() {
                                 if let Some(code) = first_enabled {
                                     chosen = Some(code);
-                                    ui.memory_mut(|m| m.close_popup());
+                                    egui::Popup::close_all(ui.ctx());
                                 }
                             }
                             if shown == 0 { ui.label(RichText::new("No item matches.").color(weak)); }
@@ -480,7 +480,7 @@ impl App {
         };
         let (g, n, k, _) = &stops[next];
         self.select(None, g.clone(), Some((n.as_str(), k.as_str())));
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("mymenu_scroll_focus"), true));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("mymenu_scroll_focus"), true));
     }
 
     /// Open the currently selected My Menu place's underlying setting in its camera menu (`Enter`).
@@ -510,11 +510,11 @@ impl App {
                         ui.label(RichText::new(format!("In {name}: page {}, item {}", p + 1, i + 1)).color(tone::weak(ui.visuals())));
                         if ui.add_enabled(editable, egui::Button::new(format!("Remove from {name}"))).clicked() {
                             if let Some((a, m)) = self.mymenu_remove(c) { actions.extend(a); msg = Some(m); }
-                            ui.close_menu();
+                            ui.close();
                         }
                     } else if ui.add_enabled(editable, egui::Button::new(format!("Add to {name}"))).clicked() {
                         match self.mymenu_add(c) { Ok((a, m)) => { actions.extend(a); msg = Some(m); } Err(e) => msg = Some(e) }
-                        ui.close_menu();
+                        ui.close();
                     }
                 }
                 None => {
@@ -592,13 +592,13 @@ impl App {
                                 }
                             }
                             if is_chosen {
-                                let key = egui::Id::new(("mymenu_place_shown", p, i));
-                                let want_scroll = ui.data(|d| d.get_temp::<bool>(egui::Id::new("mymenu_scroll_focus"))).unwrap_or(false);
+                                let key = egui::Id::unique(("mymenu_place_shown", p, i));
+                                let want_scroll = ui.data(|d| d.get_temp::<bool>(egui::Id::unique("mymenu_scroll_focus"))).unwrap_or(false);
                                 if want_scroll || ui.data(|d| d.get_temp::<bool>(key)).is_none() {
                                     r.scroll_to_me(Some(egui::Align::Center));
                                     ui.data_mut(|d| {
                                         d.insert_temp(key, true);
-                                        d.insert_temp(egui::Id::new("mymenu_scroll_focus"), false);
+                                        d.insert_temp(egui::Id::unique("mymenu_scroll_focus"), false);
                                     });
                                 }
                             }
@@ -688,7 +688,7 @@ impl App {
         if !groups.is_empty() {
             ui.add_space(12.0);
             ui.separator();
-            let scrolled = egui::Id::new("mymenu_scrolled");
+            let scrolled = egui::Id::unique("mymenu_scrolled");
             for (group, rows) in &groups {
                 ui.add_space(6.0);
                 ui.label(RichText::new(group).strong());
@@ -869,16 +869,15 @@ mod tests {
         assert_ne!(app.item.as_deref(), Some(own.name.as_str()), "the next edit, not the same one again");
         // a jump that names My Menu's tab opens the My Menu page, which draws for the live settings and for a memory
         let ctx = egui::Context::default();
-        let mut frame = eframe::Frame::_new_kittest();
         for target in [0, 1] {
             app.target = target;
             app.view = View::Tab(name.clone());
-            let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame));
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
             assert_eq!(app.view, View::MyMenu);
             assert_eq!(app.mymenu_memory_note(target).is_some(), target != 0);
         }
         app.view = View::Tab("A tab of no list".into());
-        let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame));
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
         assert_eq!(app.view, View::Tab(OTHER_TAB.into()));
     }
 

@@ -55,7 +55,7 @@ impl App {
             ui.label("No edits yet.");
             return actions;
         }
-        let cursor_id = egui::Id::new("changes_row_cursor");
+        let cursor_id = egui::Id::unique("changes_row_cursor");
         let mut cursor = ui.ctx().data(|d| d.get_temp::<usize>(cursor_id)).unwrap_or(0).min(changes.len() - 1);
         let mut enter_jump = false;
         if self.focus == Focus::Items && !typing(ui.ctx()) && !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) {
@@ -391,9 +391,9 @@ impl App {
             return actions;
         }
         let in_set = self.target != 0;
-        let only_unmapped = ui.data(|d| d.get_temp::<bool>(egui::Id::new("rm_unmapped"))).unwrap_or(false);
-        let only_interesting = ui.data(|d| d.get_temp::<bool>(egui::Id::new("rm_interesting"))).unwrap_or(false);
-        let mut expanded: std::collections::HashSet<u16> = ui.data(|d| d.get_temp(egui::Id::new("rm_expanded"))).unwrap_or_default();
+        let only_unmapped = ui.data(|d| d.get_temp::<bool>(egui::Id::unique("rm_unmapped"))).unwrap_or(false);
+        let only_interesting = ui.data(|d| d.get_temp::<bool>(egui::Id::unique("rm_interesting"))).unwrap_or(false);
+        let mut expanded: std::collections::HashSet<u16> = ui.data(|d| d.get_temp(egui::Id::unique("rm_expanded"))).unwrap_or_default();
         let mut fold_every = None;
         let (mut u, mut i) = (only_unmapped, only_interesting);
         ui.horizontal(|ui| {
@@ -408,7 +408,7 @@ impl App {
             if ui.small_button("Expand all").on_hover_text(format!("Show the bytes of every multi-byte record listed ({})", keys(&KEY_EXPAND_ALL))).clicked() { fold_every = Some(false); }
             ui.label(RichText::new("Search matches record ids (0x1234), setting names and values. Click a setting to open it; click the shape of a multi-byte record for its bytes.").small().color(tone::weak(ui.visuals())));
         });
-        ui.data_mut(|d| { d.insert_temp(egui::Id::new("rm_unmapped"), u); d.insert_temp(egui::Id::new("rm_interesting"), i); });
+        ui.data_mut(|d| { d.insert_temp(egui::Id::unique("rm_unmapped"), u); d.insert_temp(egui::Id::unique("rm_interesting"), i); });
         // Collapse all closes every record's bytes; Expand all opens those of the records listed (`head_fold`): the keys'
         // request, or a button's above, in this same drawing
         if let Some(collapse) = fold_every.take() {
@@ -430,7 +430,7 @@ impl App {
         // known before it is drawn, so the stripes cover a record's open bytes too
         let row_h = ui.spacing().interact_size.y;
         let dump_font = egui::FontId::new(egui::TextStyle::Small.resolve(ui.style()).size, egui::FontFamily::Monospace);
-        let dump_lh = ui.fonts(|f| f.row_height(&dump_font));
+        let dump_lh = ui.fonts_mut(|f| f.row_height(&dump_font));
         let (edit_ink, unnamed_ink) = (tone::edit(ui.visuals()), tone::unnamed(ui.visuals()));
         let target = self.target;
         ui.scope(|ui| {
@@ -555,7 +555,7 @@ impl App {
         if shown == 0 {
             ui.label("No records match.");
         }
-        ui.data_mut(|d| d.insert_temp(egui::Id::new("rm_expanded"), expanded));
+        ui.data_mut(|d| d.insert_temp(egui::Id::unique("rm_expanded"), expanded));
         if let Some(s) = jump {
             // as every jump: the camera's menu, page, group and row that show it (`go_to`)
             self.go_to(&s);
@@ -576,8 +576,7 @@ mod column_shrink_tests {
         let ctx = egui::Context::default();
         let mut out = None;
         for _ in 0..2 {
-            out = Some(ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            out = Some(ctx.run_ui(egui::RawInput::default(), |root_ui| { egui::CentralPanel::default().show(root_ui, |ui| {
                     let mut t = TableBuilder::new(ui).id_salt("shrink").resizable(true).vscroll(false);
                     // a width far below the text's: the point is that the column accepts it
                     t = if fixed { t.column(Column::initial(60.0).clip(true).at_least(TEXT_MIN)) } else { t.column(Column::initial(60.0)) };

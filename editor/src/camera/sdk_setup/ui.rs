@@ -149,7 +149,7 @@ impl App {
             &self.prefs,
             ctx,
             "sdk_setup",
-            egui::Id::new("Set up camera link"),
+            egui::Id::unique("Set up camera link"),
             egui::Window::new("Set up camera link").open(&mut shown),
             [600.0, 480.0],
             [460.0, 300.0],

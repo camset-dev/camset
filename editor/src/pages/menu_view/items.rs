@@ -101,7 +101,7 @@ impl App {
         };
         let items_focused = self.workspace_pane_focused(ui.ctx(), Focus::Items);
         let outer_clip = ui.clip_rect();
-        egui::CentralPanel::default().show_inside(ui, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
             Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
@@ -138,7 +138,7 @@ impl App {
         let mut next_sub: Option<Option<GroupSubView>> = None;
         let items_focused = self.workspace_pane_focused(ui.ctx(), Focus::Items);
         let outer_clip = ui.clip_rect();
-        egui::CentralPanel::default().show_inside(ui, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
             Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
@@ -422,8 +422,8 @@ impl App {
     ) -> (Vec<ItemsNavStop>, Vec<crate::pages::customize::Surface>, usize, usize) {
         let mut stops: Vec<ItemsNavStop> = Vec::new();
         let mut cross_populated: Vec<crate::pages::customize::Surface> = Vec::new();
-        let cross_surf_id = egui::Id::new(("ck_cross_surf", tab, gname));
-        let cross_diff_id = egui::Id::new(("ck_cross_diff", tab, gname));
+        let cross_surf_id = egui::Id::unique(("ck_cross_surf", tab, gname));
+        let cross_diff_id = egui::Id::unique(("ck_cross_diff", tab, gname));
         let mut cross_filter_count = 1usize;
         let mut cross_filter_active = 0usize;
 
@@ -644,7 +644,7 @@ impl App {
             let cross_mat = (clean_mode && !only_changed)
                 .then(|| crate::pages::customize::cross_mode_matrix(self, &lines, &target_rows))
                 .flatten();
-            let cross_id = egui::Id::new(("ck_cross_mode", next_tab.as_str(), next_group.as_str()));
+            let cross_id = egui::Id::unique(("ck_cross_mode", next_tab.as_str(), next_group.as_str()));
             let cross_active = cross_mat.is_some()
                 && ctx.data(|d| d.get_temp::<bool>(cross_id)).unwrap_or(false);
             let def_names: Vec<String> = if clean_mode {
@@ -679,8 +679,8 @@ impl App {
         }
         self.focus = Focus::Items;
         ctx.data_mut(|d| {
-            d.insert_temp(egui::Id::new("groups_scroll_focus"), true);
-            d.insert_temp(egui::Id::new("items_scroll_focus"), true);
+            d.insert_temp(egui::Id::unique("groups_scroll_focus"), true);
+            d.insert_temp(egui::Id::unique("items_scroll_focus"), true);
         });
         ctx.request_repaint();
         true
@@ -715,8 +715,8 @@ impl App {
             return false;
         }
         let cur = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref());
-        let cross_surf_id = egui::Id::new(("ck_cross_surf", tab, gname));
-        let cross_diff_id = egui::Id::new(("ck_cross_diff", tab, gname));
+        let cross_surf_id = egui::Id::unique(("ck_cross_surf", tab, gname));
+        let cross_diff_id = egui::Id::unique(("ck_cross_diff", tab, gname));
         let (stops, cross_populated, cross_filter_count, cross_filter_active) = self.collect_items_stops(
             ui.ctx(),
             tab,
@@ -956,7 +956,7 @@ impl App {
                                 HoldSubSlot::ArrayElem { row_idx, .. } | HoldSubSlot::IndexedRow { row_idx } => row_idx == c,
                             })
                     });
-                    let sub_open_id = egui::Id::new(("hold_sub_open", tab, gname, &mr.canon));
+                    let sub_open_id = egui::Id::unique(("hold_sub_open", tab, gname, &mr.canon));
                     let manual_open = ui.ctx().data(|d| d.get_temp::<bool>(sub_open_id));
                     let vis_subs: Vec<(&HoldSubRow, bool)> = mr.subs.iter().filter_map(|sub| {
                         let any_visible = sub.slots.iter().flatten().any(|sl| {
@@ -1081,7 +1081,7 @@ impl App {
                                 } else if !checked {
                                     txt = txt.weak();
                                 }
-                                let r = ui.add_enabled(checked, egui::SelectableLabel::new(selected, txt))
+                                let r = ui.add_enabled(checked, egui::Button::selectable(selected, txt))
                                     .on_hover_text("Click to edit this hold's registered value")
                                     .on_disabled_hover_text("Check this Custom Hold slot to edit its value");
                                 crate::window::widgets::record_detail_custom_widget(ui, in_detail, &r);
@@ -1352,7 +1352,7 @@ impl App {
         let indent = if in_detail { 0.0 } else { ROW_INDENT * (depth + 1) as f32 };
         let primary = &active_rows[primary_idx][0];
         let selected = current == Some(primary_idx);
-        let pfz_sel_id = egui::Id::new(("pfz_slot_focus", tab, gname, &fold_id, self.target));
+        let pfz_sel_id = egui::Id::unique(("pfz_slot_focus", tab, gname, &fold_id, self.target));
         let active_slot = ui.ctx().data(|d| d.get_temp::<usize>(pfz_sel_id)).unwrap_or(0);
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 0, bottom: 0 })
@@ -1578,8 +1578,8 @@ impl App {
                     ui.memory_mut(|m| {
                         m.request_focus(active.id);
                         m.set_focus_lock_filter(active.id, ALL_LOCKED);
-                        m.open_popup(active.id.with("popup"));
                     });
+                    egui::Popup::open_id(ui.ctx(), active.id.with("popup"));
                     ui.ctx().request_repaint();
                     return;
                 }

@@ -8,7 +8,6 @@ use crate::*;
 mod menus_window_tests {
     use super::*;
     use crate::test_support::{done, sample_app, strip_menus, stub_menus, stub_menus_and_a_place, texts, SAMPLE_BYTES};
-    use eframe::App as _;
     use egui::accesskit::{Action as Ak, ActionRequest, NodeId, Role, Toggled};
 
     /// What a screen reader is told of each control and label: its node, role, name (a label's words) and pressed
@@ -18,20 +17,18 @@ mod menus_window_tests {
     /// The window run frame by frame, as a screen reader is told it.
     struct Window {
         ctx: egui::Context,
-        frame: eframe::Frame,
     }
 
     impl Window {
         fn new() -> Self {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
-            Window { ctx, frame: eframe::Frame::_new_kittest() }
+            Window { ctx }
         }
 
         /// One frame with `events`: the texts it draws and what it tells a screen reader.
         fn run(&mut self, app: &mut App, events: Vec<egui::Event>) -> (Vec<String>, Said) {
-            let frame = &mut self.frame;
-            let out = self.ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| app.update(ctx, frame));
+            let out = self.ctx.run_ui(egui::RawInput { events: crate::test_support::with_test_modifiers(events), ..Default::default() }, |ui| app.run_root_ui(ui));
             let said = out.platform_output.accesskit_update
                 .map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string(), n.toggled()))).collect())
                 .unwrap_or_default();
@@ -48,7 +45,7 @@ mod menus_window_tests {
         fn click(&mut self, app: &mut App, said: &Said, role: Role, name: &str) -> (Vec<String>, Said) {
             let hit: Vec<NodeId> = said.iter().filter(|(_, r, l, _)| *r == role && l == name).map(|(id, ..)| *id).collect();
             assert_eq!(hit.len(), 1, "{name}: {said:?}");
-            let _ = self.run(app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: hit[0], data: None })]);
+            let _ = self.run(app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: hit[0], data: None })]);
             self.settle(app)
         }
 
@@ -497,8 +494,8 @@ mod menus_window_tests {
         assert_ne!(to, "Still");
         (app.search, app.view) = (tc.name.clone(), View::Search);
         let (_, said) = w.settle(&mut app);
-        // (egui tells a screen reader its link as the label it lays out)
-        let _ = w.click(&mut app, &said, Role::Label, &tc.name);
+        // egui exposes hyperlinks with Role::Link to screen readers
+        let _ = w.click(&mut app, &said, Role::Link, &tc.name);
         assert_eq!(app.menu_shown(), Some(to));
         assert!(!app.search.is_empty() && matches!(app.view, View::Tab(_)));
         done(&dir, &user);
@@ -789,13 +786,12 @@ mod menus_window_tests {
         // 4. Narrow viewport still renders cleanly without header layout switch clutter.
         app.group = Some(expected_home);
         let run_narrow = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> Said {
-            let frame = &mut w.frame;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 600.0))),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             out.platform_output.accesskit_update
                 .map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string(), n.toggled()))).collect())
                 .unwrap_or_default()
@@ -822,13 +818,12 @@ mod menus_window_tests {
 
         let mut w = Window::new();
         let run_sized = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> (Vec<String>, Said, Option<egui::Rect>) {
-            let frame = &mut w.frame;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             let mut expand_rect = None;
             let said: Said = out.platform_output.accesskit_update
                 .map(|t| t.nodes.iter().filter_map(|(id, n)| {
@@ -850,9 +845,9 @@ mod menus_window_tests {
 
         // Dragging the resizable divider bar between the top and bottom inspector sections moves the split cleanly.
         let r0 = expand_before.expect("Expand button bounds");
-        let split_rect = egui::containers::panel::PanelState::load(&w.ctx, egui::Id::new("detail_split_top"))
+        let split_rect = egui::containers::panel::PanelState::load(&w.ctx, app.nav_rail.detail_split_top_id.expect("detail_split_top_id"))
             .expect("detail_split_top panel state")
-            .rect;
+            .outer_rect;
         let bar_pos = egui::pos2(split_rect.center().x, split_rect.bottom());
         let drag_to = egui::pos2(bar_pos.x, bar_pos.y + 60.0);
         let _ = run_sized(&mut w, &mut app, vec![
@@ -881,11 +876,10 @@ mod menus_window_tests {
         assert!(!drawn_cl.iter().any(|t| (t.contains('…') || t.ends_with("...")) && t != "Open…" && t != "Save As…" && t != "🔍 Search settings…"), "no truncated inline labels at 1200x800: {drawn_cl:?}");
         assert_eq!(buttons(&said_cl, "Open in center pane").len(), 1);
         assert_eq!(buttons(&said_cl, "Compare all").len(), 1);
-        let frame = &mut w.frame;
-        let out_tall = w.ctx.run(egui::RawInput {
+        let out_tall = w.ctx.run_ui(egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 1000.0))),
             ..Default::default()
-        }, |ctx| app.update(ctx, frame));
+        }, |ui| app.run_root_ui(ui));
         let drawn_cl_tall = texts(&out_tall.shapes);
         let cam_order = ["Contrast", "Highlights", "Shadows", "Fade", "Saturation", "Sharpness", "Sharpness Range", "Clarity"];
         let mut last_pos = None;
@@ -984,8 +978,8 @@ mod menus_window_tests {
         for slug in ["inter", "system", "ubuntu", "hack"] {
             let ctx = egui::Context::default();
             crate::configure_fonts_for(&ctx, slug);
-            let _ = ctx.run(egui::RawInput::default(), |_| {});
-            let missing: Vec<String> = ctx.fonts(|f| {
+            let _ = ctx.run_pass(egui::RawInput::default(), |_| {});
+            let missing: Vec<String> = ctx.fonts_mut(|f| {
                 chars.iter()
                     .filter(|&&c| !f.has_glyph(&font_id, c))
                     .map(|&c| format!("{c:?} (U+{:04X})", c as u32))
@@ -1010,12 +1004,11 @@ mod menus_window_tests {
         );
         let mut w = Window::new();
         let step = |w: &mut Window, app: &mut App| -> (Vec<String>, Vec<(String, Role, bool)>) {
-            let frame = &mut w.frame;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))),
                 ..Default::default()
             };
-            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             let nodes = out.platform_output.accesskit_update.map(|t| {
                 t.nodes.iter().filter_map(|(_, n)| {
                     let lbl = n.label().or(n.value())?.to_string();
@@ -1056,13 +1049,12 @@ mod menus_window_tests {
 
         let mut w = Window::new();
         let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> Vec<(String, Role, egui::Rect)> {
-            let frame = &mut w.frame;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             out.platform_output.accesskit_update.map(|t| {
                 t.nodes.iter().filter_map(|(_, n)| {
                     let lbl = n.label().or(n.value())?.to_string();
@@ -1123,11 +1115,9 @@ mod menus_window_tests {
         let wheel_pos = egui::pos2(right_x, combo_rect.bottom() + 80.0);
         let _ = step(&mut w, &mut app, vec![
             egui::Event::PointerMoved(wheel_pos),
-            egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
+            egui::Event::MouseWheel { phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -320.0),
-                modifiers: egui::Modifiers::NONE,
-            },
+                modifiers: egui::Modifiers::NONE, },
         ]);
         let scrolled_nodes = settle(&mut w, &mut app);
         let popup_opts_after: Vec<(String, egui::Rect)> = scrolled_nodes.iter()
@@ -1142,7 +1132,7 @@ mod menus_window_tests {
         // Clicking on the far right side of a visible non-current EV option inside the popup must select it.
         let cur_label = exp_comp.label_for(before).unwrap_or_default().to_string();
         let popup_top = combo_rect.bottom();
-        let popup_bottom = popup_top + w.ctx.style().spacing.combo_height;
+        let popup_bottom = popup_top + w.ctx.global_style().spacing.combo_height;
         let (target_lbl, target_rect) = popup_opts_after.iter()
             .find(|(l, rc)| l != &cur_label && rc.center().y > popup_top + 10.0 && rc.center().y < popup_bottom - 10.0)
             .cloned()
@@ -1207,13 +1197,12 @@ mod menus_window_tests {
         w.ctx.all_styles_mut(|s| s.animation_time = 0.0);
         type Positioned = Vec<(NodeId, Role, String, Option<egui::Rect>)>;
         let run_sized = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> (Vec<String>, Positioned) {
-            let frame = &mut w.frame;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             let said: Positioned = out.platform_output.accesskit_update
                 .map(|t| t.nodes.iter().filter_map(|(id, n)| {
                     let lbl = n.label().or(n.value())?;
@@ -1228,7 +1217,7 @@ mod menus_window_tests {
                 .find(|(_, r, l, rect)| *r == Role::Button && l == label && rect.is_some_and(|rc| rc.left() >= 700.0))
                 .map(|(id, ..)| *id)
                 .unwrap_or_else(|| panic!("missing right-pane button {label}: {said:?}"));
-            let _ = run_sized(w, app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id, data: None })]);
+            let _ = run_sized(w, app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: id, data: None })]);
             let _ = run_sized(w, app, vec![]);
             run_sized(w, app, vec![])
         };
@@ -1271,12 +1260,11 @@ mod menus_window_tests {
         type NodeBounds = (String, Role, Option<egui::Rect>);
         let mut w = Window::new();
         let step_at = |w: &mut Window, app: &mut App, width: f32| -> (Vec<String>, Vec<NodeBounds>) {
-            let frame = &mut w.frame;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 720.0))),
                 ..Default::default()
             };
-            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             let nodes = out.platform_output.accesskit_update.map(|t| {
                 t.nodes.iter().filter_map(|(_, n)| {
                     let lbl = n.label().or(n.value())?.to_string();
@@ -1298,12 +1286,11 @@ mod menus_window_tests {
         // Memories page: lay-person labels + no overflow at 960px width (860px height accommodates wrapped top Row 2)
         app.view = View::Memories;
         let step_mem = |w: &mut Window, app: &mut App| -> (Vec<String>, Vec<NodeBounds>) {
-            let frame = &mut w.frame;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(960.0, 860.0))),
                 ..Default::default()
             };
-            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             let nodes = out.platform_output.accesskit_update.map(|t| {
                 t.nodes.iter().filter_map(|(_, n)| {
                     let lbl = n.label().or(n.value())?.to_string();
@@ -1354,12 +1341,11 @@ mod menus_window_tests {
 
         let fam_group = app.tab_groups(&noc.tab).into_iter().find(|(_, fam, r)| *fam && r.iter().flatten().any(|s| s.key == noc.key)).map(|(g, ..)| g);
         let w = Window::new();
-        let mut frame = eframe::Frame::_new_kittest();
         if let Some(fg) = fam_group {
             app.prefs.flat_list = true;
             app.select(Some(View::Tab(noc.tab.clone())), Some(fg), None);
-            let _ = w.ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut frame));
-            let out = w.ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut frame));
+            let _ = w.ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
+            let out = w.ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
             let drawn = texts(&out.shapes);
             assert!(!drawn.iter().any(|t| t == &noc_col_label), "pp_table hides not_on_camera column outside Expert mode: {drawn:?}");
             assert!(drawn.iter().any(|t| t == &on_cam_col_label), "pp_table shows on-camera column: {drawn:?}");
@@ -1370,7 +1356,7 @@ mod menus_window_tests {
         app.view = View::Search;
         app.prefs.search_all_tabs = true;
         app.search = noc.group.clone();
-        let out_search = w.ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut frame));
+        let out_search = w.ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
         assert!(!texts(&out_search.shapes).iter().any(|t| t == &noc.name), "search_view hides not_on_camera rows outside Expert mode");
         assert!(app.search_groups_in(0, None, &noc.group, None).iter().all(|(_, h)| h.iter().all(|(s, _)| s.key != noc.key)));
         let ws = app.web_search(0, None, &noc.group.to_lowercase(), None);
@@ -1449,9 +1435,9 @@ mod menus_window_tests {
         for d in [0_u8, 1, 2] {
             app.prefs.density = d;
             let _ = w.settle(&mut app);
-            let sp = w.ctx.style().spacing.clone();
-            let btn_font = egui::TextStyle::Button.resolve(&w.ctx.style());
-            let btn_lh = w.ctx.fonts(|f| f.row_height(&btn_font));
+            let sp = w.ctx.global_style().spacing.clone();
+            let btn_font = egui::TextStyle::Button.resolve(&w.ctx.global_style());
+            let btn_lh = w.ctx.fonts_mut(|f| f.row_height(&btn_font));
             let min_ctrl_h = (btn_lh + 2.0 * sp.button_padding.y).floor();
             assert!(
                 sp.interact_size.y >= 18.0 && sp.interact_size.y >= min_ctrl_h,
@@ -1470,14 +1456,14 @@ mod menus_window_tests {
         app.settings_tab = SettingsTab::Appearance;
         for (vp_w, zoom) in [(1280.0_f32, 1.0_f32), (860.0, 1.0), (660.0, 1.0), (860.0, 1.3)] {
             app.prefs.zoom = zoom;
-            let mut w_case = Window::new();
+            let w_case = Window::new();
             let raw = || egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(vp_w, 900.0))),
                 ..Default::default()
             };
-            let _ = w_case.ctx.run(raw(), |ctx| app.update(ctx, &mut w_case.frame));
-            let out = w_case.ctx.run(raw(), |ctx| app.update(ctx, &mut w_case.frame));
-            let logical_w = w_case.ctx.screen_rect().width();
+            let _ = w_case.ctx.run_ui(raw(), |ui| app.run_root_ui(ui));
+            let out = w_case.ctx.run_ui(raw(), |ui| app.run_root_ui(ui));
+            let logical_w = w_case.ctx.content_rect().width();
             let rect = w_case.ctx.memory(|m| m.area_rect(settings_window_id())).expect("Settings window rect");
             assert!(
                 rect.width() <= logical_w + 1.0,
@@ -1494,7 +1480,7 @@ mod menus_window_tests {
         // Interactive click opens the grouped Theme selector ComboBox via AccessKit and switches the active theme.
         app.prefs.density = 0;
         let _ = w.settle(&mut app);
-        let out_combo = w.ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut w.frame));
+        let out_combo = w.ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
         let combo_h = out_combo.platform_output.accesskit_update.as_ref()
             .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::ComboBox && n.label() == Some("Theme selector")))
             .and_then(|(_, n)| n.bounds())
@@ -1531,7 +1517,7 @@ mod menus_window_tests {
                 let _ = w.settle(&mut app);
             }
             if let Some(id) = tone::ThemeId::from_slug(slug) {
-                assert_eq!(tone::palette_of(&w.ctx.style().visuals).panel, id.palette().panel, "active panel mismatch for {slug}");
+                assert_eq!(tone::palette_of(&w.ctx.global_style().visuals).panel, id.palette().panel, "active panel mismatch for {slug}");
             }
             app.show_settings = false;
             (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
@@ -1577,16 +1563,16 @@ mod menus_window_tests {
             assert_eq!(app.three_cols().is_some(), with_base);
             app.prefs.set_theme(theme);
             app.prefs.density = density;
-            let mut w = Window::new();
+            let w = Window::new();
             let raw = || egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 1150.0))),
                 ..Default::default()
             };
-            let _ = w.ctx.run(raw(), |ctx| app.update(ctx, &mut w.frame));
-            let out = w.ctx.run(raw(), |ctx| app.update(ctx, &mut w.frame));
+            let _ = w.ctx.run_ui(raw(), |ui| app.run_root_ui(ui));
+            let out = w.ctx.run_ui(raw(), |ui| app.run_root_ui(ui));
 
-            let style = w.ctx.style();
-            let min_btn_h = w.ctx.fonts(|f| f.row_height(&egui::TextStyle::Button.resolve(&style)))
+            let style = w.ctx.global_style();
+            let min_btn_h = w.ctx.fonts_mut(|f| f.row_height(&egui::TextStyle::Button.resolve(&style)))
                 + 2.0 * style.spacing.button_padding.y;
             let stroke_w = style.visuals.widgets.inactive.bg_stroke.width;
 
@@ -1660,26 +1646,28 @@ mod menus_window_tests {
         app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
         let press = |w: &mut Window, app: &mut App, key: egui::Key, modifiers: egui::Modifiers| -> egui::FullOutput {
             let ev = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
-            let raw = |mods, events| egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
-                modifiers: mods,
-                events,
-                ..Default::default()
+            let raw = |mods, mut events: Vec<egui::Event>| {
+                events.insert(0, egui::Event::ModifiersChanged(mods));
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                    events: crate::test_support::with_test_modifiers(events),
+                    ..Default::default()
+                }
             };
-            let _ = w.ctx.run(raw(modifiers, vec![ev]), |ctx| app.update(ctx, &mut w.frame));
-            w.ctx.run(raw(egui::Modifiers::NONE, vec![]), |ctx| app.update(ctx, &mut w.frame))
+            let _ = w.ctx.run_ui(raw(modifiers, vec![ev]), |ui| app.run_root_ui(ui));
+            w.ctx.run_ui(raw(egui::Modifiers::NONE, vec![]), |ui| app.run_root_ui(ui))
         };
         let step_empty = |w: &mut Window, app: &mut App| -> egui::FullOutput {
             let raw = || egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
                 ..Default::default()
             };
-            let _ = w.ctx.run(raw(), |ctx| app.update(ctx, &mut w.frame));
-            w.ctx.run(raw(), |ctx| app.update(ctx, &mut w.frame))
+            let _ = w.ctx.run_ui(raw(), |ui| app.run_root_ui(ui));
+            w.ctx.run_ui(raw(), |ui| app.run_root_ui(ui))
         };
 
         let out_menu = step_empty(&mut w, &mut app);
-        let accent = tone::focus(&w.ctx.style().visuals);
+        let accent = tone::focus(&w.ctx.global_style().visuals);
         let menu_bars = accent_bars(&out_menu, accent);
         assert!(menu_bars.iter().any(|r| r.left() < 200.0 && r.width() < 260.0), "sidebar accent bar missing in Menu focus: {menu_bars:?}");
         assert!(!menu_bars.iter().any(|r| r.width() > 400.0), "matrix bar should not be accented while Menu focused: {menu_bars:?}");
@@ -1862,8 +1850,8 @@ mod menus_window_tests {
                 events: evs,
                 ..Default::default()
             };
-            let _ = w.ctx.run(raw(events), |ctx| app.update(ctx, &mut w.frame));
-            w.ctx.run(raw(vec![]), |ctx| app.update(ctx, &mut w.frame))
+            let _ = w.ctx.run_ui(raw(events), |ui| app.run_root_ui(ui));
+            w.ctx.run_ui(raw(vec![]), |ui| app.run_root_ui(ui))
         };
 
         let out0 = run_view(&mut w, &mut app, vec![]);
@@ -1908,8 +1896,8 @@ mod menus_window_tests {
                 events: evs,
                 ..Default::default()
             };
-            let _ = w.ctx.run(raw(events), |ctx| app.update(ctx, &mut w.frame));
-            w.ctx.run(raw(vec![]), |ctx| app.update(ctx, &mut w.frame))
+            let _ = w.ctx.run_ui(raw(events), |ui| app.run_root_ui(ui));
+            w.ctx.run_ui(raw(vec![]), |ui| app.run_root_ui(ui))
         };
 
         let out0 = run_view(&mut w, &mut app, vec![]);
@@ -1924,10 +1912,7 @@ mod menus_window_tests {
         chev_btns.sort_by(|a, b| a.0.total_cmp(&b.0));
         assert_eq!(chev_btns.len(), 2, "each compare column should expose one ▾ header menu button");
 
-        let out_menu = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
-            action: Ak::Click,
-            target: chev_btns[1].1,
-            data: None,
+        let out_menu = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: chev_btns[1].1, data: None,
         })]);
         let drawn_menu = texts(&out_menu.shapes);
         assert!(drawn_menu.iter().any(|t| t == "Make baseline"));
@@ -1938,10 +1923,7 @@ mod menus_window_tests {
             .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("Move left")))
             .map(|(id, _)| *id)
             .expect("Move left menu button");
-        let _ = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
-            action: Ak::Click,
-            target: move_left_id,
-            data: None,
+        let _ = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: move_left_id, data: None,
         })]);
         assert_eq!(app.cols, vec![Col::b(0), Col::a(0)]);
 
@@ -1980,8 +1962,8 @@ mod menus_window_tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
                 ..Default::default()
             };
-            let _ = w.ctx.run(raw(), |ctx| app.update(ctx, &mut w.frame));
-            w.ctx.run(raw(), |ctx| app.update(ctx, &mut w.frame))
+            let _ = w.ctx.run_ui(raw(), |ui| app.run_root_ui(ui));
+            w.ctx.run_ui(raw(), |ui| app.run_root_ui(ui))
         };
 
         for density in [0_u8, 1, 2] {
@@ -1992,7 +1974,7 @@ mod menus_window_tests {
             for focus in [Focus::Tabs, Focus::Groups, Focus::Items, Focus::Detail] {
                 app.focus = focus;
                 let out = render(&mut w, &mut app);
-                let accent = tone::focus(&w.ctx.style().visuals);
+                let accent = tone::focus(&w.ctx.global_style().visuals);
                 let (bars, txt) = collect(&out.shapes, accent);
                 assert_eq!(bars.len(), 1, "expected 1 active pane focus bar in Edit {focus:?} density {density}");
                 let bar = bars[0];
@@ -2018,7 +2000,7 @@ mod menus_window_tests {
             for focus in [Focus::Tabs, Focus::Items] {
                 app.focus = focus;
                 let out = render(&mut w, &mut app);
-                let accent = tone::focus(&w.ctx.style().visuals);
+                let accent = tone::focus(&w.ctx.global_style().visuals);
                 let (bars, txt) = collect(&out.shapes, accent);
                 assert_eq!(bars.len(), 1, "expected 1 active pane focus bar in Compare {focus:?} density {density}");
                 let bar = bars[0];
@@ -2048,8 +2030,7 @@ mod menus_window_tests {
             let p = id.palette();
             w.ctx.set_visuals(tone::visuals_for(*id));
             let mut seen = None;
-            let _ = w.ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let _ = w.ctx.run_ui(egui::RawInput::default(), |root_ui| { egui::CentralPanel::default().show(root_ui, |ui| {
                     App::with_muted_selection(ui, false, |ui| {
                         seen = Some((ui.visuals().selection.bg_fill, ui.visuals().selection.stroke.color));
                     });
@@ -2095,8 +2076,8 @@ mod menus_window_tests {
                 events: evs,
                 ..Default::default()
             };
-            let _ = w.ctx.run(raw(events), |ctx| app.update(ctx, &mut w.frame));
-            w.ctx.run(raw(vec![]), |ctx| app.update(ctx, &mut w.frame))
+            let _ = w.ctx.run_ui(raw(events), |ui| app.run_root_ui(ui));
+            w.ctx.run_ui(raw(vec![]), |ui| app.run_root_ui(ui))
         };
 
         let out0 = run_view(&mut w, &mut app, vec![]);
@@ -2121,7 +2102,7 @@ mod menus_window_tests {
             .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("⇄ Swap to File B (CAMSET01.DAT (dir_b))")))
             .map(|(id, _)| *id)
             .expect("Swap to File B button");
-        let out_swapped = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: swap_id, data: None })]);
+        let out_swapped = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: swap_id, data: None })]);
         assert_eq!(app.display_name_for(Src::A), "CAMSET01.DAT (dir_b)");
         assert_eq!(app.display_name_for(Src::B), "CAMSET01.DAT (dir_a)");
         assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (0, 1));
@@ -2254,8 +2235,8 @@ mod menus_window_tests {
                 events: evs,
                 ..Default::default()
             };
-            let _ = w.ctx.run(raw(events), |ctx| app.update(ctx, &mut w.frame));
-            w.ctx.run(raw(vec![]), |ctx| app.update(ctx, &mut w.frame))
+            let _ = w.ctx.run_ui(raw(events), |ui| app.run_root_ui(ui));
+            w.ctx.run_ui(raw(vec![]), |ui| app.run_root_ui(ui))
         };
 
         let out_all = run_view(&mut w, &mut app, vec![]);
@@ -2271,10 +2252,7 @@ mod menus_window_tests {
             .and_then(|u| u.nodes.iter().find(|(_, n)| n.label() == Some("Diffs")))
             .map(|(id, _)| *id)
             .expect("Diffs filter button");
-        let out_diffs = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
-            action: Ak::Click,
-            target: diffs_id,
-            data: None,
+        let out_diffs = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: diffs_id, data: None,
         })]);
         assert_eq!(app.diff_filter(), DiffFilter::Diffs);
         let drawn_diffs = texts(&out_diffs.shapes);
@@ -2286,10 +2264,7 @@ mod menus_window_tests {
             .and_then(|u| u.nodes.iter().find(|(_, n)| n.label() == Some("Same")))
             .map(|(id, _)| *id)
             .expect("Same filter button");
-        let out_same = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
-            action: Ak::Click,
-            target: same_id,
-            data: None,
+        let out_same = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: same_id, data: None,
         })]);
         assert_eq!(app.diff_filter(), DiffFilter::Same);
         let drawn_same = texts(&out_same.shapes);
@@ -2305,10 +2280,7 @@ mod menus_window_tests {
             .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("Copy Right →")))
             .map(|(id, _)| *id)
             .expect("Copy Right toolbar button");
-        let _ = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
-            action: Ak::Click,
-            target: cp_right_id,
-            data: None,
+        let _ = run_view(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: cp_right_id, data: None,
         })]);
         assert_eq!(app.col_value(Col::b(0), &s_diff), Some(alt_diff), "Copy Right toolbar button copied A into B");
 
@@ -2433,13 +2405,12 @@ mod menus_window_tests {
     }
 
     fn sized_step(w: &mut Window, app: &mut App, events: Vec<egui::Event>) -> egui::FullOutput {
-        let frame = &mut w.frame;
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
-            events,
+            events: crate::test_support::with_test_modifiers(events),
             ..Default::default()
         };
-        w.ctx.run(input, |ctx| app.update(ctx, frame))
+        w.ctx.run_ui(input, |ui| app.run_root_ui(ui))
     }
 
     fn sized_settle(w: &mut Window, app: &mut App) -> egui::FullOutput {
@@ -2535,7 +2506,7 @@ mod menus_window_tests {
             !texts(&out_top.shapes).iter().any(|t| t.contains("Tab: switch to params") || t.contains("Params focused")),
             "inline Tab/Params hint should not clutter Detail header"
         );
-        let accent = tone::focus(&w.ctx.style().visuals);
+        let accent = tone::focus(&w.ctx.global_style().visuals);
         let (bars_top, _) = collect_test_focus_bars(&out_top.shapes, accent);
         assert_eq!(bars_top.len(), 1, "expected 1 active focus bar on Detail top pane");
         let top_bar = bars_top[0];
@@ -2603,8 +2574,7 @@ mod menus_window_tests {
         let shift_tab = |w: &mut Window, app: &mut App| {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
-                modifiers: egui::Modifiers::SHIFT,
-                events: vec![egui::Event::Key {
+                events: vec![egui::Event::ModifiersChanged(egui::Modifiers::SHIFT), egui::Event::Key {
                     key: egui::Key::Tab,
                     physical_key: None,
                     pressed: true,
@@ -2613,7 +2583,7 @@ mod menus_window_tests {
                 }],
                 ..Default::default()
             };
-            let _ = w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame));
+            let _ = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             let _ = sized_step(w, app, vec![]);
         };
         shift_tab(&mut w, &mut app);
@@ -2675,7 +2645,7 @@ mod menus_window_tests {
         assert_eq!(app.focus, Focus::Detail);
         assert_eq!(app.detail_nav.detail_sub_kind.get(), DetailSubKind::SubChoices);
         assert!(!app.detail_nav.detail_pane_sub.get());
-        let accent = tone::focus(&w.ctx.style().visuals);
+        let accent = tone::focus(&w.ctx.global_style().visuals);
         let (bars_top, _) = collect_test_focus_bars(&out_top.shapes, accent);
         assert_eq!(bars_top.len(), 1);
         let top_bar = bars_top[0];
@@ -2749,7 +2719,7 @@ mod menus_window_tests {
         app.item_head = Some(ck_fold_id.clone());
 
         let _ = sized_settle(&mut w, &mut app);
-        let accent = tone::focus(&w.ctx.style().visuals);
+        let accent = tone::focus(&w.ctx.global_style().visuals);
 
         // In Master-Detail camera layout, Custom Key/Dial Set. is a single summary row in Items:
         // ArrowRight enters Detail directly; ArrowLeft returns to Items; second ArrowLeft exits to Groups.
@@ -2976,8 +2946,8 @@ mod menus_window_tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 1200.0))),
                 ..Default::default()
             };
-            let _ = w.ctx.run(tall(), |ctx| app.update(ctx, &mut w.frame));
-            let dial_txt = texts(&w.ctx.run(tall(), |ctx| app.update(ctx, &mut w.frame)).shapes);
+            let _ = w.ctx.run_ui(tall(), |ui| app.run_root_ui(ui));
+            let dial_txt = texts(&w.ctx.run_ui(tall(), |ui| app.run_root_ui(ui)).shapes);
             assert!(dial_txt.iter().any(|t| t.contains("Separate M mode")), "Separate checkbox shown: {dial_txt:?}");
             let my_dial_fid = app.tab_groups(&dial_tab).into_iter()
                 .find(|(g, fam, _)| !*fam && g == &dial_grp)
@@ -2993,8 +2963,8 @@ mod menus_window_tests {
             app.item = None;
             app.item_key = None;
             app.item_head = Some(my_dial_fid);
-            let _ = w.ctx.run(tall(), |ctx| app.update(ctx, &mut w.frame));
-            let my_dial_txt = texts(&w.ctx.run(tall(), |ctx| app.update(ctx, &mut w.frame)).shapes);
+            let _ = w.ctx.run_ui(tall(), |ui| app.run_root_ui(ui));
+            let my_dial_txt = texts(&w.ctx.run_ui(tall(), |ui| app.run_root_ui(ui)).shapes);
             assert!(my_dial_txt.iter().any(|t| t == "My Dial 1") && my_dial_txt.iter().any(|t| t == "My Dial 3"), "My Dial grid shown: {my_dial_txt:?}");
         }
 
@@ -3056,9 +3026,8 @@ mod menus_window_tests {
 
         let tall_settle = |w: &mut Window, app: &mut App| -> Vec<String> {
             let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 1600.0));
-            let frame = &mut w.frame;
-            let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
-            let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            let _ = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
+            let out = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
             texts(&out.shapes)
         };
 
@@ -3090,9 +3059,8 @@ mod menus_window_tests {
 
         let tall_settle = |w: &mut Window, app: &mut App| -> Vec<String> {
             let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 1600.0));
-            let frame = &mut w.frame;
-            let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
-            let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            let _ = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
+            let out = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
             texts(&out.shapes)
         };
         let mut w = Window::new();
@@ -3216,9 +3184,8 @@ mod menus_window_tests {
         let mut w = Window::new();
         let tall_settle = |w: &mut Window, app: &mut App| -> Vec<String> {
             let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 1600.0));
-            let frame = &mut w.frame;
-            let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
-            let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            let _ = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
+            let out = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
             texts(&out.shapes)
         };
         let select_heading = |app: &mut App, want: &str| -> (String, String, Vec<Vec<String>>) {
@@ -3336,13 +3303,13 @@ mod menus_window_tests {
         app.focus = Focus::Detail;
         let mut w = Window::new();
         let detail_rect_w = |w: &mut Window| -> f32 {
-            w.ctx.data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("detail")))
+            w.ctx.data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(d.get_temp::<egui::Id>(egui::Id::unique("camset_detail_panel_id")).expect("detail_panel_id")))
                 .expect("Detail PanelState")
-                .rect
+                .outer_rect
                 .width()
         };
         let out_default = sized_settle(&mut w, &mut app);
-        let accent = tone::focus(&w.ctx.style().visuals);
+        let accent = tone::focus(&w.ctx.global_style().visuals);
         let (bars_default, _) = collect_test_focus_bars(&out_default.shapes, accent);
         assert_eq!(bars_default.len(), 1);
         let default_bar_w = bars_default[0].width();
@@ -3369,7 +3336,7 @@ mod menus_window_tests {
                 events: vec![],
                 ..Default::default()
             };
-            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+            w.ctx.run_ui(input, |ui| app.run_root_ui(ui))
         };
         let _ = step_at(&mut w_saved, &mut app, 800.0, 1.0);
         let _ = step_at(&mut w_saved, &mut app, 800.0, 1.05);
@@ -3414,15 +3381,15 @@ mod menus_window_tests {
         // Settle once on a tab view so `PanelState` for `detail` is persisted in egui memory at ~350pt.
         let _ = sized_settle(&mut w, &mut app);
         let before_w = w.ctx
-            .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("detail")))
+            .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(d.get_temp::<egui::Id>(egui::Id::unique("camset_detail_panel_id")).expect("detail_panel_id")))
             .expect("Detail panel state should be persisted after rendering")
-            .rect
+            .outer_rect
             .width();
         assert!((before_w - 350.0).abs() <= 5.0, "expected custom Detail panel width ~350pt, got {before_w:.1}");
         // Also seed a persisted split-panel state to verify non-active PanelState entries are wiped.
-        let split_id = egui::Id::new("detail_split_top");
+        let split_id = egui::Id::unique("detail_split_top");
         w.ctx.data_mut(|d| d.insert_persisted(split_id, egui::containers::panel::PanelState {
-            rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 220.0)),
+            outer_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 220.0)),
         }));
 
         app.prefs.set_theme("dracula");
@@ -3457,22 +3424,22 @@ mod menus_window_tests {
         // Cancel flow preserves customized theme and prefs
         let out = sized_settle(&mut w, &mut app);
         let id_reset_disp = find_btn(&read_said(&out), "Reset display & layout defaults…");
-        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_reset_disp, data: None })]);
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: id_reset_disp, data: None })]);
         let out = sized_settle(&mut w, &mut app);
         assert_eq!(app.settings_reset_ask, Some(ResetAsk::DisplayLayout));
 
         let id_cancel = find_btn(&read_said(&out), "Cancel");
-        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_cancel, data: None })]);
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: id_cancel, data: None })]);
         let out = sized_settle(&mut w, &mut app);
         assert_eq!(app.settings_reset_ask, None);
         assert_eq!(app.prefs.theme(), "dracula");
 
         // Confirm display & layout reset: inspect immediately after click frame before next frame's menu_view recreates PanelState
         let id_reset_disp = find_btn(&read_said(&out), "Reset display & layout defaults…");
-        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_reset_disp, data: None })]);
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: id_reset_disp, data: None })]);
         let out = sized_settle(&mut w, &mut app);
         let id_confirm_disp = find_btn(&read_said(&out), "Confirm reset");
-        let out_reset = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_confirm_disp, data: None })]);
+        let out_reset = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: id_confirm_disp, data: None })]);
 
         assert_eq!(app.settings_reset_ask, None);
         assert_eq!(app.prefs.theme(), "system");
@@ -3503,9 +3470,9 @@ mod menus_window_tests {
         let out = sized_settle(&mut w, &mut app);
         assert!(matches!(app.window_save, crate::WindowSave::Hold { .. }));
         let after_w = w.ctx
-            .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("detail")))
+            .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(d.get_temp::<egui::Id>(egui::Id::unique("camset_detail_panel_id")).expect("detail_panel_id")))
             .expect("Detail panel state re-populated after settle")
-            .rect
+            .outer_rect
             .width();
         assert!(
             (after_w - before_w).abs() >= 40.0,
@@ -3513,12 +3480,12 @@ mod menus_window_tests {
         );
         app.prefs.last_a = Some("/tmp/A.DAT".into());
         let id_reset_all = find_btn(&read_said(&out), "Reset all preferences…");
-        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_reset_all, data: None })]);
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: id_reset_all, data: None })]);
         let out = sized_settle(&mut w, &mut app);
         assert_eq!(app.settings_reset_ask, Some(ResetAsk::AllPrefs));
 
         let id_confirm_all = find_btn(&read_said(&out), "Reset all preferences");
-        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: id_confirm_all, data: None })]);
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: id_confirm_all, data: None })]);
         let _ = sized_settle(&mut w, &mut app);
 
         assert_eq!(app.settings_reset_ask, None);
@@ -3879,10 +3846,7 @@ mod menus_window_tests {
         let _ = sized_step(
             &mut w,
             &mut app,
-            vec![egui::Event::AccessKitActionRequest(ActionRequest {
-                action: A11y::Focus,
-                target: edit_a11y_id,
-                data: None,
+            vec![egui::Event::AccessKitActionRequest(ActionRequest { action: A11y::Focus, target_tree: egui::accesskit::TreeId::ROOT, target_node: edit_a11y_id, data: None,
             })],
         );
         let _ = sized_settle(&mut w, &mut app);
@@ -3965,7 +3929,7 @@ mod menus_window_tests {
             app.select(Some(View::Tab(tab)), Some(grp), Some((&ro.name, &ro.key)));
             app.focus = Focus::Items;
             let out = sized_settle(&mut w, &mut app);
-            let accent = w.ctx.style().visuals.selection.stroke.color;
+            let accent = w.ctx.global_style().visuals.selection.stroke.color;
             if let Some((click_pos, _)) = collect_test_focus_bars(&out.shapes, accent)
                 .1
                 .into_iter()
@@ -4111,9 +4075,8 @@ mod menus_window_tests {
         let mut w = Window::new();
         let tall_settle = |w: &mut Window, app: &mut App| -> Vec<String> {
             let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 1600.0));
-            let frame = &mut w.frame;
-            let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
-            let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            let _ = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
+            let out = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
             texts(&out.shapes)
         };
         let select_heading = |app: &mut App, want: &str| -> (String, String, Vec<Vec<String>>) {
@@ -4323,9 +4286,9 @@ mod menus_window_tests {
         for slug in ["inter", "system", "ubuntu", "hack"] {
             let ctx = egui::Context::default();
             crate::configure_fonts_for(&ctx, slug);
-            let _ = ctx.run(egui::RawInput::default(), |_| {});
+            let _ = ctx.run_pass(egui::RawInput::default(), |_| {});
             for fam_id in [egui::FontId::proportional(14.0), egui::FontId::monospace(14.0)] {
-                let missing: Vec<char> = ctx.fonts(|f| {
+                let missing: Vec<char> = ctx.fonts_mut(|f| {
                     shortcut_glyphs
                         .iter()
                         .copied()
@@ -4347,10 +4310,9 @@ mod menus_window_tests {
         let mut w = Window::new();
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 1200.0));
         let settle_shapes = |w: &mut Window, app: &mut App| -> (Vec<(egui::Pos2, String)>, Vec<egui::Rect>) {
-            let sel_bg = w.ctx.style().visuals.selection.bg_fill;
-            let frame = &mut w.frame;
-            let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
-            let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            let sel_bg = w.ctx.global_style().visuals.selection.bg_fill;
+            let _ = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
+            let out = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
             fn walk(s: &egui::Shape, sel_bg: Color32, txts: &mut Vec<(egui::Pos2, String)>, rects: &mut Vec<egui::Rect>) {
                 match s {
                     egui::Shape::Text(t) => txts.push((t.pos, t.galley.text().to_string())),
@@ -4686,7 +4648,7 @@ mod menus_window_tests {
                             if row_txt.trim().is_empty() {
                                 continue;
                             }
-                            let vis = row.visuals.mesh_bounds.translate(t.pos.to_vec2()).intersect(clip);
+                            let vis = row.visuals.mesh_bounds.translate(t.pos.to_vec2() + row.pos.to_vec2()).intersect(clip);
                             if vis.width() > 1.0 && vis.height() > 1.0 {
                                 txts.push(ClippedTextRow { seq: cur_seq, text_id, vis, text: row_txt });
                             }
@@ -4734,16 +4696,16 @@ mod menus_window_tests {
         w.ctx.options_mut(|o| o.warn_on_id_clash = true);
         w.ctx.all_styles_mut(|s| s.animation_time = 0.0);
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-        let mut out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-            app.update(ctx, &mut w.frame);
+        let mut out = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |__root_ui| {
+            app.run_root_ui(__root_ui);
         });
         for _ in 0..4 {
             let needs_more = out
                 .viewport_output
                 .get(&egui::ViewportId::ROOT)
                 .is_some_and(|v| v.repaint_delay.is_zero());
-            out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
-                app.update(ctx, &mut w.frame);
+            out = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |__root_ui| {
+                app.run_root_ui(__root_ui);
             });
             if !needs_more {
                 break;
@@ -4993,7 +4955,7 @@ mod menus_window_tests {
                             sweep_size,
                             &format!("Align({m} > {tab} > {gname} > {})", s.name),
                         );
-                        let sel_bg = w.ctx.style().visuals.selection.bg_fill;
+                        let sel_bg = w.ctx.global_style().visuals.selection.bg_fill;
                         let folded_stayed_same = app.folded == base_folded;
                         if !folded_stayed_same {
                             app.folded = base_folded.clone();
@@ -5409,8 +5371,8 @@ mod menus_window_tests {
                     predicted_dt: 1.0 / 30.0,
                     ..Default::default()
                 };
-                let out = w.ctx.run(input, |ctx| {
-                    app.update(ctx, &mut w.frame);
+                let out = w.ctx.run_ui(input, |__root_ui| {
+                    app.run_root_ui(__root_ui);
                 });
                 let is_quiescent = out.viewport_output.values().all(|v| v.repaint_delay == Duration::MAX);
                 if is_quiescent {
@@ -5418,13 +5380,13 @@ mod menus_window_tests {
                 }
             }
             *sim_time += 1.0 / 30.0;
-            let final_out = w.ctx.run(egui::RawInput {
+            let final_out = w.ctx.run_ui(egui::RawInput {
                 screen_rect: Some(rect),
                 time: Some(*sim_time),
                 predicted_dt: 1.0 / 30.0,
                 ..Default::default()
-            }, |ctx| {
-                app.update(ctx, &mut w.frame);
+            }, |__root_ui| {
+                app.run_root_ui(__root_ui);
             });
             let causes = w.ctx.repaint_causes();
             let delays: Vec<_> = final_out.viewport_output.iter().map(|(id, v)| (*id, v.repaint_delay)).collect();
@@ -5521,13 +5483,13 @@ mod menus_window_tests {
         let mut dirty_delay = Duration::ZERO;
         for _ in 0..4 {
             sim_time += 1.0 / 30.0;
-            let dirty_out = w.ctx.run(egui::RawInput {
+            let dirty_out = w.ctx.run_ui(egui::RawInput {
                 screen_rect: Some(rect),
                 time: Some(sim_time),
                 predicted_dt: 1.0 / 30.0,
                 ..Default::default()
-            }, |ctx| {
-                app.update(ctx, &mut w.frame);
+            }, |__root_ui| {
+                app.run_root_ui(__root_ui);
             });
             dirty_delay = dirty_out.viewport_output.get(&egui::ViewportId::ROOT).unwrap().repaint_delay;
             if !dirty_delay.is_zero() {
@@ -5548,13 +5510,12 @@ mod menus_window_tests {
         let mut spin_t = 10.0_f64;
         for _ in 0..4 {
             spin_t += 0.02;
-            let spin_out = spin_ctx.run(egui::RawInput {
+            let spin_out = spin_ctx.run_ui(egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 80.0))),
                 time: Some(spin_t),
                 predicted_dt: 0.02,
                 ..Default::default()
-            }, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            }, |root_ui| { egui::CentralPanel::default().show(root_ui, |ui| {
                     let _ = crate::window::widgets::busy_spinner(ui);
                 });
             });
@@ -5679,7 +5640,7 @@ mod menus_window_tests {
                     egui::Shape::Vec(vs) => {
                         for s in vs {
                             find_text_colors(
-                                &[egui::epaint::ClippedShape { clip_rect: cs.clip_rect, shape: s.clone() }],
+                                &[egui::epaint::ClippedShape::new(cs.clip_rect, s.clone())],
                                 out,
                             );
                         }
@@ -5712,7 +5673,7 @@ mod menus_window_tests {
             let out = settle_check_clashes(w, app, egui::vec2(1280.0, 900.0), "Interval Shoot Func. grey");
             let mut colors = Vec::new();
             find_text_colors(&out.shapes, &mut colors);
-            let weak_c = tone::weak(&w.ctx.style().visuals);
+            let weak_c = tone::weak(&w.ctx.global_style().visuals);
             (out, colors, weak_c)
         }
 
@@ -5895,7 +5856,7 @@ mod menus_window_tests {
             app.focus = Focus::Items;
             app.fold_all(false);
             let out = settle_check_clashes(w, app, tall_size, label_prefix);
-            let sel_bg = w.ctx.style().visuals.selection.bg_fill;
+            let sel_bg = w.ctx.global_style().visuals.selection.bg_fill;
             let ClippedShapes { txts, rects, .. } = walk_clipped_shapes(&out.shapes);
             let r1 = rects.iter().filter(|(_, r, f)| {
                 *f == sel_bg && txts.iter().any(|t| t.text.starts_with(label_prefix) && r.contains(t.vis.center()))
@@ -6081,9 +6042,9 @@ mod menus_window_tests {
                 let _ = app.apply(acts);
                 let out = settle_check_clashes(&mut w, &mut app, size, &format!("WB {opt_name} ({ab_v:?}, {gm_v})"));
                 let panel_rect = w.ctx
-                    .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("detail")))
+                    .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(d.get_temp::<egui::Id>(egui::Id::unique("camset_detail_panel_id")).expect("detail_panel_id")))
                     .expect("Detail PanelState")
-                    .rect;
+                    .outer_rect;
                 let (mesh_rect, card_rect) = mesh_and_card_bounds(&out.shapes);
 
                 if let (Some(bp), Some(bm), Some(bc)) = (base_panel, base_mesh, base_card) {
@@ -6166,14 +6127,15 @@ mod menus_window_tests {
                 events: evs,
                 ..Default::default()
             };
-            let _ = w.ctx.run(raw(events), |ctx| app.update(ctx, &mut w.frame));
-            w.ctx.run(raw(vec![]), |ctx| app.update(ctx, &mut w.frame))
+            let _ = w.ctx.run_ui(raw(events), |ui| app.run_root_ui(ui));
+            w.ctx.run_ui(raw(vec![]), |ui| app.run_root_ui(ui))
         };
         let out0 = run_sized(&mut w, &mut app, vec![]);
         let find_btn = |out: &egui::FullOutput, label: &str| {
+            let prefix = format!("{label} ");
             out.platform_output.accesskit_update.as_ref().and_then(|u| {
                 u.nodes.iter().find(|(_, n)| {
-                    n.role() == Role::Button && n.label().is_some_and(|l| l == label)
+                    n.role() == Role::Button && n.label().is_some_and(|l| l == label || l.starts_with(&prefix))
                 }).map(|(id, n)| (*id, n.is_disabled()))
             })
         };
@@ -6182,11 +6144,13 @@ mod menus_window_tests {
         let (_, save_btn_disabled) = find_btn(&out0, "Save").expect("toolbar Save button");
         assert!(save_btn_disabled, "toolbar Save must be disabled when clean disk file has 0 edits");
 
-        let out_menu = run_sized(
+        let _ = run_sized(
             &mut w,
             &mut app,
-            vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: file_btn_id, data: None })],
+            vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: file_btn_id, data: None })],
         );
+        let _ = run_sized(&mut w, &mut app, vec![]);
+        let out_menu = run_sized(&mut w, &mut app, vec![]);
         let save_menu_disabled = out_menu.platform_output.accesskit_update.as_ref()
             .and_then(|u| {
                 u.nodes.iter().find(|(_, n)| {
@@ -6298,10 +6262,10 @@ mod menus_window_tests {
                     _ => None,
                 }).expect("Fn Menu Settings heading");
                 app.item_head = Some(fn_fid);
-                let mut w = Window::new();
+                let w = Window::new();
                 let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0));
-                let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut w.frame));
-                let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut w.frame));
+                let _ = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
+                let out = w.ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
                 let drawn = texts(&out.shapes);
                 assert!(drawn.iter().any(|t| t == "Fn Menu Settings"), "{model}: missing unified Fn Menu Settings summary row in {drawn:?}");
                 for tab_lbl in ["Fn set:", "Still", "Movie", "Playback"] {
@@ -6426,10 +6390,7 @@ mod menus_window_tests {
             "inactive nested branch `{other_nested_child}` starts hidden"
         );
         let id_expand = find_detail_btn(&out0, "Expand options");
-        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
-            action: Ak::Click,
-            target: id_expand,
-            data: None,
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: id_expand, data: None,
         })]);
         let out_exp = sized_settle(&mut w, &mut app);
         assert!(
@@ -6437,10 +6398,7 @@ mod menus_window_tests {
             "Expand options reveals `{other_nested_child}`"
         );
         let id_collapse = find_detail_btn(&out_exp, "Collapse options");
-        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
-            action: Ak::Click,
-            target: id_collapse,
-            data: None,
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: id_collapse, data: None,
         })]);
         let out_col = sized_settle(&mut w, &mut app);
         assert!(
@@ -6721,14 +6679,13 @@ mod menus_window_tests {
         }
 
         fn run_vp(w: &mut Window, app: &mut App, events: Vec<egui::Event>) -> egui::FullOutput {
-            let frame = &mut w.frame;
-            w.ctx.run(
+            w.ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0))),
-                    events,
+                    events: crate::test_support::with_test_modifiers(events),
                     ..Default::default()
                 },
-                |ctx| app.update(ctx, frame),
+                |__root_ui| app.run_root_ui(__root_ui),
             )
         }
 
@@ -6781,8 +6738,7 @@ mod menus_window_tests {
             let main_ctrls = assert_no_overlaps(&out_main, central_region, min_cy, &top_ids, "main", density);
             assert!(main_ctrls.len() >= 8, "main (density={density}): expected >= 8 visible controls, got {}", main_ctrls.len());
 
-            let wheel = egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
+            let wheel = egui::Event::MouseWheel { phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -360.0),
                 modifiers: egui::Modifiers::NONE,
             };
@@ -6797,8 +6753,7 @@ mod menus_window_tests {
             let out_iq = settle_vp(&mut w, &mut app);
             let iq_ctrls = assert_no_overlaps(&out_iq, central_region, min_cy, &top_ids, "Shooting > Image Quality/Rec", density);
             assert!(iq_ctrls.len() >= 8, "Shooting > Image Quality/Rec (density={density}): expected >= 8 visible controls, got {}", iq_ctrls.len());
-            let wheel_up = egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
+            let wheel_up = egui::Event::MouseWheel { phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 400.0),
                 modifiers: egui::Modifiers::NONE,
             };
@@ -6865,7 +6820,7 @@ mod menus_window_tests {
 
             app.show_history = true;
             let out_hist = settle_vp(&mut w, &mut app);
-            let hist_rect = w.ctx.memory(|m| m.area_rect(egui::Id::new("Edit history"))).expect("Edit history window rect");
+            let hist_rect = w.ctx.memory(|m| m.area_rect(egui::Id::unique("Edit history"))).expect("Edit history window rect");
             let hist_ctrls = assert_no_overlaps(&out_hist, hist_rect, 0.0, &bg_ids, "Edit history modal", density);
             assert!(hist_ctrls.len() >= 3, "Edit history modal (density={density}): expected >= 3 controls, got {}", hist_ctrls.len());
             app.show_history = false;
@@ -7097,10 +7052,10 @@ mod menus_window_tests {
         let run_sz = |w: &mut Window, app: &mut App, size: egui::Vec2, events: Vec<egui::Event>| {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            let _ = w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame));
+            let _ = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
         };
 
         // 1. Opens centered (not top-left) on a large 1600x1100 viewport.
@@ -7253,8 +7208,7 @@ mod menus_window_tests {
             // Confirm full_width_combo_menu gives the opened popup child Ui full horizontal width.
             let mut popup_w = 0.0_f32;
             let mut inner_w = 0.0_f32;
-            let _ = w.ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let _ = w.ctx.run_ui(egui::RawInput::default(), |root_ui| { egui::CentralPanel::default().show(root_ui, |ui| {
                     ui.set_min_width(190.0);
                     egui::Frame::NONE.show(ui, |ui| {
                         crate::window::widgets::full_width_combo_menu(ui, |ui| {
@@ -7566,15 +7520,15 @@ mod menus_window_tests {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 800.0))),
                 time: Some(time),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+            w.ctx.run_ui(input, |ui| app.run_root_ui(ui))
         };
         let detail_w = |w: &mut Window| -> f32 {
-            w.ctx.data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("detail")))
+            w.ctx.data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(d.get_temp::<egui::Id>(egui::Id::unique("camset_detail_panel_id")).expect("detail_panel_id")))
                 .expect("Detail PanelState")
-                .rect
+                .outer_rect
                 .width()
         };
 
@@ -7653,7 +7607,7 @@ mod menus_window_tests {
         // A user-dragged Detail width is NEVER overridden when toggling rails.
         app.prefs.detail_width = Some(370.0);
         w.ctx.data_mut(|d| {
-            d.remove::<egui::containers::panel::PanelState>(egui::Id::new("detail"));
+            if let Some(did) = d.get_temp::<egui::Id>(egui::Id::unique("camset_detail_panel_id")) { d.remove::<egui::containers::panel::PanelState>(did); }
         });
         let _ = step(&mut w, &mut app, 1280.0, 2.2, vec![]);
         let _ = step(&mut w, &mut app, 1280.0, 2.25, vec![]);
@@ -8487,12 +8441,11 @@ mod menus_window_tests {
         app.focus = crate::window::keys::Focus::Items;
         let mut w = Window::new();
         let run_1024 = |w: &mut Window, app: &mut App| -> (Vec<String>, Said) {
-            let frame = &mut w.frame;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 800.0))),
                 ..Default::default()
             };
-            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             let drawn = crate::test_support::texts(&out.shapes);
             let said = out
                 .platform_output
@@ -8528,12 +8481,11 @@ mod menus_window_tests {
         // 3. Render at 1480px (both Tabs and Groups expanded): expanded panes keep their vector icon tiles and
         //    numbered subgroup badges ("1", "2", ...) beside the full labels.
         let run_1480 = |w: &mut Window, app: &mut App| -> (Vec<String>, Said) {
-            let frame = &mut w.frame;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
                 ..Default::default()
             };
-            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             let drawn = crate::test_support::texts(&out.shapes);
             let said = out
                 .platform_output
@@ -8597,10 +8549,10 @@ mod menus_window_tests {
         let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> Vec<(String, Role, egui::Rect)> {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            let out = w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame));
+            let out = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             out.platform_output
                 .accesskit_update
                 .map(|t| {
@@ -9370,7 +9322,7 @@ mod menus_window_tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         });
-        let _ = ctx.run(esc_in, |ctx| { app.connect_read_window(ctx); });
+        let _ = ctx.run_pass(esc_in, |ctx| { app.connect_read_window(ctx); });
         assert!(!app.link_ui.connect_read_ask);
         assert_eq!(app.display_name_for(Src::A), orig_name);
 
@@ -9400,8 +9352,8 @@ mod menus_window_tests {
             repeat: false,
             modifiers: egui::Modifiers::COMMAND,
         });
-        let _ = w.ctx.run(find_in, |ctx| { app.shortcuts(ctx); });
-        assert!(w.ctx.memory(|m| m.has_focus(egui::Id::new(SEARCH_ID))));
+        let _ = w.ctx.run_pass(find_in, |ctx| { app.shortcuts(ctx); });
+        assert!(w.ctx.memory(|m| m.has_focus(egui::Id::unique(SEARCH_ID))));
         app.search = "ISO".into();
         app.toast = None;
         let mut esc_search = egui::RawInput::default();
@@ -9412,9 +9364,9 @@ mod menus_window_tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         });
-        let _ = w.ctx.run(esc_search, |ctx| { app.shortcuts(ctx); });
+        let _ = w.ctx.run_pass(esc_search, |ctx| { app.shortcuts(ctx); });
         assert!(app.search.is_empty());
-        assert!(!w.ctx.memory(|m| m.has_focus(egui::Id::new(SEARCH_ID))));
+        assert!(!w.ctx.memory(|m| m.has_focus(egui::Id::unique(SEARCH_ID))));
 
         done(&dir, &user);
     }
@@ -9435,15 +9387,15 @@ mod menus_window_tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
                 ..Default::default()
             };
-            let _ = w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame));
+            let _ = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             let input2 = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
                 ..Default::default()
             };
-            let out = w.ctx.run(input2, |ctx| app.update(ctx, &mut w.frame));
+            let out = w.ctx.run_ui(input2, |ui| app.run_root_ui(ui));
             let detail_left = w.ctx.data_mut(|d| {
-                d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("detail"))
-                    .map(|p| p.rect.left())
+                d.get_persisted::<egui::containers::panel::PanelState>(d.get_temp::<egui::Id>(egui::Id::unique("camset_detail_panel_id")).expect("detail_panel_id"))
+                    .map(|p| p.outer_rect.left())
                     .unwrap_or(1100.0)
             });
             let groups_right = app.nav_rail.groups_rect.map(|r| r.right()).unwrap_or(300.0);
@@ -9484,8 +9436,8 @@ mod menus_window_tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
                 ..Default::default()
             };
-            let _ = w.ctx.run(mk(), |ctx| app.update(ctx, &mut w.frame));
-            w.ctx.run(mk(), |ctx| app.update(ctx, &mut w.frame))
+            let _ = w.ctx.run_ui(mk(), |ui| app.run_root_ui(ui));
+            w.ctx.run_ui(mk(), |ui| app.run_root_ui(ui))
         };
         let press = |w: &mut Window, app: &mut App, key: egui::Key| -> egui::FullOutput {
             let input = egui::RawInput {
@@ -9499,7 +9451,7 @@ mod menus_window_tests {
                 }],
                 ..Default::default()
             };
-            let _ = w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame));
+            let _ = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             sized_settle(w, app)
         };
 
@@ -9530,7 +9482,7 @@ mod menus_window_tests {
         };
         app.main_focus = Some(target_cap.clone());
         let out = sized_settle(&mut w, &mut app);
-        let want_orange = tone::focus_tile(&w.ctx.style().visuals);
+        let want_orange = tone::focus_tile(&w.ctx.global_style().visuals);
         assert_eq!(want_orange, Color32::from_rgb(170, 60, 20));
         let mut saw_orange = false;
         fn find_fill(sh: &egui::Shape, want: Color32, hit: &mut bool) {
@@ -9693,7 +9645,7 @@ mod menus_window_tests {
             };
             input.focused = true;
             t += 0.05;
-            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+            w.ctx.run_ui(input, |ui| app.run_root_ui(ui))
         };
         let key_ev = |k: egui::Key| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
         let _ = step(&mut w, &mut app, vec![]);
@@ -9703,7 +9655,7 @@ mod menus_window_tests {
         assert_eq!(app.detail_nav.detail_sub_kind.get(), DetailSubKind::Orientations, "AF Area Registration exposes Orientations sub-pane");
         assert!(!app.detail_nav.detail_pane_sub.get());
 
-        let focus_c = tone::focus(&w.ctx.style().visuals);
+        let focus_c = tone::focus(&w.ctx.global_style().visuals);
         let mut last_out = step(&mut w, &mut app, vec![]);
         for _ in 0..4 {
             if app.detail_nav.detail_pane_sub.get() {
@@ -9722,7 +9674,7 @@ mod menus_window_tests {
         let rev_before = app.revision();
         let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Enter)]);
         let _ = step(&mut w, &mut app, vec![]);
-        let opened_popup = w.ctx.memory(|m| m.any_popup_open());
+        let opened_popup = egui::Popup::is_any_open(&w.ctx);
         assert!(opened_popup || app.revision() != rev_before, "Enter on active Orientations control must open picker or apply action");
         if opened_popup {
             let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Escape)]);
@@ -9768,7 +9720,7 @@ mod menus_window_tests {
             let mut input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)), events: evs, ..Default::default() };
             input.time = Some(t);
             t += 0.05;
-            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+            w.ctx.run_ui(input, |ui| app.run_root_ui(ui))
         };
         let _ = run(&mut w, &mut app, vec![]);
         let _ = run(&mut w, &mut app, vec![]);
@@ -9787,8 +9739,8 @@ mod menus_window_tests {
             }
         }).collect();
 
-        let sel_bg = w.ctx.style().visuals.selection.bg_fill;
-        let focus_c = tone::focus(&w.ctx.style().visuals);
+        let sel_bg = w.ctx.global_style().visuals.selection.bg_fill;
+        let focus_c = tone::focus(&w.ctx.global_style().visuals);
         let mut visited = 0usize;
         for step in 0..20 {
             let out = run(&mut w, &mut app, vec![egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
@@ -9824,7 +9776,7 @@ mod menus_window_tests {
                 ..Default::default()
             };
             input.focused = true;
-            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+            w.ctx.run_ui(input, |ui| app.run_root_ui(ui))
         };
         let key_ev = |k: egui::Key| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
 
@@ -9853,11 +9805,11 @@ mod menus_window_tests {
         app.show_settings = true;
         app.had_popup_open_this_frame = false;
         let _ = step(&mut w, &mut app, 1280.0, 3.0, vec![]);
-        let fake_pop = egui::Id::new("test_inner_settings_combo");
-        w.ctx.memory_mut(|m| m.open_popup(fake_pop));
+        let fake_pop = egui::Id::unique("test_inner_settings_combo");
+        egui::Popup::open_id(&w.ctx, fake_pop);
         let _ = step(&mut w, &mut app, 1280.0, 3.05, vec![key_ev(egui::Key::Escape)]);
         assert!(app.show_settings, "First Escape with open inner popup must NOT close Settings modal");
-        w.ctx.memory_mut(|m| m.close_popup());
+        egui::Popup::close_all(&w.ctx);
         let _ = step(&mut w, &mut app, 1280.0, 3.10, vec![]);
         let _ = step(&mut w, &mut app, 1280.0, 3.15, vec![key_ev(egui::Key::Escape)]);
         assert!(!app.show_settings, "Second Escape with no popup open must close Settings modal");
@@ -9962,7 +9914,7 @@ mod menus_window_tests {
             let _ = sized_settle(&mut w, &mut app);
             let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
             let out_cl = sized_settle(&mut w, &mut app);
-            let focus_col = tone::focus(&w.ctx.style().visuals);
+            let focus_col = tone::focus(&w.ctx.global_style().visuals);
             let mut checked = 0usize;
             fn check_unclipped(s: &egui::Shape, clip: egui::Rect, col: Color32, checked: &mut usize) {
                 match s {
@@ -10376,7 +10328,7 @@ mod menus_window_tests {
         app.prefs.flat_list = false;
         app.prefs.expert = false;
         app.prefs.detail_width = None;
-        let mut w = Window::new();
+        let w = Window::new();
 
         let (fn_tab, fn_grp, fn_fid) = app
             .schema
@@ -10398,8 +10350,7 @@ mod menus_window_tests {
 
         app.select(Some(View::Tab(fn_tab.clone())), Some(fn_grp.clone()), None);
         app.item_head = Some(fn_fid.clone());
-        let detail_id = egui::Id::new("detail");
-        let cols_id = egui::Id::new(("fn_grid_cols", format!("__detail_md:{fn_tab}"), fn_grp.as_str(), &fn_fid));
+        let cols_id = egui::Id::unique(("fn_grid_cols", format!("__detail_md:{fn_tab}"), fn_grp.as_str(), &fn_fid));
 
         // 1280x820 default auto width: zero ratcheting over 5 frames, 3 columns.
         let mut widths = Vec::new();
@@ -10408,10 +10359,9 @@ mod menus_window_tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 820.0))),
                 ..Default::default()
             };
-            let frame = &mut w.frame;
-            let _ = w.ctx.run(input, |ctx| app.update(ctx, frame));
-            let pw = egui::containers::panel::PanelState::load(&w.ctx, detail_id)
-                .map(|ps| ps.rect.width())
+            let _ = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
+            let pw = egui::containers::panel::PanelState::load(&w.ctx, w.ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("camset_detail_panel_id"))).expect("detail_panel_id"))
+                .map(|ps| ps.outer_rect.width())
                 .unwrap_or(0.0);
             widths.push(pw);
         }
@@ -10430,8 +10380,7 @@ mod menus_window_tests {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))),
                 ..Default::default()
             };
-            let frame = &mut w.frame;
-            let _ = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let _ = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
         }
         let cols_wide = w.ctx.data(|d| d.get_temp::<usize>(cols_id));
         assert_eq!(cols_wide, Some(6), "expected 6 columns when right pane is widened to 620pt, got {cols_wide:?}");
@@ -10611,7 +10560,7 @@ mod menus_window_tests {
         // Even when File ⏷ was opened while a far-away background widget held focus (e.g. mouse-opened with top_bar_focus = None),
         // pressing Escape must keep focus right on File ⏷ rather than jumping back to the stale far-away widget.
         app.exit_top_bar(&w.ctx);
-        let stale_far_id = egui::Id::new(SEARCH_ID);
+        let stale_far_id = egui::Id::unique(SEARCH_ID);
         w.ctx.memory_mut(|m| m.request_focus(stale_far_id));
         crate::window::widgets::request_open_menu_trigger(&w.ctx, trigger_id.unwrap());
         let _ = sized_settle(&mut w, &mut app);
@@ -10640,7 +10589,7 @@ mod menus_window_tests {
             modifiers: egui::Modifiers::NONE,
         };
         let hover_pos = egui::pos2(720.0, 420.0);
-        let active_id = |ctx: &egui::Context| ctx.data(|d| d.get_temp::<Option<egui::Id>>(egui::Id::new("camset_active_top_bar_id")).flatten());
+        let active_id = |ctx: &egui::Context| ctx.data(|d| d.get_temp::<Option<egui::Id>>(egui::Id::unique("camset_active_top_bar_id")).flatten());
 
         // 1. Enter TopBar Row1 via F6, then step across 5 consecutive slots with ArrowRight interleaved
         //    with pointer-hover frames over CentralPanel (and back-to-back keypresses).
@@ -10789,9 +10738,9 @@ mod menus_window_tests {
                                         for _ in 0..2 {
                                             out = sized_step(&mut w, &mut app, vec![]);
                                         }
-                                        let ps = egui::containers::panel::PanelState::load(&w.ctx, egui::Id::new("detail_ctx_split_top"))
+                                        let ps = egui::containers::panel::PanelState::load(&w.ctx, app.nav_rail.detail_ctx_split_top_id.expect("detail_ctx_split_top_id"))
                                             .unwrap_or_else(|| panic!("{model} {menu} {tab}>{grp}>{} missing detail_ctx_split_top", entry.label));
-                                        let top_rect = ps.rect;
+                                        let top_rect = ps.outer_rect;
                                         let found_head = out.shapes.iter().any(|sh| match &sh.shape {
                                             egui::epaint::Shape::Text(t) => t.galley.job.text == entry.label
                                                 && t.pos.y >= top_rect.min.y - 2.0
@@ -10836,7 +10785,7 @@ mod menus_window_tests {
                                         }
                                         if entry.label.contains("Custom Key") {
                                             let close_id = said.iter().find(|(_, r, l, _)| *r == Role::Button && l == "Close options").unwrap().0;
-                                            let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: close_id, data: None })]);
+                                            let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: close_id, data: None })]);
                                             let _ = sized_settle(&mut w, &mut app);
                                             assert!(app.item_head.is_some() && app.item.is_none(),
                                                 "{model} {menu} {}: Close options must return to panel view (head={:?} item={:?} key={:?})", entry.label, app.item_head, app.item, app.item_key);
@@ -10874,9 +10823,9 @@ mod menus_window_tests {
         for _ in 0..2 {
             out_exp = sized_step(&mut w_exp, &mut app, vec![]);
         }
-        let top_rect = egui::containers::panel::PanelState::load(&w_exp.ctx, egui::Id::new("detail_ctx_split_top"))
+        let top_rect = egui::containers::panel::PanelState::load(&w_exp.ctx, app.nav_rail.detail_ctx_split_top_id.expect("detail_ctx_split_top_id"))
             .expect("Expert Sony-menu mode must preserve detail_ctx_split_top on Custom Key/Dial Set.")
-            .rect;
+            .outer_rect;
         assert!(
             out_exp.shapes.iter().any(|sh| matches!(&sh.shape, egui::epaint::Shape::Text(t) if t.galley.job.text.contains("Guide:") && t.pos.x >= top_rect.min.x - 4.0 && t.pos.y < top_rect.min.y)),
             "Expert mode: Guide bar must stay pinned above top_rect ({top_rect:?})"
@@ -10950,7 +10899,7 @@ mod menus_window_tests {
         let (saved_w, _, _) = crate::pages::menu_view::detail_panel_bounds_fit(960.0, Some(520.0), Some(widest));
         assert_eq!(saved_w, 520.0);
         assert!((fit_w - (960.0 - widest).clamp(340.0, 640.0)).abs() < 1.0, "fit_w={fit_w} widest={widest}");
-        let resize_id = egui::Id::new("detail").with("__resize");
+        let resize_id = egui::Id::unique("detail").with("__resize");
         if let Some(rr) = w.ctx.read_response(resize_id) {
             let center = rr.rect.center();
             let mut t = 10.0_f64;
@@ -10961,7 +10910,6 @@ mod menus_window_tests {
                 vec![egui::Event::PointerButton { pos: center, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE }],
                 vec![egui::Event::PointerButton { pos: center, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE }],
             ] {
-                let frame = &mut w.frame;
                 let input = egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
                     events: evs,
@@ -10969,7 +10917,7 @@ mod menus_window_tests {
                     ..Default::default()
                 };
                 t += 0.04;
-                let _ = w.ctx.run(input, |ctx| app.update(ctx, frame));
+                let _ = w.ctx.run_ui(input, |ui| app.run_root_ui(ui));
             }
             let _ = sized_settle(&mut w, &mut app);
             assert_eq!(app.prefs.detail_width, None, "double-clicking detail splitter clears manual width to auto-fit");
@@ -11541,14 +11489,13 @@ mod menus_window_tests {
         app.show_settings = true;
         let mut w = Window::new();
         let step = |w: &mut Window, app: &mut App, t: f64, events: Vec<egui::Event>| {
-            let frame = &mut w.frame;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))),
                 time: Some(t),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            w.ctx.run(input, |ctx| app.update(ctx, frame))
+            w.ctx.run_ui(input, |ui| app.run_root_ui(ui))
         };
         let _ = step(&mut w, &mut app, 1.0, vec![]);
         let _ = step(&mut w, &mut app, 1.05, vec![]);
@@ -11595,7 +11542,7 @@ mod menus_window_tests {
                     modifiers: egui::Modifiers::NONE,
                 });
             }
-            let _ = ctx.run(inp, |ctx| app.connect_read_window(ctx));
+            let _ = ctx.run_pass(inp, |ctx| app.connect_read_window(ctx));
         };
 
         // Initial focus lands on card 1; 3x ArrowDown steps card 1 -> 2 -> 3 -> Cancel; Enter cancels safely.
@@ -11603,9 +11550,9 @@ mod menus_window_tests {
         app.link_ui.connect_read_ask = true;
         run_key(&ctx, &mut app, None);
         run_key(&ctx, &mut app, None);
-        let c1 = egui::Id::new("connect_read_card_1");
-        let c2 = egui::Id::new("connect_read_card_2");
-        let c3 = egui::Id::new("connect_read_card_3");
+        let c1 = egui::Id::unique("connect_read_card_1");
+        let c2 = egui::Id::unique("connect_read_card_2");
+        let c3 = egui::Id::unique("connect_read_card_3");
         assert_eq!(ctx.memory(|m| m.focused()), Some(c1), "connect_read_window focuses card 1 initially");
         run_key(&ctx, &mut app, Some(egui::Key::ArrowDown));
         run_key(&ctx, &mut app, None);
@@ -11690,14 +11637,13 @@ mod menus_window_tests {
         app.prefs.groups_rail_mode = Some(RailMode::PinnedOpen);
         let mut w = Window::new();
         let step = |w: &mut Window, app: &mut App, t: f64, events: Vec<egui::Event>| {
-            let frame = &mut w.frame;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
                 time: Some(t),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            w.ctx.run(input, |ctx| app.update(ctx, frame))
+            w.ctx.run_ui(input, |ui| app.run_root_ui(ui))
         };
         let _ = step(&mut w, &mut app, 1.0, vec![]);
         let out = step(&mut w, &mut app, 1.05, vec![]);
@@ -11763,14 +11709,13 @@ mod menus_window_tests {
         app.focus = Focus::Items;
         let mut w = Window::new();
         let step = |w: &mut Window, app: &mut App, width: f32, t: f64, events: Vec<egui::Event>| {
-            let frame = &mut w.frame;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 860.0))),
                 time: Some(t),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            w.ctx.run(input, |ctx| app.update(ctx, frame))
+            w.ctx.run_ui(input, |ui| app.run_root_ui(ui))
         };
         let key_ev = |key| egui::Event::Key {
             key,
@@ -11853,10 +11798,10 @@ mod menus_window_tests {
         let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+            w.ctx.run_ui(input, |ui| app.run_root_ui(ui))
         };
         let key_ev = |key: egui::Key, modifiers: egui::Modifiers| egui::Event::Key {
             key,
@@ -11900,7 +11845,7 @@ mod menus_window_tests {
         let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::F, egui::Modifiers::COMMAND)]);
         let _ = step(&mut w, &mut app, vec![]);
         let _ = step(&mut w, &mut app, vec![]);
-        assert_eq!(w.ctx.memory(|m| m.focused()), Some(egui::Id::new(SEARCH_ID)), "Cmd+F keeps focus on SEARCH_ID");
+        assert_eq!(w.ctx.memory(|m| m.focused()), Some(egui::Id::unique(SEARCH_ID)), "Cmd+F keeps focus on SEARCH_ID");
         assert_eq!(app.top_bar_focus.map(|t| t.row), Some(TopBarRow::Row2), "Cmd+F anchors top_bar_focus on Row2");
         let _ = step(&mut w, &mut app, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
         let _ = step(&mut w, &mut app, vec![]);
@@ -11927,11 +11872,9 @@ mod menus_window_tests {
             &mut app,
             vec![
                 egui::Event::PointerMoved(egui::pos2(720.0, 450.0)),
-                egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Point,
+                egui::Event::MouseWheel { phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -900.0),
-                    modifiers: egui::Modifiers::NONE,
-                },
+                    modifiers: egui::Modifiers::NONE, },
             ],
         );
         let out_scrolled = step(&mut w, &mut app, vec![]);
@@ -11940,11 +11883,9 @@ mod menus_window_tests {
             &mut app,
             vec![
                 egui::Event::PointerMoved(egui::pos2(720.0, 450.0)),
-                egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Point,
+                egui::Event::MouseWheel { phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, unit: egui::MouseWheelUnit::Point,
                     delta: egui::vec2(0.0, -900.0),
-                    modifiers: egui::Modifiers::NONE,
-                },
+                    modifiers: egui::Modifiers::NONE, },
             ],
         );
         let out_scrolled2 = step(&mut w, &mut app, vec![]);
@@ -11986,10 +11927,10 @@ mod menus_window_tests {
         let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 860.0))),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+            w.ctx.run_ui(input, |ui| app.run_root_ui(ui))
         };
         let key_ev = |key: egui::Key| egui::Event::Key {
             key,
@@ -12084,10 +12025,10 @@ mod menus_window_tests {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))),
                 time: Some(t),
-                events,
+                events: crate::test_support::with_test_modifiers(events),
                 ..Default::default()
             };
-            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+            w.ctx.run_ui(input, |ui| app.run_root_ui(ui))
         };
         let key_ev = |key: egui::Key| egui::Event::Key {
             key,
@@ -12125,7 +12066,7 @@ mod menus_window_tests {
             let _ = step(&mut w, &mut app, vw, vh, t0 + 0.05, vec![key_ev(egui::Key::F6)]);
             let out_tb = step(&mut w, &mut app, vw, vh, t0 + 0.50, vec![]);
             assert!(app.top_bar_focus.is_some(), "stationary pointer must not steal top_bar_focus at {vw}x{vh}");
-            let focus_col = tone::focus(&w.ctx.style().visuals);
+            let focus_col = tone::focus(&w.ctx.global_style().visuals);
             let mut n = 0usize;
             for cs in &out_tb.shapes {
                 check_focus_rings(&cs.shape, cs.clip_rect, focus_col, &mut n);
@@ -12158,13 +12099,13 @@ mod menus_window_tests {
         app.focus = Focus::Detail;
         let mut w = Window::new();
         let step = |w: &mut Window, app: &mut App, h: f32, events: Vec<egui::Event>| {
-            w.ctx.run(
+            w.ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, h))),
-                    events,
+                    events: crate::test_support::with_test_modifiers(events),
                     ..Default::default()
                 },
-                |ctx| app.update(ctx, &mut w.frame),
+                |__root_ui| app.run_root_ui(__root_ui),
             )
         };
         let find_y = |shapes: &[egui::epaint::ClippedShape], needle: &str| -> Option<f32> {
@@ -12175,11 +12116,9 @@ mod menus_window_tests {
         };
         let out_hi = step(&mut w, &mut app, 760.0, vec![]);
         let g_y1 = find_y(&out_hi.shapes, "Guide:").expect("Creative Look Guide bar");
-        let _ = step(&mut w, &mut app, 760.0, vec![egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
+        let _ = step(&mut w, &mut app, 760.0, vec![egui::Event::MouseWheel { phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, -400.0),
-            modifiers: egui::Modifiers::NONE,
-        }]);
+            modifiers: egui::Modifiers::NONE, }]);
         let out_scrolled = step(&mut w, &mut app, 760.0, vec![]);
         let g_y2 = find_y(&out_scrolled.shapes, "Guide:").expect("Creative Look Guide bar after scroll");
         assert!((g_y1 - g_y2).abs() <= 1.0, "Pinned Guide bar shifted during scroll: {g_y1} -> {g_y2}");
@@ -12228,9 +12167,9 @@ mod menus_window_tests {
             let _ = step(&mut w, &mut app, 760.0, vec![]);
             let _ = step(&mut w, &mut app, 760.0, vec![]);
             let out_opt = step(&mut w, &mut app, 760.0, vec![]);
-            let ps = egui::containers::panel::PanelState::load(&w.ctx, egui::Id::new("detail_ctx_split_top"))
+            let ps = egui::containers::panel::PanelState::load(&w.ctx, app.nav_rail.detail_ctx_split_top_id.expect("detail_ctx_split_top_id"))
                 .expect("detail_ctx_split_top must exist for Custom Key/Dial Set. option");
-            let top_rect = ps.rect;
+            let top_rect = ps.outer_rect;
             let y_opt = find_y(&out_opt.shapes, "Guide:").expect("Custom Key/Dial Set. option Guide bar");
             assert!((y_opt - y_panel).abs() <= 2.0, "{menu_name}: Guide bar moved from {y_panel} to {y_opt} when selecting Custom Key option");
             assert!(y_opt < top_rect.min.y, "{menu_name}: Guide bar ({y_opt}) must stay strictly above context panel ({top_rect:?})");
@@ -12270,13 +12209,13 @@ mod menus_window_tests {
         app.focus = Focus::Tabs;
         let mut w = Window::new();
         let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| {
-            w.ctx.run(
+            w.ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 860.0))),
-                    events,
+                    events: crate::test_support::with_test_modifiers(events),
                     ..Default::default()
                 },
-                |ctx| app.update(ctx, &mut w.frame),
+                |__root_ui| app.run_root_ui(__root_ui),
             )
         };
         let key = |k: egui::Key| egui::Event::Key {
@@ -12383,7 +12322,7 @@ mod menus_window_tests {
         for _ in 0..4 {
             let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
         }
-        let cursor_key = egui::Id::new(("mem_row_cursor", app.active_memory_columns(&[1, 2, 3])));
+        let cursor_key = egui::Id::unique(("mem_row_cursor", app.active_memory_columns(&[1, 2, 3])));
         let saved_cursor = w.ctx.data(|d| d.get_temp::<usize>(cursor_key)).unwrap_or(0);
         assert!(saved_cursor >= 4, "expected Memories table cursor >= 4, got {saved_cursor}");
 
@@ -12440,16 +12379,16 @@ mod menus_window_tests {
         app.mode = Mode::Edit;
         let mut w = Window::new();
         let step = |w: &mut Window, app: &mut App| {
-            w.ctx.run(
+            w.ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1380.0, 960.0))),
                     ..Default::default()
                 },
-                |ctx| app.update(ctx, &mut w.frame),
+                |__root_ui| app.run_root_ui(__root_ui),
             )
         };
         let _ = step(&mut w, &mut app);
-        let v = w.ctx.style().visuals.clone();
+        let v = w.ctx.global_style().visuals.clone();
         let focus_orange = tone::focus(&v);
         let edit_orange = tone::edit(&v);
         let strong_white = v.strong_text_color();
@@ -12547,13 +12486,13 @@ mod menus_window_tests {
         app.mode = Mode::Edit;
         let mut w = Window::new();
         let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| {
-            w.ctx.run(
+            w.ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 860.0))),
-                    events,
+                    events: crate::test_support::with_test_modifiers(events),
                     ..Default::default()
                 },
-                |ctx| app.update(ctx, &mut w.frame),
+                |__root_ui| app.run_root_ui(__root_ui),
             )
         };
         let key = |k: egui::Key| egui::Event::Key {
@@ -12604,7 +12543,7 @@ mod menus_window_tests {
         assert!(app.cmp_mem.mem_bar_focus.is_none(), "expected table focus");
         let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
         let _ = step(&mut w, &mut app, vec![key(egui::Key::ArrowDown)]);
-        let cursor_key = egui::Id::new(("mem_row_cursor", app.active_memory_columns(&[1, 2, 3])));
+        let cursor_key = egui::Id::unique(("mem_row_cursor", app.active_memory_columns(&[1, 2, 3])));
         assert!(w.ctx.data(|d| d.get_temp::<usize>(cursor_key)).unwrap_or(0) >= 2);
 
         let _ = step(&mut w, &mut app, vec![key(egui::Key::Home)]);
@@ -12669,22 +12608,22 @@ mod menus_window_tests {
             let mut last_id = egui::Id::NULL;
             let mut last_rect = egui::Rect::NOTHING;
             let mut scroll_clip = egui::Rect::NOTHING;
-            let _ = ctx.run(
+            let _ = ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 480.0))),
                     time: Some(t),
-                    events,
+                    events: crate::test_support::with_test_modifiers(events),
                     ..Default::default()
                 },
-                |ctx| {
+                |__root_ui| { let ctx = __root_ui.ctx(); 
                     crate::window::widgets::begin_frame_menu_state(ctx);
-                    egui::CentralPanel::default().show(ctx, |ui| {
-                        let pop_id = egui::Id::new(if is_combo { "wrap_combo_pop" } else { "wrap_menu_pop" });
-                        if !ui.memory(|m| m.is_popup_open(pop_id)) {
-                            ui.memory_mut(|m| m.open_popup(pop_id));
+                    egui::CentralPanel::default().show(__root_ui, |ui| {
+                        let pop_id = egui::Id::unique(if is_combo { "wrap_combo_pop" } else { "wrap_menu_pop" });
+                        if !egui::Popup::is_id_open(ui.ctx(), pop_id) {
+                            egui::Popup::open_id(ui.ctx(), pop_id);
                         }
                         let anchor = ui.button("Open dropdown");
-                        egui::popup_below_widget(ui, pop_id, &anchor, egui::PopupCloseBehavior::IgnoreClicks, |ui| {
+                        popup_below_widget(ui, pop_id, &anchor, egui::PopupCloseBehavior::IgnoreClicks, |ui| {
                             if is_combo {
                                 egui::ScrollArea::vertical()
                                     .id_salt("combo_inner_scroll")

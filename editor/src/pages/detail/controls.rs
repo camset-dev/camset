@@ -52,12 +52,12 @@ impl App {
         let shown = |v: i64| Some(v) == cur || (s.offerable(v) && (s.established(v) || self.allow_unobserved) && s.other_system(v, sys.as_deref()).is_none());
         let shown_vals: Vec<(i64, String)> = s.values.iter().filter(|(v, _)| shown(*v)).cloned().collect();
         let offered_total = shown_vals.len();
-        let in_edit_detail = self.mode == Mode::Edit && !ui.ctx().memory(|m| m.any_popup_open());
-        let in_cmp_popup = self.cmp_mem.cmp_picker_id.get().is_some_and(|id| ui.ctx().memory(|m| m.is_popup_open(id)));
+        let in_edit_detail = self.mode == Mode::Edit && !egui::Popup::is_any_open(ui.ctx());
+        let in_cmp_popup = self.cmp_mem.cmp_picker_id.get().is_some_and(|id| egui::Popup::is_id_open(ui.ctx(), id));
         let use_categorized = (in_edit_detail || in_cmp_popup) && Self::is_categorized_picker(s, offered_total);
         let cats = if use_categorized { self.option_categories_for(s, &shown_vals) } else { Vec::new() };
         let use_categorized = use_categorized && cats.len() >= 2;
-        let cat_id = egui::Id::new(("detail_opt_cat", s.key.as_str()));
+        let cat_id = egui::Id::unique(("detail_opt_cat", s.key.as_str()));
         let mut cat_sel: Option<String> = if use_categorized {
             ui.ctx().data(|d| d.get_temp::<Option<String>>(cat_id)).flatten().filter(|c| cats.iter().any(|(x, _)| x == c))
         } else {
@@ -94,7 +94,7 @@ impl App {
             }
         }
         let opt_query = if offered_total > 20 {
-            let filter_id = egui::Id::new(("detail_opt_filter", s.key.as_str()));
+            let filter_id = egui::Id::unique(("detail_opt_filter", s.key.as_str()));
             let mut filt = ui.ctx().data_mut(|d| d.get_temp::<String>(filter_id).unwrap_or_default());
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut filt).hint_text("Filter options…").desired_width(180.0));
@@ -127,7 +127,7 @@ impl App {
         } else {
             0
         };
-        let tree_all_id = egui::Id::new(("detail_opt_tree_all", s.key.as_str()));
+        let tree_all_id = egui::Id::unique(("detail_opt_tree_all", s.key.as_str()));
         let mut tree_expand_all = in_edit_detail
             && branch_cnt >= 2
             && ui.ctx().data(|d| d.get_temp::<bool>(tree_all_id)).unwrap_or(false);
@@ -187,7 +187,7 @@ impl App {
                 }
             }
         }
-        let in_cmp_picker = self.cmp_mem.cmp_picker_id.get().is_some_and(|id| ui.ctx().memory(|m| m.is_popup_open(id)))
+        let in_cmp_picker = self.cmp_mem.cmp_picker_id.get().is_some_and(|id| egui::Popup::is_id_open(ui.ctx(), id))
             && !typing(ui.ctx());
         let opts_pane_focused = in_edit_detail
             && self.workspace_pane_focused(ui.ctx(), Focus::Detail)
@@ -216,8 +216,8 @@ impl App {
         };
         let activate_cursor = focus_opts && self.detail_nav.detail_key_activate.replace(false);
         let scroll_cursor = focus_opts && self.detail_nav.detail_scroll_cursor.replace(false);
-        let popup_open = !in_edit_detail && ui.ctx().memory(|m| m.any_popup_open());
-        let pop_scroll_key = ui.id().with(("opt_pop_scroll", section, s.key.as_str()));
+        let popup_open = !in_edit_detail && egui::Popup::is_any_open(ui.ctx());
+        let pop_scroll_key = ui.scope_id().with(("opt_pop_scroll", section, s.key.as_str()));
         let cur_frame = ui.ctx().cumulative_pass_nr();
         let need_pop_scroll = popup_open && {
             let (last_frame, scrolled) = ui.ctx().data(|d| d.get_temp::<(u64, bool)>(pop_scroll_key)).unwrap_or((0, false));
@@ -283,7 +283,7 @@ impl App {
             let (resp, drill_clicked) = if let Some(d) = dp {
                 let mut clicked = false;
                 let r = ui.horizontal(|ui| {
-                    let resp = ui.add_enabled(can_edit, egui::SelectableLabel::new(Some(v) == cur, text)).on_hover_text(&hover);
+                    let resp = ui.add_enabled(can_edit, egui::Button::selectable(Some(v) == cur, text)).on_hover_text(&hover);
                     if changed && Some(v) == orig {
                         ui.label(RichText::new("   ↑ original").small().color(tone::note(ui.visuals())));
                     }
@@ -296,7 +296,7 @@ impl App {
                 }).inner;
                 (r, clicked)
             } else {
-                let resp = ui.add_enabled(can_edit, egui::SelectableLabel::new(Some(v) == cur, text)).on_hover_text(hover);
+                let resp = ui.add_enabled(can_edit, egui::Button::selectable(Some(v) == cur, text)).on_hover_text(hover);
                 if changed && Some(v) == orig {
                     ui.label(RichText::new("   ↑ original").small().color(tone::note(ui.visuals())));
                 }
@@ -322,7 +322,7 @@ impl App {
             }
             // the link to the page the option opens: under it while it is chosen or under the pointer (non-family pages)
             if let Some(p) = page {
-                let id = ui.id().with(("page_link", &s.key, v));
+                let id = ui.scope_id().with(("page_link", &s.key, v));
                 let was = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
                 let mut near = resp.hovered();
                 if Some(v) == cur || was {
@@ -390,7 +390,7 @@ impl App {
                 let hover = if here { String::new() } else {
                     format!("Has a choice of its own: {}", subs.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join(", "))
                 };
-                let resp = ui.add_enabled(can_edit, egui::SelectableLabel::new(here, text)).on_hover_text(hover);
+                let resp = ui.add_enabled(can_edit, egui::Button::selectable(here, text)).on_hover_text(hover);
                 let is_cursor = Some(idx) == cursor_pos;
                 if is_cursor {
                     ui.painter().rect_stroke(resp.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
@@ -923,7 +923,7 @@ impl App {
         let slot_indices: Vec<usize> = if !s.expert_indices.is_empty() && !self.expert_tech_details() {
             (0..count).filter(|i| !s.expert_indices.contains(i)).collect()
         } else if count > 12 {
-            let exp_id = egui::Id::new(("array_slots_all", s.key.as_str(), self.target));
+            let exp_id = egui::Id::unique(("array_slots_all", s.key.as_str(), self.target));
             let show_all = ui.ctx().data(|d| d.get_temp::<bool>(exp_id).unwrap_or(false));
             let n = if show_all { count } else { 12 };
             (0..n).collect()
@@ -1049,7 +1049,7 @@ impl App {
                 }
             });
         if count > 12 {
-            let exp_id = egui::Id::new(("array_slots_all", s.key.as_str(), self.target));
+            let exp_id = egui::Id::unique(("array_slots_all", s.key.as_str(), self.target));
             let show_all = ui.ctx().data(|d| d.get_temp::<bool>(exp_id).unwrap_or(false));
             let btn_lbl = if show_all { "Show first 12 items".to_string() } else { format!("Show all {count} items") };
             let btn = ui.small_button(btn_lbl);
@@ -1225,7 +1225,7 @@ impl App {
             && self.detail_nav.detail_sub_kind.get() == DetailSubKind::Orientations;
         let bot_focused = in_detail_orient
             && self.detail_nav.detail_pane_sub.get()
-            && !ui.ctx().memory(|m| m.any_popup_open());
+            && !egui::Popup::is_any_open(ui.ctx());
         let (mut active_stop, mut key_act, mut key_val, mut do_scroll) = (None, false, 0, false);
         if bot_focused {
             let dy = self.detail_nav.detail_key_step.replace(0);
@@ -1306,7 +1306,7 @@ impl App {
                         do_scroll = false;
                     }
                     if key_act {
-                        ui.memory_mut(|m| m.open_popup(cb_resp.id.with("popup")));
+                        egui::Popup::open_id(ui.ctx(), cb_resp.id.with("popup"));
                         key_act = false;
                     } else if key_val != 0 {
                         let cur_pos = sw_cur.and_then(|c| sw_opts.iter().position(|(ov, _)| *ov == c)).unwrap_or(0);
@@ -1433,7 +1433,7 @@ impl App {
                                                 do_scroll = false;
                                             }
                                             if key_act {
-                                                ui.memory_mut(|m| m.open_popup(resp.id.with("popup")));
+                                                egui::Popup::open_id(ui.ctx(), resp.id.with("popup"));
                                                 key_act = false;
                                             } else if cell_edit && key_val != 0 && !opts.is_empty() {
                                                 let cur_pos = v.and_then(|cv| opts.iter().position(|(ov, _)| *ov == cv)).unwrap_or(0);

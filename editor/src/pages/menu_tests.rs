@@ -248,13 +248,12 @@ pub(crate) mod facts_tests {
         assert!(in_compare(&app, &speed.name) < in_compare(&app, "Drive Mode Limit: Continuous Shooting: Hi"));
         // drawn both ways, the detail panel with Drive Mode's choice, a folded row and the named twin too
         let ctx = egui::Context::default();
-        let mut frame = eframe::Frame::_new_kittest();
         app.search.clear();
         for (flat, group, item, key) in [(false, "Drive Mode", "Drive Mode", None), (true, "Drive Mode", "Drive Mode", None), (false, "Zoom", "Fixed Speed REC", Some(zoom[fixed[1]][0].key.clone()))] {
             app.set_flat_list(flat);
             (app.mode, app.view, app.group, app.item, app.item_key) = (Mode::Edit, View::Tab("Shooting".into()), Some(group.into()), Some(item.into()), key);
             app.folded.insert(App::fold_key("Shooting", "Drive Mode", &["Cont. Shooting Speed".to_string()]));
-            let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame));
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
             assert_eq!(app.item.as_deref(), Some(item), "the selection stays");
         }
         // a choice opened from a search (or F3, All edits, Compare, the history) opens Drive Mode, its box marked;
@@ -264,7 +263,7 @@ pub(crate) mod facts_tests {
             app.folded.clear();
             (app.mode, app.view, app.group, app.item, app.item_key, app.sub_focus) = (Mode::Edit, View::Search, None, None, None, None);
             app.open_in_menu(&speed);
-            let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame));
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
             if flat {
                 assert_eq!((app.item.as_deref(), app.sub_focus.as_deref()), (Some(speed.name.as_str()), None));
             } else {
@@ -303,10 +302,9 @@ pub(crate) mod facts_tests {
         let (wide, spot) = (&tree[0], tree.iter().find(|n| n.label == "Spot").unwrap());
         let offered: Vec<i64> = fa.offered(true).iter().map(|(v, _)| *v).collect();
         let ctx = egui::Context::default();
-        let mut frame = eframe::Frame::_new_kittest();
-        let mut draw = |app: &mut App| -> Vec<String> {
+        let draw = |app: &mut App| -> Vec<String> {
             (app.mode, app.view, app.group, app.item, app.item_key) = (Mode::Edit, View::Tab(fa.tab.clone()), Some(app.shown_group_of(&fa)), Some(fa.name.clone()), Some(fa.key.clone()));
-            let out = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(app, ctx, &mut frame));
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
             assert_eq!(app.item_key.as_deref(), Some(fa.key.as_str()), "the selection stays");
             texts(&out.shapes)
         };
@@ -391,8 +389,7 @@ pub(crate) mod facts_tests {
         app.open_in_edit_from_compare(&hold, 0);
         assert_eq!(app.group.as_deref(), Some("Shooting Mode"));
         let ctx = egui::Context::default();
-        let mut frame = eframe::Frame::_new_kittest();
-        let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame));
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
         assert_eq!((app.group.as_deref(), app.item_key.as_deref()), (Some("Shooting Mode"), Some(hold.key.as_str())), "the selection stays");
         // the flat list: the setting's own group, chosen still after the switch, in the definition's order
         app.set_flat_list(true);
@@ -407,7 +404,7 @@ pub(crate) mod facts_tests {
         assert_eq!(app.group.as_deref(), Some("Recall Custom hold 1"));
         let rank = app.menu_at();
         assert!(rank(&hold) < rank(&drive), "by order: the camera numbering puts Recall Custom hold before Shooting Mode's Drive Mode");
-        let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame));
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
         app.set_flat_list(false);
         assert_eq!(app.group.as_deref(), Some("Shooting Mode"));
         done(&dir, &user);
@@ -465,7 +462,6 @@ pub(crate) mod facts_tests {
     fn jumps_land_on_their_row_in_either_layout() {
         let (mut app, dir, user) = sample_app("jumps", Some(crate::test_support::strip_menus));
         let ctx = egui::Context::default();
-        let mut frame = eframe::Frame::_new_kittest();
         let nth = |app: &App, group: &str, name: &str, n: usize| app.schema.settings.iter().filter(|s| s.group == group && s.name == name && s.area == "global").nth(n).unwrap().clone();
         let hi = nth(&app, "Drive Mode", "Hi(E-Shutter)", 0);
         let fixed = nth(&app, "Zoom", "Fixed Speed REC", 1);
@@ -488,7 +484,7 @@ pub(crate) mod facts_tests {
                 let mode = if from_compare { Mode::Compare } else { Mode::Edit };
                 (app.mode, app.view, app.group, app.item, app.item_key) = (mode, View::Main, None, None, None);
                 if from_compare { app.open_in_edit_from_compare(s, 0) } else { app.open_in_menu(s) }
-                let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame));
+                let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
                 let shown = app.shown_group_of(s);
                 assert_eq!((&app.view, app.group.as_deref(), app.item.as_deref()), (&View::Tab(s.tab.clone()), Some(shown.as_str()), Some(s.name.as_str())), "{} (flat {flat})", s.name);
                 let rows = app.tab_groups(&s.tab).into_iter().find(|(g, _, _)| *g == shown).unwrap().2;
@@ -709,8 +705,7 @@ pub(crate) mod facts_tests {
     /// One frame of the window.
     fn frame(app: &mut App) {
         let ctx = egui::Context::default();
-        let mut frame = eframe::Frame::_new_kittest();
-        let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(app, ctx, &mut frame));
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
     }
 
     fn setting(app: &App, key: &str) -> Setting {
@@ -912,7 +907,7 @@ pub(crate) mod facts_tests {
             let unlisted = app.menu_tabs().into_iter().find(|t| !keys.contains(&BarKey::Tab(t.clone()))).expect("a tab with no edit");
             (app.view, app.focus) = (View::Tab(unlisted), Focus::Tabs);
             let down = egui::RawInput { events: vec![egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }], ..Default::default() };
-            let _ = egui::Context::default().run(down, |ctx| app.bar_nav(ctx));
+            let _ = egui::Context::default().run_pass(down, |ctx| app.bar_nav(ctx));
             let want = match &keys[0] { BarKey::All => View::All, BarKey::Main => View::Main, BarKey::MyMenu => View::MyMenu, BarKey::Tab(t) => View::Tab(t.clone()) };
             assert_eq!(app.view, want);
             done(&dir, &user);
@@ -1111,20 +1106,18 @@ pub(crate) mod facts_tests {
     /// The window run frame by frame as a screen reader is told it, and clicked as one clicks.
     struct Win {
         ctx: egui::Context,
-        frame: eframe::Frame,
     }
 
     impl Win {
         fn new() -> Self {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
-            Win { ctx, frame: eframe::Frame::_new_kittest() }
+            Win { ctx }
         }
 
         /// One frame with `events`: each control and label a screen reader is told of (node, role, words).
         fn run(&mut self, app: &mut App, events: Vec<egui::Event>) -> Vec<(egui::accesskit::NodeId, egui::accesskit::Role, String)> {
-            let frame = &mut self.frame;
-            let out = self.ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| eframe::App::update(app, ctx, frame));
+            let out = self.ctx.run_ui(egui::RawInput { events: crate::test_support::with_test_modifiers(events), ..Default::default() }, |ui| app.run_root_ui(ui));
             out.platform_output.accesskit_update.map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string()))).collect()).unwrap_or_default()
         }
 
@@ -1140,7 +1133,7 @@ pub(crate) mod facts_tests {
             let said = self.run(app, vec![]);
             let hit: Vec<egui::accesskit::NodeId> = said.iter().filter(|(_, r, l)| roles.contains(r) && fits(l)).map(|(id, ..)| *id).collect();
             assert_eq!(hit.len(), 1, "{what}: {said:?}");
-            let click = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Click, target: hit[0], data: None };
+            let click = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: hit[0], data: None };
             let _ = self.run(app, vec![egui::Event::AccessKitActionRequest(click)]);
             // a header opening takes a few frames to show what it holds
             for _ in 0..6 {
@@ -1151,8 +1144,7 @@ pub(crate) mod facts_tests {
         /// The texts the window draws, settled (two frames), in the order it draws them.
         fn drawn(&mut self, app: &mut App) -> Vec<String> {
             let _ = self.run(app, vec![]);
-            let frame = &mut self.frame;
-            let out = self.ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(app, ctx, frame));
+            let out = self.ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
             crate::test_support::texts(&out.shapes)
         }
 
@@ -1203,11 +1195,11 @@ pub(crate) mod facts_tests {
         w.click(&mut app, Role::Button, "Expand all");
         assert!(heads.iter().all(|k| !app.folded.contains(k)));
         // a text field with the keyboard keeps the keys for its text
-        w.ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID)));
+        w.ctx.memory_mut(|m| m.request_focus(egui::Id::unique(SEARCH_ID)));
         let _ = w.run(&mut app, vec![]);
         w.key_with(&mut app, egui::Key::ArrowUp, cs);
         assert!(heads.iter().all(|k| !app.folded.contains(k)), "the search box had the keyboard");
-        w.ctx.memory_mut(|m| m.surrender_focus(egui::Id::new(SEARCH_ID)));
+        w.ctx.memory_mut(|m| m.surrender_focus(egui::Id::unique(SEARCH_ID)));
         // Compare: its tabs, by the keys as by the button
         let b = app.doc.as_ref().unwrap().original.clone();
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
@@ -1251,14 +1243,14 @@ pub(crate) mod facts_tests {
         let said = w.run(&mut app, vec![]);
         let (id, _, label) = said.iter().find(|(_, r, l)| *r == Role::Label && l.starts_with("⏷ ")).cloned().expect("a heading drawn");
         let first = label.trim_start_matches("⏷ ").to_string();
-        let click = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Click, target: id, data: None };
+        let click = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: id, data: None };
         let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(click)]);
         let _ = w.run(&mut app, vec![]);
         assert!(app.cmp_mem.mem_closed.contains(&first) && app.cmp_mem.mem_closed.len() == 1, "a click folds that group alone");
         let _ = w.run(&mut app, vec![]);
         let said = w.run(&mut app, vec![]);
         let (id, ..) = *said.iter().find(|(_, r, l)| *r == Role::Label && *l == format!("⏵ {first}")).expect("the heading, folded");
-        let focus = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Focus, target: id, data: None };
+        let focus = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Focus, target_tree: egui::accesskit::TreeId::ROOT, target_node: id, data: None };
         let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(focus)]);
         w.key(&mut app, egui::Key::Space);
         assert!(app.cmp_mem.mem_closed.is_empty(), "Space with the focus on it shows it again");
@@ -1291,11 +1283,11 @@ pub(crate) mod facts_tests {
         let _ = w.run(&mut app, vec![]);
         let said = w.run(&mut app, vec![]);
         let first = said.iter().find(|(_, r, l)| *r == Role::Button && l == "Custom Key/Dial Set. (Still)").map(|(id, ..)| *id).expect("first summary row");
-        let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: A11y::Click, target: first, data: None })]);
+        let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: A11y::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: first, data: None })]);
         let said2 = w.run(&mut app, vec![]);
         assert_eq!(app.item_head.as_ref(), Some(&keys[0].1), "clicking Still selected its own fold_id");
         let second = said2.iter().find(|(_, r, l)| *r == Role::Button && l == "Custom Key/Dial Set. (Movie)").map(|(id, ..)| *id).expect("second summary row");
-        let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: A11y::Click, target: second, data: None })]);
+        let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest { action: A11y::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: second, data: None })]);
         let _ = w.run(&mut app, vec![]);
         assert_eq!(app.item_head.as_ref(), Some(&keys[1].1), "clicking Movie selected its own fold_id");
         // Collapse all: each by its own key
@@ -1406,7 +1398,7 @@ pub(crate) mod facts_tests {
         let _ = w.run(&mut app, vec![]);
         let said = w.run(&mut app, vec![]);
         let (arrow, ..) = *said.iter().find(|(_, r, l)| *r == Role::Button && *l == back).expect("the row's arrow");
-        let focus = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Focus, target: arrow, data: None };
+        let focus = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Focus, target_tree: egui::accesskit::TreeId::ROOT, target_node: arrow, data: None };
         let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(focus)]);
         assert!(w.ctx.memory(|m| m.focused()).is_some_and(|f| f.value() == arrow.0), "the arrow has the focus");
         w.key_with(&mut app, egui::Key::ArrowUp, cs);
@@ -1434,7 +1426,7 @@ pub(crate) mod facts_tests {
         let _ = w.run(&mut app, vec![]);
         let said = w.run(&mut app, vec![]);
         let (button, ..) = *said.iter().find(|(_, r, l)| *r == Role::Button && l == "Expand all").expect("a button");
-        let focus = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Focus, target: button, data: None };
+        let focus = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Focus, target_tree: egui::accesskit::TreeId::ROOT, target_node: button, data: None };
         let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(focus)]);
         let focused = |w: &Win| w.ctx.memory(|m| m.focused()).map(|f| f.value());
         assert_eq!(focused(&w), Some(button.0), "the button has the focus");
@@ -1450,7 +1442,7 @@ pub(crate) mod facts_tests {
         assert!(focused(&w).is_some_and(|f| f != button.0), "Tab moved the focus to another control");
         // a text field with the caret keeps the arrows
         let now = app.group.clone();
-        w.ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID)));
+        w.ctx.memory_mut(|m| m.request_focus(egui::Id::unique(SEARCH_ID)));
         let _ = w.run(&mut app, vec![]);
         w.key(&mut app, egui::Key::ArrowDown);
         assert_eq!(app.group, now, "the search box with the caret kept the arrow");
@@ -1499,7 +1491,7 @@ pub(crate) mod facts_tests {
         let open = |w: &mut Win, app: &mut App| {
             let _ = w.run(app, vec![]);
             let _ = w.run(app, vec![]);
-            w.ctx.data(|d| d.get_temp::<std::collections::HashSet<u16>>(egui::Id::new("rm_expanded"))).unwrap_or_default()
+            w.ctx.data(|d| d.get_temp::<std::collections::HashSet<u16>>(egui::Id::unique("rm_expanded"))).unwrap_or_default()
         };
         let big: std::collections::HashSet<u16> = app.record_rows().iter().filter(|r| r.big).map(|r| r.id).collect();
         assert!(!big.is_empty() && open(&mut w, &mut app).is_empty(), "every record folded to start with");
@@ -1572,7 +1564,7 @@ pub(crate) mod facts_tests {
             let _ = w.run(app, vec![]);
             let said = w.run(app, vec![]);
             let (id, ..) = *said.iter().find(|(_, r, l)| *r == egui::accesskit::Role::Button && l == "Collapse all").expect("Collapse all button");
-            let focus = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Focus, target: id, data: None };
+            let focus = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Focus, target_tree: egui::accesskit::TreeId::ROOT, target_node: id, data: None };
             let _ = w.run(app, vec![egui::Event::AccessKitActionRequest(focus)]);
             let _ = w.run(app, vec![]);
             assert!(w.ctx.memory(|m| m.focused()).is_some_and(|f| f.value() == id.0), "the button has the focus");
@@ -1585,11 +1577,11 @@ pub(crate) mod facts_tests {
         assert!(w.ctx.memory(|m| m.focused()).is_some_and(|f| f.value() == held), "the focus is back on the control that had it");
         w.key_with(&mut app, egui::Key::ArrowDown, cs);
         assert!(heads.iter().all(|k| !app.folded.contains(k)));
-        w.ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID)));
+        w.ctx.memory_mut(|m| m.request_focus(egui::Id::unique(SEARCH_ID)));
         let _ = w.run(&mut app, vec![]);
         w.key_with(&mut app, egui::Key::ArrowUp, cs);
         assert!(heads.iter().all(|k| !app.folded.contains(k)), "the search box with the caret keeps them");
-        w.ctx.memory_mut(|m| m.surrender_focus(egui::Id::new(SEARCH_ID)));
+        w.ctx.memory_mut(|m| m.surrender_focus(egui::Id::unique(SEARCH_ID)));
         // Compare: from its Menu and from a control with the focus
         let b = app.doc.as_ref().unwrap().original.clone();
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
@@ -1627,14 +1619,13 @@ pub(crate) mod facts_tests {
         w.key_with(&mut app, egui::Key::ArrowUp, cs | egui::Modifiers::ALT);
         assert!(heads.iter().all(|k| !app.folded.contains(k)), "Alt held too: nothing folds");
         // a popup open
-        w.ctx.memory_mut(|m| m.open_popup(egui::Id::new("a popup")));
+        egui::Popup::open_id(&w.ctx, egui::Id::unique("a popup"));
         w.key_with(&mut app, egui::Key::ArrowUp, cs);
         assert!(heads.iter().all(|k| !app.folded.contains(k)), "a popup open: nothing folds");
-        w.ctx.memory_mut(|m| m.close_popup());
+        egui::Popup::close_all(&w.ctx);
         // a right-click menu open, by a right click on the row's name
         let _ = w.run(&mut app, vec![]);
-        let frame = &mut w.frame;
-        let out = w.ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, frame));
+        let out = w.ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
         let tree = out.platform_output.accesskit_update.expect("the window's tree");
         let rect = tree.nodes.iter().find(|(_, n)| n.label() == Some(first.name.as_str())).and_then(|(_, n)| n.bounds()).expect("the row's name");
         let at = egui::pos2(((rect.x0 + rect.x1) / 2.0) as f32, ((rect.y0 + rect.y1) / 2.0) as f32);
@@ -1643,7 +1634,7 @@ pub(crate) mod facts_tests {
         let _ = w.run(&mut app, vec![click(true)]);
         let _ = w.run(&mut app, vec![click(false)]);
         let _ = w.run(&mut app, vec![]);
-        assert!(w.ctx.is_context_menu_open(), "the row's right-click menu is open");
+        assert!(egui::Popup::is_any_open(&w.ctx), "the row's right-click menu is open");
         w.key_with(&mut app, egui::Key::ArrowUp, cs);
         assert!(heads.iter().all(|k| !app.folded.contains(k)), "a right-click menu open: nothing folds");
         done(&dir, &user);
@@ -1735,7 +1726,7 @@ pub(crate) mod facts_tests {
             app.go_to(&jpeg);
             app.focus = Focus::Groups;
             let down = egui::RawInput { events: vec![egui::Event::Key { key: egui::Key::ArrowDown, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }], ..Default::default() };
-            let _ = egui::Context::default().run(down, |ctx| app.keyboard_nav(ctx));
+            let _ = egui::Context::default().run_pass(down, |ctx| app.keyboard_nav(ctx));
             assert_eq!((app.group.clone(), app.item.as_deref(), app.item_key.as_deref()), (Some(groups[at + 1].clone()), None, None), "menus: {}", menus.is_some());
             // My Menu's page, a row of its own picked there, then Setup
             let iso = setting(&app, "global:0x0334");
@@ -1971,7 +1962,7 @@ pub(crate) mod facts_tests {
         let press = |app: &mut App, key: egui::Key| {
             let ctx = egui::Context::default();
             let input = egui::RawInput { events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }], ..Default::default() };
-            let _ = ctx.run(input, |ctx| {
+            let _ = ctx.run_pass(input, |ctx| {
                 app.bar_nav(ctx);
                 app.keyboard_nav(ctx);
             });

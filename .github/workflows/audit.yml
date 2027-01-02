@@ -16,7 +16,7 @@
 #
 # Nothing here builds or needs a secret, and the runner's Python gets pip-audit alone, never the kit's packages. The
 # actions are pinned by commit, with the release tag beside each, as in the other workflows; cargo-audit by the
-# version the pinned install-action carries a checksum for (0.22.2, matching docs/RELEASING.md; v2.90.6 also lists 0.23.0), and
+# version the pinned install-action carries a checksum for (0.23.0, matching docs/RELEASING.md), and
 # pip-audit by its version (PyPI, 2026-11-14).
 name: Dependency audit
 on:
@@ -60,7 +60,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # the stable branch: the current stable Rust
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
-          tool: cargo-audit@0.22.2
+          tool: cargo-audit@0.23.0
       - name: Known vulnerabilities in the editor's crates (cargo audit, editor/Cargo.lock)
         run: cargo audit
 

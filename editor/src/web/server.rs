@@ -161,10 +161,12 @@ impl WebReply {
 /// monospace) as the program carries it; empty when this build has no such font. Their licences are
 /// in THIRD_PARTY_LICENSES.html, with the crate that carries them (epaint_default_fonts).
 fn egui_font(name: &str) -> &'static [u8] {
-    match egui::FontDefinitions::default().font_data.get(name).map(|f| f.font.clone()) {
-        Some(std::borrow::Cow::Borrowed(bytes)) => bytes,
-        _ => &[],
-    }
+    static FONTS: std::sync::OnceLock<std::collections::BTreeMap<String, std::sync::Arc<egui::FontData>>> =
+        std::sync::OnceLock::new();
+    FONTS
+        .get_or_init(|| egui::FontDefinitions::default().font_data)
+        .get(name)
+        .map_or(&[], |f| f.bytes())
 }
 
 

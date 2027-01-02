@@ -9,6 +9,11 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 - Memory-card M1 to M4 preset files (CAMPR01N to CAMPR16N and P): Supports Sony M1 to M4 memory-card preset files across Edit, Memories, and Compare on Desktop and Web across all 17 camera definitions, auto-discovering sibling CAMPR files in SONY/SETTING/<MODEL>/ when opening a card CAMSET file so M1 to M4 appear alongside Live and 1 to 3 per shooting-mode bank with full HUD summary cards, in-place saving, and row or group transfers, supporting standalone CAMPR file editing and side-by-side comparison while blocking direct USB or LAN camera upload, adding Card Presets folder attachment and Export slot to card preset actions on Desktop and Web, and expanding mounted-card discovery to SONY/SETTING/*/CAMSET as well as PRIVATE/SONY/CAMSET.
 - Sony RX1R III (DSC-RX1RM3, firmware 1.00): Adds the live-mirror Memory 3 aperture setting proved across all 22 lens stops from F2 to F22 (455 camera-proved settings total).
+- Desktop GUI and dependency upgrades: Migrates the desktop editor from eframe and egui 0.31 to 0.38.1 (raising the minimum supported Rust version from 1.88 to 1.95 and upgrading rfd to 0.18.0, serde to 1.0.230, serde_json to 1.0.158, and rustls-pki-types to 1.16.0), clearing five Linux accessibility crate advisories in quick-xml, zbus, and zvariant.
+
+### The mapping kit
+
+- Python and CI tooling updates: Upgrades pinned ruff to 0.17.8, uv to 0.14.0, cargo-audit to 0.23.0, and hash-locked Python dependencies including numpy 2.6.0 on Python 3.12 and newer, zensical 0.1.9, anyio 4.17.0, attrs 26.2.0, httpx2 2.18.4, pymdown-extensions 14.1, and rpds-py 2026.12.2.
 
 ## 0.7.6 (2027-01-01)
 

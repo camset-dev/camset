@@ -35,7 +35,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-RUFF_PIN = "0.17.4"
+RUFF_PIN = "0.17.8"
 CPP_TESTS = ("camera_net_test", "guards_test", "lut_file_test")
 SCHEMA_CHECKS = (
     ("schemas/definition.schema.json", "editor/definitions/*.json"),
@@ -863,7 +863,7 @@ def build_steps(
             ["node", "--test", "editor/web/tests/live_contract.test.mjs"],
         ]))
         if msrv:
-            msrv_ver = cargo_rust_version(root / "editor" / "Cargo.toml") or "1.88"
+            msrv_ver = cargo_rust_version(root / "editor" / "Cargo.toml") or "1.95"
             steps.append(("cargo_msrv", [
                 ["rustup", "toolchain", "install", msrv_ver, "--profile", "minimal", "--no-self-update"],
                 ["cargo", f"+{msrv_ver}", "check", "--manifest-path", "editor/Cargo.toml", "--locked"],
@@ -958,7 +958,7 @@ def build_scoped_steps(
             ["node", "--test", "editor/web/tests/live_contract.test.mjs"],
         ]))
         if msrv:
-            msrv_ver = cargo_rust_version(root / "editor" / "Cargo.toml") or "1.88"
+            msrv_ver = cargo_rust_version(root / "editor" / "Cargo.toml") or "1.95"
             steps.append(("cargo_msrv", [
                 ["rustup", "toolchain", "install", msrv_ver, "--profile", "minimal", "--no-self-update"],
                 ["cargo", f"+{msrv_ver}", "check", "--manifest-path", "editor/Cargo.toml", "--locked"],

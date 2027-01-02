@@ -61,8 +61,8 @@ impl App {
             );
             let r1 = r1_wrap.inner.on_hover_text(format!("{label}: {sum_plain} (select or press → to edit in the right pane)"));
             let room = ui.available_width() - btn_pad_x;
-            let wide = ui.fonts(|f| f.layout_no_wrap(val_text.clone(), btn_font, Color32::WHITE).size().x) > room + 0.5;
-            let r2 = ui.add(egui::SelectableLabel::new(chosen, val_rt));
+            let wide = ui.fonts_mut(|f| f.layout_no_wrap(val_text.clone(), btn_font, Color32::WHITE).size().x) > room + 0.5;
+            let r2 = ui.add(egui::Button::selectable(chosen, val_rt));
             let r2 = if wide { r2.on_hover_text(val_text) } else { r2 };
             if r1.clicked() || r2.clicked() {
                 *ctx.pick_head = Some(id.clone());
@@ -108,7 +108,7 @@ impl App {
                     rt = rt.strong();
                 }
                 let small_font = egui::TextStyle::Small.resolve(ui.style());
-                let text_w = ui.fonts(|f| f.layout_no_wrap(text.to_string(), small_font, Color32::WHITE).size().x);
+                let text_w = ui.fonts_mut(|f| f.layout_no_wrap(text.to_string(), small_font, Color32::WHITE).size().x);
                 let wrap_mode = if text_w <= (ui.max_rect().width() - 8.0).max(0.0) {
                     egui::TextWrapMode::Extend
                 } else {
@@ -252,7 +252,7 @@ impl App {
             return;
         }
         let (tab, gname, active_rows, current, moved, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.foreign);
-        let tab_state_id = egui::Id::new(("fn_grid_tab", tab, gname, &fold_id));
+        let tab_state_id = egui::Id::unique(("fn_grid_tab", tab, gname, &fold_id));
         let mut active_idx = ui.ctx().data(|d| d.get_temp::<usize>(tab_state_id)).unwrap_or(0);
         if active_idx >= grid.groups.len() {
             active_idx = 0;
@@ -308,7 +308,7 @@ impl App {
                 }
                 let grp = &grid.groups[active_idx];
                 let cols: usize = if inner_w >= 580.0 { 6 } else if inner_w >= 240.0 { 3 } else { 2 };
-                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(("fn_grid_cols", tab, gname, &fold_id)), cols));
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("fn_grid_cols", tab, gname, &fold_id)), cols));
                 // Each tile has 6 px left/right inner margin (12 px total), up to 1.5 px border stroke on each side (3 px total),
                 // and cols-1 horizontal grid gaps of 6 px, leaving 2 px rounding margin so the row never overflows `inner_w`.
                 let outer_tile_w = ((inner_w - (cols.saturating_sub(1) as f32) * 6.0 - 2.0) / cols as f32).floor().max(48.0);
@@ -411,7 +411,7 @@ impl App {
                                                 );
                                             })
                                             .response;
-                                        let tile_id = ui.id().with(("fn_tile", tab, gname, &fold_id, active_idx, row_tag, si));
+                                        let tile_id = ui.scope_id().with(("fn_tile", tab, gname, &fold_id, active_idx, row_tag, si));
                                         let resp = ui.interact(frame_resp.rect, tile_id, egui::Sense::click());
                                         let resp = crate::window::widgets::as_button(resp, &format!("{slot_tag}: {shown_val}"))
                                             .on_hover_text(format!("{}\nCurrent: {val}\nClick to choose function", s.name))
@@ -632,7 +632,7 @@ impl App {
                                 *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
                             }
                             if !separated {
-                                ui.label(RichText::new("(Unchecked: Other modes follow M Mode)").small().color(tone::weak(&v)));
+                                ui.add(egui::Label::new(RichText::new("(Unchecked: Other modes follow M Mode)").small().color(tone::weak(&v))).extend());
                             }
                         });
                         ui.add_space(4.0);
@@ -733,7 +733,7 @@ impl App {
         }
         let (tab, gname, active_rows, current, moved, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.foreign);
         let fold_id = menu_rows::fold_id(path, at);
-        let surf_id = egui::Id::new(("ck_surface", tab, gname, &fold_id));
+        let surf_id = egui::Id::unique(("ck_surface", tab, gname, &fold_id));
         let mut active_surf = ui.ctx().data(|d| d.get_temp::<Option<Surface>>(surf_id)).unwrap_or(None);
         if moved && self.item_strip.is_none() {
             if let Some(cur) = current {
@@ -882,8 +882,8 @@ impl App {
         pick_item: &mut Option<(String, String)>,
     ) {
         let CrossModeCtx { tab, gname, active_rows, current, moved, foreign } = ctx;
-        let surf_id = egui::Id::new(("ck_cross_surf", tab, gname));
-        let diff_id = egui::Id::new(("ck_cross_diff", tab, gname));
+        let surf_id = egui::Id::unique(("ck_cross_surf", tab, gname));
+        let diff_id = egui::Id::unique(("ck_cross_diff", tab, gname));
         let mut active_surf = ui.ctx().data(|d| d.get_temp::<Option<Surface>>(surf_id)).unwrap_or(None);
         let mut diff_only = ui.ctx().data(|d| d.get_temp::<bool>(diff_id)).unwrap_or(false);
         let populated: Vec<(Surface, usize)> = Surface::ALL

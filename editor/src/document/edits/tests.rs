@@ -958,10 +958,9 @@ pub(crate) mod copies_tests {
     fn drawn(app: &mut App) -> Vec<(String, Role, bool)> {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let mut frame = eframe::Frame::_new_kittest();
         let mut out = Vec::new();
         for _ in 0..2 {
-            let o = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(app, ctx, &mut frame));
+            let o = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
             out = o.platform_output.accesskit_update.map(|t| t.nodes.iter().filter_map(|(_, n)| n.label().map(|l| (l.to_string(), n.role(), n.is_disabled()))).collect()).unwrap_or_default();
         }
         out

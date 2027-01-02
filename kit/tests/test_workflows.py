@@ -778,9 +778,10 @@ def test_the_dependency_audit_runs_weekly_and_when_a_pin_changes():
     # rapidocr-onnxruntime (hash-locked separately in kit/requirements-rapidocr.txt with --no-deps, where Dependabot's
     # RequirementReplacer fails and transitive deps live in kit/requirements.txt)
     assert bot["updates"][0]["ignore"] == [{"dependency-name": "dtolnay/rust-toolchain"}]
-    eframe = re.search(r'^eframe = "0\.(\d+)"', (ROOT / "editor" / "Cargo.toml").read_text(encoding="utf-8"), re.M).group(1)
+    eframe = re.search(r'^eframe = (?:"|\{ version = ")0\.(\d+)"', (ROOT / "editor" / "Cargo.toml").read_text(encoding="utf-8"), re.M).group(1)
     assert bot["updates"][1]["ignore"] == [
         {"dependency-name": "eframe", "versions": [f">= 0.{int(eframe) + 1}"]},
+        {"dependency-name": "egui", "versions": [f">= 0.{int(eframe) + 1}"]},
         {"dependency-name": "egui_extras", "versions": [f">= 0.{int(eframe) + 1}"]},
     ]
     assert bot["updates"][2]["ignore"] == [

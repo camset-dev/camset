@@ -811,7 +811,7 @@ impl App {
             (false, _) => "Before saving",
         };
         let review = self.write_review_model(&issues, sending);
-        egui::Window::new(title).collapsible(false).resizable(true).default_width(640.0).default_pos(Self::centered_window_pos(ctx, 640.0, 420.0)).constrain_to(ctx.screen_rect()).show(ctx, |ui| {
+        egui::Window::new(title).collapsible(false).resizable(true).default_width(640.0).default_pos(Self::centered_window_pos(ctx, 640.0, 420.0)).constrain_to(ctx.content_rect()).show(ctx, |ui| {
             modal_window_scope(ui, "write_review", None, |ui| {
             // the sample, or a file made from it, about to be saved: never for a camera
             if !sending && self.is_sample_doc() {
@@ -1289,13 +1289,13 @@ pub(crate) mod safety_tests {
             ..Default::default()
         };
         let ctx = egui::Context::default();
-        let _ = ctx.run(down(), |ctx| {
+        let _ = ctx.run_ui(down(), |__root_ui| { let ctx = __root_ui.ctx(); 
             app.keyboard_nav(ctx);
-            egui::CentralPanel::default().show(ctx, |ui| { app.menu_view(ui, &tab); });
+            egui::CentralPanel::default().show(__root_ui, |ui| { app.menu_view(ui, &tab); });
         });
         app.schema.tabs.clear();
         app.focus = Focus::Tabs;
-        let _ = ctx.run(down(), |ctx| app.keyboard_nav(ctx));
+        let _ = ctx.run_pass(down(), |ctx| app.keyboard_nav(ctx));
         assert_eq!(step_in(0, 0, 1), None);
         assert_eq!(step_in(3, 2, 1), Some(2));
         assert_eq!(step_in(3, 0, -1), Some(0));
@@ -1907,7 +1907,7 @@ pub(crate) mod safety_tests {
         let mut app = opened(&dir, "CAMSET01.DAT", SAMPLE);
         assert!(app.is_sample_doc());
         let ctx = egui::Context::default();
-        let _ = ctx.run(egui::RawInput::default(), |ctx| app.save_as(ctx));
+        let _ = ctx.run_pass(egui::RawInput::default(), |ctx| app.save_as(ctx));
         assert!(matches!(app.pending, Some((Review::Save, _))), "the window opens, with nothing listed, to say it");
         let drawn = window_texts(&mut app);
         assert!(drawn.iter().any(|t| t == SAMPLE_NOT_FOR_A_CAMERA), "{drawn:?}");
@@ -1928,9 +1928,9 @@ pub(crate) mod safety_tests {
     fn window_texts(app: &mut App) -> Vec<String> {
         let ctx = egui::Context::default();
         let pending = app.pending.clone();
-        let _ = ctx.run(egui::RawInput::default(), |ctx| app.pending_window(ctx));
+        let _ = ctx.run_pass(egui::RawInput::default(), |ctx| app.pending_window(ctx));
         app.pending = pending;
-        let out = ctx.run(egui::RawInput::default(), |ctx| app.pending_window(ctx));
+        let out = ctx.run_pass(egui::RawInput::default(), |ctx| app.pending_window(ctx));
         crate::test_support::texts(&out.shapes)
     }
 

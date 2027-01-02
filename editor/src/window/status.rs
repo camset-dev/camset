@@ -230,7 +230,7 @@ impl App {
         let mut job = egui::text::LayoutJob::single_section(self.status.clone(), egui::TextFormat::simple(
             egui::TextStyle::Body.resolve(ui.style()), color));
         job.wrap = egui::text::TextWrapping { max_width: width.max(80.0), max_rows: 2, break_anywhere: false, overflow_character: Some('…') };
-        let galley = ui.fonts(|f| f.layout_job(job));
+        let galley = ui.fonts_mut(|f| f.layout_job(job));
         let cut = galley.elided;
         let r = ui.add(egui::Label::new(galley).sense(egui::Sense::click()));
         let r = if cut { r.on_hover_text(format!("{}\n\nClick for the last messages.", self.status)) } else { r.on_hover_text("Click for the last messages.") };
@@ -249,7 +249,7 @@ impl App {
             &self.prefs,
             ctx,
             "messages",
-            egui::Id::new("Messages"),
+            egui::Id::unique("Messages"),
             egui::Window::new("Messages").open(&mut open),
             [640.0, 420.0],
             [420.0, 240.0],
@@ -257,10 +257,10 @@ impl App {
         .show(ctx, |ui| {
             modal_window_scope(ui, "messages", None, |ui| {
             if !self.status_log.is_empty() {
-                egui::TopBottomPanel::bottom("messages_footer")
+                egui::Panel::bottom("messages_footer")
                     .frame(egui::Frame::NONE)
                     .show_separator_line(false)
-                    .show_inside(ui, |ui| {
+                    .show(ui, |ui| {
                         ui.separator();
                         if ui.small_button("Clear").clicked() { clear = true; }
                     });
@@ -303,7 +303,7 @@ impl App {
         if left.is_zero() { self.toast = None; return; }
         ctx.request_repaint_after(left);
         let (mut close, mut log) = (false, false);
-        egui::Area::new(egui::Id::new("toast")).anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -44.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+        egui::Area::new(egui::Id::unique("toast")).anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -44.0)).order(egui::Order::Foreground).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_max_width(440.0);
                 ui.add(egui::Label::new(RichText::new(&msg).color(tone::caution(ui.visuals()))).wrap());
@@ -367,10 +367,10 @@ pub(crate) mod status_log_tests {
 
         let ctx = egui::Context::default();
         crate::configure_fonts(&ctx);
-        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let _ = ctx.run_pass(egui::RawInput::default(), |_| {});
         for ch in ['●', '▲', '✖', '•', '✔', '⚠'] {
             let s = ch.to_string();
-            assert!(ctx.fonts(|f| f.has_glyphs(&egui::FontId::proportional(12.0), &s)), "missing glyph for {ch:?}");
+            assert!(ctx.fonts_mut(|f| f.has_glyphs(&egui::FontId::proportional(12.0), &s)), "missing glyph for {ch:?}");
         }
     }
 }

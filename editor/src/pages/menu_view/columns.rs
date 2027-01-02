@@ -92,7 +92,7 @@ impl App {
         let cross_mat = (!in_table && clean_mode && !only_changed)
             .then(|| crate::pages::customize::cross_mode_matrix(self, &lines, active_rows))
             .flatten();
-        let cross_id = egui::Id::new(("ck_cross_mode", tab, gname));
+        let cross_id = egui::Id::unique(("ck_cross_mode", tab, gname));
         let mut cross_active = cross_mat.is_some()
             && ui.ctx().data(|d| d.get_temp::<bool>(cross_id)).unwrap_or(false);
         let def_names: Vec<String> = if !in_table && clean_mode {
@@ -105,7 +105,7 @@ impl App {
         } else {
             None
         };
-        let scroll_items = ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::new("items_scroll_focus")).unwrap_or(false));
+        let scroll_items = ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("items_scroll_focus")).unwrap_or(false));
         let moved = if in_table {
             self.items_has_grid_row.set(false);
             if *family && active_fam_table.is_none()
@@ -189,13 +189,13 @@ impl App {
             let detail_focused = self.workspace_pane_focused(ui.ctx(), Focus::Detail);
             let mut detail_card_pick: Option<(String, String)> = None;
             let (detail_id, detail_def_w, detail_min_w, detail_max_w) =
-                self.prepare_detail_panel_bounds(ui.ctx(), ui.available_width());
-            let detail_resp = egui::SidePanel::right(detail_id)
+                self.prepare_detail_panel_bounds(ui, ui.available_width());
+            let detail_resp = egui::Panel::right("detail")
                 .resizable(true)
-                .default_width(detail_def_w)
-                .min_width(detail_min_w)
-                .max_width(detail_max_w)
-                .show_inside(ui, |ui| {
+                .default_size(detail_def_w)
+                .min_size(detail_min_w)
+                .max_size(detail_max_w)
+                .show(ui, |ui| {
                     let panel_inner_w = ui.available_width().max(1.0);
                     ui.set_max_width(panel_inner_w);
                     if !self.modal_open() && !self.any_popup_or_menu_open(ui.ctx()) {
@@ -302,7 +302,7 @@ impl App {
             let mut fold_every = None;
             let mut next_sub: Option<Option<GroupSubView>> = None;
             let items_focused = self.workspace_pane_focused(ui.ctx(), Focus::Items);
-            egui::CentralPanel::default().show_inside(ui, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
                 Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
@@ -562,7 +562,7 @@ impl App {
                     let btn_font = egui::TextStyle::Button.resolve(ui.style());
                     let small_font = egui::TextStyle::Small.resolve(ui.style());
                     let row_h = ui.spacing().interact_size.y
-                        .max(ui.fonts(|f| f.row_height(&btn_font)) + 2.0 * ui.spacing().button_padding.y);
+                        .max(ui.fonts_mut(|f| f.row_height(&btn_font)) + 2.0 * ui.spacing().button_padding.y);
                     // Share one Column 1 width across any primary `items` grids split by tables/panels in the same group
                     // so value columns always align vertically; rows under `More settings in this group` get their own
                     // grid and width so long hidden/internal names never push primary rows apart.
@@ -582,7 +582,7 @@ impl App {
                                         entry.label.clone()
                                     };
                                     let w = ROW_INDENT * entry.depth as f32
-                                        + ui.fonts(|f| f.layout_no_wrap(prefix, btn_font.clone(), Color32::WHITE).size().x)
+                                        + ui.fonts_mut(|f| f.layout_no_wrap(prefix, btn_font.clone(), Color32::WHITE).size().x)
                                         + btn_pad_x
                                         + 4.0;
                                     min_w = min_w.max(w);
@@ -600,16 +600,16 @@ impl App {
                                 Item::Line(li) => match &lines[*li] {
                                     Line::NoRecord { label, depth, .. } if !self.is_memory_register_label(label) => {
                                         let w = ROW_INDENT * *depth as f32
-                                            + ui.fonts(|f| f.layout_no_wrap(label.clone(), btn_font.clone(), Color32::WHITE).size().x)
+                                            + ui.fonts_mut(|f| f.layout_no_wrap(label.clone(), btn_font.clone(), Color32::WHITE).size().x)
                                             + btn_pad_x
                                             + gap_x
-                                            + ui.fonts(|f| f.layout_no_wrap(menu_rows::CAMERA_ONLY.into(), small_font.clone(), Color32::WHITE).size().x)
+                                            + ui.fonts_mut(|f| f.layout_no_wrap(menu_rows::CAMERA_ONLY.into(), small_font.clone(), Color32::WHITE).size().x)
                                             + 12.0;
                                         min_w = min_w.max(w);
                                     }
                                     Line::Heading { label, depth, .. } if !heading_all_hidden(*li, *depth) => {
                                         let w = ROW_INDENT * *depth as f32
-                                            + ui.fonts(|f| f.layout_no_wrap(format!("⏷ {label}"), btn_font.clone(), Color32::WHITE).size().x)
+                                            + ui.fonts_mut(|f| f.layout_no_wrap(format!("⏷ {label}"), btn_font.clone(), Color32::WHITE).size().x)
                                             + 4.0;
                                         min_w = min_w.max(w);
                                     }
@@ -626,7 +626,7 @@ impl App {
                                         let caret_w = if caret_has { 12.0 + gap_x } else { 0.0 };
                                         let w = ROW_INDENT * *depth as f32
                                             + caret_w
-                                            + ui.fonts(|f| f.layout_no_wrap(title, btn_font.clone(), Color32::WHITE).size().x)
+                                            + ui.fonts_mut(|f| f.layout_no_wrap(title, btn_font.clone(), Color32::WHITE).size().x)
                                             + btn_pad_x;
                                         min_w = min_w.max(w);
                                     }
@@ -635,7 +635,7 @@ impl App {
                                 Item::Member(index, depth) if !hidden_clean[*index] => {
                                     let s = &active_rows[*index][0];
                                     let w = ROW_INDENT * *depth as f32
-                                        + ui.fonts(|f| f.layout_no_wrap(self.setting_title(s), btn_font.clone(), Color32::WHITE).size().x)
+                                        + ui.fonts_mut(|f| f.layout_no_wrap(self.setting_title(s), btn_font.clone(), Color32::WHITE).size().x)
                                         + btn_pad_x;
                                     min_w = min_w.max(w);
                                 }
@@ -949,7 +949,7 @@ impl App {
                             // where it sits on the camera ("On the camera: Pre-Capture Settings > Pre-Captr. Start Trigger")
                             let hover_parts: Vec<String> = [
                                 Some(full_title).filter(|t| {
-                                    ui.fonts(|f| f.layout_no_wrap(t.clone(), btn_font.clone(), Color32::WHITE).size().x) > col1_cap - btn_pad_x
+                                    ui.fonts_mut(|f| f.layout_no_wrap(t.clone(), btn_font.clone(), Color32::WHITE).size().x) > col1_cap - btn_pad_x
                                 }),
                                 col3_grey_note.map(str::to_string),
                                 menu_rows::place_words(s),
@@ -962,7 +962,7 @@ impl App {
                             // the value is cut short at the panel's edge (in full on hover), never under the detail panel
                             let full = value.text().to_string();
                             let room = ui.available_width() - 2.0 * ui.spacing().button_padding.x;
-                            let wide = ui.fonts(|f| f.layout_no_wrap(full.clone(), egui::TextStyle::Button.resolve(ui.style()), Color32::WHITE).size().x) > room + 0.5;
+                            let wide = ui.fonts_mut(|f| f.layout_no_wrap(full.clone(), egui::TextStyle::Button.resolve(ui.style()), Color32::WHITE).size().x) > room + 0.5;
                             let drill = if active_sub_opt.is_none() && self.camera_layout() { self.drill_pages(s) } else { Vec::new() };
                             let mut drill_clicked = false;
                             let mut open_mem_row = false;
@@ -1838,15 +1838,15 @@ impl App {
         let detail_focused = self.workspace_pane_focused(ui.ctx(), Focus::Detail);
         let outer_clip = ui.clip_rect();
         let (detail_id, detail_def_w, detail_min_w, detail_max_w) =
-            self.prepare_detail_panel_bounds(ui.ctx(), ui.available_width());
+            self.prepare_detail_panel_bounds(ui, ui.available_width());
         let mut detail_pick: Option<(String, String, String, String)> = None;
         let mut open_ftp_view = false;
-        let detail_resp = egui::SidePanel::right(detail_id)
+        let detail_resp = egui::Panel::right("detail")
             .resizable(true)
-            .default_width(detail_def_w)
-            .min_width(detail_min_w)
-            .max_width(detail_max_w)
-            .show_inside(ui, |ui| {
+            .default_size(detail_def_w)
+            .min_size(detail_min_w)
+            .max_size(detail_max_w)
+            .show(ui, |ui| {
                 let panel_inner_w = ui.available_width().max(1.0);
                 ui.set_max_width(panel_inner_w);
                 ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
@@ -1991,7 +1991,7 @@ impl App {
             if items_focused { tone::focus(ui.visuals()) } else { tone::weak(ui.visuals()) },
         );
 
-        egui::CentralPanel::default().show_inside(ui, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
             Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
@@ -2017,7 +2017,7 @@ impl App {
                     return;
                 }
 
-                let body_h = ui.fonts(|f| f.row_height(&egui::TextStyle::Body.resolve(ui.style())));
+                let body_h = ui.fonts_mut(|f| f.row_height(&egui::TextStyle::Body.resolve(ui.style())));
                 let row_h = ui.spacing().interact_size.y.max(body_h + 6.0);
                 let target_menu = self.menu_shown();
 
@@ -2567,7 +2567,7 @@ impl App {
         // a new search has hits of its own widths, so the stored ones are dropped and re-measured, as the grid
         // re-measured them every frame (the Memories page does this for its room)
         let fit = self.search.trim().to_string();
-        let fit_key = egui::Id::new("search_hits_fit");
+        let fit_key = egui::Id::unique("search_hits_fit");
         let refit = ui.data(|d| d.get_temp::<String>(fit_key)).as_deref() != Some(fit.as_str());
         if refit { ui.data_mut(|d| d.insert_temp(fit_key, fit)); }
         for (gi, (at, hits)) in groups.iter().enumerate() {
@@ -2580,7 +2580,7 @@ impl App {
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(18.0, 6.0);
                 let t = TableBuilder::new(ui)
-                    .id_salt(egui::Id::new("search_hits").with(gi))
+                    .id_salt(egui::Id::unique("search_hits").with(gi))
                     .striped(true)
                     .resizable(true)
                     .vscroll(false)

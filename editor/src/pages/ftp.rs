@@ -1023,7 +1023,6 @@ mod tests {
     use super::*;
     use crate::test_support::{done, sample_app};
     use camset_editor::camset::Record;
-    use eframe::App as _;
     use egui::accesskit::{Action as Ak, ActionRequest, Role};
 
     #[test]
@@ -1037,8 +1036,7 @@ mod tests {
 
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let mut frame = eframe::Frame::_new_kittest();
-        let out = ctx.run(egui::RawInput::default(), |c| app.update(c, &mut frame));
+        let out = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
         assert!(app.ftp.ftp_save_prompt.is_none());
 
         let save_id = out
@@ -1049,33 +1047,30 @@ mod tests {
             .into_iter()
             .find_map(|(id, n)| (n.role() == Role::Button && n.label() == Some("Save")).then_some(id))
             .expect("top bar Save button in View::Ftp");
-        let _ = ctx.run(
+        let _ = ctx.run_ui(
             egui::RawInput {
-                events: vec![egui::Event::AccessKitActionRequest(ActionRequest {
-                    action: Ak::Click,
-                    target: save_id,
-                    data: None,
+                events: vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: save_id, data: None,
                 })],
                 ..Default::default()
             },
-            |c| app.update(c, &mut frame),
+            |__root_ui| app.run_root_ui(__root_ui),
         );
         assert!(app.ftp.ftp_save_prompt.is_some(), "top bar Save opens FTP save prompt");
         app.ftp.ftp_save_prompt = None;
 
         for modifiers in [egui::Modifiers::COMMAND, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT] {
-            let _ = ctx.run(
+            let _ = ctx.run_ui(
                 egui::RawInput {
-                    events: vec![egui::Event::Key {
+                    events: crate::test_support::with_test_modifiers(vec![egui::Event::Key {
                         key: egui::Key::S,
                         physical_key: None,
                         pressed: true,
                         repeat: false,
                         modifiers,
-                    }],
+                    }]),
                     ..Default::default()
                 },
-                |c| app.update(c, &mut frame),
+                |__root_ui| app.run_root_ui(__root_ui),
             );
             assert!(app.ftp.ftp_save_prompt.is_some(), "shortcut {modifiers:?} opens FTP save prompt");
             app.ftp.ftp_save_prompt = None;

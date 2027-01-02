@@ -1478,7 +1478,7 @@ fn encode_highlight(spec: HighlightSpec) -> Color32 {
 }
 
 fn decode_highlight(v: &Visuals) -> HighlightSpec {
-    let [r, g, b, a] = v.code_bg_color.to_srgba_unmultiplied();
+    let [r, g, b, a] = v.code.bg_color.to_srgba_unmultiplied();
     match a {
         254 if r == 1 && g == 0 && b == 0 => HighlightSpec::FollowTheme,
         253 => HighlightSpec::Custom([r, g, b]),
@@ -1504,7 +1504,7 @@ pub fn visuals_for_highlight(theme: ThemeId, spec: HighlightSpec) -> Visuals {
     v.window_fill = p.panel;
     v.faint_bg_color = p.stripe;
     v.extreme_bg_color = p.field;
-    v.code_bg_color = encode_highlight(spec);
+    v.code.bg_color = encode_highlight(spec);
     v.window_corner_radius = r2;
     v.menu_corner_radius = r2;
     v.hyperlink_color = p.link;

@@ -807,9 +807,9 @@ impl App {
         let (retry, offer_usb, failed) = (r.retry.clone(), r.offer_usb, !r.ok);
         let put_back = self.link_ui.camera_backup.as_ref().filter(|_| r.put_back).map(|(at, _)| when_words(at));
         let (mut do_retry, mut do_connect, mut do_usb, mut do_put_back) = (false, false, false, false);
-        let v = ctx.style().visuals.clone();
+        let v = ctx.global_style().visuals.clone();
         let color = if r.ok { tone::ok(&v) } else { tone::bad(&v) };
-        egui::Window::new("Camera link").collapsible(false).resizable(true).default_width(620.0).default_pos(Self::centered_window_pos(ctx, 620.0, 300.0)).constrain_to(ctx.screen_rect()).show(ctx, |ui| {
+        egui::Window::new("Camera link").collapsible(false).resizable(true).default_width(620.0).default_pos(Self::centered_window_pos(ctx, 620.0, 300.0)).constrain_to(ctx.content_rect()).show(ctx, |ui| {
             modal_window_scope(ui, "camera_report", None, |ui| {
             ui.label(RichText::new(&r.title).size(18.0).strong().color(color));
             ui.add_space(6.0);

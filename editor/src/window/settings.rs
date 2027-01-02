@@ -222,12 +222,12 @@ pub(crate) fn changelog_blocks(md: &str) -> Vec<(u8, String)> {
 /// The Settings window's id: its title's, as egui gives a window by default, named here so that what brings it to the
 /// front and unfolds it (`open_about`) finds the same window. Its fold state is egui's, under `.with("collapsing")`.
 pub(crate) fn settings_window_id() -> egui::Id {
-    egui::Id::new("Settings")
+    egui::Id::unique("Settings")
 }
 
 /// The Changes window's id, as `settings_window_id` names Settings'.
 pub(crate) fn changes_window_id() -> egui::Id {
-    egui::Id::new("Changes")
+    egui::Id::unique("Changes")
 }
 
 /// Whether Settings is over Changes, by their places in egui's order of the windows (back to front): Changes opens
@@ -520,7 +520,7 @@ impl App {
 
     /// Top-left position that centers a floating window of `(width, height)` inside the main viewport (clamped to a 12 pt margin).
     pub(crate) fn centered_window_pos(ctx: &egui::Context, width: f32, height: f32) -> egui::Pos2 {
-        let avail = ctx.screen_rect().shrink(12.0);
+        let avail = ctx.content_rect().shrink(12.0);
         let w = width.clamp(200.0_f32.min(avail.width().max(1.0)), avail.width().max(1.0));
         let h = height.clamp(120.0_f32.min(avail.height().max(1.0)), avail.height().max(1.0));
         egui::pos2(
@@ -540,7 +540,7 @@ impl App {
         default_size: [f32; 2],
         min_size: [f32; 2],
     ) -> egui::Window<'a> {
-        let screen = ctx.screen_rect();
+        let screen = ctx.content_rect();
         let avail = screen.shrink(12.0);
         let max_w = (avail.width() - 16.0).max(260.0);
         // egui's max_height constrains the inner body, excluding title bar and frame margins (~44 pt).
@@ -657,10 +657,10 @@ impl App {
                 ui.add_space(6.0);
 
                 // Dock the footer before the ScrollArea so dragging Settings taller/shorter expands the content pane smoothly.
-                egui::TopBottomPanel::bottom("settings_footer")
+                egui::Panel::bottom("settings_footer")
                     .frame(egui::Frame::NONE)
                     .show_separator_line(false)
-                    .show_inside(ui, |ui| {
+                    .show(ui, |ui| {
                         ui.separator();
                         ui.label(RichText::new("⚙ Settings are kept on this computer").small().color(tone::weak(ui.visuals())))
                             .on_hover_text(format!("Preferences file: {}", shown_path(&Prefs::path())));
@@ -698,7 +698,7 @@ impl App {
                                                 self.prefs.highlight_color = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
                                                 changed = true;
                                             }
-                                            let hex_id = egui::Id::new("settings_hi_hex");
+                                            let hex_id = egui::Id::unique("settings_hi_hex");
                                             let cur_hex = self.prefs.highlight_hex();
                                             let mut buf = ui.ctx().data(|d| d.get_temp::<String>(hex_id)).unwrap_or_else(|| cur_hex.clone());
                                             let resp = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(72.0).char_limit(7).hint_text("#f2762e"));
@@ -1147,7 +1147,7 @@ impl App {
                                             .on_hover_text(format!("Looked in:\n{}", looked.join("\n")));
                                     }
                                     ui.add_space(4.0);
-                                    let filter_id = egui::Id::new("defs_status_filter");
+                                    let filter_id = egui::Id::unique("defs_status_filter");
                                     let mut status_filter: u8 = ui.ctx().data_mut(|d| d.get_temp(filter_id).unwrap_or(0));
                                     let total_n = self.defs.list.len();
                                     let verified_n = self.defs.list.iter().filter(|s| !s.is_unverified_draft() && !s.is_mixed_draft()).count();
@@ -1444,7 +1444,7 @@ impl App {
     /// How wide the status bar's version is (`version_label`), so the status line leaves it room.
     pub(crate) fn version_label_width(ui: &egui::Ui) -> f32 {
         let words = format!("Camset Editor {}", version_short());
-        let w = ui.fonts(|f| f.layout_no_wrap(words, egui::TextStyle::Small.resolve(ui.style()), Color32::PLACEHOLDER)).size().x;
+        let w = ui.fonts_mut(|f| f.layout_no_wrap(words, egui::TextStyle::Small.resolve(ui.style()), Color32::PLACEHOLDER)).size().x;
         w + 2.0 * ui.spacing().button_padding.x + 2.0 * ui.spacing().item_spacing.x
     }
 

@@ -29,16 +29,16 @@ updates:
     groups:
       crates:
         patterns: ["*"]
-    # eframe 0.32 (the newest the editor's rust-version allows) rewrote egui's menus and popups: the editor does not
-    # build on it unchanged (Memory::close_popup takes the popup's id), clippy refuses the 37 uses of what it deprecates
-    # and its menus close on any click inside, so that move is a change of its own, made by hand; egui_extras tracks
-    # eframe's egui version in lockstep and cannot bump ahead of it; take these out together
+    # eframe's minor bumps rewrite egui's menus, popups, and viewport APIs, so minor moves are made by hand;
+    # egui_extras tracks eframe's egui version in lockstep and cannot bump ahead of it; move these together
     # (kit/tests/test_workflows.py holds the floor one above editor/Cargo.toml's eframe)
     ignore:
       - dependency-name: eframe
-        versions: [">= 0.32"]
+        versions: [">= 0.39"]
+      - dependency-name: egui
+        versions: [">= 0.39"]
       - dependency-name: egui_extras
-        versions: [">= 0.32"]
+        versions: [">= 0.39"]
     commit-message:
       prefix: Editor
 

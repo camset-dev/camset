@@ -724,7 +724,7 @@ impl App {
             let cur_text = rec.and_then(|r| r.text()).unwrap_or_default();
             let opened = self.doc.as_ref().map_or(0, |d| d.opened);
             let can = editable && !disabled && rec.is_some() && row.iter().all(|l| self.shape_ok(l)) && self.locked_why(s, self.target).is_none();
-            let id = egui::Id::new(("panel_txt", id_tag.0, s.key.as_str(), self.target, opened, cur_text.as_str()));
+            let id = egui::Id::unique(("panel_txt", id_tag.0, s.key.as_str(), self.target, opened, cur_text.as_str()));
             let mut buf = ui.ctx().data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| cur_text.clone());
             ui.horizontal(|ui| {
                 ui.set_min_height(row_h);

@@ -207,3 +207,23 @@ pub(crate) fn mark_memory_registered(app: &App, c: &mut CamSet, sec: usize) {
     let reg = filled.values.iter().find_map(|(v, l)| l.starts_with("Registered").then_some(*v)).expect("Registered value");
     c.sections[sec].get_mut(filled.id).unwrap().put(filled.index, reg).unwrap();
 }
+
+/// Normalize synthetic `egui 0.38` test events so `InputState::modifiers` tracks the frame's
+/// `Event::Key` / `Event::PointerButton` / `Event::MouseWheel` modifiers and resets to `NONE` on idle frames.
+pub(crate) fn with_test_modifiers(mut events: Vec<egui::Event>) -> Vec<egui::Event> {
+    if !events.iter().any(|e| matches!(e, egui::Event::ModifiersChanged(_))) {
+        let mut mods_list: Vec<egui::Modifiers> = events
+            .iter()
+            .filter_map(|e| match e {
+                egui::Event::Key { modifiers, .. } => Some(*modifiers),
+                egui::Event::PointerButton { modifiers, .. } => Some(*modifiers),
+                egui::Event::MouseWheel { modifiers, .. } => Some(*modifiers),
+                _ => None,
+            })
+            .collect();
+        mods_list.dedup();
+        let mods = if mods_list.len() == 1 { mods_list[0] } else { egui::Modifiers::NONE };
+        events.insert(0, egui::Event::ModifiersChanged(mods));
+    }
+    events
+}

@@ -115,7 +115,7 @@ impl App {
     pub(crate) fn detail_guide_tabs_bar_ui(&self, ui: &mut egui::Ui) -> Option<AiHelpMode> {
         let mut clicked_mode = None;
         let mode = self.prefs.clean_ai_help_mode();
-        let last_id = egui::Id::new("camset_last_ai_help_mode");
+        let last_id = egui::Id::unique("camset_last_ai_help_mode");
         let last_expanded = if mode != AiHelpMode::Off {
             ui.ctx().data_mut(|d| d.insert_temp(last_id, mode));
             mode
@@ -133,7 +133,7 @@ impl App {
             let fpad = egui::vec2(3.0, 2.0);
             let (frect, fresp) = ui.allocate_exact_size(fg.size() + fpad * 2.0, egui::Sense::CLICK);
             fresp.widget_info(|| {
-                egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, ui.is_enabled(), mode != AiHelpMode::Off, "Guide")
+                egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), mode != AiHelpMode::Off, "Guide")
             });
             if ui.is_rect_visible(frect) {
                 if fresp.hovered() {
@@ -160,7 +160,7 @@ impl App {
                 let desired = galley.size() + pad * 2.0;
                 let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::CLICK);
                 resp.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, ui.is_enabled(), is_on, tab_lbl)
+                    egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), is_on, tab_lbl)
                 });
                 if ui.is_rect_visible(rect) {
                     if resp.hovered() {

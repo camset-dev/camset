@@ -23,9 +23,8 @@ pub(crate) mod copy_tests {
         // what the window's Compare bar draws (its second frame)
         let drawn = |app: &mut App| -> Vec<String> {
             let ctx = egui::Context::default();
-            let mut frame = eframe::Frame::_new_kittest();
-            let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(app, ctx, &mut frame));
-            crate::test_support::texts(&ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(app, ctx, &mut frame)).shapes)
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
+            crate::test_support::texts(&ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui)).shapes)
         };
         let mut app = App::new(vec![], Prefs::default());
         app.open_sample_now();
@@ -1579,7 +1578,6 @@ pub(crate) mod memory_settings_tests {
     #[test]
     fn compare_picker_categorized_and_collapsible_subsections_work_end_to_end() {
         use crate::test_support::{done, sample_app, texts};
-        use eframe::App as _;
 
         let (mut app, dir, user) = sample_app("cmp_rec3_rec4", None);
         app.prefs.expert = true;
@@ -1623,10 +1621,9 @@ pub(crate) mod memory_settings_tests {
         // Run Compare window in Setup tab and verify "Copy section ▾" renders.
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let mut frame = eframe::Frame::_new_kittest();
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0));
-        let _ = ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut frame));
-        let out = ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        let _ = ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
+        let out = ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
         let drawn = texts(&out.shapes);
         assert!(drawn.iter().any(|t| t == "Copy section ▾"), "expected 'Copy section ▾' in Compare matrix: {drawn:?}");
 
@@ -1634,15 +1631,15 @@ pub(crate) mod memory_settings_tests {
         let sub_key = ("Setup".to_string(), format!("Operation Customize\0{ck_sub}"));
         app.cmp_mem.matrix_closed.insert(sub_key.clone());
         app.cmp_mem.diff_step = 1;
-        let _ = ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        let _ = ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
         assert!(!app.cmp_mem.matrix_closed.contains(&sub_key), "diff jump must unfold closed sub-section");
 
         // Rec 3: Opening Compare picker on ck_s renders the categorized browser & filter inside the popup without Focus::Detail.
         app.focus = Focus::Items;
         let pick_id = App::picker_id(&ck_s, Col::a(0));
-        ctx.memory_mut(|m| m.open_popup(pick_id));
-        let _ = ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut frame));
-        let pop_out = ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        egui::Popup::open_id(&ctx, pick_id);
+        let _ = ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
+        let pop_out = ctx.run_ui(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ui| app.run_root_ui(ui));
         let pop_texts = texts(&pop_out.shapes);
         let has_filter = pop_out.platform_output.accesskit_update.as_ref().is_some_and(|u| {
             u.nodes.iter().any(|(_, n)| {

@@ -87,7 +87,7 @@ jobs:
                 "$venv/bin/python" -m pip install --upgrade pip
                 "$venv/bin/python" -m pip install --require-hashes -r kit/requirements.txt
                 "$venv/bin/python" -m pip install --no-deps --require-hashes -r kit/requirements-rapidocr.txt
-                "$venv/bin/python" -m pip install uv==0.11.0
+                "$venv/bin/python" -m pip install uv==0.14.0
                 printf "%s\n" "$REQ_HASH" > "$venv/.req-hash"
               fi
               export PATH="$venv/bin:$PATH"
@@ -192,7 +192,7 @@ jobs:
             "$venv/bin/python" -m pip install --upgrade pip
             "$venv/bin/python" -m pip install --require-hashes -r kit/requirements.txt
             "$venv/bin/python" -m pip install --no-deps --require-hashes -r kit/requirements-rapidocr.txt
-            "$venv/bin/python" -m pip install uv==0.11.0
+            "$venv/bin/python" -m pip install uv==0.14.0
             printf '%s\n' "$req_hash" > "$venv/.req-hash"
           fi
 

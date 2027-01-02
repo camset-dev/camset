@@ -45,7 +45,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \\
 ENV RUSTUP_HOME=/opt/rust/rustup CARGO_HOME=/opt/rust/cargo PATH=/opt/rust/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RUN mkdir -p /opt/rust/rustup /opt/rust/cargo \\
     && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal --component clippy \\
-    && rustup toolchain install 1.88 --profile minimal --no-self-update \\
+    && rustup toolchain install 1.95 --profile minimal --no-self-update \\
     && cargo install --locked --version 0.9.3 --features cli --root /usr/local cargo-about \\
     && chmod -R a+rwX /opt/rust
 RUN apt-get update && apt-get install -y --no-install-recommends gnupg default-jre-headless \\

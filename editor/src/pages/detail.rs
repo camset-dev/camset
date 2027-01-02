@@ -149,7 +149,7 @@ struct InlineOwner<'a> {
 /// Paint a sleek interactive camera-style horizontal gauge bar for bounded scales (`Creative Look`, `Picture Profile`, etc.).
 pub(crate) fn paint_range_gauge(
     ui: &mut egui::Ui,
-    id: impl std::hash::Hash,
+    id: impl std::hash::Hash + std::fmt::Debug,
     spec: RangeGaugeSpec,
 ) -> Option<i64> {
     let RangeGaugeSpec { cur_val, lo, hi, step, bipolar, width, editable, edited } = spec;
@@ -554,7 +554,7 @@ impl App {
             return;
         }
         let s = &linked[0];
-        let info_id = egui::Id::new(("copy_info", s.key.as_str(), self.target));
+        let info_id = egui::Id::unique(("copy_info", s.key.as_str(), self.target));
         let mut show_full = ui.data(|d| d.get_temp::<bool>(info_id)).unwrap_or(false);
         let v = ui.visuals().clone();
         let chip_color = match badge.kind {
@@ -637,7 +637,7 @@ impl App {
             let rec = doc.edited.sections.get(target).and_then(|sec| sec.get(s.id));
             let cur_text = rec.and_then(|r| r.text()).unwrap_or_default();
             let can_edit_text = editable && rec.is_some() && self.shape_ok_in(s, target) && locked.is_none();
-            let id = egui::Id::new(("compact_text", s.key.as_str(), target, doc.opened, cur_text.as_str()));
+            let id = egui::Id::unique(("compact_text", s.key.as_str(), target, doc.opened, cur_text.as_str()));
             let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| cur_text.clone());
             let r = ui.horizontal(|ui| {
                 ui.add_enabled_ui(can_edit_text, |ui| {
@@ -775,7 +775,7 @@ impl App {
                     }
                     if can_edit && key_activate {
                         let open_id = r.response.id.with("popup");
-                        ui.memory_mut(|m| m.open_popup(open_id));
+                        egui::Popup::open_id(ui.ctx(), open_id);
                         ui.data_mut(|d| d.insert_temp(open_id.with("kbd_focus"), true));
                     }
                     let r = named(r.response, &s.name);

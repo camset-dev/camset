@@ -237,7 +237,7 @@ fn compare_rows_as_the_window_has_them() {
     // the window's menu and search), and the window draws each entry as "Label  (rows)"
     window(&mut app, BarKey::All, "");
     app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
-    let drawn = crate::test_support::texts(&egui::Context::default().run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut eframe::Frame::_new_kittest())).shapes);
+    let drawn = crate::test_support::texts(&egui::Context::default().run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui)).shapes);
     let wcols = app.cols.clone();
     let bar = app.compare_bar(app.compare_menu().as_deref(), &app.search, &|x| app.row_differs(&wcols, x));
     let want: Vec<Value> = bar.iter().map(|e| json!([App::web_entry_key(&e.key), e.label, e.count, e.badge])).collect();
@@ -2401,7 +2401,6 @@ fn the_page_lists_each_camera_menu_as_the_window() {
     assert!(s["opened"].is_string());
     assert_eq!(s["column_sets"], json!(app.shown_sections()), "Compare's columns may show every menu's sets");
     let ctx = egui::Context::default();
-    let mut frame = eframe::Frame::_new_kittest();
     let mut rows_seen = 0;
     let mut links = 0;
     for m in &names {
@@ -2412,7 +2411,7 @@ fn the_page_lists_each_camera_menu_as_the_window() {
         assert_eq!(s["menu"], m.as_str());
         app.view = View::Tab(s["tabs"][0].as_str().unwrap().to_string());
         app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
-        let drawn = crate::test_support::texts(&ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame)).shapes);
+        let drawn = crate::test_support::texts(&ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui)).shapes);
         assert_eq!(app.menu_shown().as_deref(), Some(m.as_str()));
         // the Menu column: the window's side bar's entries, their counts and edits, and its words for each tab
         let side = app.edit_entries(app.target, app.menu_shown().as_deref(), &app.search, app.only_changed);
@@ -2619,10 +2618,9 @@ fn the_pages_compare_in_each_camera_menu() {
     (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
     app.prefs.tabs_rail_mode = Some(RailMode::PinnedOpen);
     let ctx = egui::Context::default();
-    let mut frame = eframe::Frame::_new_kittest();
     for m in &names {
         app.set_menu(m);
-        let drawn = crate::test_support::texts(&ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame)).shapes);
+        let drawn = crate::test_support::texts(&ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui)).shapes);
         let wcols = app.cols.clone();
         let j = ask(&mut app, "compare", json!({ "cols": cols, "menu": m, "diff_filter": "all" }));
         let bar = app.compare_bar(app.compare_menu().as_deref(), &app.search, &|x| app.row_differs(&wcols, x));
@@ -3696,7 +3694,6 @@ mod safety_tests {
 mod odd_file_tests {
     use crate::web::server::*;
     use crate::web::*;
-    use eframe::App as _;
 
     const SAMPLE: &[u8] = include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT");
 
@@ -3717,14 +3714,13 @@ mod odd_file_tests {
     /// panics.
     fn draw_everything(app: &mut App, what: &str, depth: Depth) {
         let ctx = egui::Context::default();
-        let mut frame = eframe::Frame::_new_kittest();
         let mut views = vec![View::All, View::Main, View::Changes, View::Memories, View::MyMenu, View::Records];
         if depth != Depth::Light {
             views.extend([View::Unmapped, View::Search]);
             views.extend(app.schema.tabs.iter().cloned().map(View::Tab));
         }
-        let mut frame_of = |app: &mut App, how: &str| {
-            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let _ = ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut frame)); }));
+        let frame_of = |app: &mut App, how: &str| {
+            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui)); }));
             assert!(ok.is_ok(), "{what}: the window panicked on {how}");
         };
         let n = app.n_sections();
@@ -5441,8 +5437,7 @@ fn web_settings_input() -> egui::RawInput {
 }
 
 fn render_web_settings_texts(ctx: &egui::Context, app: &mut App) -> Vec<(String, egui::Pos2)> {
-    let out = ctx.run(web_settings_input(), |c| {
-        egui::CentralPanel::default().show(c, |ui| {
+    let out = ctx.run_ui(web_settings_input(), |root_ui| { egui::CentralPanel::default().show(root_ui, |ui| {
             let _ = app.web_settings(ui);
         });
     });
@@ -5470,8 +5465,7 @@ fn click_web_settings_text(ctx: &egui::Context, app: &mut App, needle: &str) {
         egui::Event::PointerMoved(pos),
         egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
     ];
-    let _ = ctx.run(down, |c| {
-        egui::CentralPanel::default().show(c, |ui| {
+    let _ = ctx.run_ui(down, |root_ui| { egui::CentralPanel::default().show(root_ui, |ui| {
             let _ = app.web_settings(ui);
         });
     });
@@ -5480,8 +5474,7 @@ fn click_web_settings_text(ctx: &egui::Context, app: &mut App, needle: &str) {
         egui::Event::PointerMoved(pos),
         egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
     ];
-    let _ = ctx.run(up, |c| {
-        egui::CentralPanel::default().show(c, |ui| {
+    let _ = ctx.run_ui(up, |root_ui| { egui::CentralPanel::default().show(root_ui, |ui| {
             let _ = app.web_settings(ui);
         });
     });

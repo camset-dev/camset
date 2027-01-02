@@ -552,7 +552,7 @@ impl App {
             let held = mapped.iter().filter(|s| app.shape_ok_in(s, 0)).count();
             let (mut go, mut cancel) = (false, ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
             let title = if target == Src::B { "Edit file B from another firmware" } else { "Edit a file from another firmware" };
-            egui::Window::new(title).collapsible(false).resizable(true).default_width(600.0).default_pos(Self::centered_window_pos(ctx, 600.0, 320.0)).constrain_to(ctx.screen_rect()).show(ctx, |ui| {
+            egui::Window::new(title).collapsible(false).resizable(true).default_width(600.0).default_pos(Self::centered_window_pos(ctx, 600.0, 320.0)).constrain_to(ctx.content_rect()).show(ctx, |ui| {
                 modal_window_scope(ui, "unchecked", None, |ui| {
                 ui.label(format!("This file comes from firmware {fw}; the editor was checked on firmware {}. A firmware update can move settings, so the file opened view-only.", app.schema.firmwares()));
                 ui.add_space(6.0);
@@ -611,7 +611,7 @@ impl App {
             } else {
                 "Edit with unverified draft definition"
             };
-            egui::Window::new(title).collapsible(false).resizable(true).default_width(600.0).default_pos(Self::centered_window_pos(ctx, 600.0, 320.0)).constrain_to(ctx.screen_rect()).show(ctx, |ui| {
+            egui::Window::new(title).collapsible(false).resizable(true).default_width(600.0).default_pos(Self::centered_window_pos(ctx, 600.0, 320.0)).constrain_to(ctx.content_rect()).show(ctx, |ui| {
                 modal_window_scope(ui, "draft_unlock", None, |ui| {
                 if mixed {
                     ui.label(format!("{model} firmware {fw} uses a partly verified definition ({} of {} settings verified on camera); camera-verified settings are already editable, and unlocking lets you edit the remaining {held} of {} live unverified settings.",

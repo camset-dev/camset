@@ -849,7 +849,7 @@ impl App {
         let (tab, gname, active_rows, current, moved, editable, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.editable, ctx.foreign);
         let in_detail = tab.starts_with("__detail");
         let fold_id = menu_rows::fold_id(path, at);
-        let all_id = egui::Id::new(("iq_show_all", tab, gname, &fold_id, self.target));
+        let all_id = egui::Id::unique(("iq_show_all", tab, gname, &fold_id, self.target));
         let mut show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
         let separate_jh = block.rows.iter().any(|r| r.gate == "jpeg")
             && block.rows.iter().any(|r| r.gate == "heif");
@@ -1243,7 +1243,7 @@ impl App {
         let (tab, gname, active_rows, current, moved, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.foreign);
         let in_detail = tab.starts_with("__detail");
         let fold_id = menu_rows::fold_id(path, at);
-        let all_id = egui::Id::new(("codec_show_all", tab, gname, &fold_id, self.target));
+        let all_id = egui::Id::unique(("codec_show_all", tab, gname, &fold_id, self.target));
         let mut show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
         let (codec, speed_badge, unavail_note, visible) = block.resolve_visible_indices(self, active_rows, show_all);
         let has_tagged = block.formats.iter().any(|f| f.fps_key.is_some() || f.playback_fps_key.is_some() || f.record_setting_key.is_some() || !f.record_setting_by_rate.is_empty());

@@ -1085,15 +1085,15 @@ impl App {
             self.cols.swap(0, i);
             self.cmp_mem.diff_cursor = None;
             self.cmp_mem.cmp_head = None;
-            ui.close_menu();
+            ui.close();
         }
         if i > 0 && ui.button("Move left").on_hover_text("Move this column one position to the left").clicked() {
             self.reorder_col(i, -1);
-            ui.close_menu();
+            ui.close();
         }
         if i + 1 < cols.len() && ui.button("Move right").on_hover_text("Move this column one position to the right").clicked() {
             self.reorder_col(i, 1);
-            ui.close_menu();
+            ui.close();
         }
         if has_copy_all && cols.len() >= 2 {
             let targets: Vec<Col> = cols.iter().copied().enumerate().filter(|&(ti, to)| editable_cols[ti] && to != c).map(|(_, to)| to).collect();
@@ -1108,7 +1108,7 @@ impl App {
                         let mut msg = format!("{copied} row(s) copied from {fnm} into {tnm}");
                         if let Some(rem) = self.empty_dest_reminder(to) { msg.push(' '); msg.push_str(&rem); }
                         self.status = msg;
-                        ui.close_menu();
+                        ui.close();
                     }
                     if ui.button(format!("Copy ALL settings to {tnm}")).clicked() {
                         let (acts, copied_n, skipped_pb) = self.copy_all_across_menus(c, to, self.cmp_mem.include_per_body_copy);
@@ -1117,7 +1117,7 @@ impl App {
                         if skipped_pb > 0 { msg.push_str(&format!(" ({skipped_pb} per-body ID/calibration setting(s) kept)")); }
                         if let Some(rem) = self.empty_dest_reminder(to) { msg.push(' '); msg.push_str(&rem); }
                         self.status = msg;
-                        ui.close_menu();
+                        ui.close();
                     }
                 } else {
                     crate::window::widgets::focused_submenu_button(ui, &format!("Copy shown rows ({}) to", shown.len()), |ui, close| {
@@ -1178,7 +1178,7 @@ impl App {
             self.cols.retain(|x| x != &c);
             self.cmp_mem.diff_cursor = None;
             self.cmp_mem.cmp_head = None;
-            ui.close_menu();
+            ui.close();
         }
     }
 
@@ -1415,7 +1415,7 @@ impl App {
                         .desired_width(130.0)
                         .hint_text("Preset name"),
                 );
-                let focus_save_id = egui::Id::new("cmp_preset_save_focus_once");
+                let focus_save_id = egui::Id::unique("cmp_preset_save_focus_once");
                 if ui.ctx().data_mut(|d| d.remove_temp::<bool>(focus_save_id)).unwrap_or(false) {
                     resp.request_focus();
                 }
@@ -1453,7 +1453,7 @@ impl App {
                 if sr.clicked() || sact {
                     self.cmp_mem.cmp_preset_save_open = true;
                     self.cmp_mem.cmp_preset_name.clear();
-                    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("cmp_preset_save_focus_once"), true));
+                    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("cmp_preset_save_focus_once"), true));
                 }
             }
 
@@ -1723,10 +1723,11 @@ impl App {
         if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏷ Next")).on_hover_text(next_tip).clicked() {
             self.cmp_mem.diff_step = 1;
         }
-        ui.label(match at {
+        let diff_txt = match at {
             Some(k) => format!("difference {} of {}", k + 1, diff_rows.len()),
             None => format!("{} differences", diff_rows.len()),
-        });
+        };
+        ui.add(egui::Label::new(diff_txt).extend());
     }
 
     /// Unfold the tab, group, and optional sub-section holding `scroll_to_row`, if any.
@@ -1816,7 +1817,7 @@ impl App {
     fn compare_scope_copy_menu_ui(
         &mut self,
         ui: &mut egui::Ui,
-        id_salt: impl std::hash::Hash + Copy,
+        id_salt: impl std::hash::Hash + std::fmt::Debug + Copy,
         cols: &[Col],
         editable_cols: &[bool],
         scope_rows: &[&Row],
@@ -1908,7 +1909,7 @@ impl App {
                                 msg.push_str(&rem);
                             }
                             self.status = msg;
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button(format!("Copy ALL settings: {fnm} → {tnm}")).on_hover_text(self.copy_all_tip()).clicked() {
                             let (acts, copied_n, skipped_pb) = self.copy_all_across_menus(*from, *to, self.cmp_mem.include_per_body_copy);
@@ -1922,7 +1923,7 @@ impl App {
                                 msg.push_str(&rem);
                             }
                             self.status = msg;
-                            ui.close_menu();
+                            ui.close();
                         }
                         if from.src != to.src && from.section == 0 && to.section == 0 && self.has_mymenu_page()
                             && ui.button(format!("Copy entire {}: {fnm} → {tnm}", self.schema.camera.text.my_menu_name())).clicked()
@@ -1931,7 +1932,7 @@ impl App {
                             let n = mm_acts.len();
                             actions.extend(mm_acts);
                             self.status = format!("{} updated ({n} place(s) changed from {fnm} into {tnm})", self.schema.camera.text.my_menu_name());
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                 }
@@ -2145,7 +2146,7 @@ impl App {
                     drop(cached);
                     let info = std::rc::Rc::new(rows.iter().map(|r| self.row_info(&cols, three, &r.2[0])).collect::<Vec<_>>());
                     let counts = std::rc::Rc::new((0..cols.len()).map(|i| info.iter().filter(|x| x.differs_at(i)).count()).collect::<Vec<_>>());
-                    let nw = ui.fonts(|f| {
+                    let nw = ui.fonts_mut(|f| {
                         rows.iter().enumerate()
                             .filter(|&(k, r)| {
                                 let kept_k = self.cmp_mem.cmp_kept.as_ref().is_some_and(|(t, n)| r.0 == *t && r.2[0].key == *n);
@@ -2163,7 +2164,7 @@ impl App {
                 drop(cached);
                 let info = std::rc::Rc::new(rows.iter().map(|r| self.row_info(&cols, three, &r.2[0])).collect::<Vec<_>>());
                 let counts = std::rc::Rc::new((0..cols.len()).map(|i| info.iter().filter(|x| x.differs_at(i)).count()).collect::<Vec<_>>());
-                let nw = ui.fonts(|f| {
+                let nw = ui.fonts_mut(|f| {
                     rows.iter().enumerate()
                         .filter(|&(k, r)| {
                             let kept_k = self.cmp_mem.cmp_kept.as_ref().is_some_and(|(t, n)| r.0 == *t && r.2[0].key == *n);
@@ -2222,7 +2223,7 @@ impl App {
             }
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("{} of {} settings shown", shown.len(), rows.len()));
+            ui.add(egui::Label::new(format!("{} of {} settings shown", shown.len(), rows.len())).extend());
             // a search that finds settings only the memories keep with no memory of the menu among the columns: why none is shown
             if let Some(note) = self.compare_memory_note(cmp_menu.as_deref(), &self.search, &cols) {
                 ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
@@ -2294,7 +2295,7 @@ impl App {
         // fixed column widths, so the columns stay put while rows off screen are skipped: the setting names' widest,
         // and one width for every value column (a longer value is cut short, in full on hover)
         let cell_w = 210.0;
-        let (body_h, small_h, button_h) = ui.fonts(|f| (
+        let (body_h, small_h, button_h) = ui.fonts_mut(|f| (
             f.row_height(&egui::TextStyle::Body.resolve(ui.style())),
             f.row_height(&egui::TextStyle::Small.resolve(ui.style())),
             f.row_height(&egui::TextStyle::Button.resolve(ui.style())),
@@ -2825,7 +2826,7 @@ impl App {
                                                     let arrow = if cols.iter().position(|px| px == tg).is_some_and(|p| p < i) { "◀" } else { "▶" };
                                                     let name = self.col_name(*tg);
                                                     if ui.button(format!("{arrow} {name}")).on_hover_text(format!("Put this value into {name}")).clicked() {
-                                                        actions.extend(self.copy_row(linked, *c, *tg)); ui.close_menu();
+                                                        actions.extend(self.copy_row(linked, *c, *tg)); ui.close();
                                                     }
                                                 }
                                             });
@@ -2833,7 +2834,7 @@ impl App {
                                                 let names = targets.iter().map(|tg| self.col_name(*tg)).collect::<Vec<_>>().join(", ");
                                                 if ui.button(format!("Copy to all ({} columns)", targets.len())).on_hover_text(format!("Put this value into {names}")).clicked() {
                                                     for tg in &targets { actions.extend(self.copy_row(linked, *c, *tg)); }
-                                                    ui.close_menu();
+                                                    ui.close();
                                                 }
                                             }
                                             ui.separator();
@@ -2841,22 +2842,22 @@ impl App {
                                         if changeable && ui.button("Change…").on_hover_text("Choose another value here, as in Edit").clicked() {
                                             ui.data_mut(|d| d.insert_temp(pick_id.with("pending"), true));
                                             ui.ctx().request_repaint();
-                                            ui.close_menu();
+                                            ui.close();
                                         }
                                         if open_here && ui.button(format!("Open in Edit: {}", self.col_name(*c))).on_hover_text("Open this setting in Edit, in this column's set").clicked() {
                                             open_edit = Some((cell_s.clone(), self.col_effective_menu(*c).map(str::to_string), c.section));
-                                            ui.close_menu();
+                                            ui.close();
                                         }
                                         if edited {
                                             let (words, acts) = self.cell_revert_for(cell_linked, *c);
                                             if ui.button(words).clicked() {
                                                 actions.extend(acts);
-                                                ui.close_menu();
+                                                ui.close();
                                             }
                                         }
                                         if col_editable {
                                             if let Some((words, fix)) = self.put_back_choice_for(cell_linked, *c) {
-                                                if ui.button(words).clicked() { actions.extend(fix); ui.close_menu(); }
+                                                if ui.button(words).clicked() { actions.extend(fix); ui.close(); }
                                             }
                                         }
                                         if let Some(sw) = &sw_opt {
@@ -2865,7 +2866,7 @@ impl App {
                                             if ui.button(format!("Switch {} to {}", sw.name, sw.next_label)).clicked() {
                                                 let act = Action::Set(c.section, sw.slot, next_v);
                                                 actions.push(if c.src == Src::B { Action::For(Src::B, Box::new(act)) } else { act });
-                                                ui.close_menu();
+                                                ui.close();
                                             }
                                         }
                                         if c.editable() && !col_editable {
@@ -2894,7 +2895,7 @@ impl App {
                         if p.x < col_rects[0].left() { 0 } else { cols.len() - 1 }
                     })
                 });
-                let layer = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("cmp_col_drag_overlay")));
+                let layer = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("cmp_col_drag_overlay")));
                 let v = ui.visuals().clone();
                 layer.rect_filled(col_rects[from], 2.0, v.selection.bg_fill.gamma_multiply(0.35));
                 if target != from {
@@ -2908,7 +2909,7 @@ impl App {
                 if let Some(p) = pos {
                     let label = self.col_name(cols[from]);
                     let font_id = egui::TextStyle::Body.resolve(ui.style());
-                    let galley = ctx.fonts(|f| f.layout_no_wrap(label, font_id, v.strong_text_color()));
+                    let galley = ctx.fonts_mut(|f| f.layout_no_wrap(label, font_id, v.strong_text_color()));
                     let pill = egui::Rect::from_min_size(p + egui::vec2(12.0, -14.0), galley.size() + egui::vec2(14.0, 8.0));
                     layer.rect(pill, 4.0, tone::boxed(&v), egui::Stroke::new(1.0_f32, v.selection.stroke.color), egui::StrokeKind::Outside);
                     layer.galley(pill.min + egui::vec2(7.0, 4.0), galley, v.strong_text_color());
@@ -2948,7 +2949,7 @@ impl App {
     /// The popup of Compare's picker for setting `s`'s row in column `c` (`c.src`, `c.section`, `c.mode`): one per
     /// cell, the same from frame to frame wherever the row is drawn.
     pub(crate) fn picker_id(s: &Setting, c: Col) -> egui::Id {
-        egui::Id::new(("cmp_pick", s.key.as_str(), c.src, c.section, c.mode))
+        egui::Id::unique(("cmp_pick", s.key.as_str(), c.src, c.section, c.mode))
     }
 
     /// Open Compare's picker `id` (`toggle`: a click on its cell opens or closes it), the number or text typed in it
@@ -2958,7 +2959,7 @@ impl App {
             d.remove::<(Option<i64>, i64)>(id.with("num"));
             d.remove::<(String, String)>(id.with("text"));
         });
-        ui.memory_mut(|m| if toggle { m.toggle_popup(id) } else { m.open_popup(id) });
+        if toggle { egui::Popup::toggle_id(ui.ctx(), id); } else { egui::Popup::open_id(ui.ctx(), id); }
     }
 
     /// Compare's picker for a value of file A or file B, under its cell (`cell` clicked, or its menu's "Change…").
@@ -2968,13 +2969,13 @@ impl App {
         let wrap = |a: Action| if c.src == Src::B { Action::For(Src::B, Box::new(a)) } else { a };
         let n = actions.len();
         let (cur, orig) = (doc.value(section, s.slot()), doc.original_value(section, s.slot()));
-        if ui.memory(|m| m.is_popup_open(id)) {
+        if egui::Popup::is_id_open(ui.ctx(), id) {
             self.cmp_mem.cmp_picker_id.set(Some(id));
         } else if self.cmp_mem.cmp_picker_id.get() == Some(id) {
             self.cmp_mem.cmp_picker_id.set(None);
         }
         let mut close = false;
-        egui::popup_below_widget(ui, id, cell, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+        popup_below_widget(ui, id, cell, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
             let want_focus = ui.data_mut(|d| d.remove_temp::<bool>(id.with("focus_input"))).is_some();
             let is_cat = s.text.is_none()
                 && self.edit_range_for(c.src, section, s).is_none()
@@ -3119,7 +3120,7 @@ impl App {
             }
         });
         if close {
-            ui.memory_mut(|m| m.close_popup());
+            egui::Popup::close_all(ui.ctx());
             self.cmp_mem.cmp_picker_id.set(None);
             self.detail_nav.detail_cursor.set(None);
         }
@@ -3130,7 +3131,6 @@ impl App {
 #[cfg(test)]
 pub(crate) mod screen_reader_tests {
     use super::*;
-    use eframe::App as _;
     use egui::accesskit::Role;
 
     /// What a screen reader is told about the window once it has settled (two frames): each named control's role and
@@ -3138,9 +3138,8 @@ pub(crate) mod screen_reader_tests {
     fn spoken(app: &mut App) -> Vec<(Role, String)> {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let mut frame = eframe::Frame::_new_kittest();
-        let _ = ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut frame));
-        let out = ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut frame));
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
+        let out = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
         let tree = out.platform_output.accesskit_update.expect("the window tells screen readers what it shows");
         tree.nodes.iter().filter_map(|(_, n)| n.label().map(|l| (n.role(), l.to_string()))).collect()
     }
@@ -3190,14 +3189,13 @@ pub(crate) mod screen_reader_tests {
         assert!(!verified.is_empty() && !mixed.is_empty() && !draft.is_empty(), "shipped verified, partly verified, and draft samples present");
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let mut frame = eframe::Frame::_new_kittest();
-        let mut run = |app: &mut App, events: Vec<egui::Event>| {
-            let out = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        let run = |app: &mut App, events: Vec<egui::Event>| {
+            let out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.run_root_ui(ui));
             out.platform_output.accesskit_update
                 .map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string()))).collect::<Vec<_>>())
                 .unwrap_or_default()
         };
-        let click = |target: NodeId| vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target, data: None })];
+        let click = |target: NodeId| vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: target, data: None })];
         let esc = || vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }];
 
         let _ = run(&mut app, vec![]);
@@ -3263,11 +3261,10 @@ pub(crate) mod screen_reader_tests {
         // the window run frame by frame; a label's words are its value, a control's its name
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let mut frame = eframe::Frame::_new_kittest();
         // what the window asked the system for: a page opened in the browser, a text put on the clipboard
         let (opened, copied) = (std::cell::RefCell::new(Vec::new()), std::cell::RefCell::new(Vec::new()));
-        let mut run = |app: &mut App, events: Vec<egui::Event>| {
-            let out = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        let run = |app: &mut App, events: Vec<egui::Event>| {
+            let out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.run_root_ui(ui));
             for c in &out.platform_output.commands {
                 match c {
                     egui::OutputCommand::OpenUrl(o) => opened.borrow_mut().push(o.url.clone()),
@@ -3277,7 +3274,7 @@ pub(crate) mod screen_reader_tests {
             }
             out.platform_output.accesskit_update.map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string()))).collect::<Vec<_>>()).unwrap_or_default()
         };
-        let click = |target: NodeId| vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target, data: None })];
+        let click = |target: NodeId| vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: target, data: None })];
         // what can be clicked and names the version: a button or a link whose words hold it
         let versions = |said: &[(NodeId, Role, String)]| said.iter().filter(|(_, r, l)| matches!(r, Role::Button | Role::Link) && l.contains(version_short())).map(|(id, _, l)| (*id, l.clone())).collect::<Vec<_>>();
         let only_the_bar = |v: &[(NodeId, String)]| v.len() == 1 && v[0].1 == label;
@@ -3377,9 +3374,8 @@ pub(crate) mod screen_reader_tests {
         app.open_sample_now();
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let mut frame = eframe::Frame::_new_kittest();
-        let mut run = |app: &mut App, events: Vec<egui::Event>| {
-            let out = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        let run = |app: &mut App, events: Vec<egui::Event>| {
+            let out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.run_root_ui(ui));
             out.platform_output.accesskit_update.map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().map(|l| (*id, n.role(), l.to_string()))).collect::<Vec<_>>()).unwrap_or_default()
         };
         let esc = || vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }];
@@ -3390,7 +3386,7 @@ pub(crate) mod screen_reader_tests {
         let _ = run(&mut app, esc());
         assert!(!app.show_settings, "then Settings");
         // Settings > About > Changes, then the version: Settings over Changes, so Esc closes Settings first
-        let click = |target| vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target, data: None })];
+        let click = |target| vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: target, data: None })];
         let version = |said: &[(egui::accesskit::NodeId, Role, String)]| said.iter().find(|(_, r, l)| *r == Role::Button && *l == format!("Camset Editor {}", version_short())).expect("the status bar's version").0;
         (app.show_settings, app.settings_tab, app.show_changes) = (true, SettingsTab::About, true);
         let _ = run(&mut app, vec![]);
@@ -3405,7 +3401,7 @@ pub(crate) mod screen_reader_tests {
         assert!(!app.show_changes, "then Changes");
         // Settings open on another tab, the Messages window over it, then folded by its title bar
         let settings = egui::LayerId::new(egui::Order::Middle, settings_window_id());
-        let messages = egui::LayerId::new(egui::Order::Middle, egui::Id::new("Messages"));
+        let messages = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("Messages"));
         (app.show_settings, app.settings_tab, app.show_log) = (true, SettingsTab::Appearance, true);
         let _ = run(&mut app, vec![]);
         ctx.move_to_top(messages);
@@ -3552,19 +3548,19 @@ pub(crate) mod screen_reader_tests {
         // the window run frame by frame, the picker open, a screen reader's click on an option
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let mut frame = eframe::Frame::_new_kittest();
-        let mut run = |app: &mut App, events: Vec<egui::Event>| {
-            let out = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        let run = |app: &mut App, events: Vec<egui::Event>| {
+            let out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| app.run_root_ui(ui));
             out.platform_output.accesskit_update.map(|t| t.nodes.iter().filter_map(|(id, n)| n.label().map(|l| (*id, n.role(), l.to_string()))).collect::<Vec<_>>()).unwrap_or_default()
         };
         let click = |said: &[(egui::accesskit::NodeId, Role, String)], name: &str| {
             let hit: Vec<_> = said.iter().filter(|(_, r, l)| l == name && *r != Role::Label).collect();
             assert_eq!(hit.len(), 1, "{name}: {said:?}");
-            vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: hit[0].0, data: None })]
+            vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target_tree: egui::accesskit::TreeId::ROOT, target_node: hit[0].0, data: None })]
         };
         let id = App::picker_id(&s, Col::a(0));
         let _ = run(&mut app, vec![]);
-        ctx.memory_mut(|m| m.open_popup(id));
+        egui::Popup::open_id(&ctx, id);
+        let _ = run(&mut app, vec![]);
         let said = run(&mut app, vec![]);
         assert!(said.iter().any(|(_, _, l)| *l == label), "the picker offers {label} for {}: {said:?}", s.name);
         let _ = run(&mut app, click(&said, &label));
@@ -3576,7 +3572,7 @@ pub(crate) mod screen_reader_tests {
         }
         assert!(app.row_info(&app.cols.clone(), None, &s).edited[0], "marked as an edit");
         assert_eq!(app.col_value(Col::b(0), &s), was, "file B unchanged");
-        assert!(!ctx.memory(|m| m.is_popup_open(id)), "a final choice closes the picker");
+        assert!(!egui::Popup::is_id_open(&ctx, id), "a final choice closes the picker");
         assert_eq!(app.cmp_mem.cmp_kept, Some((tab.clone(), s.key.clone())));
         // undone and redone as any edit
         app.undo();
@@ -3587,7 +3583,8 @@ pub(crate) mod screen_reader_tests {
         app.cmp_mem.matrix_only_diff = true;
         let _ = run(&mut app, vec![]);
         assert_eq!(app.cmp_mem.mm_rows.len(), 1);
-        ctx.memory_mut(|m| m.open_popup(id));
+        egui::Popup::open_id(&ctx, id);
+        let _ = run(&mut app, vec![]);
         let said = run(&mut app, vec![]);
         let _ = run(&mut app, click(&said, "Revert"));
         let _ = run(&mut app, vec![]);
@@ -3601,7 +3598,8 @@ pub(crate) mod screen_reader_tests {
         app.cmp_mem.matrix_only_diff = false;
         let id_b = App::picker_id(&s, Col::b(0));
         let _ = run(&mut app, vec![]);
-        ctx.memory_mut(|m| m.open_popup(id_b));
+        egui::Popup::open_id(&ctx, id_b);
+        let _ = run(&mut app, vec![]);
         let said = run(&mut app, vec![]);
         assert!(said.iter().any(|(_, _, l)| *l == label), "file B picker offers {label}: {said:?}");
         let _ = run(&mut app, click(&said, &label));
@@ -3610,7 +3608,8 @@ pub(crate) mod screen_reader_tests {
         app.doc_for_mut(Src::B).unwrap().signature = "deadbeef".into();
         assert!(!app.cell_editable(Col::b(0), &linked));
         let _ = run(&mut app, vec![]);
-        ctx.memory_mut(|m| m.open_popup(id_b));
+        egui::Popup::open_id(&ctx, id_b);
+        let _ = run(&mut app, vec![]);
         let said = run(&mut app, vec![]);
         assert!(!said.iter().any(|(_, _, l)| *l == label), "view-only file B draws no picker: {said:?}");
     }

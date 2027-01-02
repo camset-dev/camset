@@ -1003,6 +1003,9 @@ impl Default for NavRailState {
             last_detail_layout_sig: None,
             detail_drag_origin_w: None,
             detail_fit_to_mid: false,
+            detail_panel_id: None,
+            detail_split_top_id: None,
+            detail_ctx_split_top_id: None,
         }
     }
 }
@@ -1033,6 +1036,9 @@ pub(crate) struct NavRailState {
     pub(crate) last_detail_layout_sig: Option<(i32, Option<i32>, Option<i32>)>,
     pub(crate) detail_drag_origin_w: Option<f32>,
     pub(crate) detail_fit_to_mid: bool,
+    pub(crate) detail_panel_id: Option<egui::Id>,
+    pub(crate) detail_split_top_id: Option<egui::Id>,
+    pub(crate) detail_ctx_split_top_id: Option<egui::Id>,
 }
 
 impl NavRailState {
@@ -1829,8 +1835,10 @@ impl App {
     }
 }
 
-impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+impl App {
+    pub(crate) fn run_root_ui(&mut self, root_ui: &mut egui::Ui) {
+        let ctx_owned = root_ui.ctx().clone();
+        let ctx = &ctx_owned;
         if self.egui_ctx.is_none() {
             self.egui_ctx = Some(ctx.clone());
         }
@@ -1844,11 +1852,11 @@ impl eframe::App for App {
         let theme = self.prefs.resolved_theme(ctx.system_theme() == Some(egui::Theme::Light));
         let hi_spec = self.prefs.highlight_spec();
         let clean_zoom = self.prefs.clean_zoom();
-        let btn_lh = ctx.fonts(|f| f.row_height(&FontId::new(14.0, FontFamily::Proportional)));
+        let btn_lh = ctx.fonts_mut(|f| f.row_height(&FontId::new(14.0, FontFamily::Proportional)));
         let want_style = (theme, hi_spec, self.prefs.density, clean_zoom.to_bits(), btn_lh.to_bits());
         if self.applied_style != Some(want_style) {
             ctx.set_visuals(tone::visuals_for_highlight(theme, hi_spec));
-            ctx.style_mut(|style| {
+            ctx.global_style_mut(|style| {
                 match self.prefs.density {
                     0 => {
                         style.spacing.item_spacing = egui::vec2(6.0, 3.0);
@@ -1955,7 +1963,7 @@ impl eframe::App for App {
         }
 
         // drag and drop: encrypted CASE files unlock into FTP Settings; otherwise first opens A, later compares B
-        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         for p in dropped {
             if self.ftp.ftp_doc.is_none() && matches!(self.maybe_open_ftp(&p), Ok(true)) {
                 continue;
@@ -2137,10 +2145,10 @@ impl eframe::App for App {
         let block_bg = self.blocking_modal_open();
         let roving_top = !block_bg && !self.modal_open() && !self.any_popup_or_menu_open(ctx) && self.top_bar_focus.is_some();
         ctx.data_mut(|d| {
-            d.insert_temp(egui::Id::new("camset_top_bar_roving_active"), roving_top);
-            d.insert_temp::<Option<egui::Id>>(egui::Id::new("camset_active_top_bar_id"), None);
+            d.insert_temp(egui::Id::unique("camset_top_bar_roving_active"), roving_top);
+            d.insert_temp::<Option<egui::Id>>(egui::Id::unique("camset_active_top_bar_id"), None);
         });
-        egui::TopBottomPanel::top("top").show(ctx, |ui| {
+        egui::Panel::top("top").show(root_ui, |ui| {
             if block_bg {
                 ui.disable();
             }
@@ -2155,7 +2163,7 @@ impl eframe::App for App {
         self.log_status();
         self.log_window(ctx);
         self.toast_ui(ctx);
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+        egui::Panel::bottom("status").show(root_ui, |ui| {
             ui.horizontal(|ui| {
                 let na = self.doc.as_ref().map(|d| d.changes_len()).unwrap_or(0);
                 let nb = self.compare.as_ref().map(|d| d.changes_len()).unwrap_or(0);
@@ -2204,7 +2212,7 @@ impl eframe::App for App {
                     ui.separator();
                 } else if self.mode == Mode::Edit && (self.doc.is_some() || self.ftp.ftp_doc.is_some()) {
                     let pane_txt = if self.view == View::Main {
-                        if self.main_popup_id.get().is_some_and(|id| ctx.memory(|m| m.is_popup_open(id))) {
+                        if self.main_popup_id.get().is_some_and(|id| egui::Popup::is_id_open(ctx, id)) {
                             "Pane: Main · ↑/↓ choose · Enter apply · Esc cancel"
                         } else if self.focus == Focus::Tabs {
                             "Pane: Menu · ↑/↓ move · →/Tab Main"
@@ -2229,7 +2237,7 @@ impl eframe::App for App {
                     ui.label(RichText::new(pane_txt).small().color(tone::weak(ui.visuals())));
                     ui.separator();
                 } else if self.mode == Mode::Compare && !self.cmp_mem.compare_records && (self.doc.is_some() || self.compare.is_some()) {
-                    let picker_open = self.cmp_mem.cmp_picker_id.get().is_some_and(|id| ctx.memory(|m| m.is_popup_open(id)));
+                    let picker_open = self.cmp_mem.cmp_picker_id.get().is_some_and(|id| egui::Popup::is_id_open(ctx, id));
                     let pane_txt = if picker_open {
                         "Pane: Value · ↑/↓ choose · Enter apply · Esc cancel"
                     } else if self.focus == Focus::Tabs {
@@ -2271,10 +2279,10 @@ impl eframe::App for App {
         self.nav_rail.collapsed_groups_pill = None;
         if show_left_nav {
             let resp = if tabs_inline_open {
-                let open_frame = egui::Frame::side_top_panel(&ctx.style())
+                let open_frame = egui::Frame::side_top_panel(&ctx.global_style())
                     .inner_margin(egui::Margin { left: 10, right: 8, top: 8, bottom: 6 });
                 let panel_id = if tabs_auto_inline { "tabs_auto_inline" } else { "tabs" };
-                egui::SidePanel::left(panel_id).resizable(!tabs_auto_inline).default_width(190.0).frame(open_frame).show(ctx, |ui| {
+                egui::Panel::left(panel_id).resizable(!tabs_auto_inline).default_size(190.0).frame(open_frame).show(root_ui, |ui| {
                     if block_bg {
                         ui.disable();
                     }
@@ -2284,13 +2292,13 @@ impl eframe::App for App {
                     }
                 })
             } else {
-                let rail_frame = egui::Frame::side_top_panel(&ctx.style())
+                let rail_frame = egui::Frame::side_top_panel(&ctx.global_style())
                     .inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 6 });
-                egui::SidePanel::left("tabs_rail")
+                egui::Panel::left("tabs_rail")
                     .resizable(false)
-                    .exact_width(48.0)
+                    .exact_size(48.0)
                     .frame(rail_frame)
-                    .show(ctx, |ui| {
+                    .show(root_ui, |ui| {
                         if block_bg {
                             ui.disable();
                         }
@@ -2310,18 +2318,18 @@ impl eframe::App for App {
             && has_compare_any
             && self.cols.len() >= 2;
         if show_compare_minimap {
-            egui::SidePanel::right("minimap").resizable(false).exact_width(20.0).show_separator_line(false)
-                .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(3, 4)).fill(ctx.style().visuals.panel_fill))
-                .show(ctx, |ui| self.minimap(ui));
+            egui::Panel::right("minimap").resizable(false).exact_size(20.0).show_separator_line(false)
+                .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(3, 4)).fill(ctx.global_style().visuals.panel_fill))
+                .show(root_ui, |ui| self.minimap(ui));
         }
         let actions = egui::CentralPanel::default()
-            .show(ctx, |ui| {
+            .show(root_ui, |ui| {
                 if block_bg {
                     ui.disable();
                 }
                 if let Some(job) = &self.link_ui.camera_job {
                     let (title, line, bar) = job.progress();
-                    let bg = tone::raised(&ctx.style().visuals);
+                    let bg = tone::raised(&ctx.global_style().visuals);
                     egui::Frame::new().fill(bg).corner_radius(2).inner_margin(12).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
@@ -2437,17 +2445,24 @@ impl eframe::App for App {
         if let Some((path, frames)) = &mut self.screenshot {
             *frames += 1;
             if *frames == 15 {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
-            }
-            let shot = ctx.input(|i| i.raw.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None }));
-            if let Some(img) = shot {
-                let [w, h] = img.size;
-                let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
-                let _ = image::save_buffer(&*path, &rgba, w as u32, h as u32, image::ExtendedColorType::Rgba8);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                let p = path.clone();
+                let c = ctx.clone();
+                ctx.request_screenshot(move |img| {
+                    let [w, h] = img.resolution();
+                    let rgba: Vec<u8> = img.pixels().iter().flat_map(|px| px.to_array()).collect();
+                    let _ = image::save_buffer(&p, &rgba, w as u32, h as u32, image::ExtendedColorType::Rgba8);
+                    c.send_viewport_cmd(egui::ViewportCommand::Close);
+                    c.request_repaint();
+                });
             }
             ctx.request_repaint();
         }
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.run_root_ui(ui);
     }
 
     /// The window closes as it should: the journal of unsaved edits goes (they were saved, or thrown away when asked).

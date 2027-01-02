@@ -53,17 +53,18 @@ impl App {
         let min_h = 80.0_f32.min((avail * 0.35).max(40.0));
         let max_h = (avail - 100.0).max(min_h);
         let auto_cap = (avail * 0.60).clamp(min_h, max_h);
-        let split_id = egui::Id::new("detail_split_top");
-        let nat_id = egui::Id::new(("detail_top_nat_h", s.key.as_str(), self.prefs.clean_ai_help_mode().slug()));
-        let manual_id = egui::Id::new(("detail_split_manual", s.key.as_str()));
+        let split_id = ui.scope_id().with("detail_split_top");
+        self.nav_rail.detail_split_top_id = Some(split_id);
+        let nat_id = egui::Id::unique(("detail_top_nat_h", s.key.as_str(), self.prefs.clean_ai_help_mode().slug()));
+        let manual_id = egui::Id::unique(("detail_split_manual", s.key.as_str()));
         let manual = ui.ctx().data(|d| d.get_temp::<bool>(manual_id)).unwrap_or(false);
         let prev_nat = ui.ctx().data(|d| d.get_temp::<f32>(nat_id));
         let def_h = prev_nat
             .map_or((avail * 0.48).clamp(min_h, auto_cap), |nh| (nh + 10.0).clamp(min_h, auto_cap));
         if !manual {
             if let Some(mut ps) = egui::containers::panel::PanelState::load(ui.ctx(), split_id) {
-                if (ps.rect.height() - def_h).abs() > 1.5 {
-                    ps.rect.max.y = ps.rect.min.y + def_h;
+                if (ps.outer_rect.height() - def_h).abs() > 1.5 {
+                    ps.outer_rect.max.y = ps.outer_rect.min.y + def_h;
                     ui.ctx().data_mut(|d| d.insert_persisted(split_id, ps));
                 }
             }
@@ -84,7 +85,7 @@ impl App {
                         next_ai_mode = Some(m);
                     }
                 });
-            if !self.modal_open() && !ui.ctx().memory(|m| m.any_popup_open()) {
+            if !self.modal_open() && !egui::Popup::is_any_open(ui.ctx()) {
                 let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
                 if press_pos.is_some_and(|p| head_rect.contains(p) && !self.pointer_in_active_flyout(ui.ctx(), p)) {
                     self.detail_nav.detail_next_focus.set(Some((Focus::Detail, false)));
@@ -100,22 +101,22 @@ impl App {
             .map_or((avail * 0.42).clamp(min_h, auto_cap), |nh| (nh + 10.0).clamp(min_h, auto_cap));
         if !manual {
             if let Some(mut ps) = egui::containers::panel::PanelState::load(ui.ctx(), split_id) {
-                if (ps.rect.height() - def_h).abs() > 1.5 {
-                    ps.rect.max.y = ps.rect.min.y + def_h;
+                if (ps.outer_rect.height() - def_h).abs() > 1.5 {
+                    ps.outer_rect.max.y = ps.outer_rect.min.y + def_h;
                     ui.ctx().data_mut(|d| d.insert_persisted(split_id, ps));
                 }
             }
         }
-        egui::TopBottomPanel::top("detail_split_top")
+        egui::Panel::top("detail_split_top")
             .resizable(true)
-            .default_height(def_h)
-            .min_height(min_h)
-            .max_height(max_h)
+            .default_size(def_h)
+            .min_size(min_h)
+            .max_size(max_h)
             .frame(egui::Frame::NONE)
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 Self::with_muted_selection(ui, top_focused, |ui| {
                 let top_rect = ui.max_rect();
-                if !self.modal_open() && !ui.ctx().memory(|m| m.any_popup_open()) {
+                if !self.modal_open() && !egui::Popup::is_any_open(ui.ctx()) {
                     let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
                     if press_pos.is_some_and(|p| top_rect.contains(p) && !self.pointer_in_active_flyout(ui.ctx(), p)) {
                         self.detail_nav.detail_next_focus.set(Some((Focus::Detail, false)));
@@ -136,7 +137,7 @@ impl App {
                         let sys = self.system_in(self.target);
                         let shown = |v: i64| Some(v) == cur || (s.offerable(v) && (s.established(v) || self.allow_unobserved) && s.other_system(v, sys.as_deref()).is_none());
                         let pill_opts: Vec<(i64, String)> = s.values.iter().filter(|(v, _)| shown(*v)).cloned().collect();
-                        let rects_id = egui::Id::new(("detail_pill_centers", s.key.as_str(), self.target));
+                        let rects_id = egui::Id::unique(("detail_pill_centers", s.key.as_str(), self.target));
                         let prev_centers: Vec<(f32, f32)> = ui.ctx().data(|d| d.get_temp::<Vec<(f32, f32)>>(rects_id)).unwrap_or_default();
                         let pill_cursor = if top_focused && !pill_opts.is_empty() {
                             let cur_pos = cur.and_then(|c| pill_opts.iter().position(|(v, _)| *v == c));
@@ -262,7 +263,7 @@ impl App {
                                     let hint = format!("Click to set active to {label}; edit its {} parameters below", d.count);
                                     hover = if hover.is_empty() { hint } else { format!("{hover}\n\n{hint}") };
                                 }
-                                let resp = ui.add_enabled(can_edit, egui::SelectableLabel::new(Some(v) == cur, text)).on_hover_text(hover);
+                                let resp = ui.add_enabled(can_edit, egui::Button::selectable(Some(v) == cur, text)).on_hover_text(hover);
                                 centers.push((resp.rect.center().x, resp.rect.center().y));
                                 if Some(pi) == pill_cursor {
                                     ui.painter().rect_stroke(resp.rect, 2.0, egui::Stroke::new(1.5_f32, tone::focus(ui.visuals())), egui::StrokeKind::Inside);
@@ -399,10 +400,10 @@ impl App {
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 Self::with_pane_focus(ui, bot_focused, |ui| {
                 let bot_rect = ui.max_rect();
-                if !self.modal_open() && !ui.ctx().memory(|m| m.any_popup_open()) {
+                if !self.modal_open() && !egui::Popup::is_any_open(ui.ctx()) {
                     let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
                     if press_pos.is_some_and(|p| bot_rect.contains(p) && !self.pointer_in_active_flyout(ui.ctx(), p)) {
                         self.detail_nav.detail_next_focus.set(Some((Focus::Detail, true)));
@@ -431,7 +432,7 @@ impl App {
                         self.detail_nav.detail_sub_cursor.set(Some(0));
                     }
                     if open_opt_combo {
-                        ui.memory_mut(|m| m.open_popup(cb_resp.response.id.with("popup")));
+                        egui::Popup::open_id(ui.ctx(), cb_resp.response.id.with("popup"));
                     }
                     if picked_opt != inspected_opt {
                         inspected_opt = picked_opt.clone();
@@ -601,7 +602,7 @@ impl App {
                     let total = slice.iter().filter(|l| matches!(l, Line::Row { .. })).count();
                     let edited_cnt = slice.iter().filter(|l| matches!(l, Line::Row { index, .. } if sub_rows[*index].iter().any(|x| self.changed(x)))).count();
                     if total > 0 {
-                        let head_id = egui::Id::new(("inline_head", owner_key, option, label.as_str(), i));
+                        let head_id = egui::Id::unique(("inline_head", owner_key, option, label.as_str(), i));
                         stops.push(InlineStop::Heading { head_id, default_open: edited_cnt > 0 });
                         let open = fold_cmd.unwrap_or_else(|| egui::collapsing_header::CollapsingState::load_with_default_open(ctx, head_id, edited_cnt > 0).is_open());
                         if open {
@@ -713,7 +714,7 @@ impl App {
                         } else {
                             RichText::new(format!("{label} ({total})")).strong()
                         };
-                        let head_id = egui::Id::new(("inline_head", owner_key, option, label.as_str(), i));
+                        let head_id = egui::Id::unique(("inline_head", owner_key, option, label.as_str(), i));
                         let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), head_id, edited_cnt > 0);
                         if let Some(open_cmd) = self.detail_nav.inline_fold_cmd.get() {
                             if open_cmd != state.is_open() {
@@ -816,7 +817,7 @@ impl App {
         let in_focus = self.mode == Mode::Edit
             && self.workspace_pane_focused(ui.ctx(), Focus::Detail)
             && !self.detail_nav.detail_pane_sub.get()
-            && !ui.ctx().memory(|m| m.any_popup_open());
+            && !egui::Popup::is_any_open(ui.ctx());
         let cursor_idx = if in_focus {
             let base = self.detail_nav.detail_cursor.get().map(|i| i.min(opts.len() - 1)).or(cur_idx).unwrap_or(0);
             let step = self.detail_nav.detail_key_step.replace(0);
@@ -849,7 +850,7 @@ impl App {
                         chosen = Some(opts[i - 1].0);
                     }
                 }
-            let pop_key = ui.id().with(("scale_pop_open", section, s.key.as_str()));
+            let pop_key = ui.scope_id().with(("scale_pop_open", section, s.key.as_str()));
             let need_scroll = !ui.ctx().data(|d| d.get_temp::<bool>(pop_key)).unwrap_or(false);
             let combo_w = (ui.available_width() - 72.0).clamp(130.0, 230.0);
             ui.add_enabled_ui(can_edit, |ui| {
@@ -1034,23 +1035,24 @@ impl App {
             let max_h = (avail - 140.0).max(min_h);
             let cap_frac = if avail < 620.0 { 0.38 } else { 0.45 };
             let auto_cap = (avail * cap_frac).clamp(min_h, max_h);
-            let split_id = egui::Id::new("detail_ctx_split_top");
-            let nat_id = egui::Id::new(("detail_ctx_nat_h", tab, group, ctx_tag.as_str()));
-            let manual_id = egui::Id::new(("detail_ctx_manual", tab, group, ctx_tag.as_str()));
+            let split_id = ui.scope_id().with("detail_ctx_split_top");
+            self.nav_rail.detail_ctx_split_top_id = Some(split_id);
+            let nat_id = egui::Id::unique(("detail_ctx_nat_h", tab, group, ctx_tag.as_str()));
+            let manual_id = egui::Id::unique(("detail_ctx_manual", tab, group, ctx_tag.as_str()));
             let manual = ui.ctx().data(|d| d.get_temp::<bool>(manual_id)).unwrap_or(false);
             let prev_nat = ui.ctx().data(|d| d.get_temp::<f32>(nat_id));
             let def_h = prev_nat
                 .map_or((avail * 0.42).clamp(min_h, auto_cap), |nh| (nh + 10.0).clamp(min_h, auto_cap));
             if !manual {
                 if let Some(mut ps) = egui::containers::panel::PanelState::load(ui.ctx(), split_id) {
-                    if (ps.rect.height() - def_h).abs() > 1.5 {
-                        ps.rect.max.y = ps.rect.min.y + def_h;
+                    if (ps.outer_rect.height() - def_h).abs() > 1.5 {
+                        ps.outer_rect.max.y = ps.outer_rect.min.y + def_h;
                         ui.ctx().data_mut(|d| d.insert_persisted(split_id, ps));
                     }
                 }
             }
-            let last_sel_id = egui::Id::new(("detail_ctx_last_sel", tab, group));
-            let scroll_left_id = egui::Id::new(("detail_ctx_scroll_left", tab, group));
+            let last_sel_id = egui::Id::unique(("detail_ctx_last_sel", tab, group));
+            let scroll_left_id = egui::Id::unique(("detail_ctx_scroll_left", tab, group));
             let last_sel = ui.ctx().data(|d| d.get_temp::<String>(last_sel_id));
             let mut scroll_left = ui.ctx().data(|d| d.get_temp::<u8>(scroll_left_id)).unwrap_or(0);
             if last_sel.as_deref() != Some(s.key.as_str()) {
@@ -1064,13 +1066,13 @@ impl App {
                 ui.ctx().request_repaint();
             }
 
-            egui::TopBottomPanel::top(split_id)
+            egui::Panel::top("detail_ctx_split_top")
                 .resizable(true)
-                .default_height(def_h)
-                .min_height(min_h)
-                .max_height(max_h)
+                .default_size(def_h)
+                .min_size(min_h)
+                .max_size(max_h)
                 .frame(egui::Frame::NONE)
-                .show_inside(ui, |ui| {
+                .show(ui, |ui| {
                     Self::with_muted_selection(ui, false, |ui| {
                         let mut closed_opts = false;
                         let hdr_top = ui.cursor().top();
@@ -1199,12 +1201,12 @@ impl App {
             }
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
-                .show_inside(ui, |ui| {
+                .show(ui, |ui| {
                     let lower_rect = ui.max_rect();
                     if has_nav_controls
                         && sub_kind != DetailSubKind::Categorized
                         && !self.modal_open()
-                        && !ui.ctx().memory(|m| m.any_popup_open())
+                        && !egui::Popup::is_any_open(ui.ctx())
                     {
                         let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
                         if press_pos.is_some_and(|p| lower_rect.contains(p) && !self.pointer_in_active_flyout(ui.ctx(), p)) {
@@ -1230,7 +1232,7 @@ impl App {
         if has_nav_controls
             && sub_kind != DetailSubKind::Categorized
             && !self.modal_open()
-            && !ui.ctx().memory(|m| m.any_popup_open())
+            && !egui::Popup::is_any_open(ui.ctx())
         {
             let press_pos = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
             if press_pos.is_some_and(|p| detail_rect.contains(p) && !self.pointer_in_active_flyout(ui.ctx(), p)) {
@@ -1469,7 +1471,7 @@ impl App {
                     let editable_text = editable && rec.is_some() && linked.iter().all(|l| self.shape_ok(l)) && locked.is_none();
                     // what is typed belongs to this file as opened and to the text it held: another file, an undo, a revert
                     // or an edit from the page starts the field afresh, so it never applies text typed over something else
-                    let id = egui::Id::new(("text", s.key.as_str(), self.target, doc.opened, cur_text.as_str()));
+                    let id = egui::Id::unique(("text", s.key.as_str(), self.target, doc.opened, cur_text.as_str()));
                     let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| cur_text.clone());
                     ui.add_enabled_ui(editable_text, |ui| {
                         let resp = named(ui.add(egui::TextEdit::singleline(&mut buf).desired_width(160.0).char_limit(rule.max_len)), &s.name);
@@ -1541,7 +1543,7 @@ impl App {
                         let step = s.step.unwrap_or(1).max(1);
                         let mut activate_num = false;
                         let mut num_changed = false;
-                        if can_edit && self.mode == Mode::Edit && self.workspace_pane_focused(ui.ctx(), Focus::Detail) && !ui.ctx().memory(|m| m.any_popup_open()) && !typing(ui.ctx()) {
+                        if can_edit && self.mode == Mode::Edit && self.workspace_pane_focused(ui.ctx(), Focus::Detail) && !egui::Popup::is_any_open(ui.ctx()) && !typing(ui.ctx()) {
                             let d = self.detail_nav.detail_key_step.replace(0);
                             let vd = self.detail_nav.detail_key_val_step.replace(0);
                             if d != 0 {
@@ -2069,7 +2071,7 @@ impl App {
         actions: &mut Vec<Action>,
     ) {
         let targets: Vec<String> = self.pp_profile_options(own).into_iter().filter(|p| p != profile).collect();
-        let copy_id = egui::Id::new(("pp_copy_dst", salt.0, salt.1, profile, self.target));
+        let copy_id = egui::Id::unique(("pp_copy_dst", salt.0, salt.1, profile, self.target));
         let mut dst = ui.ctx()
             .data(|d| d.get_temp::<String>(copy_id))
             .filter(|t| targets.contains(t))

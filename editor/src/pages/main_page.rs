@@ -132,7 +132,7 @@ impl App {
 
     /// One large clickable card of the welcome screen; true when clicked.
     fn welcome_card(ui: &mut egui::Ui, title: &str, sub: &str, active: bool, kbd_focused: bool) -> egui::Response {
-        let id = ui.id().with(("welcome_card", title));
+        let id = ui.scope_id().with(("welcome_card", title));
         let hovered = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
         let v = ui.visuals().clone();
         // Sony-orange selection when keyboard-focused; slightly shaded when hovered or expanded.
@@ -335,7 +335,7 @@ impl App {
         }
         let w_idx = self.welcome_idx;
         let w_activate = self.welcome_activate.replace(false);
-        let want_scroll = ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("welcome_scroll_focus")).unwrap_or(false));
+        let want_scroll = ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("welcome_scroll_focus")).unwrap_or(false));
         let rec_foc = (w_idx >= n_cards && w_idx < n_cards + n_recent).then(|| w_idx - n_cards);
         let samp_foc = (w_idx >= n_cards + n_recent).then(|| w_idx - (n_cards + n_recent));
 
@@ -500,7 +500,7 @@ impl App {
             &self.prefs,
             ctx,
             "samples",
-            egui::Id::new("Sample cameras"),
+            egui::Id::unique("Sample cameras"),
             egui::Window::new("Sample cameras").open(&mut shown),
             [540.0, 460.0],
             [400.0, 280.0],
@@ -926,7 +926,7 @@ impl App {
         let open_pop_at_start = self
             .main_popup_id
             .get()
-            .filter(|id| ui.ctx().memory(|m| m.is_popup_open(*id)));
+            .filter(|id| egui::Popup::is_id_open(ui.ctx(), *id));
         let key_activate = self.main_key_activate.replace(false);
         let key_val_step = self.main_key_val_step.replace(0);
         let popup_step = self.main_popup_step.replace(0);
@@ -1074,9 +1074,9 @@ impl App {
                         if resp.clicked() {
                             pick = Some(caption.to_string());
                         }
-                        if selected && self.main_row_idx.is_none() && ui.data(|d| d.get_temp::<bool>(egui::Id::new("main_scroll_focus"))).unwrap_or(false) {
+                        if selected && self.main_row_idx.is_none() && ui.data(|d| d.get_temp::<bool>(egui::Id::unique("main_scroll_focus"))).unwrap_or(false) {
                             resp.scroll_to_me(Some(egui::Align::Center));
-                            ui.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), false));
+                            ui.data_mut(|d| d.insert_temp(egui::Id::unique("main_scroll_focus"), false));
                         }
                         if let Some(s) = single {
                             // edit hint in the top-right corner, painted over the tile so its size stays the same
@@ -1113,9 +1113,9 @@ impl App {
                                 }
                             }
                             if resp.clicked() {
-                                ui.memory_mut(|m| m.toggle_popup(id));
+                                egui::Popup::toggle_id(ui.ctx(), id);
                                 if let Some(v) = cur { ui.data_mut(|d| d.insert_temp(id.with("num"), v)); }
-                                if ui.memory(|m| m.is_popup_open(id)) {
+                                if egui::Popup::is_id_open(ui.ctx(), id) {
                                     opened_popup_id = Some(id);
                                     if self.edit_range(&s).is_some() {
                                         ui.data_mut(|d| d.insert_temp(id.with("focus_num"), true));
@@ -1126,7 +1126,7 @@ impl App {
                                     }
                                 }
                             } else if selected && self.main_row_idx.is_none() && tile_activate {
-                                ui.memory_mut(|m| m.open_popup(id));
+                                egui::Popup::open_id(ui.ctx(), id);
                                 opened_popup_id = Some(id);
                                 if let Some(v) = cur { ui.data_mut(|d| d.insert_temp(id.with("num"), v)); }
                                 if self.edit_range(&s).is_some() {
@@ -1137,7 +1137,7 @@ impl App {
                                     self.main_popup_cursor.set(cur_pos);
                                 }
                             }
-                            let is_this_pop_open = ui.memory(|m| m.is_popup_open(id));
+                            let is_this_pop_open = egui::Popup::is_id_open(ui.ctx(), id);
                             let was_this_pop_open = open_pop_at_start == Some(id);
                             if is_this_pop_open {
                                 seen_open_popup = true;
@@ -1146,7 +1146,7 @@ impl App {
                             let mut set_to: Option<i64> = None;
                             // a number box needs clicks inside the popup, so only close it on clicks outside
                             let close = if self.edit_range(&s).is_some() { egui::PopupCloseBehavior::CloseOnClickOutside } else { egui::PopupCloseBehavior::CloseOnClick };
-                            egui::popup_below_widget(ui, id, &resp, close, |ui| {
+                            popup_below_widget(ui, id, &resp, close, |ui| {
                                 ui.memory_mut(|m| m.set_modal_layer(ui.layer_id()));
                                 ui.set_min_width(220.0);
                                 ui.label(RichText::new(caption).small().color(tone::weak(ui.visuals())));
@@ -1168,7 +1168,7 @@ impl App {
                                         let snapped = snap_to_step(v, lo, hi, step);
                                         if ui.button("OK").clicked() || (was_this_pop_open && popup_activate) {
                                             if Some(snapped) != cur { set_to = Some(snapped); }
-                                            ui.memory_mut(|m| m.close_popup());
+                                            egui::Popup::close_all(ui.ctx());
                                             clear_popup_tracking = true;
                                         }
                                     });
@@ -1236,7 +1236,7 @@ impl App {
                                                     clear_popup_tracking = true;
                                                 } else if was_this_pop_open && popup_activate && cursor_idx == Some(opt_i) {
                                                     if cur != Some(v) { set_to = Some(v); }
-                                                    ui.memory_mut(|m| m.close_popup());
+                                                    egui::Popup::close_all(ui.ctx());
                                                     clear_popup_tracking = true;
                                                 }
                                             }
@@ -1253,17 +1253,17 @@ impl App {
                             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                             let id = ui.make_persistent_id(("tile_dial_pop", at, caption));
                             if resp.clicked() {
-                                ui.memory_mut(|m| m.toggle_popup(id));
-                                if ui.memory(|m| m.is_popup_open(id)) {
+                                egui::Popup::toggle_id(ui.ctx(), id);
+                                if egui::Popup::is_id_open(ui.ctx(), id) {
                                     opened_popup_id = Some(id);
                                     self.main_popup_cursor.set(Some(0));
                                 }
                             } else if selected && self.main_row_idx.is_none() && tile_activate {
-                                ui.memory_mut(|m| m.open_popup(id));
+                                egui::Popup::open_id(ui.ctx(), id);
                                 opened_popup_id = Some(id);
                                 self.main_popup_cursor.set(Some(0));
                             }
-                            let is_this_pop_open = ui.memory(|m| m.is_popup_open(id));
+                            let is_this_pop_open = egui::Popup::is_id_open(ui.ctx(), id);
                             let was_this_pop_open = open_pop_at_start == Some(id);
                             if is_this_pop_open {
                                 seen_open_popup = true;
@@ -1293,7 +1293,7 @@ impl App {
                             if self.has_memories() {
                                 pop_items.push(("Open Memories ›".to_string(), DialPopAction::OpenMemories(info.bank_label.clone())));
                             }
-                            egui::popup_below_widget(ui, id, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                            popup_below_widget(ui, id, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
                                 ui.memory_mut(|m| m.set_modal_layer(ui.layer_id()));
                                 ui.set_min_width(260.0);
                                 ui.set_max_width(340.0);
@@ -1344,7 +1344,7 @@ impl App {
                                             DialPopAction::SwitchTarget(sec) => pick_target = Some(sec),
                                             DialPopAction::OpenMemories(bank) => open_memories_bank = Some(bank),
                                         }
-                                        ui.memory_mut(|m| m.close_popup());
+                                        egui::Popup::close_all(ui.ctx());
                                         clear_popup_tracking = true;
                                     }
                                 }
@@ -1379,7 +1379,7 @@ impl App {
         if let Some(ri) = jump_to_row {
             self.main_row_idx = Some(ri);
             self.main_row_col = 0;
-            ui.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), true));
+            ui.data_mut(|d| d.insert_temp(egui::Id::unique("main_row_scroll_focus"), true));
         }
         if let Some(msg) = next_status {
             self.status = msg;
@@ -1389,7 +1389,7 @@ impl App {
         ui.label(RichText::new("All Main settings").strong());
         ui.add_space(4.0);
         let editable = self.editable();
-        let want_row_scroll = ui.data(|d| d.get_temp::<bool>(egui::Id::new("main_row_scroll_focus"))).unwrap_or(false);
+        let want_row_scroll = ui.data(|d| d.get_temp::<bool>(egui::Id::unique("main_row_scroll_focus"))).unwrap_or(false);
         let mut clicked_row: Option<(String, usize)> = None;
         let mut next_row_col: Option<usize> = None;
         let mut row_status: Option<String> = None;
@@ -1436,7 +1436,7 @@ impl App {
                         let r_lbl = draw_row_label(ui, lbl_txt, edited, self.where_kept(&ss[0]));
                         if row_focused && want_row_scroll {
                             r_lbl.scroll_to_me(Some(egui::Align::Center));
-                            ui.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), false));
+                            ui.data_mut(|d| d.insert_temp(egui::Id::unique("main_row_scroll_focus"), false));
                         }
                         if r_lbl.clicked() {
                             clicked_row = Some((caption.to_string(), row_i));
@@ -1471,7 +1471,7 @@ impl App {
                         let r_lbl = draw_row_label(ui, lbl_txt, edited, self.where_kept(s));
                         if row_focused && want_row_scroll {
                             r_lbl.scroll_to_me(Some(egui::Align::Center));
-                            ui.data_mut(|d| d.insert_temp(egui::Id::new("main_row_scroll_focus"), false));
+                            ui.data_mut(|d| d.insert_temp(egui::Id::unique("main_row_scroll_focus"), false));
                         }
                         if r_lbl.clicked() {
                             clicked_row = Some((caption.to_string(), row_i));

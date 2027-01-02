@@ -119,10 +119,9 @@ mod family_tests {
         assert!(drawn.windows(2).any(|w| w[1].0 == format!("{} (stills)", w[0].0) && w[0].1 == w[1].1) || drawn.windows(2).any(|w| w[0].0 == format!("{} (stills)", w[1].0) && w[0].1 == w[1].1), "{drawn:?}");
         // Queuing `open_drill` enters `GroupSubView::OptionPage` on the next frame.
         let ctx = egui::Context::default();
-        let mut frame = eframe::Frame::_new_kittest();
         (app.view, app.group, app.item, app.item_key) = (View::Tab(tab.clone()), Some(home.clone()), Some(own.name.clone()), Some(own.key.clone()));
         *app.open_drill.borrow_mut() = Some((own.key.clone(), own.name.clone(), d.option.clone()));
-        let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame));
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
         assert_eq!(app.sub_view, Some(GroupSubView::OptionPage {
             tab: tab.clone(),
             group: home.clone(),
@@ -333,9 +332,8 @@ mod grey_tests {
         app.select(Some(View::Tab("Shooting".into())), Some("TC/UB".into()), None);
         let texts = |app: &mut App| {
             let ctx = egui::Context::default();
-            let mut frame = eframe::Frame::_new_kittest();
-            let _ = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(app, ctx, &mut frame));
-            let out = ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(app, ctx, &mut frame));
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| app.run_root_ui(ui));
             crate::test_support::texts(&out.shapes)
         };
         assert!(texts(&mut app).iter().any(|t| t == "grey in S&Q"), "the third column");

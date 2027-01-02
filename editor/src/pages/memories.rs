@@ -979,7 +979,7 @@ impl App {
             } else {
                 crate::window::widgets::paint_focus_ring(ui, resp);
             }
-            let scroll_id = egui::Id::new("mem_bar_scroll_focus");
+            let scroll_id = egui::Id::unique("mem_bar_scroll_focus");
             if ui.ctx().data_mut(|d| d.remove_temp::<bool>(scroll_id)).unwrap_or(false) {
                 resp.scroll_to_me(None);
             }
@@ -1432,42 +1432,42 @@ impl App {
                 let body_font = egui::TextStyle::Body.resolve(ui.style());
                 let small_font = egui::TextStyle::Small.resolve(ui.style());
                 let btn_pad_x = ui.spacing().button_padding.x;
-                let (needed_inner_w, max_inner_w) = ui.fonts(|f| {
-                    let mw_body = |s: &str| f.layout_no_wrap(s.to_string(), body_font.clone(), Color32::WHITE).size().x;
-                    let mw_small = |s: &str| f.layout_no_wrap(s.to_string(), small_font.clone(), Color32::WHITE).size().x;
+                let (needed_inner_w, max_inner_w) = ui.fonts_mut(|f| {
+                    let mw_body = |f: &mut egui::epaint::text::FontsView<'_>, s: &str| f.layout_no_wrap(s.to_string(), body_font.clone(), Color32::WHITE).size().x;
+                    let mw_small = |f: &mut egui::epaint::text::FontsView<'_>, s: &str| f.layout_no_wrap(s.to_string(), small_font.clone(), Color32::WHITE).size().x;
                     let mut max_cell_w = 0.0_f32;
                     let mut max_hero_w = 0.0_f32;
                     let mut max_head_w = 0.0_f32;
                     for (is_live, title, card, _) in &owned_cards {
                         let badge_w = if *is_live {
-                            mw_small("Baseline") + 16.0
+                            mw_small(f, "Baseline") + 16.0
                         } else if card.empty && card.edited_count == 0 {
-                            mw_small("Not set up on camera") + 16.0
+                            mw_small(f, "Not set up on camera") + 16.0
                         } else {
-                            mw_small(&format!("{} differ", card.diff_count.max(10))) + 8.0
+                            mw_small(f, &format!("{} differ", card.diff_count.max(10))) + 8.0
                         };
-                        max_head_w = max_head_w.max(mw_body(title) + badge_w + 10.0);
+                        max_head_w = max_head_w.max(mw_body(f, title) + badge_w + 10.0);
 
                         let mut hero_line_w = 18.0_f32;
                         if let Some(sm) = &card.shoot_mode {
-                            hero_line_w += mw_body(&sm.caption) + 16.0;
+                            hero_line_w += mw_body(f, &sm.caption) + 16.0;
                         }
                         for (ei, exp) in card.exposure.iter().enumerate() {
                             if ei > 0 {
-                                hero_line_w += mw_small("·") + 10.0;
+                                hero_line_w += mw_small(f, "·") + 10.0;
                             }
                             let et = if exp.edited { format!("{EDIT_MARK} {}", exp.text) } else { exp.text.clone() };
-                            hero_line_w += mw_small(&et) + 5.0;
+                            hero_line_w += mw_small(f, &et) + 5.0;
                         }
                         max_hero_w = max_hero_w.max(hero_line_w);
 
                         for item in card.hud.iter().take(4) {
                             let vt = if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() };
-                            max_cell_w = max_cell_w.max(mw_small(&item.caption)).max(mw_small(&vt));
+                            max_cell_w = max_cell_w.max(mw_small(f, &item.caption)).max(mw_small(f, &vt));
                         }
                     }
                     let two_col_hud_w = 2.0 * (max_cell_w + 4.0) + col_gap_hud;
-                    let btns_w = mw_small("Load into Live") + mw_small("Save Live Here") + 4.0 * btn_pad_x + 14.0;
+                    let btns_w = mw_small(f, "Load into Live") + mw_small(f, "Save Live Here") + 4.0 * btn_pad_x + 14.0;
                     let min_in = two_col_hud_w.max(max_hero_w).max(btns_w).max(max_head_w).ceil() + 6.0;
                     let max_in = (min_in + 36.0).max(275.0 * (body_font.size / 14.0).max(1.0));
                     (min_in, max_in)
@@ -2156,7 +2156,7 @@ impl App {
             {
                 let ctx = ui.ctx().clone();
                 self.ask(&ctx, DialogKind::AttachCardPresetsFolder(Src::A), None);
-                ui.close_menu();
+                ui.close();
             }
             if attached_count > 0 {
                 ui.label(
@@ -2235,7 +2235,7 @@ impl App {
                                     if resp.clicked() {
                                         picked_export = Some((from_sec, from_lbl.clone(), *slot, fname.clone()));
                                         *close = true;
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                 }
                             });
@@ -2310,7 +2310,7 @@ impl App {
         } else {
             data_cols.iter().map(|dc| match dc.mc { MemCol::Live(_) => usize::MAX - dc.col.mode.unwrap_or(0), MemCol::Slot(s) => s }).collect()
         };
-        let mem_cursor_id = egui::Id::new(("mem_row_cursor", cursor_sig.clone()));
+        let mem_cursor_id = egui::Id::unique(("mem_row_cursor", cursor_sig.clone()));
         let mut mem_cursor = if stops_len == 0 {
             0
         } else {
@@ -2352,7 +2352,7 @@ impl App {
                 self.cmp_mem.mem_bar_focus = Some((lr, 0));
                 self.cmp_mem.mem_bar_focus_id = bar_rows[lr].first().copied();
                 self.cmp_mem.mem_last_in_table = false;
-                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("mem_bar_scroll_focus"), true));
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("mem_bar_scroll_focus"), true));
             }
         }
         let table_focused = self.workspace_pane_focused(ui.ctx(), Focus::Items) && self.cmp_mem.mem_bar_focus.is_none();
@@ -2374,7 +2374,7 @@ impl App {
         let value_w = ((room - name_w) / data_n as f32).clamp(90.0, 220.0);
         let row_h = ui.spacing().interact_size.y.max(Self::ARROW.y + 4.0);
         let fit = (name_w, value_w, cursor_sig.clone(), editable);
-        let fit_key = egui::Id::new("memories_fit_v2");
+        let fit_key = egui::Id::unique("memories_fit_v2");
         let refit = ui.data(|d| d.get_temp::<(f32, f32, Vec<usize>, bool)>(fit_key).as_ref() != Some(&fit));
         if refit { ui.data_mut(|d| d.insert_temp(fit_key, fit)); }
         let table_id = ("memories_bank", cursor_sig);
@@ -2678,14 +2678,14 @@ impl App {
                                                 if changeable && ui.button("Change…").on_hover_text("Choose another value here").clicked() {
                                                     ui.data_mut(|d| d.insert_temp(pick_id.with("pending"), true));
                                                     ui.ctx().request_repaint();
-                                                    ui.close_menu();
+                                                    ui.close();
                                                 }
                                                 if !copy_targets.is_empty() {
                                                     crate::window::widgets::popup_scroll_area(ui, ("mem_cell_copy", &s.key, c.section), 210.0, |ui| {
                                                         for (tg, tname) in &copy_targets {
                                                             if ui.button(format!("Copy to {tname}")).clicked() {
                                                                 actions.extend(self.copy_row(linked, c, *tg));
-                                                                ui.close_menu();
+                                                                ui.close();
                                                             }
                                                         }
                                                     });
@@ -2695,25 +2695,25 @@ impl App {
                                                         for (tg, _) in &copy_targets {
                                                             actions.extend(self.copy_row(linked, c, *tg));
                                                         }
-                                                        ui.close_menu();
+                                                        ui.close();
                                                     }
                                                 }
                                                 if ui.button(format!("Open in Edit: {}", self.schema.camera.target_name(c.section))).clicked() {
                                                     open_edit = Some((cell_s.clone(), c.section));
-                                                    ui.close_menu();
+                                                    ui.close();
                                                 }
                                                 if is_edited && editable {
                                                     let (words, acts) = self.cell_revert_for(cell_linked, c);
                                                     if ui.button(words).clicked() {
                                                         actions.extend(acts);
-                                                        ui.close_menu();
+                                                        ui.close();
                                                     }
                                                 }
                                                 if editable {
                                                     if let Some((words, fix)) = self.put_back_choice_for(cell_linked, c) {
                                                         if ui.button(words).clicked() {
                                                             actions.extend(fix);
-                                                            ui.close_menu();
+                                                            ui.close();
                                                         }
                                                     }
                                                 }
@@ -2870,7 +2870,7 @@ impl App {
                 match width { Some(w) => ui.set_width((w - 10.0).max(16.0)), None => ui.set_max_width(300.0) }
                 let plain_len_text = if edited { format!("{EDIT_MARK} {full}") } else { full.clone() };
                 let font = egui::TextStyle::Body.resolve(ui.style());
-                let text_w = ui.fonts(|f| f.layout_no_wrap(plain_len_text, font, Color32::WHITE).size().x);
+                let text_w = ui.fonts_mut(|f| f.layout_no_wrap(plain_len_text, font, Color32::WHITE).size().x);
                 let label_r = ui.add(egui::Label::new(shown).truncate().selectable(false));
                 clipped = text_w > label_r.rect.width() + 0.5;
             }).response;

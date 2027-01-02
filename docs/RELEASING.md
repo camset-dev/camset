@@ -114,16 +114,16 @@ Both Windows steps check the built file's version details (product name, version
 
 `.github/workflows/audit.yml` checks the editor's crates and the kit's Python packages against the public lists of
 known vulnerabilities: every Monday, by hand, and on a pull request or push to `main` that changes `editor/Cargo.lock`,
-`editor/Cargo.toml`, `editor/.cargo/audit.toml`, `kit/requirements.txt` or `kit/requirements-rapidocr.txt`. `cargo audit` (0.22.2) fails on a known
+`editor/Cargo.toml`, `editor/.cargo/audit.toml`, `kit/requirements.txt` or `kit/requirements-rapidocr.txt`. `cargo audit` (0.23.0) fails on a known
 vulnerability and only warns of a crate that is unmaintained, unsound or yanked; `pip-audit` (2.10.1) checks
 `kit/requirements.txt` and `kit/requirements-rapidocr.txt` on Python 3.11 and 3.14 (the two numpy pins). An advisory is set aside in
 `editor/.cargo/audit.toml` only with what it is, where it comes from and what clears it. By hand, from `editor/`:
-`cargo install --locked cargo-audit --version 0.22.2`, then `cargo audit`.
+`cargo install --locked cargo-audit --version 0.23.0`, then `cargo audit`.
 
 `.github/dependabot.yml` proposes newer versions every Monday, one pull request each for the workflows' actions, the
 editor's crates and the kit's packages, with four exceptions moved by hand: `dtolnay/rust-toolchain` (pinned to its
-stable branch, which has no release tags), eframe and egui_extras from 0.32 (egui 0.32 rewrote the menus and popups
-the editor uses, so it does not build unchanged, and egui_extras moves in lockstep with eframe), numpy (pinned twice
+stable branch, which has no release tags), eframe and egui_extras from 0.39 (major egui minor releases rewrite UI APIs
+the editor uses, so they move together by hand in lockstep), numpy (pinned twice
 by Python version; an update could break the pin Python 3.11 needs), and `rapidocr-onnxruntime` (hash-locked
 separately in `kit/requirements-rapidocr.txt` for `--no-deps` install alongside `opencv-python-headless`, which
 Dependabot's pip updater cannot rewrite cleanly). A pin is raised only when its pull request is merged, after CI.

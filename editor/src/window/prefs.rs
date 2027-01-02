@@ -1149,9 +1149,9 @@ pub(crate) mod prefs_tests {
         // each tab's symbol is one egui's built-in fonts draw (About's U+2139 is NotoEmoji's), not a look-alike letter
         assert_eq!(SettingsTab::About.label().chars().next(), Some('\u{2139}'));
         let ctx = egui::Context::default();
-        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let _ = ctx.run_pass(egui::RawInput::default(), |_| {});
         for tab in SettingsTab::ALL {
-            assert!(ctx.fonts(|f| f.has_glyphs(&egui::FontId::proportional(14.0), tab.label())), "{tab:?}: {}", tab.label());
+            assert!(ctx.fonts_mut(|f| f.has_glyphs(&egui::FontId::proportional(14.0), tab.label())), "{tab:?}: {}", tab.label());
         }
 
         for tab in SettingsTab::ALL {

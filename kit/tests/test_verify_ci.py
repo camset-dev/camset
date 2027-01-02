@@ -125,12 +125,12 @@ def test_verify_ci_stays_in_sync_with_kit_ci_schemas_and_cpp_tests():
 
 def test_cargo_rust_version_and_msrv_step(tmp_path, monkeypatch):
     monkeypatch.setattr(verify_ci.shutil, "which", lambda _name: None)
-    assert verify_ci.cargo_rust_version(ROOT / "editor" / "Cargo.toml") == "1.88"
+    assert verify_ci.cargo_rust_version(ROOT / "editor" / "Cargo.toml") == "1.95"
     steps = verify_ci.build_steps(root=ROOT, python_exe=sys.executable, editor_only=True, msrv=True, cpp_dir=tmp_path)
     assert [name for name, _ in steps] == ["web_js", "cargo_clippy", "cargo_test", "web_live_contract", "cargo_msrv"]
     msrv_cmds = dict(steps)["cargo_msrv"]
-    assert msrv_cmds[0] == ["rustup", "toolchain", "install", "1.88", "--profile", "minimal", "--no-self-update"]
-    assert msrv_cmds[1] == ["cargo", "+1.88", "check", "--manifest-path", "editor/Cargo.toml", "--locked"]
+    assert msrv_cmds[0] == ["rustup", "toolchain", "install", "1.95", "--profile", "minimal", "--no-self-update"]
+    assert msrv_cmds[1] == ["cargo", "+1.95", "check", "--manifest-path", "editor/Cargo.toml", "--locked"]
 
 
 def test_install_pre_push_hook_gates_gitea_fast_and_github_stamped(tmp_path):
