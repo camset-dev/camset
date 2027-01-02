@@ -329,6 +329,85 @@
         ]
       ],
       "note": "F-number x 100, written when the memory is registered. The live copy of memory 3's block. Every stop of this lens was read on this body."
+    },
+    "global:0x0375": {
+      "like": "global:0x0371",
+      "name": "Creative Look",
+      "values": [
+        [
+          0,
+          "ST(Standard)"
+        ],
+        [
+          1,
+          "PT(Portrait)"
+        ],
+        [
+          2,
+          "NT(Neutral)"
+        ],
+        [
+          3,
+          "VV(Vivid)"
+        ],
+        [
+          4,
+          "VV2(Vivid 2)"
+        ],
+        [
+          5,
+          "FL(Film)"
+        ],
+        [
+          6,
+          "FL2(Film 2)"
+        ],
+        [
+          7,
+          "FL3(Film 3)"
+        ],
+        [
+          8,
+          "IN(Instant)"
+        ],
+        [
+          9,
+          "SH(Soft Highkey)"
+        ],
+        [
+          10,
+          "BW(Black & White)"
+        ],
+        [
+          11,
+          "SE(Sepia)"
+        ],
+        [
+          12,
+          "Custom Look 1"
+        ],
+        [
+          13,
+          "Custom Look 2"
+        ],
+        [
+          14,
+          "Custom Look 3"
+        ],
+        [
+          15,
+          "Custom Look 4"
+        ],
+        [
+          16,
+          "Custom Look 5"
+        ],
+        [
+          17,
+          "Custom Look 6"
+        ]
+      ],
+      "note": ""
     }
   },
   "HAND_PROOFS": {
@@ -2107,6 +2186,83 @@
           "F22"
         ]
       ]
+    },
+    "global:0x0375": {
+      "note": "The Creative Look in use, numbered in the order of its screen.",
+      "values": [
+        [
+          0,
+          "ST(Standard)"
+        ],
+        [
+          1,
+          "PT(Portrait)"
+        ],
+        [
+          2,
+          "NT(Neutral)"
+        ],
+        [
+          3,
+          "VV(Vivid)"
+        ],
+        [
+          4,
+          "VV2(Vivid 2)"
+        ],
+        [
+          5,
+          "FL(Film)"
+        ],
+        [
+          6,
+          "FL2(Film 2)"
+        ],
+        [
+          7,
+          "FL3(Film 3)"
+        ],
+        [
+          8,
+          "IN(Instant)"
+        ],
+        [
+          9,
+          "SH(Soft Highkey)"
+        ],
+        [
+          10,
+          "BW(Black & White)"
+        ],
+        [
+          11,
+          "SE(Sepia)"
+        ],
+        [
+          12,
+          "Custom Look 1"
+        ],
+        [
+          13,
+          "Custom Look 2"
+        ],
+        [
+          14,
+          "Custom Look 3"
+        ],
+        [
+          15,
+          "Custom Look 4"
+        ],
+        [
+          16,
+          "Custom Look 5"
+        ],
+        [
+          17,
+          "Custom Look 6"
+        ]
+      ]
     }
   },
   "HAND_PLACES": {
@@ -2277,6 +2433,9 @@
     },
     "global:0x0190@928": {
       "row": "Shooting > Camera Set. Memory"
+    },
+    "global:0x0375": {
+      "row": "Exposure/Color > Creative Look"
     }
   },
   "SETTING_OVERRIDES": {
@@ -3287,6 +3446,3749 @@
     },
     "global:0x0190@928": {
       "name": "Memory 3: Aperture (F-number)"
+    },
+    "global:0x04ed[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Black Level"
+    },
+    "global:0x0503[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Black Level (copy 1)"
+    },
+    "global:0x0519[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Black Level (copy 2)"
+    },
+    "global:0x04ed[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Black Level"
+    },
+    "global:0x0503[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Black Level (copy 1)"
+    },
+    "global:0x0519[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Black Level (copy 2)"
+    },
+    "global:0x04ed[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Black Level"
+    },
+    "global:0x0503[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Black Level (copy 1)"
+    },
+    "global:0x0519[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Black Level (copy 2)"
+    },
+    "global:0x04ed[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Black Level"
+    },
+    "global:0x0503[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Black Level (copy 1)"
+    },
+    "global:0x0519[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Black Level (copy 2)"
+    },
+    "global:0x04ed[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Black Level"
+    },
+    "global:0x0503[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Black Level (copy 1)"
+    },
+    "global:0x0519[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Black Level (copy 2)"
+    },
+    "global:0x04ed[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Black Level"
+    },
+    "global:0x0503[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Black Level (copy 1)"
+    },
+    "global:0x0519[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Black Level (copy 2)"
+    },
+    "global:0x04ed[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Black Level"
+    },
+    "global:0x0503[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Black Level (copy 1)"
+    },
+    "global:0x0519[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Black Level (copy 2)"
+    },
+    "global:0x04ed[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Black Level"
+    },
+    "global:0x0503[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Black Level (copy 1)"
+    },
+    "global:0x0519[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Black Level (copy 2)"
+    },
+    "global:0x052f[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Gamma"
+    },
+    "global:0x0545[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Gamma (copy 1)"
+    },
+    "global:0x055b[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Gamma (copy 2)"
+    },
+    "global:0x052f[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Gamma"
+    },
+    "global:0x0545[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Gamma (copy 1)"
+    },
+    "global:0x055b[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Gamma (copy 2)"
+    },
+    "global:0x052f[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Gamma"
+    },
+    "global:0x0545[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Gamma (copy 1)"
+    },
+    "global:0x055b[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Gamma (copy 2)"
+    },
+    "global:0x052f[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Gamma"
+    },
+    "global:0x0545[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Gamma (copy 1)"
+    },
+    "global:0x055b[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Gamma (copy 2)"
+    },
+    "global:0x052f[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Gamma"
+    },
+    "global:0x0545[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Gamma (copy 1)"
+    },
+    "global:0x055b[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Gamma (copy 2)"
+    },
+    "global:0x052f[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Gamma"
+    },
+    "global:0x0545[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Gamma (copy 1)"
+    },
+    "global:0x055b[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Gamma (copy 2)"
+    },
+    "global:0x052f[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Gamma"
+    },
+    "global:0x0545[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Gamma (copy 1)"
+    },
+    "global:0x055b[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Gamma (copy 2)"
+    },
+    "global:0x052f[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Gamma"
+    },
+    "global:0x0545[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Gamma (copy 1)"
+    },
+    "global:0x055b[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Gamma (copy 2)"
+    },
+    "global:0x0571[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Black Gamma Range"
+    },
+    "global:0x0587[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Black Gamma Range (copy 1)"
+    },
+    "global:0x059d[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Black Gamma Range (copy 2)"
+    },
+    "global:0x0571[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Black Gamma Range"
+    },
+    "global:0x0587[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Black Gamma Range (copy 1)"
+    },
+    "global:0x059d[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Black Gamma Range (copy 2)"
+    },
+    "global:0x0571[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Black Gamma Range"
+    },
+    "global:0x0587[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Black Gamma Range (copy 1)"
+    },
+    "global:0x059d[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Black Gamma Range (copy 2)"
+    },
+    "global:0x0571[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Black Gamma Range"
+    },
+    "global:0x0587[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Black Gamma Range (copy 1)"
+    },
+    "global:0x059d[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Black Gamma Range (copy 2)"
+    },
+    "global:0x0571[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Black Gamma Range"
+    },
+    "global:0x0587[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Black Gamma Range (copy 1)"
+    },
+    "global:0x059d[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Black Gamma Range (copy 2)"
+    },
+    "global:0x0571[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Black Gamma Range"
+    },
+    "global:0x0587[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Black Gamma Range (copy 1)"
+    },
+    "global:0x059d[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Black Gamma Range (copy 2)"
+    },
+    "global:0x0571[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Black Gamma Range"
+    },
+    "global:0x0587[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Black Gamma Range (copy 1)"
+    },
+    "global:0x059d[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Black Gamma Range (copy 2)"
+    },
+    "global:0x0571[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Black Gamma Range"
+    },
+    "global:0x0587[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Black Gamma Range (copy 1)"
+    },
+    "global:0x059d[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Black Gamma Range (copy 2)"
+    },
+    "global:0x05b3[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Black Gamma Level"
+    },
+    "global:0x05c9[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Black Gamma Level (copy 1)"
+    },
+    "global:0x05df[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Black Gamma Level (copy 2)"
+    },
+    "global:0x05b3[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Black Gamma Level"
+    },
+    "global:0x05c9[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Black Gamma Level (copy 1)"
+    },
+    "global:0x05df[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Black Gamma Level (copy 2)"
+    },
+    "global:0x05b3[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Black Gamma Level"
+    },
+    "global:0x05c9[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Black Gamma Level (copy 1)"
+    },
+    "global:0x05df[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Black Gamma Level (copy 2)"
+    },
+    "global:0x05b3[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Black Gamma Level"
+    },
+    "global:0x05c9[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Black Gamma Level (copy 1)"
+    },
+    "global:0x05df[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Black Gamma Level (copy 2)"
+    },
+    "global:0x05b3[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Black Gamma Level"
+    },
+    "global:0x05c9[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Black Gamma Level (copy 1)"
+    },
+    "global:0x05df[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Black Gamma Level (copy 2)"
+    },
+    "global:0x05b3[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Black Gamma Level"
+    },
+    "global:0x05c9[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Black Gamma Level (copy 1)"
+    },
+    "global:0x05df[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Black Gamma Level (copy 2)"
+    },
+    "global:0x05b3[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Black Gamma Level"
+    },
+    "global:0x05c9[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Black Gamma Level (copy 1)"
+    },
+    "global:0x05df[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Black Gamma Level (copy 2)"
+    },
+    "global:0x05b3[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Black Gamma Level"
+    },
+    "global:0x05c9[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Black Gamma Level (copy 1)"
+    },
+    "global:0x05df[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Black Gamma Level (copy 2)"
+    },
+    "global:0x05f5[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Mode"
+    },
+    "global:0x060b[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Mode (copy 1)"
+    },
+    "global:0x0621[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Mode (copy 2)"
+    },
+    "global:0x05f5[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Mode"
+    },
+    "global:0x060b[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Mode (copy 1)"
+    },
+    "global:0x0621[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Mode (copy 2)"
+    },
+    "global:0x05f5[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Mode"
+    },
+    "global:0x060b[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Mode (copy 1)"
+    },
+    "global:0x0621[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Mode (copy 2)"
+    },
+    "global:0x05f5[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Mode"
+    },
+    "global:0x060b[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Mode (copy 1)"
+    },
+    "global:0x0621[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Mode (copy 2)"
+    },
+    "global:0x05f5[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Mode"
+    },
+    "global:0x060b[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Mode (copy 1)"
+    },
+    "global:0x0621[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Mode (copy 2)"
+    },
+    "global:0x05f5[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Mode"
+    },
+    "global:0x060b[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Mode (copy 1)"
+    },
+    "global:0x0621[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Mode (copy 2)"
+    },
+    "global:0x05f5[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Mode"
+    },
+    "global:0x060b[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Mode (copy 1)"
+    },
+    "global:0x0621[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Mode (copy 2)"
+    },
+    "global:0x05f5[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Mode"
+    },
+    "global:0x060b[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Mode (copy 1)"
+    },
+    "global:0x0621[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Mode (copy 2)"
+    },
+    "global:0x0637[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Auto Set Max Point"
+    },
+    "global:0x064d[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Auto Set Max Point (copy 1)"
+    },
+    "global:0x0663[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Auto Set Max Point (copy 2)"
+    },
+    "global:0x0637[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Auto Set Max Point"
+    },
+    "global:0x064d[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Auto Set Max Point (copy 1)"
+    },
+    "global:0x0663[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Auto Set Max Point (copy 2)"
+    },
+    "global:0x0637[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Auto Set Max Point"
+    },
+    "global:0x064d[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Auto Set Max Point (copy 1)"
+    },
+    "global:0x0663[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Auto Set Max Point (copy 2)"
+    },
+    "global:0x0637[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Auto Set Max Point"
+    },
+    "global:0x064d[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Auto Set Max Point (copy 1)"
+    },
+    "global:0x0663[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Auto Set Max Point (copy 2)"
+    },
+    "global:0x0637[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Auto Set Max Point"
+    },
+    "global:0x064d[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Auto Set Max Point (copy 1)"
+    },
+    "global:0x0663[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Auto Set Max Point (copy 2)"
+    },
+    "global:0x0637[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Auto Set Max Point"
+    },
+    "global:0x064d[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Auto Set Max Point (copy 1)"
+    },
+    "global:0x0663[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Auto Set Max Point (copy 2)"
+    },
+    "global:0x0637[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Auto Set Max Point"
+    },
+    "global:0x064d[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Auto Set Max Point (copy 1)"
+    },
+    "global:0x0663[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Auto Set Max Point (copy 2)"
+    },
+    "global:0x0637[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Auto Set Max Point"
+    },
+    "global:0x064d[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Auto Set Max Point (copy 1)"
+    },
+    "global:0x0663[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Auto Set Max Point (copy 2)"
+    },
+    "global:0x0679[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Auto Set Sensitivity"
+    },
+    "global:0x068f[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Auto Set Sensitivity (copy 1)"
+    },
+    "global:0x06a5[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Auto Set Sensitivity (copy 2)"
+    },
+    "global:0x0679[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Auto Set Sensitivity"
+    },
+    "global:0x068f[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Auto Set Sensitivity (copy 1)"
+    },
+    "global:0x06a5[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Auto Set Sensitivity (copy 2)"
+    },
+    "global:0x0679[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Auto Set Sensitivity"
+    },
+    "global:0x068f[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Auto Set Sensitivity (copy 1)"
+    },
+    "global:0x06a5[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Auto Set Sensitivity (copy 2)"
+    },
+    "global:0x0679[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Auto Set Sensitivity"
+    },
+    "global:0x068f[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Auto Set Sensitivity (copy 1)"
+    },
+    "global:0x06a5[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Auto Set Sensitivity (copy 2)"
+    },
+    "global:0x0679[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Auto Set Sensitivity"
+    },
+    "global:0x068f[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Auto Set Sensitivity (copy 1)"
+    },
+    "global:0x06a5[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Auto Set Sensitivity (copy 2)"
+    },
+    "global:0x0679[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Auto Set Sensitivity"
+    },
+    "global:0x068f[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Auto Set Sensitivity (copy 1)"
+    },
+    "global:0x06a5[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Auto Set Sensitivity (copy 2)"
+    },
+    "global:0x0679[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Auto Set Sensitivity"
+    },
+    "global:0x068f[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Auto Set Sensitivity (copy 1)"
+    },
+    "global:0x06a5[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Auto Set Sensitivity (copy 2)"
+    },
+    "global:0x0679[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Auto Set Sensitivity"
+    },
+    "global:0x068f[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Auto Set Sensitivity (copy 1)"
+    },
+    "global:0x06a5[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Auto Set Sensitivity (copy 2)"
+    },
+    "global:0x06bb[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Manual Set Point"
+    },
+    "global:0x06d1[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Manual Set Point (copy 1)"
+    },
+    "global:0x06e7[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Manual Set Point (copy 2)"
+    },
+    "global:0x06bb[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Manual Set Point"
+    },
+    "global:0x06d1[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Manual Set Point (copy 1)"
+    },
+    "global:0x06e7[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Manual Set Point (copy 2)"
+    },
+    "global:0x06bb[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Manual Set Point"
+    },
+    "global:0x06d1[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Manual Set Point (copy 1)"
+    },
+    "global:0x06e7[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Manual Set Point (copy 2)"
+    },
+    "global:0x06bb[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Manual Set Point"
+    },
+    "global:0x06d1[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Manual Set Point (copy 1)"
+    },
+    "global:0x06e7[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Manual Set Point (copy 2)"
+    },
+    "global:0x06bb[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Manual Set Point"
+    },
+    "global:0x06d1[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Manual Set Point (copy 1)"
+    },
+    "global:0x06e7[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Manual Set Point (copy 2)"
+    },
+    "global:0x06bb[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Manual Set Point"
+    },
+    "global:0x06d1[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Manual Set Point (copy 1)"
+    },
+    "global:0x06e7[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Manual Set Point (copy 2)"
+    },
+    "global:0x06bb[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Manual Set Point"
+    },
+    "global:0x06d1[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Manual Set Point (copy 1)"
+    },
+    "global:0x06e7[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Manual Set Point (copy 2)"
+    },
+    "global:0x06bb[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Manual Set Point"
+    },
+    "global:0x06d1[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Manual Set Point (copy 1)"
+    },
+    "global:0x06e7[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Manual Set Point (copy 2)"
+    },
+    "global:0x06fd[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Manual Set Slope"
+    },
+    "global:0x0713[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Manual Set Slope (copy 1)"
+    },
+    "global:0x0729[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Knee Manual Set Slope (copy 2)"
+    },
+    "global:0x06fd[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Manual Set Slope"
+    },
+    "global:0x0713[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Manual Set Slope (copy 1)"
+    },
+    "global:0x0729[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Knee Manual Set Slope (copy 2)"
+    },
+    "global:0x06fd[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Manual Set Slope"
+    },
+    "global:0x0713[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Manual Set Slope (copy 1)"
+    },
+    "global:0x0729[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Knee Manual Set Slope (copy 2)"
+    },
+    "global:0x06fd[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Manual Set Slope"
+    },
+    "global:0x0713[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Manual Set Slope (copy 1)"
+    },
+    "global:0x0729[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Knee Manual Set Slope (copy 2)"
+    },
+    "global:0x06fd[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Manual Set Slope"
+    },
+    "global:0x0713[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Manual Set Slope (copy 1)"
+    },
+    "global:0x0729[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Knee Manual Set Slope (copy 2)"
+    },
+    "global:0x06fd[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Manual Set Slope"
+    },
+    "global:0x0713[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Manual Set Slope (copy 1)"
+    },
+    "global:0x0729[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Knee Manual Set Slope (copy 2)"
+    },
+    "global:0x06fd[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Manual Set Slope"
+    },
+    "global:0x0713[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Manual Set Slope (copy 1)"
+    },
+    "global:0x0729[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Knee Manual Set Slope (copy 2)"
+    },
+    "global:0x06fd[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Manual Set Slope"
+    },
+    "global:0x0713[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Manual Set Slope (copy 1)"
+    },
+    "global:0x0729[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Knee Manual Set Slope (copy 2)"
+    },
+    "global:0x073f[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Mode",
+      "note": "While the profile's Gamma is HLG, the list offers only BT.2020 and 709 (read with HLG and HLG2). Under the other Gammas tried, those two are greyed out."
+    },
+    "global:0x0755[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Mode (copy 1)"
+    },
+    "global:0x076b[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Mode (copy 2)"
+    },
+    "global:0x073f[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Mode",
+      "note": "While the profile's Gamma is HLG, the list offers only BT.2020 and 709 (read with HLG and HLG2). Under the other Gammas tried, those two are greyed out."
+    },
+    "global:0x0755[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Mode (copy 1)"
+    },
+    "global:0x076b[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Mode (copy 2)"
+    },
+    "global:0x073f[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Mode",
+      "note": "While the profile's Gamma is HLG, the list offers only BT.2020 and 709 (read with HLG and HLG2). Under the other Gammas tried, those two are greyed out."
+    },
+    "global:0x0755[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Mode (copy 1)"
+    },
+    "global:0x076b[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Mode (copy 2)"
+    },
+    "global:0x073f[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Mode",
+      "note": "While the profile's Gamma is HLG, the list offers only BT.2020 and 709 (read with HLG and HLG2). Under the other Gammas tried, those two are greyed out."
+    },
+    "global:0x0755[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Mode (copy 1)"
+    },
+    "global:0x076b[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Mode (copy 2)"
+    },
+    "global:0x073f[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Mode",
+      "note": "While the profile's Gamma is HLG, the list offers only BT.2020 and 709 (read with HLG and HLG2). Under the other Gammas tried, those two are greyed out."
+    },
+    "global:0x0755[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Mode (copy 1)"
+    },
+    "global:0x076b[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Mode (copy 2)"
+    },
+    "global:0x073f[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Mode",
+      "note": "While the profile's Gamma is HLG, the list offers only BT.2020 and 709 (read with HLG and HLG2). Under the other Gammas tried, those two are greyed out."
+    },
+    "global:0x0755[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Mode (copy 1)"
+    },
+    "global:0x076b[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Mode (copy 2)"
+    },
+    "global:0x073f[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Mode",
+      "note": "While the profile's Gamma is HLG, the list offers only BT.2020 and 709 (read with HLG and HLG2). Under the other Gammas tried, those two are greyed out."
+    },
+    "global:0x0755[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Mode (copy 1)"
+    },
+    "global:0x076b[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Mode (copy 2)"
+    },
+    "global:0x073f[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Mode",
+      "note": "While the profile's Gamma is HLG, the list offers only BT.2020 and 709 (read with HLG and HLG2). Under the other Gammas tried, those two are greyed out."
+    },
+    "global:0x0755[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Mode (copy 1)"
+    },
+    "global:0x076b[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Mode (copy 2)"
+    },
+    "global:0x0781[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Saturation"
+    },
+    "global:0x0797[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Saturation (copy 1)"
+    },
+    "global:0x07ad[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Saturation (copy 2)"
+    },
+    "global:0x0781[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Saturation"
+    },
+    "global:0x0797[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Saturation (copy 1)"
+    },
+    "global:0x07ad[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Saturation (copy 2)"
+    },
+    "global:0x0781[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Saturation"
+    },
+    "global:0x0797[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Saturation (copy 1)"
+    },
+    "global:0x07ad[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Saturation (copy 2)"
+    },
+    "global:0x0781[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Saturation"
+    },
+    "global:0x0797[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Saturation (copy 1)"
+    },
+    "global:0x07ad[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Saturation (copy 2)"
+    },
+    "global:0x0781[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Saturation"
+    },
+    "global:0x0797[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Saturation (copy 1)"
+    },
+    "global:0x07ad[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Saturation (copy 2)"
+    },
+    "global:0x0781[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Saturation"
+    },
+    "global:0x0797[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Saturation (copy 1)"
+    },
+    "global:0x07ad[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Saturation (copy 2)"
+    },
+    "global:0x0781[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Saturation"
+    },
+    "global:0x0797[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Saturation (copy 1)"
+    },
+    "global:0x07ad[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Saturation (copy 2)"
+    },
+    "global:0x0781[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Saturation"
+    },
+    "global:0x0797[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Saturation (copy 1)"
+    },
+    "global:0x07ad[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Saturation (copy 2)"
+    },
+    "global:0x07c3[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Phase"
+    },
+    "global:0x07d9[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Phase (copy 1)"
+    },
+    "global:0x07ef[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Phase (copy 2)"
+    },
+    "global:0x07c3[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Phase"
+    },
+    "global:0x07d9[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Phase (copy 1)"
+    },
+    "global:0x07ef[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Phase (copy 2)"
+    },
+    "global:0x07c3[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Phase"
+    },
+    "global:0x07d9[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Phase (copy 1)"
+    },
+    "global:0x07ef[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Phase (copy 2)"
+    },
+    "global:0x07c3[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Phase"
+    },
+    "global:0x07d9[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Phase (copy 1)"
+    },
+    "global:0x07ef[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Phase (copy 2)"
+    },
+    "global:0x07c3[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Phase"
+    },
+    "global:0x07d9[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Phase (copy 1)"
+    },
+    "global:0x07ef[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Phase (copy 2)"
+    },
+    "global:0x07c3[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Phase"
+    },
+    "global:0x07d9[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Phase (copy 1)"
+    },
+    "global:0x07ef[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Phase (copy 2)"
+    },
+    "global:0x07c3[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Phase"
+    },
+    "global:0x07d9[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Phase (copy 1)"
+    },
+    "global:0x07ef[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Phase (copy 2)"
+    },
+    "global:0x07c3[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Phase"
+    },
+    "global:0x07d9[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Phase (copy 1)"
+    },
+    "global:0x07ef[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Phase (copy 2)"
+    },
+    "global:0x0805[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Red"
+    },
+    "global:0x081b[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Red (copy 1)"
+    },
+    "global:0x0831[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Red (copy 2)"
+    },
+    "global:0x0805[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Red"
+    },
+    "global:0x081b[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Red (copy 1)"
+    },
+    "global:0x0831[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Red (copy 2)"
+    },
+    "global:0x0805[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Red"
+    },
+    "global:0x081b[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Red (copy 1)"
+    },
+    "global:0x0831[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Red (copy 2)"
+    },
+    "global:0x0805[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Red"
+    },
+    "global:0x081b[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Red (copy 1)"
+    },
+    "global:0x0831[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Red (copy 2)"
+    },
+    "global:0x0805[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Red"
+    },
+    "global:0x081b[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Red (copy 1)"
+    },
+    "global:0x0831[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Red (copy 2)"
+    },
+    "global:0x0805[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Red"
+    },
+    "global:0x081b[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Red (copy 1)"
+    },
+    "global:0x0831[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Red (copy 2)"
+    },
+    "global:0x0805[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Red"
+    },
+    "global:0x081b[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Red (copy 1)"
+    },
+    "global:0x0831[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Red (copy 2)"
+    },
+    "global:0x0805[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Red"
+    },
+    "global:0x081b[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Red (copy 1)"
+    },
+    "global:0x0831[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Red (copy 2)"
+    },
+    "global:0x0847[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Green"
+    },
+    "global:0x085d[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Green (copy 1)"
+    },
+    "global:0x0873[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Green (copy 2)"
+    },
+    "global:0x0847[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Green"
+    },
+    "global:0x085d[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Green (copy 1)"
+    },
+    "global:0x0873[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Green (copy 2)"
+    },
+    "global:0x0847[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Green"
+    },
+    "global:0x085d[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Green (copy 1)"
+    },
+    "global:0x0873[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Green (copy 2)"
+    },
+    "global:0x0847[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Green"
+    },
+    "global:0x085d[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Green (copy 1)"
+    },
+    "global:0x0873[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Green (copy 2)"
+    },
+    "global:0x0847[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Green"
+    },
+    "global:0x085d[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Green (copy 1)"
+    },
+    "global:0x0873[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Green (copy 2)"
+    },
+    "global:0x0847[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Green"
+    },
+    "global:0x085d[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Green (copy 1)"
+    },
+    "global:0x0873[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Green (copy 2)"
+    },
+    "global:0x0847[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Green"
+    },
+    "global:0x085d[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Green (copy 1)"
+    },
+    "global:0x0873[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Green (copy 2)"
+    },
+    "global:0x0847[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Green"
+    },
+    "global:0x085d[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Green (copy 1)"
+    },
+    "global:0x0873[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Green (copy 2)"
+    },
+    "global:0x0889[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Blue"
+    },
+    "global:0x089f[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Blue (copy 1)"
+    },
+    "global:0x08b5[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Blue (copy 2)"
+    },
+    "global:0x0889[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Blue"
+    },
+    "global:0x089f[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Blue (copy 1)"
+    },
+    "global:0x08b5[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Blue (copy 2)"
+    },
+    "global:0x0889[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Blue"
+    },
+    "global:0x089f[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Blue (copy 1)"
+    },
+    "global:0x08b5[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Blue (copy 2)"
+    },
+    "global:0x0889[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Blue"
+    },
+    "global:0x089f[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Blue (copy 1)"
+    },
+    "global:0x08b5[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Blue (copy 2)"
+    },
+    "global:0x0889[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Blue"
+    },
+    "global:0x089f[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Blue (copy 1)"
+    },
+    "global:0x08b5[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Blue (copy 2)"
+    },
+    "global:0x0889[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Blue"
+    },
+    "global:0x089f[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Blue (copy 1)"
+    },
+    "global:0x08b5[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Blue (copy 2)"
+    },
+    "global:0x0889[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Blue"
+    },
+    "global:0x089f[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Blue (copy 1)"
+    },
+    "global:0x08b5[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Blue (copy 2)"
+    },
+    "global:0x0889[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Blue"
+    },
+    "global:0x089f[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Blue (copy 1)"
+    },
+    "global:0x08b5[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Blue (copy 2)"
+    },
+    "global:0x08cb[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Cyan"
+    },
+    "global:0x08e1[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Cyan (copy 1)"
+    },
+    "global:0x08f7[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Cyan (copy 2)"
+    },
+    "global:0x08cb[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Cyan"
+    },
+    "global:0x08e1[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Cyan (copy 1)"
+    },
+    "global:0x08f7[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Cyan (copy 2)"
+    },
+    "global:0x08cb[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Cyan"
+    },
+    "global:0x08e1[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Cyan (copy 1)"
+    },
+    "global:0x08f7[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Cyan (copy 2)"
+    },
+    "global:0x08cb[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Cyan"
+    },
+    "global:0x08e1[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Cyan (copy 1)"
+    },
+    "global:0x08f7[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Cyan (copy 2)"
+    },
+    "global:0x08cb[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Cyan"
+    },
+    "global:0x08e1[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Cyan (copy 1)"
+    },
+    "global:0x08f7[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Cyan (copy 2)"
+    },
+    "global:0x08cb[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Cyan"
+    },
+    "global:0x08e1[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Cyan (copy 1)"
+    },
+    "global:0x08f7[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Cyan (copy 2)"
+    },
+    "global:0x08cb[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Cyan"
+    },
+    "global:0x08e1[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Cyan (copy 1)"
+    },
+    "global:0x08f7[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Cyan (copy 2)"
+    },
+    "global:0x08cb[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Cyan"
+    },
+    "global:0x08e1[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Cyan (copy 1)"
+    },
+    "global:0x08f7[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Cyan (copy 2)"
+    },
+    "global:0x090d[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Magenta"
+    },
+    "global:0x0923[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Magenta (copy 1)"
+    },
+    "global:0x0939[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Magenta (copy 2)"
+    },
+    "global:0x090d[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Magenta"
+    },
+    "global:0x0923[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Magenta (copy 1)"
+    },
+    "global:0x0939[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Magenta (copy 2)"
+    },
+    "global:0x090d[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Magenta"
+    },
+    "global:0x0923[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Magenta (copy 1)"
+    },
+    "global:0x0939[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Magenta (copy 2)"
+    },
+    "global:0x090d[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Magenta"
+    },
+    "global:0x0923[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Magenta (copy 1)"
+    },
+    "global:0x0939[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Magenta (copy 2)"
+    },
+    "global:0x090d[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Magenta"
+    },
+    "global:0x0923[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Magenta (copy 1)"
+    },
+    "global:0x0939[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Magenta (copy 2)"
+    },
+    "global:0x090d[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Magenta"
+    },
+    "global:0x0923[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Magenta (copy 1)"
+    },
+    "global:0x0939[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Magenta (copy 2)"
+    },
+    "global:0x090d[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Magenta"
+    },
+    "global:0x0923[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Magenta (copy 1)"
+    },
+    "global:0x0939[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Magenta (copy 2)"
+    },
+    "global:0x090d[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Magenta"
+    },
+    "global:0x0923[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Magenta (copy 1)"
+    },
+    "global:0x0939[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Magenta (copy 2)"
+    },
+    "global:0x094f[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Yellow"
+    },
+    "global:0x0965[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Yellow (copy 1)"
+    },
+    "global:0x097b[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Color Depth Yellow (copy 2)"
+    },
+    "global:0x094f[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Yellow"
+    },
+    "global:0x0965[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Yellow (copy 1)"
+    },
+    "global:0x097b[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Color Depth Yellow (copy 2)"
+    },
+    "global:0x094f[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Yellow"
+    },
+    "global:0x0965[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Yellow (copy 1)"
+    },
+    "global:0x097b[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Color Depth Yellow (copy 2)"
+    },
+    "global:0x094f[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Yellow"
+    },
+    "global:0x0965[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Yellow (copy 1)"
+    },
+    "global:0x097b[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Color Depth Yellow (copy 2)"
+    },
+    "global:0x094f[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Yellow"
+    },
+    "global:0x0965[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Yellow (copy 1)"
+    },
+    "global:0x097b[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Color Depth Yellow (copy 2)"
+    },
+    "global:0x094f[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Yellow"
+    },
+    "global:0x0965[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Yellow (copy 1)"
+    },
+    "global:0x097b[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Color Depth Yellow (copy 2)"
+    },
+    "global:0x094f[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Yellow"
+    },
+    "global:0x0965[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Yellow (copy 1)"
+    },
+    "global:0x097b[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Color Depth Yellow (copy 2)"
+    },
+    "global:0x094f[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Yellow"
+    },
+    "global:0x0965[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Yellow (copy 1)"
+    },
+    "global:0x097b[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Color Depth Yellow (copy 2)"
+    },
+    "global:0x0991[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Level"
+    },
+    "global:0x09a7[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Level (copy 1)"
+    },
+    "global:0x09bd[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Level (copy 2)"
+    },
+    "global:0x0991[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Level"
+    },
+    "global:0x09a7[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Level (copy 1)"
+    },
+    "global:0x09bd[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Level (copy 2)"
+    },
+    "global:0x0991[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Level"
+    },
+    "global:0x09a7[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Level (copy 1)"
+    },
+    "global:0x09bd[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Level (copy 2)"
+    },
+    "global:0x0991[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Level"
+    },
+    "global:0x09a7[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Level (copy 1)"
+    },
+    "global:0x09bd[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Level (copy 2)"
+    },
+    "global:0x0991[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Level"
+    },
+    "global:0x09a7[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Level (copy 1)"
+    },
+    "global:0x09bd[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Level (copy 2)"
+    },
+    "global:0x0991[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Level"
+    },
+    "global:0x09a7[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Level (copy 1)"
+    },
+    "global:0x09bd[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Level (copy 2)"
+    },
+    "global:0x0991[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Level"
+    },
+    "global:0x09a7[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Level (copy 1)"
+    },
+    "global:0x09bd[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Level (copy 2)"
+    },
+    "global:0x0991[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Level"
+    },
+    "global:0x09a7[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Level (copy 1)"
+    },
+    "global:0x09bd[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Level (copy 2)"
+    },
+    "global:0x09d3[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust Mode"
+    },
+    "global:0x09e9[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust Mode (copy 1)"
+    },
+    "global:0x09ff[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust Mode (copy 2)"
+    },
+    "global:0x09d3[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust Mode"
+    },
+    "global:0x09e9[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust Mode (copy 1)"
+    },
+    "global:0x09ff[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust Mode (copy 2)"
+    },
+    "global:0x09d3[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust Mode"
+    },
+    "global:0x09e9[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust Mode (copy 1)"
+    },
+    "global:0x09ff[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust Mode (copy 2)"
+    },
+    "global:0x09d3[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust Mode"
+    },
+    "global:0x09e9[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust Mode (copy 1)"
+    },
+    "global:0x09ff[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust Mode (copy 2)"
+    },
+    "global:0x09d3[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust Mode"
+    },
+    "global:0x09e9[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust Mode (copy 1)"
+    },
+    "global:0x09ff[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust Mode (copy 2)"
+    },
+    "global:0x09d3[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust Mode"
+    },
+    "global:0x09e9[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust Mode (copy 1)"
+    },
+    "global:0x09ff[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust Mode (copy 2)"
+    },
+    "global:0x09d3[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust Mode"
+    },
+    "global:0x09e9[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust Mode (copy 1)"
+    },
+    "global:0x09ff[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust Mode (copy 2)"
+    },
+    "global:0x09d3[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust Mode"
+    },
+    "global:0x09e9[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust Mode (copy 1)"
+    },
+    "global:0x09ff[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust Mode (copy 2)"
+    },
+    "global:0x0a15[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust V/H Balance"
+    },
+    "global:0x0a2b[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust V/H Balance (copy 1)"
+    },
+    "global:0x0a41[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust V/H Balance (copy 2)"
+    },
+    "global:0x0a15[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust V/H Balance"
+    },
+    "global:0x0a2b[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust V/H Balance (copy 1)"
+    },
+    "global:0x0a41[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust V/H Balance (copy 2)"
+    },
+    "global:0x0a15[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust V/H Balance"
+    },
+    "global:0x0a2b[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust V/H Balance (copy 1)"
+    },
+    "global:0x0a41[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust V/H Balance (copy 2)"
+    },
+    "global:0x0a15[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust V/H Balance"
+    },
+    "global:0x0a2b[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust V/H Balance (copy 1)"
+    },
+    "global:0x0a41[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust V/H Balance (copy 2)"
+    },
+    "global:0x0a15[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust V/H Balance"
+    },
+    "global:0x0a2b[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust V/H Balance (copy 1)"
+    },
+    "global:0x0a41[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust V/H Balance (copy 2)"
+    },
+    "global:0x0a15[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust V/H Balance"
+    },
+    "global:0x0a2b[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust V/H Balance (copy 1)"
+    },
+    "global:0x0a41[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust V/H Balance (copy 2)"
+    },
+    "global:0x0a15[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust V/H Balance"
+    },
+    "global:0x0a2b[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust V/H Balance (copy 1)"
+    },
+    "global:0x0a41[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust V/H Balance (copy 2)"
+    },
+    "global:0x0a15[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust V/H Balance"
+    },
+    "global:0x0a2b[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust V/H Balance (copy 1)"
+    },
+    "global:0x0a41[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust V/H Balance (copy 2)"
+    },
+    "global:0x0a57[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust B/W Balance"
+    },
+    "global:0x0a6d[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust B/W Balance (copy 1)"
+    },
+    "global:0x0a83[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust B/W Balance (copy 2)"
+    },
+    "global:0x0a57[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust B/W Balance"
+    },
+    "global:0x0a6d[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust B/W Balance (copy 1)"
+    },
+    "global:0x0a83[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust B/W Balance (copy 2)"
+    },
+    "global:0x0a57[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust B/W Balance"
+    },
+    "global:0x0a6d[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust B/W Balance (copy 1)"
+    },
+    "global:0x0a83[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust B/W Balance (copy 2)"
+    },
+    "global:0x0a57[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust B/W Balance"
+    },
+    "global:0x0a6d[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust B/W Balance (copy 1)"
+    },
+    "global:0x0a83[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust B/W Balance (copy 2)"
+    },
+    "global:0x0a57[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust B/W Balance"
+    },
+    "global:0x0a6d[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust B/W Balance (copy 1)"
+    },
+    "global:0x0a83[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust B/W Balance (copy 2)"
+    },
+    "global:0x0a57[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust B/W Balance"
+    },
+    "global:0x0a6d[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust B/W Balance (copy 1)"
+    },
+    "global:0x0a83[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust B/W Balance (copy 2)"
+    },
+    "global:0x0a57[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust B/W Balance"
+    },
+    "global:0x0a6d[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust B/W Balance (copy 1)"
+    },
+    "global:0x0a83[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust B/W Balance (copy 2)"
+    },
+    "global:0x0a57[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust B/W Balance"
+    },
+    "global:0x0a6d[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust B/W Balance (copy 1)"
+    },
+    "global:0x0a83[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust B/W Balance (copy 2)"
+    },
+    "global:0x0a99[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust Limit"
+    },
+    "global:0x0aaf[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust Limit (copy 1)"
+    },
+    "global:0x0ac5[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust Limit (copy 2)"
+    },
+    "global:0x0a99[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust Limit"
+    },
+    "global:0x0aaf[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust Limit (copy 1)"
+    },
+    "global:0x0ac5[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust Limit (copy 2)"
+    },
+    "global:0x0a99[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust Limit"
+    },
+    "global:0x0aaf[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust Limit (copy 1)"
+    },
+    "global:0x0ac5[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust Limit (copy 2)"
+    },
+    "global:0x0a99[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust Limit"
+    },
+    "global:0x0aaf[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust Limit (copy 1)"
+    },
+    "global:0x0ac5[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust Limit (copy 2)"
+    },
+    "global:0x0a99[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust Limit"
+    },
+    "global:0x0aaf[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust Limit (copy 1)"
+    },
+    "global:0x0ac5[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust Limit (copy 2)"
+    },
+    "global:0x0a99[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust Limit"
+    },
+    "global:0x0aaf[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust Limit (copy 1)"
+    },
+    "global:0x0ac5[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust Limit (copy 2)"
+    },
+    "global:0x0a99[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust Limit"
+    },
+    "global:0x0aaf[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust Limit (copy 1)"
+    },
+    "global:0x0ac5[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust Limit (copy 2)"
+    },
+    "global:0x0a99[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust Limit"
+    },
+    "global:0x0aaf[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust Limit (copy 1)"
+    },
+    "global:0x0ac5[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust Limit (copy 2)"
+    },
+    "global:0x0adb[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust Crispening"
+    },
+    "global:0x0af1[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust Crispening (copy 1)"
+    },
+    "global:0x0b07[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust Crispening (copy 2)"
+    },
+    "global:0x0adb[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust Crispening"
+    },
+    "global:0x0af1[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust Crispening (copy 1)"
+    },
+    "global:0x0b07[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust Crispening (copy 2)"
+    },
+    "global:0x0adb[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust Crispening"
+    },
+    "global:0x0af1[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust Crispening (copy 1)"
+    },
+    "global:0x0b07[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust Crispening (copy 2)"
+    },
+    "global:0x0adb[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust Crispening"
+    },
+    "global:0x0af1[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust Crispening (copy 1)"
+    },
+    "global:0x0b07[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust Crispening (copy 2)"
+    },
+    "global:0x0adb[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust Crispening"
+    },
+    "global:0x0af1[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust Crispening (copy 1)"
+    },
+    "global:0x0b07[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust Crispening (copy 2)"
+    },
+    "global:0x0adb[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust Crispening"
+    },
+    "global:0x0af1[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust Crispening (copy 1)"
+    },
+    "global:0x0b07[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust Crispening (copy 2)"
+    },
+    "global:0x0adb[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust Crispening"
+    },
+    "global:0x0af1[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust Crispening (copy 1)"
+    },
+    "global:0x0b07[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust Crispening (copy 2)"
+    },
+    "global:0x0adb[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust Crispening"
+    },
+    "global:0x0af1[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust Crispening (copy 1)"
+    },
+    "global:0x0b07[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust Crispening (copy 2)"
+    },
+    "global:0x0b1d[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust Hi-Light Detail"
+    },
+    "global:0x0b33[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust Hi-Light Detail (copy 1)"
+    },
+    "global:0x0b49[0]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1",
+      "name": "Detail Adjust Hi-Light Detail (copy 2)"
+    },
+    "global:0x0b1d[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust Hi-Light Detail"
+    },
+    "global:0x0b33[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust Hi-Light Detail (copy 1)"
+    },
+    "global:0x0b49[1]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP2",
+      "name": "Detail Adjust Hi-Light Detail (copy 2)"
+    },
+    "global:0x0b1d[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust Hi-Light Detail"
+    },
+    "global:0x0b33[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust Hi-Light Detail (copy 1)"
+    },
+    "global:0x0b49[2]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP3",
+      "name": "Detail Adjust Hi-Light Detail (copy 2)"
+    },
+    "global:0x0b1d[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust Hi-Light Detail"
+    },
+    "global:0x0b33[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust Hi-Light Detail (copy 1)"
+    },
+    "global:0x0b49[3]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP4",
+      "name": "Detail Adjust Hi-Light Detail (copy 2)"
+    },
+    "global:0x0b1d[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust Hi-Light Detail"
+    },
+    "global:0x0b33[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust Hi-Light Detail (copy 1)"
+    },
+    "global:0x0b49[4]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP5",
+      "name": "Detail Adjust Hi-Light Detail (copy 2)"
+    },
+    "global:0x0b1d[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust Hi-Light Detail"
+    },
+    "global:0x0b33[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust Hi-Light Detail (copy 1)"
+    },
+    "global:0x0b49[5]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP6",
+      "name": "Detail Adjust Hi-Light Detail (copy 2)"
+    },
+    "global:0x0b1d[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust Hi-Light Detail"
+    },
+    "global:0x0b33[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust Hi-Light Detail (copy 1)"
+    },
+    "global:0x0b49[9]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP10",
+      "name": "Detail Adjust Hi-Light Detail (copy 2)"
+    },
+    "global:0x0b1d[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust Hi-Light Detail"
+    },
+    "global:0x0b33[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust Hi-Light Detail (copy 1)"
+    },
+    "global:0x0b49[10]": {
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP11",
+      "name": "Detail Adjust Hi-Light Detail (copy 2)"
+    },
+    "global:0x0ce8[0]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look ST",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[0]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look ST",
+      "name": "Highlights"
+    },
+    "global:0x0d30[0]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look ST",
+      "name": "Shadows"
+    },
+    "global:0x0d54[0]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look ST",
+      "name": "Fade"
+    },
+    "global:0x0d78[0]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look ST",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[0]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look ST",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[0]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look ST",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[0]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look ST",
+      "name": "Clarity"
+    },
+    "global:0x0ce8[1]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look PT",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[1]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look PT",
+      "name": "Highlights"
+    },
+    "global:0x0d30[1]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look PT",
+      "name": "Shadows"
+    },
+    "global:0x0d54[1]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look PT",
+      "name": "Fade"
+    },
+    "global:0x0d78[1]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look PT",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[1]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look PT",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[1]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look PT",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[1]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look PT",
+      "name": "Clarity"
+    },
+    "global:0x0ce8[2]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look NT",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[2]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look NT",
+      "name": "Highlights"
+    },
+    "global:0x0d30[2]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look NT",
+      "name": "Shadows"
+    },
+    "global:0x0d54[2]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look NT",
+      "name": "Fade"
+    },
+    "global:0x0d78[2]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look NT",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[2]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look NT",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[2]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look NT",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[2]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look NT",
+      "name": "Clarity"
+    },
+    "global:0x0ce8[3]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[3]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV",
+      "name": "Highlights"
+    },
+    "global:0x0d30[3]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV",
+      "name": "Shadows"
+    },
+    "global:0x0d54[3]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV",
+      "name": "Fade"
+    },
+    "global:0x0d78[3]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[3]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[3]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[3]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV",
+      "name": "Clarity"
+    },
+    "global:0x0ce8[4]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV2",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[4]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV2",
+      "name": "Highlights"
+    },
+    "global:0x0d30[4]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV2",
+      "name": "Shadows"
+    },
+    "global:0x0d54[4]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV2",
+      "name": "Fade"
+    },
+    "global:0x0d78[4]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV2",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[4]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV2",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[4]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV2",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[4]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look VV2",
+      "name": "Clarity"
+    },
+    "global:0x0ce8[5]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[5]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL",
+      "name": "Highlights"
+    },
+    "global:0x0d30[5]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL",
+      "name": "Shadows"
+    },
+    "global:0x0d54[5]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL",
+      "name": "Fade"
+    },
+    "global:0x0d78[5]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[5]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[5]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[5]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL",
+      "name": "Clarity"
+    },
+    "global:0x0ce8[16]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL2",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[16]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL2",
+      "name": "Highlights"
+    },
+    "global:0x0d30[16]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL2",
+      "name": "Shadows"
+    },
+    "global:0x0d54[16]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL2",
+      "name": "Fade"
+    },
+    "global:0x0d78[16]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL2",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[16]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL2",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[16]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL2",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[16]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL2",
+      "name": "Clarity"
+    },
+    "global:0x0ce8[17]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL3",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[17]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL3",
+      "name": "Highlights"
+    },
+    "global:0x0d30[17]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL3",
+      "name": "Shadows"
+    },
+    "global:0x0d54[17]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL3",
+      "name": "Fade"
+    },
+    "global:0x0d78[17]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL3",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[17]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL3",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[17]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL3",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[17]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look FL3",
+      "name": "Clarity"
+    },
+    "global:0x0ce8[6]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look IN",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[6]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look IN",
+      "name": "Highlights"
+    },
+    "global:0x0d30[6]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look IN",
+      "name": "Shadows"
+    },
+    "global:0x0d54[6]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look IN",
+      "name": "Fade"
+    },
+    "global:0x0d78[6]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look IN",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[6]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look IN",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[6]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look IN",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[6]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look IN",
+      "name": "Clarity"
+    },
+    "global:0x0ce8[7]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SH",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[7]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SH",
+      "name": "Highlights"
+    },
+    "global:0x0d30[7]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SH",
+      "name": "Shadows"
+    },
+    "global:0x0d54[7]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SH",
+      "name": "Fade"
+    },
+    "global:0x0d78[7]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SH",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[7]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SH",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[7]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SH",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[7]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SH",
+      "name": "Clarity"
+    },
+    "global:0x0ce8[8]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look BW",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[8]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look BW",
+      "name": "Highlights"
+    },
+    "global:0x0d30[8]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look BW",
+      "name": "Shadows"
+    },
+    "global:0x0d54[8]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look BW",
+      "name": "Fade"
+    },
+    "global:0x0d9c[8]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look BW",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[8]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look BW",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[8]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look BW",
+      "name": "Clarity"
+    },
+    "global:0x0ce8[9]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SE",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[9]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SE",
+      "name": "Highlights"
+    },
+    "global:0x0d30[9]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SE",
+      "name": "Shadows"
+    },
+    "global:0x0d54[9]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SE",
+      "name": "Fade"
+    },
+    "global:0x0d9c[9]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SE",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[9]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SE",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[9]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look SE",
+      "name": "Clarity"
+    },
+    "global:0x0ce8[10]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C1",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[10]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C1",
+      "name": "Highlights"
+    },
+    "global:0x0d30[10]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C1",
+      "name": "Shadows"
+    },
+    "global:0x0d54[10]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C1",
+      "name": "Fade"
+    },
+    "global:0x0d78[10]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C1",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[10]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C1",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[10]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C1",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[10]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C1",
+      "name": "Clarity"
+    },
+    "global:0x0cc4[10]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C1",
+      "name": "Base Look"
+    },
+    "global:0x0ce8[11]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C2",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[11]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C2",
+      "name": "Highlights"
+    },
+    "global:0x0d30[11]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C2",
+      "name": "Shadows"
+    },
+    "global:0x0d54[11]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C2",
+      "name": "Fade"
+    },
+    "global:0x0d78[11]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C2",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[11]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C2",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[11]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C2",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[11]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C2",
+      "name": "Clarity"
+    },
+    "global:0x0cc4[11]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C2",
+      "name": "Base Look"
+    },
+    "global:0x0ce8[12]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C3",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[12]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C3",
+      "name": "Highlights"
+    },
+    "global:0x0d30[12]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C3",
+      "name": "Shadows"
+    },
+    "global:0x0d54[12]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C3",
+      "name": "Fade"
+    },
+    "global:0x0d78[12]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C3",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[12]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C3",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[12]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C3",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[12]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C3",
+      "name": "Clarity"
+    },
+    "global:0x0cc4[12]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C3",
+      "name": "Base Look"
+    },
+    "global:0x0ce8[13]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C4",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[13]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C4",
+      "name": "Highlights"
+    },
+    "global:0x0d30[13]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C4",
+      "name": "Shadows"
+    },
+    "global:0x0d54[13]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C4",
+      "name": "Fade"
+    },
+    "global:0x0d78[13]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C4",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[13]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C4",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[13]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C4",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[13]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C4",
+      "name": "Clarity"
+    },
+    "global:0x0cc4[13]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C4",
+      "name": "Base Look"
+    },
+    "global:0x0ce8[14]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C5",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[14]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C5",
+      "name": "Highlights"
+    },
+    "global:0x0d30[14]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C5",
+      "name": "Shadows"
+    },
+    "global:0x0d54[14]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C5",
+      "name": "Fade"
+    },
+    "global:0x0d78[14]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C5",
+      "name": "Saturation"
+    },
+    "global:0x0d9c[14]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C5",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[14]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C5",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[14]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C5",
+      "name": "Clarity"
+    },
+    "global:0x0cc4[14]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C5",
+      "name": "Base Look"
+    },
+    "global:0x0ce8[15]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C6",
+      "name": "Contrast"
+    },
+    "global:0x0d0c[15]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C6",
+      "name": "Highlights"
+    },
+    "global:0x0d30[15]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C6",
+      "name": "Shadows"
+    },
+    "global:0x0d54[15]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C6",
+      "name": "Fade"
+    },
+    "global:0x0d9c[15]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C6",
+      "name": "Sharpness"
+    },
+    "global:0x0dc0[15]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C6",
+      "name": "Sharpness Range"
+    },
+    "global:0x0de4[15]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C6",
+      "name": "Clarity"
+    },
+    "global:0x0cc4[15]": {
+      "tab": "Exposure/Color",
+      "group": "Creative Look C6",
+      "name": "Base Look"
     }
   },
   "VALUE_FIXES": [
@@ -3694,6 +7596,126 @@
       "global:0x157d",
       13,
       "DRO Bracket"
+    ],
+    [
+      "global:0x0cc4[10]",
+      4,
+      "VV2"
+    ],
+    [
+      "global:0x0cc4[10]",
+      5,
+      "FL"
+    ],
+    [
+      "global:0x0cc4[10]",
+      10,
+      "FL2"
+    ],
+    [
+      "global:0x0cc4[10]",
+      11,
+      "FL3"
+    ],
+    [
+      "global:0x0cc4[11]",
+      4,
+      "VV2"
+    ],
+    [
+      "global:0x0cc4[11]",
+      5,
+      "FL"
+    ],
+    [
+      "global:0x0cc4[11]",
+      10,
+      "FL2"
+    ],
+    [
+      "global:0x0cc4[11]",
+      11,
+      "FL3"
+    ],
+    [
+      "global:0x0cc4[12]",
+      4,
+      "VV2"
+    ],
+    [
+      "global:0x0cc4[12]",
+      5,
+      "FL"
+    ],
+    [
+      "global:0x0cc4[12]",
+      10,
+      "FL2"
+    ],
+    [
+      "global:0x0cc4[12]",
+      11,
+      "FL3"
+    ],
+    [
+      "global:0x0cc4[13]",
+      4,
+      "VV2"
+    ],
+    [
+      "global:0x0cc4[13]",
+      5,
+      "FL"
+    ],
+    [
+      "global:0x0cc4[13]",
+      10,
+      "FL2"
+    ],
+    [
+      "global:0x0cc4[13]",
+      11,
+      "FL3"
+    ],
+    [
+      "global:0x0cc4[14]",
+      4,
+      "VV2"
+    ],
+    [
+      "global:0x0cc4[14]",
+      5,
+      "FL"
+    ],
+    [
+      "global:0x0cc4[14]",
+      10,
+      "FL2"
+    ],
+    [
+      "global:0x0cc4[14]",
+      11,
+      "FL3"
+    ],
+    [
+      "global:0x0cc4[15]",
+      4,
+      "VV2"
+    ],
+    [
+      "global:0x0cc4[15]",
+      5,
+      "FL"
+    ],
+    [
+      "global:0x0cc4[15]",
+      10,
+      "FL2"
+    ],
+    [
+      "global:0x0cc4[15]",
+      11,
+      "FL3"
     ]
   ],
   "SIDE_EFFECTS": {
@@ -21233,6 +25255,806 @@
       "global:0x0e34",
       "global:0x0e36"
     ],
+    "global:0x04ed[0]": [
+      "global:0x0503[0]",
+      "global:0x0519[0]"
+    ],
+    "global:0x04ed[10]": [
+      "global:0x0503[10]",
+      "global:0x0519[10]"
+    ],
+    "global:0x04ed[1]": [
+      "global:0x0503[1]",
+      "global:0x0519[1]"
+    ],
+    "global:0x04ed[2]": [
+      "global:0x0503[2]",
+      "global:0x0519[2]"
+    ],
+    "global:0x04ed[3]": [
+      "global:0x0503[3]",
+      "global:0x0519[3]"
+    ],
+    "global:0x04ed[4]": [
+      "global:0x0503[4]",
+      "global:0x0519[4]"
+    ],
+    "global:0x04ed[5]": [
+      "global:0x0503[5]",
+      "global:0x0519[5]"
+    ],
+    "global:0x04ed[9]": [
+      "global:0x0503[9]",
+      "global:0x0519[9]"
+    ],
+    "global:0x052f[0]": [
+      "global:0x0545[0]",
+      "global:0x055b[0]"
+    ],
+    "global:0x052f[10]": [
+      "global:0x0545[10]",
+      "global:0x055b[10]"
+    ],
+    "global:0x052f[1]": [
+      "global:0x0545[1]",
+      "global:0x055b[1]"
+    ],
+    "global:0x052f[2]": [
+      "global:0x0545[2]",
+      "global:0x055b[2]"
+    ],
+    "global:0x052f[3]": [
+      "global:0x0545[3]",
+      "global:0x055b[3]"
+    ],
+    "global:0x052f[4]": [
+      "global:0x0545[4]",
+      "global:0x055b[4]"
+    ],
+    "global:0x052f[5]": [
+      "global:0x0545[5]",
+      "global:0x055b[5]"
+    ],
+    "global:0x052f[9]": [
+      "global:0x0545[9]",
+      "global:0x055b[9]"
+    ],
+    "global:0x0571[0]": [
+      "global:0x0587[0]",
+      "global:0x059d[0]"
+    ],
+    "global:0x0571[10]": [
+      "global:0x0587[10]",
+      "global:0x059d[10]"
+    ],
+    "global:0x0571[1]": [
+      "global:0x0587[1]",
+      "global:0x059d[1]"
+    ],
+    "global:0x0571[2]": [
+      "global:0x0587[2]",
+      "global:0x059d[2]"
+    ],
+    "global:0x0571[3]": [
+      "global:0x0587[3]",
+      "global:0x059d[3]"
+    ],
+    "global:0x0571[4]": [
+      "global:0x0587[4]",
+      "global:0x059d[4]"
+    ],
+    "global:0x0571[5]": [
+      "global:0x0587[5]",
+      "global:0x059d[5]"
+    ],
+    "global:0x0571[9]": [
+      "global:0x0587[9]",
+      "global:0x059d[9]"
+    ],
+    "global:0x05b3[0]": [
+      "global:0x05c9[0]",
+      "global:0x05df[0]"
+    ],
+    "global:0x05b3[10]": [
+      "global:0x05c9[10]",
+      "global:0x05df[10]"
+    ],
+    "global:0x05b3[1]": [
+      "global:0x05c9[1]",
+      "global:0x05df[1]"
+    ],
+    "global:0x05b3[2]": [
+      "global:0x05c9[2]",
+      "global:0x05df[2]"
+    ],
+    "global:0x05b3[3]": [
+      "global:0x05c9[3]",
+      "global:0x05df[3]"
+    ],
+    "global:0x05b3[4]": [
+      "global:0x05c9[4]",
+      "global:0x05df[4]"
+    ],
+    "global:0x05b3[5]": [
+      "global:0x05c9[5]",
+      "global:0x05df[5]"
+    ],
+    "global:0x05b3[9]": [
+      "global:0x05c9[9]",
+      "global:0x05df[9]"
+    ],
+    "global:0x05f5[0]": [
+      "global:0x060b[0]",
+      "global:0x0621[0]"
+    ],
+    "global:0x05f5[10]": [
+      "global:0x060b[10]",
+      "global:0x0621[10]"
+    ],
+    "global:0x05f5[1]": [
+      "global:0x060b[1]",
+      "global:0x0621[1]"
+    ],
+    "global:0x05f5[2]": [
+      "global:0x060b[2]",
+      "global:0x0621[2]"
+    ],
+    "global:0x05f5[3]": [
+      "global:0x060b[3]",
+      "global:0x0621[3]"
+    ],
+    "global:0x05f5[4]": [
+      "global:0x060b[4]",
+      "global:0x0621[4]"
+    ],
+    "global:0x05f5[5]": [
+      "global:0x060b[5]",
+      "global:0x0621[5]"
+    ],
+    "global:0x05f5[9]": [
+      "global:0x060b[9]",
+      "global:0x0621[9]"
+    ],
+    "global:0x0637[0]": [
+      "global:0x064d[0]",
+      "global:0x0663[0]"
+    ],
+    "global:0x0637[10]": [
+      "global:0x064d[10]",
+      "global:0x0663[10]"
+    ],
+    "global:0x0637[1]": [
+      "global:0x064d[1]",
+      "global:0x0663[1]"
+    ],
+    "global:0x0637[2]": [
+      "global:0x064d[2]",
+      "global:0x0663[2]"
+    ],
+    "global:0x0637[3]": [
+      "global:0x064d[3]",
+      "global:0x0663[3]"
+    ],
+    "global:0x0637[4]": [
+      "global:0x064d[4]",
+      "global:0x0663[4]"
+    ],
+    "global:0x0637[5]": [
+      "global:0x064d[5]",
+      "global:0x0663[5]"
+    ],
+    "global:0x0637[9]": [
+      "global:0x064d[9]",
+      "global:0x0663[9]"
+    ],
+    "global:0x0679[0]": [
+      "global:0x068f[0]",
+      "global:0x06a5[0]"
+    ],
+    "global:0x0679[10]": [
+      "global:0x068f[10]",
+      "global:0x06a5[10]"
+    ],
+    "global:0x0679[1]": [
+      "global:0x068f[1]",
+      "global:0x06a5[1]"
+    ],
+    "global:0x0679[2]": [
+      "global:0x068f[2]",
+      "global:0x06a5[2]"
+    ],
+    "global:0x0679[3]": [
+      "global:0x068f[3]",
+      "global:0x06a5[3]"
+    ],
+    "global:0x0679[4]": [
+      "global:0x068f[4]",
+      "global:0x06a5[4]"
+    ],
+    "global:0x0679[5]": [
+      "global:0x068f[5]",
+      "global:0x06a5[5]"
+    ],
+    "global:0x0679[9]": [
+      "global:0x068f[9]",
+      "global:0x06a5[9]"
+    ],
+    "global:0x06bb[0]": [
+      "global:0x06d1[0]",
+      "global:0x06e7[0]"
+    ],
+    "global:0x06bb[10]": [
+      "global:0x06d1[10]",
+      "global:0x06e7[10]"
+    ],
+    "global:0x06bb[1]": [
+      "global:0x06d1[1]",
+      "global:0x06e7[1]"
+    ],
+    "global:0x06bb[2]": [
+      "global:0x06d1[2]",
+      "global:0x06e7[2]"
+    ],
+    "global:0x06bb[3]": [
+      "global:0x06d1[3]",
+      "global:0x06e7[3]"
+    ],
+    "global:0x06bb[4]": [
+      "global:0x06d1[4]",
+      "global:0x06e7[4]"
+    ],
+    "global:0x06bb[5]": [
+      "global:0x06d1[5]",
+      "global:0x06e7[5]"
+    ],
+    "global:0x06bb[9]": [
+      "global:0x06d1[9]",
+      "global:0x06e7[9]"
+    ],
+    "global:0x06fd[0]": [
+      "global:0x0713[0]",
+      "global:0x0729[0]"
+    ],
+    "global:0x06fd[10]": [
+      "global:0x0713[10]",
+      "global:0x0729[10]"
+    ],
+    "global:0x06fd[1]": [
+      "global:0x0713[1]",
+      "global:0x0729[1]"
+    ],
+    "global:0x06fd[2]": [
+      "global:0x0713[2]",
+      "global:0x0729[2]"
+    ],
+    "global:0x06fd[3]": [
+      "global:0x0713[3]",
+      "global:0x0729[3]"
+    ],
+    "global:0x06fd[4]": [
+      "global:0x0713[4]",
+      "global:0x0729[4]"
+    ],
+    "global:0x06fd[5]": [
+      "global:0x0713[5]",
+      "global:0x0729[5]"
+    ],
+    "global:0x06fd[9]": [
+      "global:0x0713[9]",
+      "global:0x0729[9]"
+    ],
+    "global:0x073f[0]": [
+      "global:0x0755[0]",
+      "global:0x076b[0]"
+    ],
+    "global:0x073f[10]": [
+      "global:0x0755[10]",
+      "global:0x076b[10]"
+    ],
+    "global:0x073f[1]": [
+      "global:0x0755[1]",
+      "global:0x076b[1]"
+    ],
+    "global:0x073f[2]": [
+      "global:0x0755[2]",
+      "global:0x076b[2]"
+    ],
+    "global:0x073f[3]": [
+      "global:0x0755[3]",
+      "global:0x076b[3]"
+    ],
+    "global:0x073f[4]": [
+      "global:0x0755[4]",
+      "global:0x076b[4]"
+    ],
+    "global:0x073f[5]": [
+      "global:0x0755[5]",
+      "global:0x076b[5]"
+    ],
+    "global:0x073f[9]": [
+      "global:0x0755[9]",
+      "global:0x076b[9]"
+    ],
+    "global:0x0781[0]": [
+      "global:0x0797[0]",
+      "global:0x07ad[0]"
+    ],
+    "global:0x0781[10]": [
+      "global:0x0797[10]",
+      "global:0x07ad[10]"
+    ],
+    "global:0x0781[1]": [
+      "global:0x0797[1]",
+      "global:0x07ad[1]"
+    ],
+    "global:0x0781[2]": [
+      "global:0x0797[2]",
+      "global:0x07ad[2]"
+    ],
+    "global:0x0781[3]": [
+      "global:0x0797[3]",
+      "global:0x07ad[3]"
+    ],
+    "global:0x0781[4]": [
+      "global:0x0797[4]",
+      "global:0x07ad[4]"
+    ],
+    "global:0x0781[5]": [
+      "global:0x0797[5]",
+      "global:0x07ad[5]"
+    ],
+    "global:0x0781[9]": [
+      "global:0x0797[9]",
+      "global:0x07ad[9]"
+    ],
+    "global:0x07c3[0]": [
+      "global:0x07d9[0]",
+      "global:0x07ef[0]"
+    ],
+    "global:0x07c3[10]": [
+      "global:0x07d9[10]",
+      "global:0x07ef[10]"
+    ],
+    "global:0x07c3[1]": [
+      "global:0x07d9[1]",
+      "global:0x07ef[1]"
+    ],
+    "global:0x07c3[2]": [
+      "global:0x07d9[2]",
+      "global:0x07ef[2]"
+    ],
+    "global:0x07c3[3]": [
+      "global:0x07d9[3]",
+      "global:0x07ef[3]"
+    ],
+    "global:0x07c3[4]": [
+      "global:0x07d9[4]",
+      "global:0x07ef[4]"
+    ],
+    "global:0x07c3[5]": [
+      "global:0x07d9[5]",
+      "global:0x07ef[5]"
+    ],
+    "global:0x07c3[9]": [
+      "global:0x07d9[9]",
+      "global:0x07ef[9]"
+    ],
+    "global:0x0805[0]": [
+      "global:0x081b[0]",
+      "global:0x0831[0]"
+    ],
+    "global:0x0805[10]": [
+      "global:0x081b[10]",
+      "global:0x0831[10]"
+    ],
+    "global:0x0805[1]": [
+      "global:0x081b[1]",
+      "global:0x0831[1]"
+    ],
+    "global:0x0805[2]": [
+      "global:0x081b[2]",
+      "global:0x0831[2]"
+    ],
+    "global:0x0805[3]": [
+      "global:0x081b[3]",
+      "global:0x0831[3]"
+    ],
+    "global:0x0805[4]": [
+      "global:0x081b[4]",
+      "global:0x0831[4]"
+    ],
+    "global:0x0805[5]": [
+      "global:0x081b[5]",
+      "global:0x0831[5]"
+    ],
+    "global:0x0805[9]": [
+      "global:0x081b[9]",
+      "global:0x0831[9]"
+    ],
+    "global:0x0847[0]": [
+      "global:0x085d[0]",
+      "global:0x0873[0]"
+    ],
+    "global:0x0847[10]": [
+      "global:0x085d[10]",
+      "global:0x0873[10]"
+    ],
+    "global:0x0847[1]": [
+      "global:0x085d[1]",
+      "global:0x0873[1]"
+    ],
+    "global:0x0847[2]": [
+      "global:0x085d[2]",
+      "global:0x0873[2]"
+    ],
+    "global:0x0847[3]": [
+      "global:0x085d[3]",
+      "global:0x0873[3]"
+    ],
+    "global:0x0847[4]": [
+      "global:0x085d[4]",
+      "global:0x0873[4]"
+    ],
+    "global:0x0847[5]": [
+      "global:0x085d[5]",
+      "global:0x0873[5]"
+    ],
+    "global:0x0847[9]": [
+      "global:0x085d[9]",
+      "global:0x0873[9]"
+    ],
+    "global:0x0889[0]": [
+      "global:0x089f[0]",
+      "global:0x08b5[0]"
+    ],
+    "global:0x0889[10]": [
+      "global:0x089f[10]",
+      "global:0x08b5[10]"
+    ],
+    "global:0x0889[1]": [
+      "global:0x089f[1]",
+      "global:0x08b5[1]"
+    ],
+    "global:0x0889[2]": [
+      "global:0x089f[2]",
+      "global:0x08b5[2]"
+    ],
+    "global:0x0889[3]": [
+      "global:0x089f[3]",
+      "global:0x08b5[3]"
+    ],
+    "global:0x0889[4]": [
+      "global:0x089f[4]",
+      "global:0x08b5[4]"
+    ],
+    "global:0x0889[5]": [
+      "global:0x089f[5]",
+      "global:0x08b5[5]"
+    ],
+    "global:0x0889[9]": [
+      "global:0x089f[9]",
+      "global:0x08b5[9]"
+    ],
+    "global:0x08cb[0]": [
+      "global:0x08e1[0]",
+      "global:0x08f7[0]"
+    ],
+    "global:0x08cb[10]": [
+      "global:0x08e1[10]",
+      "global:0x08f7[10]"
+    ],
+    "global:0x08cb[1]": [
+      "global:0x08e1[1]",
+      "global:0x08f7[1]"
+    ],
+    "global:0x08cb[2]": [
+      "global:0x08e1[2]",
+      "global:0x08f7[2]"
+    ],
+    "global:0x08cb[3]": [
+      "global:0x08e1[3]",
+      "global:0x08f7[3]"
+    ],
+    "global:0x08cb[4]": [
+      "global:0x08e1[4]",
+      "global:0x08f7[4]"
+    ],
+    "global:0x08cb[5]": [
+      "global:0x08e1[5]",
+      "global:0x08f7[5]"
+    ],
+    "global:0x08cb[9]": [
+      "global:0x08e1[9]",
+      "global:0x08f7[9]"
+    ],
+    "global:0x090d[0]": [
+      "global:0x0923[0]",
+      "global:0x0939[0]"
+    ],
+    "global:0x090d[10]": [
+      "global:0x0923[10]",
+      "global:0x0939[10]"
+    ],
+    "global:0x090d[1]": [
+      "global:0x0923[1]",
+      "global:0x0939[1]"
+    ],
+    "global:0x090d[2]": [
+      "global:0x0923[2]",
+      "global:0x0939[2]"
+    ],
+    "global:0x090d[3]": [
+      "global:0x0923[3]",
+      "global:0x0939[3]"
+    ],
+    "global:0x090d[4]": [
+      "global:0x0923[4]",
+      "global:0x0939[4]"
+    ],
+    "global:0x090d[5]": [
+      "global:0x0923[5]",
+      "global:0x0939[5]"
+    ],
+    "global:0x090d[9]": [
+      "global:0x0923[9]",
+      "global:0x0939[9]"
+    ],
+    "global:0x094f[0]": [
+      "global:0x0965[0]",
+      "global:0x097b[0]"
+    ],
+    "global:0x094f[10]": [
+      "global:0x0965[10]",
+      "global:0x097b[10]"
+    ],
+    "global:0x094f[1]": [
+      "global:0x0965[1]",
+      "global:0x097b[1]"
+    ],
+    "global:0x094f[2]": [
+      "global:0x0965[2]",
+      "global:0x097b[2]"
+    ],
+    "global:0x094f[3]": [
+      "global:0x0965[3]",
+      "global:0x097b[3]"
+    ],
+    "global:0x094f[4]": [
+      "global:0x0965[4]",
+      "global:0x097b[4]"
+    ],
+    "global:0x094f[5]": [
+      "global:0x0965[5]",
+      "global:0x097b[5]"
+    ],
+    "global:0x094f[9]": [
+      "global:0x0965[9]",
+      "global:0x097b[9]"
+    ],
+    "global:0x0991[0]": [
+      "global:0x09a7[0]",
+      "global:0x09bd[0]"
+    ],
+    "global:0x0991[10]": [
+      "global:0x09a7[10]",
+      "global:0x09bd[10]"
+    ],
+    "global:0x0991[1]": [
+      "global:0x09a7[1]",
+      "global:0x09bd[1]"
+    ],
+    "global:0x0991[2]": [
+      "global:0x09a7[2]",
+      "global:0x09bd[2]"
+    ],
+    "global:0x0991[3]": [
+      "global:0x09a7[3]",
+      "global:0x09bd[3]"
+    ],
+    "global:0x0991[4]": [
+      "global:0x09a7[4]",
+      "global:0x09bd[4]"
+    ],
+    "global:0x0991[5]": [
+      "global:0x09a7[5]",
+      "global:0x09bd[5]"
+    ],
+    "global:0x0991[9]": [
+      "global:0x09a7[9]",
+      "global:0x09bd[9]"
+    ],
+    "global:0x09d3[0]": [
+      "global:0x09e9[0]",
+      "global:0x09ff[0]"
+    ],
+    "global:0x09d3[10]": [
+      "global:0x09e9[10]",
+      "global:0x09ff[10]"
+    ],
+    "global:0x09d3[1]": [
+      "global:0x09e9[1]",
+      "global:0x09ff[1]"
+    ],
+    "global:0x09d3[2]": [
+      "global:0x09e9[2]",
+      "global:0x09ff[2]"
+    ],
+    "global:0x09d3[3]": [
+      "global:0x09e9[3]",
+      "global:0x09ff[3]"
+    ],
+    "global:0x09d3[4]": [
+      "global:0x09e9[4]",
+      "global:0x09ff[4]"
+    ],
+    "global:0x09d3[5]": [
+      "global:0x09e9[5]",
+      "global:0x09ff[5]"
+    ],
+    "global:0x09d3[9]": [
+      "global:0x09e9[9]",
+      "global:0x09ff[9]"
+    ],
+    "global:0x0a15[0]": [
+      "global:0x0a2b[0]",
+      "global:0x0a41[0]"
+    ],
+    "global:0x0a15[10]": [
+      "global:0x0a2b[10]",
+      "global:0x0a41[10]"
+    ],
+    "global:0x0a15[1]": [
+      "global:0x0a2b[1]",
+      "global:0x0a41[1]"
+    ],
+    "global:0x0a15[2]": [
+      "global:0x0a2b[2]",
+      "global:0x0a41[2]"
+    ],
+    "global:0x0a15[3]": [
+      "global:0x0a2b[3]",
+      "global:0x0a41[3]"
+    ],
+    "global:0x0a15[4]": [
+      "global:0x0a2b[4]",
+      "global:0x0a41[4]"
+    ],
+    "global:0x0a15[5]": [
+      "global:0x0a2b[5]",
+      "global:0x0a41[5]"
+    ],
+    "global:0x0a15[9]": [
+      "global:0x0a2b[9]",
+      "global:0x0a41[9]"
+    ],
+    "global:0x0a57[0]": [
+      "global:0x0a6d[0]",
+      "global:0x0a83[0]"
+    ],
+    "global:0x0a57[10]": [
+      "global:0x0a6d[10]",
+      "global:0x0a83[10]"
+    ],
+    "global:0x0a57[1]": [
+      "global:0x0a6d[1]",
+      "global:0x0a83[1]"
+    ],
+    "global:0x0a57[2]": [
+      "global:0x0a6d[2]",
+      "global:0x0a83[2]"
+    ],
+    "global:0x0a57[3]": [
+      "global:0x0a6d[3]",
+      "global:0x0a83[3]"
+    ],
+    "global:0x0a57[4]": [
+      "global:0x0a6d[4]",
+      "global:0x0a83[4]"
+    ],
+    "global:0x0a57[5]": [
+      "global:0x0a6d[5]",
+      "global:0x0a83[5]"
+    ],
+    "global:0x0a57[9]": [
+      "global:0x0a6d[9]",
+      "global:0x0a83[9]"
+    ],
+    "global:0x0a99[0]": [
+      "global:0x0aaf[0]",
+      "global:0x0ac5[0]"
+    ],
+    "global:0x0a99[10]": [
+      "global:0x0aaf[10]",
+      "global:0x0ac5[10]"
+    ],
+    "global:0x0a99[1]": [
+      "global:0x0aaf[1]",
+      "global:0x0ac5[1]"
+    ],
+    "global:0x0a99[2]": [
+      "global:0x0aaf[2]",
+      "global:0x0ac5[2]"
+    ],
+    "global:0x0a99[3]": [
+      "global:0x0aaf[3]",
+      "global:0x0ac5[3]"
+    ],
+    "global:0x0a99[4]": [
+      "global:0x0aaf[4]",
+      "global:0x0ac5[4]"
+    ],
+    "global:0x0a99[5]": [
+      "global:0x0aaf[5]",
+      "global:0x0ac5[5]"
+    ],
+    "global:0x0a99[9]": [
+      "global:0x0aaf[9]",
+      "global:0x0ac5[9]"
+    ],
+    "global:0x0adb[0]": [
+      "global:0x0af1[0]",
+      "global:0x0b07[0]"
+    ],
+    "global:0x0adb[10]": [
+      "global:0x0af1[10]",
+      "global:0x0b07[10]"
+    ],
+    "global:0x0adb[1]": [
+      "global:0x0af1[1]",
+      "global:0x0b07[1]"
+    ],
+    "global:0x0adb[2]": [
+      "global:0x0af1[2]",
+      "global:0x0b07[2]"
+    ],
+    "global:0x0adb[3]": [
+      "global:0x0af1[3]",
+      "global:0x0b07[3]"
+    ],
+    "global:0x0adb[4]": [
+      "global:0x0af1[4]",
+      "global:0x0b07[4]"
+    ],
+    "global:0x0adb[5]": [
+      "global:0x0af1[5]",
+      "global:0x0b07[5]"
+    ],
+    "global:0x0adb[9]": [
+      "global:0x0af1[9]",
+      "global:0x0b07[9]"
+    ],
+    "global:0x0b1d[0]": [
+      "global:0x0b33[0]",
+      "global:0x0b49[0]"
+    ],
+    "global:0x0b1d[10]": [
+      "global:0x0b33[10]",
+      "global:0x0b49[10]"
+    ],
+    "global:0x0b1d[1]": [
+      "global:0x0b33[1]",
+      "global:0x0b49[1]"
+    ],
+    "global:0x0b1d[2]": [
+      "global:0x0b33[2]",
+      "global:0x0b49[2]"
+    ],
+    "global:0x0b1d[3]": [
+      "global:0x0b33[3]",
+      "global:0x0b49[3]"
+    ],
+    "global:0x0b1d[4]": [
+      "global:0x0b33[4]",
+      "global:0x0b49[4]"
+    ],
+    "global:0x0b1d[5]": [
+      "global:0x0b33[5]",
+      "global:0x0b49[5]"
+    ],
+    "global:0x0b1d[9]": [
+      "global:0x0b33[9]",
+      "global:0x0b49[9]"
+    ],
     "global:0x0b67": [
       "global:0x0b6b",
       "global:0x0b6f"
@@ -21345,5 +26167,20 @@
       "global:0x0e94",
       "global:0x0e96"
     ]
+  },
+  "GREY_RULES": {
+    "global:0x05b3[9]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1327,
+        "index": 9,
+        "name": "Gamma",
+        "values": [
+          13
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    }
   }
 }

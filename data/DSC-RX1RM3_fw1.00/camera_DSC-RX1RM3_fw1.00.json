@@ -224,5 +224,55 @@
       "global:0x1197"
     ]
   },
-  "sample": "DSC-RX1RM3_fw1.00.DAT"
+  "sample": "DSC-RX1RM3_fw1.00.DAT",
+  "families": [
+    {
+      "prefix": "Picture Profile PP",
+      "kind": "table",
+      "title": "Picture Profiles (PP1–PP11)",
+      "column_label": "group_suffix",
+      "note": "Each column is one profile.",
+      "owner_row": [
+        "Picture Profile"
+      ],
+      "copy_reset": true
+    },
+    {
+      "prefix": "Creative Look ",
+      "kind": "table",
+      "title": "Creative Looks",
+      "column_label": "group_suffix",
+      "note": "Each column is one look.",
+      "absent_cells": [
+        {
+          "columns": [
+            "BW",
+            "SE"
+          ],
+          "rows": [
+            "Saturation"
+          ]
+        },
+        {
+          "columns": [
+            "BW",
+            "FL",
+            "FL2",
+            "FL3",
+            "IN",
+            "NT",
+            "PT",
+            "SE",
+            "SH",
+            "ST",
+            "VV",
+            "VV2"
+          ],
+          "rows": [
+            "Base Look"
+          ]
+        }
+      ]
+    }
+  ]
 }
