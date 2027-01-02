@@ -55,3 +55,25 @@ def test_a_lit_box_makes_no_table_of_it(divider):
         a[y + 2:y + 48, 562:621] = 0
     f = screen.features(a)
     assert f["dim_carousel"] and screen.classify(f) == "dialog"
+
+
+def look_strip(a):
+    """Creative Look's strip of parameters, as the carousel and the look's own panel both draw it."""
+    a[[350, 351, 402, 403], 135:618] = 190
+    a[350:404, 135:137] = a[350:404, 616:618] = 190
+    return a
+
+
+@pytest.mark.parametrize("divider", [63, 119])
+def test_the_looks_strip_under_a_dim_carousel(divider):
+    f = screen.features(look_strip(carousel(divider)))
+    assert f["look_strip"] > 0.9 and f["dim_carousel"]
+    assert screen.classify(f) == "dialog"
+
+
+def test_the_looks_panel_has_no_divider():
+    a = look_strip(carousel(0))
+    a[125:139, 112] = 0
+    f = screen.features(a)
+    assert f["look_strip"] > 0.9 and not f["dim_carousel"]
+    assert screen.classify(f) == "look"

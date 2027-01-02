@@ -1465,6 +1465,10 @@ def _classify(f: dict) -> str:
         return "helppop"
     if f["divider"] > 0.85 and (f["top_bar"] > 0.6 or f["footer_line"] > 0.9):
         return "dialog"
+    # a faint divider again (below; the RX1R III and the ILCE-1 over USB OSD): the Creative Look carousel draws the look's
+    # strip under the options, and only the carousel has the divider
+    if f["look_strip"] > 0.9 and f.get("dim_carousel") and f["battery"] <= 0.7:
+        return "dialog"
     # the Creative Look strip is unmistakable; with its Look cell selected (x 14-91, orange, with ⌃)
     # the left column is colourful enough to pass as menu tabs (IN look)
     if f["footer_line"] > 0.9 and f["look_strip"] > 0.9:
@@ -1787,7 +1791,7 @@ def _look(a, s: Screen):
     s.ticks = _look_ticks(g)
     _sig(s, b"look", np.array([s.field if s.field is not None else -1, (s.marker or 0) // 2]),
                         np.array([s.glyphs.get("up", False), s.glyphs.get("down", False)]),
-                        _binarize_small(g, (18, 60, 330, 115), (40, 6), 150),          # the look's name
+                        _binarize_small(np.where(o, 255, g), (18, 60, 330, 115), (40, 6), 150),   # the look's name, orange as ink
                         _binarize_small(g, (10, 352, 628, 402), (155, 12), 150))       # every cell's value
 
 

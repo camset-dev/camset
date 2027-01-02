@@ -486,3 +486,50 @@ def test_dynamic_base_look_codes_and_jobs_on_10_look_body(monkeypatch):
     assert [(j["look"], j["custom_slot"]) for j in base_jobs] == [(10, 1), (11, 2)]
     assert len(base_jobs[0]["base_codes"]) == 10
     assert Pjobs.planned(base_jobs[0]) == set(range(10))
+
+
+def drawn_panel(name_px, tmp_path, digit=None, box=None):
+    """The RX1R III's look panel on black as its OSD draws it, at the least screen.read needs: the strip, the footer line
+    and the look's name, orange from x 20 to `name_px`; or a light `digit` alone in `box`."""
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new("RGB", (640, 480))
+    d = ImageDraw.Draw(im)
+    for y in (350, 351, 402, 403):
+        d.line((92, y, 627, y), fill=(215, 215, 215))
+    d.line((0, 426, 640, 426), fill=(100, 100, 100))
+    for x in range(20, name_px, 12):
+        d.rectangle((x, 72, x + 6, 100), fill=(221, 102, 0))
+    if digit is not None:
+        d.text((box[0] + 8, box[1] + 2), digit, font=ImageFont.load_default(24), fill=(221, 221, 221))
+    path = tmp_path / f"{name_px}_{digit}.png"
+    im.save(path)
+    return SimpleNamespace(image=np.asarray(im), path=path)
+
+
+def test_another_base_look_is_another_screen(tmp_path):
+    """A custom look's base changes the orange name alone (ST to PT: the same parameters). Its orange is grey 107, under
+    the ink's 150, so the panel read as unchanged and the walk pressed Down a second time."""
+    a, b = (screen.read(drawn_panel(x, tmp_path)) for x in (120, 220))
+    assert a.kind == b.kind == "look"
+    assert not screen.same_state(a, b) and screen.same_state(a, screen.read(drawn_panel(120, tmp_path)))
+
+
+@pytest.mark.parametrize("read,got", [
+    (("000", "0000", "00000"), "0"), (("-9-9-9", "-9-9-9-9", "-9-9-9-9-9"), "-9"), (("4 4 4", "44 44", "4 4444"), "4"),
+    (("000", "0000", ""), ""), (("999", "6666", "99999"), ""), (("000", "000", "00000"), ""), (("ttt", "tttt", "ttttt"), ""),
+])
+def test_a_lone_number_is_read_only_where_every_laying_says_it(tmp_path, monkeypatch, read, got):
+    monkeypatch.setattr(looks.ocr, "read", lambda ps, eng=None: {p: lines((t, 0, 0, 9, 9)) for p, t in zip(ps, read, strict=True)})
+    f = drawn_panel(120, tmp_path, "0", looks.SCALE_END_BOXES[1])
+    assert looks.lone_number(f, looks.SCALE_END_BOXES[1]) == got
+    assert looks.lone_number(f, looks.SCALE_END_BOXES[0]) == ""            # nothing drawn there: OCR is not asked
+
+
+def test_a_missed_zero_under_the_scale_is_read_alone(tmp_path, monkeypatch):
+    """Fade on the RX1R III: OCR reads the top "9" and neither the "0" below nor the cell's."""
+    asked = []
+    monkeypatch.setattr(looks, "lone_number", lambda f, box: asked.append(box) or "0")
+    monkeypatch.setattr(looks, "_scale_end_crop", lambda *a, **k: "")
+    cam = panel(tmp_path, monkeypatch, [TOP_9, ("Fade", 290, 292, 60, 34)], field=FADE, marker=240, ticks=10)
+    assert looks.look_cell(cam, seen={}) == (0, "Fade", (0, 9), 0, "ends")
+    assert looks.SCALE_END_BOXES[1] in asked and looks.SCALE_END_BOXES[0] not in asked
