@@ -65,7 +65,7 @@ Recovery steps if needed: [If the camera restarts over and over](docs/editor/bac
 - **Camera-verified definitions (`Verified`):** Mapped directly on a physical camera with the kit — currently
   **ILCE-1M2 (α1 II), firmware 4.00** and **ILCE-7M5 (α7 V), firmware 2.00**; settings may be edited directly (unmapped
   records appear only in Expert mode).
-- **Partly verified (`mixed`):** **DSC-RX1RM3 (RX1R III), firmware 1.00** (455 camera-proved settings, camera-only),
+- **Partly verified (`mixed`):** **DSC-RX1RM3 (RX1R III), firmware 1.00** (1,203 camera-proved settings, camera-only),
   **ILCE-1 (α1), firmware 4.00** (388 settings proved on camera; remaining Draft settings stay view-only outside
   Expert mode), and **ILCE-7RM5 (α7R V), firmware 4.00** (311 settings proved on camera; remaining Draft settings stay
   view-only outside Expert mode).
