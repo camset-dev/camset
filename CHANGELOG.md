@@ -13,7 +13,7 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ### The mapping kit
 
-- Python and CI tooling updates: Upgrades pinned ruff to 0.17.8, uv to 0.14.0, cargo-audit to 0.23.0, and hash-locked Python dependencies including numpy 2.6.0 on Python 3.12 and newer, zensical 0.1.9, anyio 4.17.0, attrs 26.2.0, httpx2 2.18.4, pymdown-extensions 14.1, and rpds-py 2026.12.2.
+- Python and CI tooling updates: Upgrades pinned ruff to 0.17.8, uv to 0.14.0, cargo-audit to 0.23.0, and hash-locked Python dependencies including numpy 2.6.0 and rpds-py 2026.12.2 on Python 3.12 and newer, zensical 0.1.9, anyio 4.17.0, attrs 26.2.0, httpx2 2.18.4, and pymdown-extensions 14.1.
 
 ## 0.7.6 (2027-01-01)
 

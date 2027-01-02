@@ -773,8 +773,8 @@ def test_the_dependency_audit_runs_weekly_and_when_a_pin_changes():
         assert u["schedule"]["interval"] == "weekly" and [g["patterns"] for g in u["groups"].values()] == [["*"]], u["package-ecosystem"]
     # moved by hand: rust-toolchain (a commit of its stable branch, no release tag to follow), eframe past the minor
     # editor/Cargo.toml asks for (egui 0.32 rewrote the menus and popups the editor uses: a migration of its own, and
-    # raising eframe by hand fails this until the ignore is moved or taken out), numpy (pinned twice, by Python
-    # version, where a grouped update could raise the older pin past what Python 3.11 runs), and
+    # raising eframe by hand fails this until the ignore is moved or taken out), numpy and rpds-py (pinned twice, by
+    # Python version, where a grouped update could raise the older pin past what Python 3.11 runs), and
     # rapidocr-onnxruntime (hash-locked separately in kit/requirements-rapidocr.txt with --no-deps, where Dependabot's
     # RequirementReplacer fails and transitive deps live in kit/requirements.txt)
     assert bot["updates"][0]["ignore"] == [{"dependency-name": "dtolnay/rust-toolchain"}]
@@ -787,9 +787,12 @@ def test_the_dependency_audit_runs_weekly_and_when_a_pin_changes():
     assert bot["updates"][2]["ignore"] == [
         {"dependency-name": "numpy"},
         {"dependency-name": "rapidocr-onnxruntime"},
+        {"dependency-name": "rpds-py"},
     ]
-    numpy = [ln for ln in (ROOT / "kit" / "requirements.txt").read_text(encoding="utf-8").splitlines() if ln.startswith("numpy==")]
-    assert len(numpy) == 2 and any('python_version < "3.12"' in ln for ln in numpy)
+    req_lines = (ROOT / "kit" / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    for pkg in ("numpy", "rpds-py"):
+        pins = [ln for ln in req_lines if ln.startswith(f"{pkg}==")]
+        assert len(pins) == 2 and any('python_version < "3.12"' in ln for ln in pins), pkg
     assert all("dtolnay/rust-toolchain@" not in ln or "the stable branch" in ln
                for p in (ROOT / ".github" / "workflows").glob("*.yml") for ln in p.read_text(encoding="utf-8").splitlines())
 
