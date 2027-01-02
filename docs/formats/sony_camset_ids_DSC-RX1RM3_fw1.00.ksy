@@ -311,6 +311,9 @@ enums:
       id: d_range_optimizer
       doc: 'D-Range Optimizer [Exposure/Color > Color/Tone]: 0 Off, 1 D-Range Optimizer: Auto. live settings; 1
         of 1 settings on it proved on the camera.'
+    0x0375:
+      id: creative_look
+      doc: Creative Look [Exposure/Color > Color/Tone]. live settings; 1 of 1 settings on it proved on the camera.
     0x0379:
       id: soft_skin_effect
       doc: 'Soft Skin Effect [Exposure/Color > Color/Tone]: 0 Off, 1 On. live settings; 1 of 1 settings on it proved
@@ -641,6 +644,305 @@ enums:
       id: finder_disp_mode
       doc: 'Finder DISP Mode [Setup > Operation Customize]: 0 Display All Info., 1 No Disp. Info., 2 Histogram,
         3 Level. live settings; 1 of 1 settings on it proved on the camera.'
+    0x04ed:
+      id: black_level_array
+      doc: Black Level [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved on the
+        camera.
+    0x0503:
+      id: black_level_array_0503
+      doc: Black Level (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x0519:
+      id: black_level_array_0519
+      doc: Black Level (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x052f:
+      id: gamma_array
+      doc: Gamma [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved on the camera.
+    0x0545:
+      id: gamma_array_0545
+      doc: Gamma (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved on
+        the camera.
+    0x055b:
+      id: gamma_array_055b
+      doc: Gamma (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved on
+        the camera.
+    0x0571:
+      id: black_gamma_range_array
+      doc: Black Gamma Range [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x0587:
+      id: black_gamma_range_array_0587
+      doc: Black Gamma Range (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x059d:
+      id: black_gamma_range_array_059d
+      doc: Black Gamma Range (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x05b3:
+      id: black_gamma_level_array
+      doc: Black Gamma Level [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x05c9:
+      id: black_gamma_level_array_05c9
+      doc: Black Gamma Level (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x05df:
+      id: black_gamma_level_array_05df
+      doc: Black Gamma Level (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x05f5:
+      id: knee_mode_array
+      doc: Knee Mode [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved on the
+        camera.
+    0x060b:
+      id: knee_mode_array_060b
+      doc: Knee Mode (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x0621:
+      id: knee_mode_array_0621
+      doc: Knee Mode (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x0637:
+      id: knee_auto_set_max_point_array
+      doc: Knee Auto Set Max Point [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it
+        proved on the camera.
+    0x064d:
+      id: knee_auto_set_max_point_array_064d
+      doc: Knee Auto Set Max Point (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x0663:
+      id: knee_auto_set_max_point_array_0663
+      doc: Knee Auto Set Max Point (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x0679:
+      id: knee_auto_set_sensitivity_array
+      doc: Knee Auto Set Sensitivity [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it
+        proved on the camera.
+    0x068f:
+      id: knee_auto_set_sensitivity_array_068f
+      doc: Knee Auto Set Sensitivity (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x06a5:
+      id: knee_auto_set_sensitivity_array_06a5
+      doc: Knee Auto Set Sensitivity (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x06bb:
+      id: knee_manual_set_point_array
+      doc: Knee Manual Set Point [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x06d1:
+      id: knee_manual_set_point_array_06d1
+      doc: Knee Manual Set Point (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x06e7:
+      id: knee_manual_set_point_array_06e7
+      doc: Knee Manual Set Point (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x06fd:
+      id: knee_manual_set_slope_array
+      doc: Knee Manual Set Slope [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x0713:
+      id: knee_manual_set_slope_array_0713
+      doc: Knee Manual Set Slope (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x0729:
+      id: knee_manual_set_slope_array_0729
+      doc: Knee Manual Set Slope (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x073f:
+      id: color_mode_array
+      doc: Color Mode [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved on the
+        camera.
+    0x0755:
+      id: color_mode_array_0755
+      doc: Color Mode (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x076b:
+      id: color_mode_array_076b
+      doc: Color Mode (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x0781:
+      id: saturation_array
+      doc: Saturation [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved on the
+        camera.
+    0x0797:
+      id: saturation_array_0797
+      doc: Saturation (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x07ad:
+      id: saturation_array_07ad
+      doc: Saturation (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x07c3:
+      id: color_phase_array
+      doc: Color Phase [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved on the
+        camera.
+    0x07d9:
+      id: color_phase_array_07d9
+      doc: Color Phase (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x07ef:
+      id: color_phase_array_07ef
+      doc: Color Phase (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x0805:
+      id: color_depth_red_array
+      doc: Color Depth Red [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved on
+        the camera.
+    0x081b:
+      id: color_depth_red_array_081b
+      doc: Color Depth Red (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it
+        proved on the camera.
+    0x0831:
+      id: color_depth_red_array_0831
+      doc: Color Depth Red (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it
+        proved on the camera.
+    0x0847:
+      id: color_depth_green_array
+      doc: Color Depth Green [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x085d:
+      id: color_depth_green_array_085d
+      doc: Color Depth Green (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x0873:
+      id: color_depth_green_array_0873
+      doc: Color Depth Green (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x0889:
+      id: color_depth_blue_array
+      doc: Color Depth Blue [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x089f:
+      id: color_depth_blue_array_089f
+      doc: Color Depth Blue (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it
+        proved on the camera.
+    0x08b5:
+      id: color_depth_blue_array_08b5
+      doc: Color Depth Blue (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it
+        proved on the camera.
+    0x08cb:
+      id: color_depth_cyan_array
+      doc: Color Depth Cyan [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x08e1:
+      id: color_depth_cyan_array_08e1
+      doc: Color Depth Cyan (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it
+        proved on the camera.
+    0x08f7:
+      id: color_depth_cyan_array_08f7
+      doc: Color Depth Cyan (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it
+        proved on the camera.
+    0x090d:
+      id: color_depth_magenta_array
+      doc: Color Depth Magenta [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x0923:
+      id: color_depth_magenta_array_0923
+      doc: Color Depth Magenta (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x0939:
+      id: color_depth_magenta_array_0939
+      doc: Color Depth Magenta (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x094f:
+      id: color_depth_yellow_array
+      doc: Color Depth Yellow [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x0965:
+      id: color_depth_yellow_array_0965
+      doc: Color Depth Yellow (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x097b:
+      id: color_depth_yellow_array_097b
+      doc: Color Depth Yellow (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x0991:
+      id: detail_level_array
+      doc: Detail Level [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved on the
+        camera.
+    0x09a7:
+      id: detail_level_array_09a7
+      doc: Detail Level (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x09bd:
+      id: detail_level_array_09bd
+      doc: Detail Level (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x09d3:
+      id: detail_adjust_mode_array
+      doc: Detail Adjust Mode [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x09e9:
+      id: detail_adjust_mode_array_09e9
+      doc: Detail Adjust Mode (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x09ff:
+      id: detail_adjust_mode_array_09ff
+      doc: Detail Adjust Mode (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x0a15:
+      id: detail_adjust_v_h_balance_array
+      doc: Detail Adjust V/H Balance [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it
+        proved on the camera.
+    0x0a2b:
+      id: detail_adjust_v_h_balance_array_0a2b
+      doc: Detail Adjust V/H Balance (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x0a41:
+      id: detail_adjust_v_h_balance_array_0a41
+      doc: Detail Adjust V/H Balance (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x0a57:
+      id: detail_adjust_b_w_balance_array
+      doc: Detail Adjust B/W Balance [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it
+        proved on the camera.
+    0x0a6d:
+      id: detail_adjust_b_w_balance_array_0a6d
+      doc: Detail Adjust B/W Balance (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x0a83:
+      id: detail_adjust_b_w_balance_array_0a83
+      doc: Detail Adjust B/W Balance (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x0a99:
+      id: detail_adjust_limit_array
+      doc: Detail Adjust Limit [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it proved
+        on the camera.
+    0x0aaf:
+      id: detail_adjust_limit_array_0aaf
+      doc: Detail Adjust Limit (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x0ac5:
+      id: detail_adjust_limit_array_0ac5
+      doc: Detail Adjust Limit (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on
+        it proved on the camera.
+    0x0adb:
+      id: detail_adjust_crispening_array
+      doc: Detail Adjust Crispening [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings on it
+        proved on the camera.
+    0x0af1:
+      id: detail_adjust_crispening_array_0af1
+      doc: Detail Adjust Crispening (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x0b07:
+      id: detail_adjust_crispening_array_0b07
+      doc: Detail Adjust Crispening (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x0b1d:
+      id: detail_adjust_hi_light_detail_array
+      doc: Detail Adjust Hi-Light Detail [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8 settings
+        on it proved on the camera.
+    0x0b33:
+      id: detail_adjust_hi_light_detail_array_0b33
+      doc: Detail Adjust Hi-Light Detail (copy 1) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8
+        settings on it proved on the camera.
+    0x0b49:
+      id: detail_adjust_hi_light_detail_array_0b49
+      doc: Detail Adjust Hi-Light Detail (copy 2) [Exposure/Color > Picture Profile PP1]. live settings; 8 of 8
+        settings on it proved on the camera.
     0x0b5f:
       id: file_name
       doc: File Name (prefix) [Shooting > File]. live settings; 1 of 1 settings on it proved on the camera.
@@ -825,6 +1127,36 @@ enums:
       id: finder_level
       doc: 'Finder: Level [Setup > Operation Customize]: 0 Included in DISP cycle, 1 Not included. live settings;
         1 of 1 settings on it proved on the camera.'
+    0x0cc4:
+      id: base_look_array
+      doc: Base Look [Exposure/Color > Creative Look C1]. live settings; 6 of 6 settings on it proved on the camera.
+    0x0ce8:
+      id: contrast_array
+      doc: Contrast [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the camera.
+    0x0d0c:
+      id: highlights_array
+      doc: Highlights [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the
+        camera.
+    0x0d30:
+      id: shadows_array
+      doc: Shadows [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the camera.
+    0x0d54:
+      id: fade_array
+      doc: Fade [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the camera.
+    0x0d78:
+      id: saturation_array_0d78
+      doc: Saturation [Exposure/Color > Creative Look ST]. live settings; 15 of 15 settings on it proved on the
+        camera.
+    0x0d9c:
+      id: sharpness_array
+      doc: Sharpness [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the camera.
+    0x0dc0:
+      id: sharpness_range_array
+      doc: Sharpness Range [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on
+        the camera.
+    0x0de4:
+      id: clarity_array
+      doc: Clarity [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the camera.
     0x0e1c:
       id: iso_0e1c
       doc: ISO [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
@@ -1723,3 +2055,78 @@ enums:
   jpeg_heif_switch_01ea: 0x01ea
   jpeg_heif_switch_01f6: 0x01f6
   file_format: 0x0204
+  range_array: 0x0571
+  range_array_0587: 0x0587
+  range_array_059d: 0x059d
+  level_array: 0x05b3
+  level_array_05c9: 0x05c9
+  level_array_05df: 0x05df
+  mode_array: 0x05f5
+  mode_array_060b: 0x060b
+  mode_array_0621: 0x0621
+  max_point_array: 0x0637
+  max_point_array_064d: 0x064d
+  max_point_array_0663: 0x0663
+  sensitivity_array: 0x0679
+  sensitivity_array_068f: 0x068f
+  sensitivity_array_06a5: 0x06a5
+  point_array: 0x06bb
+  point_array_06d1: 0x06d1
+  point_array_06e7: 0x06e7
+  slope_array: 0x06fd
+  slope_array_0713: 0x0713
+  slope_array_0729: 0x0729
+  r_array: 0x0805
+  r_array_081b: 0x081b
+  r_array_0831: 0x0831
+  g_array: 0x0847
+  g_array_085d: 0x085d
+  g_array_0873: 0x0873
+  b_array: 0x0889
+  b_array_089f: 0x089f
+  b_array_08b5: 0x08b5
+  c_array: 0x08cb
+  c_array_08e1: 0x08e1
+  c_array_08f7: 0x08f7
+  m_array: 0x090d
+  m_array_0923: 0x0923
+  m_array_0939: 0x0939
+  y_array: 0x094f
+  y_array_0965: 0x0965
+  y_array_097b: 0x097b
+  level_array_0991: 0x0991
+  level_array_09a7: 0x09a7
+  level_array_09bd: 0x09bd
+  mode_array_09d3: 0x09d3
+  mode_array_09e9: 0x09e9
+  mode_array_09ff: 0x09ff
+  detail_adjust_vh_balance_array: 0x0a15
+  v_h_balance_array: 0x0a15
+  detail_adjust_vh_balance_array_0a2b: 0x0a2b
+  v_h_balance_array_0a2b: 0x0a2b
+  detail_adjust_vh_balance_array_0a41: 0x0a41
+  v_h_balance_array_0a41: 0x0a41
+  b_w_balance_array: 0x0a57
+  detail_adjust_bw_balance_array: 0x0a57
+  b_w_balance_array_0a6d: 0x0a6d
+  detail_adjust_bw_balance_array_0a6d: 0x0a6d
+  b_w_balance_array_0a83: 0x0a83
+  detail_adjust_bw_balance_array_0a83: 0x0a83
+  limit_array: 0x0a99
+  limit_array_0aaf: 0x0aaf
+  limit_array_0ac5: 0x0ac5
+  crispening_array: 0x0adb
+  crispening_array_0af1: 0x0af1
+  crispening_array_0b07: 0x0b07
+  hi_light_detail_array: 0x0b1d
+  hi_light_detail_array_0b33: 0x0b33
+  hi_light_detail_array_0b49: 0x0b49
+  creative_look_base_12_array: 0x0cc4
+  creative_look_panel_0_contrast_array: 0x0ce8
+  creative_look_panel_0_highlights_array: 0x0d0c
+  creative_look_panel_0_shadows_array: 0x0d30
+  creative_look_panel_0_fade_array: 0x0d54
+  creative_look_panel_0_saturation_array: 0x0d78
+  creative_look_panel_0_sharpness_array: 0x0d9c
+  creative_look_panel_0_sharpness_range_array: 0x0dc0
+  creative_look_panel_0_clarity_array: 0x0de4
